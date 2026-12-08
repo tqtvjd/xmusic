@@ -20,7 +20,7 @@ ktor = "3.0.3"
 koin = "4.0.0"
 media3 = "1.5.1"
 coil = "3.0.4"
-quickjs-kt = "1.1.0"
+quickjs-kt = "1.0.0-alpha13"
 
 [libraries]
 # Kotlin 标准扩展

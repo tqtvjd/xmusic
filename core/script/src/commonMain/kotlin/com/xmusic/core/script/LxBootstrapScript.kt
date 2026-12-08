@@ -1,0 +1,258 @@
+package com.xmusic.core.script
+
+/**
+ * 生成注入到 QuickJS 全局环境的 globalThis.lx v2 引导脚本。
+ */
+internal object LxBootstrapScript {
+
+    fun build(metaJson: String): String = """
+        (function() {
+          const listeners = {};
+          const EVENT_NAMES = {
+            inited: 'inited',
+            request: 'request',
+            updateAlert: 'updateAlert'
+          };
+
+          const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+          function encodeUtf8(str) {
+            const bytes = [];
+            for (let i = 0; i < str.length; i++) {
+              let code = str.charCodeAt(i);
+              if (code < 0x80) {
+                bytes.push(code);
+              } else if (code < 0x800) {
+                bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+              } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+                const next = str.charCodeAt(++i);
+                const cp = 0x10000 + (((code - 0xd800) << 10) | (next - 0xdc00));
+                bytes.push(
+                  0xf0 | (cp >> 18),
+                  0x80 | ((cp >> 12) & 0x3f),
+                  0x80 | ((cp >> 6) & 0x3f),
+                  0x80 | (cp & 0x3f)
+                );
+              } else {
+                bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+              }
+            }
+            return new Uint8Array(bytes);
+          }
+
+          function decodeUtf8(bytes) {
+            let out = '';
+            let i = 0;
+            while (i < bytes.length) {
+              const b1 = bytes[i++];
+              if (b1 < 0x80) {
+                out += String.fromCharCode(b1);
+              } else if ((b1 & 0xe0) === 0xc0) {
+                const b2 = bytes[i++] & 0x3f;
+                out += String.fromCharCode(((b1 & 0x1f) << 6) | b2);
+              } else if ((b1 & 0xf0) === 0xe0) {
+                const b2 = bytes[i++] & 0x3f;
+                const b3 = bytes[i++] & 0x3f;
+                out += String.fromCharCode(((b1 & 0x0f) << 12) | (b2 << 6) | b3);
+              } else {
+                const b2 = bytes[i++] & 0x3f;
+                const b3 = bytes[i++] & 0x3f;
+                const b4 = bytes[i++] & 0x3f;
+                const cp = ((b1 & 0x07) << 18) | (b2 << 12) | (b3 << 6) | b4;
+                const adj = cp - 0x10000;
+                out += String.fromCharCode(0xd800 + (adj >> 10), 0xdc00 + (adj & 0x3ff));
+              }
+            }
+            return out;
+          }
+
+          function toBase64(bytes) {
+            let result = '';
+            for (let i = 0; i < bytes.length; i += 3) {
+              const b1 = bytes[i];
+              const b2 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+              const b3 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+              const triplet = (b1 << 16) | (b2 << 8) | b3;
+              result += base64Chars[(triplet >> 18) & 0x3f];
+              result += base64Chars[(triplet >> 12) & 0x3f];
+              result += i + 1 < bytes.length ? base64Chars[(triplet >> 6) & 0x3f] : '=';
+              result += i + 2 < bytes.length ? base64Chars[triplet & 0x3f] : '=';
+            }
+            return result;
+          }
+
+          function fromBase64(str) {
+            const clean = str.replace(/[^A-Za-z0-9+/=]/g, '');
+            const bytes = [];
+            for (let i = 0; i < clean.length; i += 4) {
+              const c1 = base64Chars.indexOf(clean[i]);
+              const c2 = base64Chars.indexOf(clean[i + 1]);
+              const c3 = clean[i + 2] === '=' ? -1 : base64Chars.indexOf(clean[i + 2]);
+              const c4 = clean[i + 3] === '=' ? -1 : base64Chars.indexOf(clean[i + 3]);
+              bytes.push((c1 << 2) | (c2 >> 4));
+              if (c3 >= 0) bytes.push(((c2 & 0x0f) << 4) | (c3 >> 2));
+              if (c4 >= 0) bytes.push(((c3 & 0x03) << 6) | c4);
+            }
+            return new Uint8Array(bytes);
+          }
+
+          function toHex(bytes) {
+            let out = '';
+            for (let i = 0; i < bytes.length; i++) {
+              out += bytes[i].toString(16).padStart(2, '0');
+            }
+            return out;
+          }
+
+          function fromHex(str) {
+            const clean = str.trim();
+            const len = Math.floor(clean.length / 2);
+            const out = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              out[i] = parseInt(clean.substr(i * 2, 2), 16) || 0;
+            }
+            return out;
+          }
+
+          const bufferUtils = {
+            from(input, encoding) {
+              if (input instanceof Uint8Array) return new Uint8Array(input);
+              if (Array.isArray(input)) return new Uint8Array(input);
+              const text = String(input == null ? '' : input);
+              const enc = String(encoding || 'utf8').toLowerCase();
+              if (enc === 'base64') return fromBase64(text);
+              if (enc === 'hex') return fromHex(text);
+              return encodeUtf8(text);
+            },
+            bufToString(buf, format) {
+              const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || []);
+              const fmt = String(format || 'utf8').toLowerCase();
+              if (fmt === 'base64') return toBase64(bytes);
+              if (fmt === 'hex') return toHex(bytes);
+              return decodeUtf8(bytes);
+            }
+          };
+
+          const cryptoUtils = {
+            md5(str) {
+              return __lxHost.md5(String(str == null ? '' : str));
+            },
+            randomBytes(size) {
+              const len = Math.max(0, Number(size) || 0);
+              const bytes = new Uint8Array(len);
+              for (let i = 0; i < len; i++) {
+                bytes[i] = Math.floor(Math.random() * 256);
+              }
+              return bytes;
+            }
+          };
+
+          function tryParseJsonBody(body) {
+            if (typeof body !== 'string') return body;
+            const trimmed = body.trim();
+            if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+              return body;
+            }
+            try {
+              return JSON.parse(trimmed);
+            } catch (_) {
+              return body;
+            }
+          }
+
+          function request(url, optionsOrCallback, maybeCallback) {
+            let options = {};
+            let callback = maybeCallback;
+            if (typeof optionsOrCallback === 'function') {
+              callback = optionsOrCallback;
+            } else if (optionsOrCallback && typeof optionsOrCallback === 'object') {
+              options = optionsOrCallback;
+            }
+
+            const payload = JSON.stringify({
+              url: String(url || ''),
+              method: String(options.method || 'GET').toUpperCase(),
+              headers: options.headers || {},
+              body: options.body != null
+                ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body))
+                : (options.form != null ? JSON.stringify(options.form) : null),
+              timeout: typeof options.timeout === 'number' ? options.timeout : null
+            });
+
+            __lxHost.httpRequest(payload)
+              .then(function(rawResult) {
+                const res = JSON.parse(rawResult);
+                if (res.error) {
+                  if (typeof callback === 'function') {
+                    callback(new Error(res.error), null, null);
+                  }
+                  return;
+                }
+                const parsedBody = tryParseJsonBody(res.body);
+                const resp = {
+                  statusCode: res.statusCode,
+                  headers: res.headers || {},
+                  body: parsedBody
+                };
+                if (typeof callback === 'function') {
+                  callback(null, resp, parsedBody);
+                }
+              })
+              .catch(function(err) {
+                if (typeof callback === 'function') {
+                  callback(err instanceof Error ? err : new Error(String(err)), null, null);
+                }
+              });
+
+            return function cancel() {};
+          }
+
+          globalThis.lx = {
+            version: '2.0.0',
+            env: 'mobile',
+            currentScriptInfo: $metaJson,
+            EVENT_NAMES: EVENT_NAMES,
+            on: function(eventName, handler) {
+              if (typeof handler !== 'function') return;
+              if (!listeners[eventName]) listeners[eventName] = [];
+              listeners[eventName].push(handler);
+            },
+            send: function(eventName, data) {
+              __lxHost.onSend(String(eventName), JSON.stringify(data || {}));
+            },
+            request: request,
+            utils: {
+              buffer: bufferUtils,
+              crypto: cryptoUtils
+            }
+          };
+
+          globalThis.__lxDispatchRequest = function(reqId, reqJson) {
+            (async function() {
+              try {
+                const req = JSON.parse(reqJson);
+                const handlers = listeners[EVENT_NAMES.request] || [];
+                if (handlers.length === 0) {
+                  return { ok: false, error: '脚本未注册 request 事件监听' };
+                }
+                const result = await handlers[0](req);
+                if (result && typeof result === 'object' && 'error' in result && result.error) {
+                  return { ok: false, error: String(result.error) };
+                }
+                const data = (result && typeof result === 'object' && 'body' in result)
+                  ? result.body
+                  : result;
+                return { ok: true, data: data == null ? '' : data };
+              } catch (err) {
+                return {
+                  ok: false,
+                  error: err && err.message ? String(err.message) : String(err)
+                };
+              }
+            })().then(function(res) {
+              __lxHost.onDispatchResult(String(reqId), JSON.stringify(res));
+            });
+          };
+        })();
+    """.trimIndent()
+}

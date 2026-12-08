@@ -1,0 +1,362 @@
+package com.xmusic.core.script
+
+import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.asyncFunction
+import com.dokar.quickjs.binding.define
+import com.dokar.quickjs.binding.function
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.NoOpAppLogger
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.ScriptInitResult
+import com.xmusic.core.model.ScriptMeta
+import com.xmusic.core.model.ScriptSourceCapability
+import com.xmusic.core.model.Track
+import com.xmusic.core.network.DEFAULT_HTTP_TIMEOUT_MS
+import com.xmusic.core.network.HttpRequestSpec
+import com.xmusic.core.network.NetworkHttpClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+private const val TAG = "QuickJsLxScriptEngine"
+
+/**
+ * 基于 quickjs-kt 的 LX v2 沙箱脚本引擎实现。
+ */
+class QuickJsLxScriptEngine(
+    private val networkClient: NetworkHttpClient,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val logger: AppLogger = NoOpAppLogger
+) : LxScriptEngine {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private var quickJs: QuickJs? = null
+    private var nextRequestId: Long = 0L
+    private val pendingDispatches = mutableMapOf<String, CompletableDeferred<String>>()
+    override var currentInitResult: ScriptInitResult? = null
+        private set
+
+    override suspend fun loadScript(
+        rawScript: String,
+        scriptId: String,
+        initTimeoutMs: Long
+    ): AppResult<ScriptInitResult> {
+        close()
+        val meta = LxScriptMetaParser.parse(rawScript, scriptId = scriptId)
+        val initedDeferred = CompletableDeferred<ScriptInitResult>()
+        val engine = QuickJs.create(dispatcher)
+        quickJs = engine
+
+        return try {
+            bindHostApis(engine, meta, initedDeferred)
+            val metaJson = json.encodeToString(meta)
+            engine.evaluate<Any?>(LxBootstrapScript.build(metaJson))
+            engine.evaluate<Any?>(rawScript)
+
+            val initResult = withContext(dispatcher) {
+                withTimeout(initTimeoutMs) {
+                    initedDeferred.await()
+                }
+            }
+            currentInitResult = initResult
+            AppResult.Success(initResult)
+        } catch (e: TimeoutCancellationException) {
+            logger.w(TAG, "脚本初始化超时 (${initTimeoutMs}ms): ${meta.name}", e)
+            close()
+            AppResult.Failure(AppError.ScriptTimeout("音源脚本初始化超时（${initTimeoutMs}ms）", e))
+        } catch (e: CancellationException) {
+            close()
+            throw e
+        } catch (e: Exception) {
+            logger.e(TAG, "脚本初始化失败: ${meta.name}", e)
+            close()
+            AppResult.Failure(AppError.ScriptInitFailed(e.message ?: "音源脚本初始化失败", e))
+        }
+    }
+
+    override suspend fun resolveMusicUrl(
+        track: Track,
+        quality: AudioQuality,
+        timeoutMs: Long
+    ): AppResult<ResolvedMusicUrl> {
+        val engine = quickJs
+        val initResult = currentInitResult
+        if (engine == null || initResult == null) {
+            return AppResult.Failure(AppError.ScriptInitFailed("尚未加载并初始化音源脚本"))
+        }
+
+        val capability = initResult.sources[track.platform.id]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("当前音源不支持平台：${track.platform.displayName}")
+            )
+
+        if (capability.actions.isNotEmpty() && !capability.actions.contains("musicUrl")) {
+            return AppResult.Failure(
+                AppError.UnsupportedAction("当前音源不支持 musicUrl 解析")
+            )
+        }
+
+        val payload = json.encodeToString(
+            LxDispatchPayload(
+                source = track.platform.id,
+                action = "musicUrl",
+                info = LxDispatchInfo(
+                    type = quality.lxKey,
+                    musicInfo = LxMusicInfoPayload(
+                        id = track.id,
+                        songmid = track.songMid,
+                        name = track.name,
+                        singer = track.artist,
+                        albumName = track.album,
+                        interval = formatDuration(track.durationMs)
+                    )
+                )
+            )
+        )
+
+        val reqId = (++nextRequestId).toString()
+        val deferred = CompletableDeferred<String>()
+        pendingDispatches[reqId] = deferred
+
+        return try {
+            val rawResponse = withContext(dispatcher) {
+                withTimeout(timeoutMs) {
+                    val escapedReqId = json.encodeToString(reqId)
+                    val escapedPayload = json.encodeToString(payload)
+                    engine.evaluate<Any?>("globalThis.__lxDispatchRequest($escapedReqId, $escapedPayload)")
+                    deferred.await()
+                }
+            }
+            parseDispatchResponse(rawResponse, track, quality)
+        } catch (e: TimeoutCancellationException) {
+            logger.w(TAG, "解析播放链接超时 (${timeoutMs}ms): ${track.name}", e)
+            AppResult.Failure(AppError.ScriptTimeout("解析播放链接超时（${timeoutMs}ms）", e))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.e(TAG, "脚本执行失败: ${track.name}", e)
+            AppResult.Failure(AppError.ScriptExecutionFailed(e.message ?: "脚本执行异常", e))
+        } finally {
+            pendingDispatches.remove(reqId)
+        }
+    }
+
+    override fun close() {
+        currentInitResult = null
+        pendingDispatches.values.forEach { it.cancel() }
+        pendingDispatches.clear()
+        quickJs?.close()
+        quickJs = null
+    }
+
+    private fun bindHostApis(
+        engine: QuickJs,
+        meta: ScriptMeta,
+        initedDeferred: CompletableDeferred<ScriptInitResult>
+    ) {
+        engine.define("__lxHost") {
+            function("onSend") { args ->
+                val eventName = args.getOrNull(0)?.toString().orEmpty()
+                val rawData = args.getOrNull(1)?.toString().orEmpty()
+                if (eventName == "inited") {
+                    try {
+                        val initPayload = json.decodeFromString<LxInitedPayload>(rawData)
+                        val mappedSources = initPayload.sources.mapValues { (platformId, dto) ->
+                            ScriptSourceCapability(
+                                platformId = platformId,
+                                name = dto.name.ifBlank { platformId },
+                                type = dto.type,
+                                actions = dto.actions,
+                                qualities = dto.qualitys
+                            )
+                        }
+                        initedDeferred.complete(
+                            ScriptInitResult(
+                                meta = meta,
+                                sources = mappedSources,
+                                openDevTools = initPayload.openDevTools
+                            )
+                        )
+                    } catch (e: Exception) {
+                        initedDeferred.completeExceptionally(e)
+                    }
+                }
+                Unit
+            }
+
+            asyncFunction("httpRequest") { args ->
+                val rawReq = args.getOrNull(0)?.toString().orEmpty()
+                handleBridgeHttpRequest(rawReq)
+            }
+
+            function("md5") { args ->
+                val input = args.getOrNull(0)?.toString().orEmpty()
+                PureMd5.digestHex(input)
+            }
+
+            function("log") { args ->
+                logger.d(TAG, args.joinToString(" ") { it.toString() })
+                Unit
+            }
+
+            function("onDispatchResult") { args ->
+                val reqId = args.getOrNull(0)?.toString().orEmpty()
+                val rawResult = args.getOrNull(1)?.toString().orEmpty()
+                pendingDispatches.remove(reqId)?.complete(rawResult)
+                Unit
+            }
+        }
+    }
+
+    private suspend fun handleBridgeHttpRequest(rawReq: String): String {
+        return try {
+            val req = json.decodeFromString<BridgeHttpRequest>(rawReq)
+            val spec = HttpRequestSpec(
+                url = req.url,
+                method = req.method,
+                headers = req.headers,
+                body = req.body,
+                timeoutMs = req.timeout ?: DEFAULT_HTTP_TIMEOUT_MS
+            )
+            when (val result = networkClient.execute(spec)) {
+                is AppResult.Success -> json.encodeToString(
+                    BridgeHttpResponse(
+                        statusCode = result.data.statusCode,
+                        headers = result.data.headers,
+                        body = result.data.body
+                    )
+                )
+                is AppResult.Failure -> json.encodeToString(
+                    BridgeHttpResponse(error = result.error.message)
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.e(TAG, "代理 HTTP 请求异常", e)
+            json.encodeToString(BridgeHttpResponse(error = e.message ?: "请求异常"))
+        }
+    }
+
+    private fun parseDispatchResponse(
+        rawResponse: String,
+        track: Track,
+        quality: AudioQuality
+    ): AppResult<ResolvedMusicUrl> {
+        val root = try {
+            json.parseToJsonElement(rawResponse).jsonObject
+        } catch (e: Exception) {
+            return AppResult.Failure(AppError.ParseError("脚本返回格式非法", e))
+        }
+
+        val ok = root["ok"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+        if (!ok) {
+            val errorMsg = root["error"]?.jsonPrimitive?.contentOrNull ?: "脚本返回未知错误"
+            return AppResult.Failure(AppError.ScriptExecutionFailed(errorMsg))
+        }
+
+        val dataElement = root["data"]
+        val url = extractUrl(dataElement)
+        if (url.isNullOrBlank()) {
+            return AppResult.Failure(AppError.ScriptExecutionFailed("脚本未返回有效的音频直链"))
+        }
+
+        return AppResult.Success(
+            ResolvedMusicUrl(
+                url = url,
+                quality = quality,
+                platform = track.platform
+            )
+        )
+    }
+
+    private fun extractUrl(element: JsonElement?): String? {
+        return when (element) {
+            is JsonPrimitive -> element.contentOrNull
+            is JsonObject -> element["url"]?.jsonPrimitive?.contentOrNull
+            else -> null
+        }
+    }
+
+    private fun formatDuration(durationMs: Long): String {
+        if (durationMs <= 0L) return "00:00"
+        val totalSeconds = durationMs / 1000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return "${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+    }
+
+    @Serializable
+    private data class LxInitedPayload(
+        val openDevTools: Boolean = false,
+        val sources: Map<String, LxSourceDto> = emptyMap()
+    )
+
+    @Serializable
+    private data class LxSourceDto(
+        val name: String = "",
+        val type: String = "music",
+        val actions: List<String> = emptyList(),
+        val qualitys: List<String> = emptyList()
+    )
+
+    @Serializable
+    private data class BridgeHttpRequest(
+        val url: String,
+        val method: String = "GET",
+        val headers: Map<String, String> = emptyMap(),
+        val body: String? = null,
+        val timeout: Long? = null
+    )
+
+    @Serializable
+    private data class BridgeHttpResponse(
+        val error: String? = null,
+        val statusCode: Int = 0,
+        val headers: Map<String, String> = emptyMap(),
+        val body: String = ""
+    )
+
+    @Serializable
+    private data class LxDispatchPayload(
+        val source: String,
+        val action: String,
+        val info: LxDispatchInfo
+    )
+
+    @Serializable
+    private data class LxDispatchInfo(
+        val type: String,
+        val musicInfo: LxMusicInfoPayload
+    )
+
+    @Serializable
+    private data class LxMusicInfoPayload(
+        val id: String,
+        val songmid: String,
+        val name: String,
+        val singer: String,
+        val albumName: String,
+        val interval: String
+    )
+}
