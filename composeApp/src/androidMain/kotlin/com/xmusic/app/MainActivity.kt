@@ -1,16 +1,75 @@
 package com.xmusic.app
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            App()
+            var showFullPlayer by remember { mutableStateOf(false) }
+            var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
+
+            val notificationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { _ -> }
+
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            }
+
+            val filePickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                val callback = pendingFileCallback
+                pendingFileCallback = null
+                if (uri != null && callback != null) {
+                    val content = runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.bufferedReader(Charsets.UTF_8).readText()
+                        }
+                    }.getOrNull()
+                    if (!content.isNullOrBlank()) {
+                        callback(content)
+                    }
+                }
+            }
+
+            BackHandler(enabled = showFullPlayer) {
+                showFullPlayer = false
+            }
+
+            App(
+                onPickLocalScriptFile = { onContentLoaded ->
+                    pendingFileCallback = onContentLoaded
+                    filePickerLauncher.launch(arrayOf("*/*"))
+                },
+                showFullPlayer = showFullPlayer,
+                onShowFullPlayerChange = { showFullPlayer = it }
+            )
         }
     }
 }

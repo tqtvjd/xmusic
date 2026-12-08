@@ -1,0 +1,118 @@
+package com.xmusic.feature.search
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackState
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.SearchResult
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelTest {
+
+    private class FakeRepo : MusicSourceRepository {
+        var shouldFail = false
+        override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW, MusicPlatform.WY)
+
+        override suspend fun search(
+            platform: MusicPlatform,
+            keyword: String,
+            page: Int,
+            limit: Int
+        ): AppResult<SearchResult> {
+            if (shouldFail) return AppResult.Failure(AppError.Network("模拟网络失败"))
+            val track = Track("${platform.id}_$page", "$page", "$keyword-$page", "歌手", platform = platform)
+            return AppResult.Success(
+                SearchResult(
+                    tracks = listOf(track),
+                    total = 40,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page == 1
+                )
+            )
+        }
+
+        override suspend fun getLyric(track: Track) = AppResult.Success(LyricData(""))
+        override suspend fun resolvePlayUrl(track: Track, preferredQuality: AudioQuality, allowFallback: Boolean) =
+            AppResult.Failure(AppError.UnsupportedAction("unused"))
+    }
+
+    private class FakePlayerController : AudioPlayerController {
+        override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState())
+        var lastPlayed: Track? = null
+        override fun playTrack(track: Track, queue: List<Track>) {
+            lastPlayed = track
+        }
+        override fun playQueue(queue: List<Track>, startIndex: Int) = Unit
+        override fun togglePlayPause() = Unit
+        override fun play() = Unit
+        override fun pause() = Unit
+        override fun skipToNext() = Unit
+        override fun skipToPrevious() = Unit
+        override fun seekTo(positionMs: Long) = Unit
+        override fun setPlaybackMode(mode: PlaybackMode) = Unit
+        override fun cyclePlaybackMode() = Unit
+        override fun setPreferredQuality(quality: AudioQuality) = Unit
+        override fun addToQueue(track: Track) = Unit
+        override fun removeFromQueue(index: Int) = Unit
+        override fun clearQueue() = Unit
+        override fun release() = Unit
+    }
+
+    @Test
+    fun `搜索分页与切换平台自动重搜`() = runTest {
+        val repo = FakeRepo()
+        val player = FakePlayerController()
+        val vm = SearchViewModel(repo, player, backgroundScope)
+
+        vm.onKeywordChange("晴天")
+        vm.search()
+        runCurrent()
+
+        assertEquals(1, vm.state.value.tracks.size)
+        assertTrue(vm.state.value.hasMore)
+
+        vm.loadMore()
+        runCurrent()
+        assertEquals(2, vm.state.value.tracks.size)
+        assertFalse(vm.state.value.hasMore)
+
+        // 点击歌曲播放
+        vm.onTrackClick(vm.state.value.tracks.first())
+        assertEquals("kw_1", player.lastPlayed?.id)
+
+        // 切换平台自动重搜
+        vm.onSelectPlatform(MusicPlatform.WY)
+        runCurrent()
+        assertEquals(MusicPlatform.WY, vm.state.value.selectedPlatform)
+        assertEquals("wy_1", vm.state.value.tracks.first().id)
+    }
+
+    @Test
+    fun `搜索失败展示中文错误提示`() = runTest {
+        val repo = FakeRepo().apply { shouldFail = true }
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope)
+
+        vm.onKeywordChange("测试")
+        vm.search()
+        runCurrent()
+
+        assertEquals("模拟网络失败", vm.state.value.errorMessage)
+    }
+}

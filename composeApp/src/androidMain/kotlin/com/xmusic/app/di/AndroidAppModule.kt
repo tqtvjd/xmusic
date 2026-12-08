@@ -1,0 +1,53 @@
+package com.xmusic.app.di
+
+import android.util.Log
+import com.xmusic.app.storage.AndroidScriptStorage
+import com.xmusic.core.model.AppLogger
+import com.xmusic.core.player.AudioPlayerEngine
+import com.xmusic.core.player.Media3AudioPlayerEngine
+import com.xmusic.feature.source.ScriptStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.koin.android.ext.koin.androidContext
+import org.koin.dsl.module
+
+/**
+ * Android 端日志实现。
+ */
+private class AndroidAppLogger : AppLogger {
+    override fun d(tag: String, message: String) {
+        Log.d(tag, message)
+    }
+
+    override fun w(tag: String, message: String, throwable: Throwable?) {
+        Log.w(tag, message, throwable)
+    }
+
+    override fun e(tag: String, message: String, throwable: Throwable?) {
+        Log.e(tag, message, throwable)
+    }
+}
+
+/**
+ * Android 平台专属 Koin 依赖注入模块。
+ */
+val androidAppModule = module {
+    single<AppLogger> { AndroidAppLogger() }
+    single<CoroutineScope> {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
+    single<AudioPlayerEngine> {
+        Media3AudioPlayerEngine(
+            context = androidContext(),
+            scope = get(),
+            logger = get()
+        )
+    }
+    single<ScriptStorage> {
+        AndroidScriptStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+}
