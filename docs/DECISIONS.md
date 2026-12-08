@@ -1,0 +1,27 @@
+# XMusic 架构决策记录 (ADR)
+
+本文件记录项目关键技术选型与架构决策，避免后续开发反复推翻已对齐的方案。
+
+---
+
+## ADR-001：选择 KMP + Compose Multiplatform 作为跨平台方案
+- **决策**：采用 Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)，V1 优先交付 Android，同时保持核心层与 UI 层在 `commonMain` 的跨平台兼容性。
+- **原因**：
+  1. V1 强依赖 Android 后台播放（Media3 `MediaSessionService`）、Material 3 动态取色与 Edge-to-Edge，KMP 在 Android 上零桥接成本。
+  2. JS 沙箱（`quickjs-kt`）与网络层（Ktor）可在 `commonMain` 共享，未来扩展 iOS / Desktop 时核心业务与大部分 UI 可直接复用。
+
+## ADR-002：采用方案 A（内置公开元数据适配 + 自定义 JS 脚本解析 `musicUrl`）
+- **决策**：参考 `lx-music-mobile`，App 内置各平台公开的搜索/歌词元数据适配层（不含音频直链），用户导入的自定义 JS 脚本仅负责解析 `musicUrl`。
+- **原因**：直接兼容社区现有的绝大多数 LX 自定义音源脚本，降低用户使用门槛；同时保持合规边界（App 本身不内置任何音频破解直链）。
+
+## ADR-003：V1 首发元数据平台选择 `kw`（酷我）与 `wy`（网易云）
+- **决策**：V1 优先实现 `kw` 与 `wy` 两个平台的搜索与 LRC 歌词元数据适配，跑通全链路后再在 V2 逐步扩展 `tx`、`kg`、`mg`。
+- **原因**：控制 V1 复杂度，聚焦先把搜索 → 音源解析 → 后台播放 → 歌词同步闭环打磨稳定。
+
+## ADR-004：选用 `quickjs-kt` 作为跨平台 JS 脚本沙箱引擎
+- **决策**：在 `:core:script` 中使用 `io.github.dokar3:quickjs-kt` 运行 LX 自定义源 JS 脚本。
+- **原因**：原生支持 KMP（Android / iOS / JVM）、协程友好、内存占用极低、无 UI 容器生命周期隐患，且可直接执行纯 JS 脚本（相比 `Zipline` 仅支持 Kotlin/JS 编译产物更符合兼容需求）。
+
+## ADR-005：Android 播放引擎选用 Jetpack Media3，UI 采用 Material 3 动态取色
+- **决策**：`:core:player` 对 `commonMain` 暴露跨平台 `AudioPlayerController` 接口，`androidMain` 使用 Jetpack Media3（`ExoPlayer` + `MediaSessionService`）实现；UI 使用 Material 3 并支持 Android 12+ 动态取色。
+- **原因**：Media3 是 Android 官方推荐的后台音频播放与系统媒体通知栏标准方案，稳定且与 Compose 状态流结合自然。

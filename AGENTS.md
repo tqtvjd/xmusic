@@ -1,0 +1,46 @@
+# XMusic AI 研发协作总规范
+
+> 本文件是 **XMusic** 项目的最高工程约束，所有在本仓库工作的 AI 与开发者均须严格遵守。
+
+## 1. 项目定位与目标
+- **项目名称**：XMusic（包名：`com.xmusic.app`）
+- **技术栈**：Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)
+- **V1 目标平台**：Android（`minSdk = 26`、`compileSdk = 35`、`targetSdk = 35`），同时保持 `commonMain` 跨平台兼容，不阻断后续扩展 iOS / Desktop。
+- **架构参考**：参考 [`lyswhut/lx-music-mobile`](https://github.com/lyswhut/lx-music-mobile) 的“元数据适配层 + 自定义 JS 音源脚本解析层”解耦设计。
+
+## 2. 语言与沟通规范
+- **全中文工作流**：AI 的思考、对话回复、技术文档、代码注释、KDoc、测试描述以及 Git 提交信息（Conventional Commits）**一律使用中文**（专有名词、类名、API 符号保留英文原名）。
+
+## 3. 多模块依赖架构
+严格遵循单向依赖，禁止循环依赖或跨 `feature` 引用：
+
+```text
+feature:search / feature:player / feature:source
+        │
+        ▼
+core:source  /  core:player
+        │
+        ▼
+core:script  /  core:network
+        │
+        ▼
+   core:model  (纯 Kotlin 领域模型，零 UI/平台/网络依赖)
+```
+
+- `composeApp`：负责应用壳入口（`MainActivity`）、导航组装、Koin 依赖注入装配与 Android `MediaSessionService` 注册。
+
+## 4. 核心工程红线
+1. **跨平台洁癖**：`commonMain` 中严禁引入 `android.*`、`androidx.*` 或 `java.*`（如 `java.io`、`java.net`、`java.security`），平台能力必须通过接口或 `expect`/`actual` 隔离。
+2. **合规与安全边界**：
+   - **绝不内置**任何第三方版权破解接口、盗链直链或商业音源脚本；坚持“空壳播放器 + 用户自行导入 LX 自定义源脚本”模式。
+   - JS 脚本沙箱（`quickjs-kt`）仅暴露 `globalThis.lx` 白名单 API，禁止本地文件读写；必须强制初始化超时（5s）与单次网络请求超时（15s），异常不得导致主进程崩溃。
+3. **UI 零副作用**：Composable 仅接收不可变 `UiState` 与事件回调 lambda，严禁在 Composable 内直接调用 Ktor、Media3 或 `LxScriptEngine`。
+4. **UI 风格**：遵循 Material 3 设计规范，Android 12+ 启用动态取色（Dynamic Color），低版本平滑回退至标准 M3 配色，开启 Edge-to-Edge。
+5. **版本统一管理**：所有依赖版本统一登记在 `gradle/libs.versions.toml`，子模块禁止写死版本号；新增外部依赖前需先讨论确认。
+
+## 5. 交付与构建门禁
+任何阶段或功能修改完成前，必须执行并全部通过：
+- `.\gradlew.bat testDebugUnitTest`
+- `.\gradlew.bat :composeApp:assembleDebug`
+
+更多细节规则见 `.agents/rules/`，架构决策见 `docs/DECISIONS.md`，当前进度见 `docs/STATUS.md`。
