@@ -1,0 +1,30 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackState
+import com.xmusic.core.model.Track
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * 供上层 UI / ViewModel 订阅与控制的统一播控接口。
+ */
+interface AudioPlayerController {
+    val state: StateFlow<PlaybackState>
+
+    fun playTrack(track: Track, queue: List<Track> = listOf(track))
+    fun playQueue(queue: List<Track>, startIndex: Int = 0)
+    fun togglePlayPause()
+    fun play()
+    fun pause()
+    fun skipToNext()
+    fun skipToPrevious()
+    fun seekTo(positionMs: Long)
+    fun setPlaybackMode(mode: PlaybackMode)
+    fun cyclePlaybackMode()
+    fun setPreferredQuality(quality: AudioQuality)
+    fun addToQueue(track: Track)
+    fun removeFromQueue(index: Int)
+    fun clearQueue()
+    fun release()
+}

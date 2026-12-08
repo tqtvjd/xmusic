@@ -1,0 +1,143 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.Track
+import kotlinx.serialization.Serializable
+import kotlin.random.Random
+
+/**
+ * 可序列化的播放队列快照，用于本地持久化与恢复。
+ */
+@Serializable
+data class QueueSnapshot(
+    val queue: List<Track> = emptyList(),
+    val currentIndex: Int = -1,
+    val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL
+)
+
+/**
+ * 跨平台播放队列与播放模式状态机。
+ */
+class PlaybackQueueManager(
+    private val random: Random = Random.Default
+) {
+    private val _queue = mutableListOf<Track>()
+    val queue: List<Track> get() = _queue.toList()
+
+    var currentIndex: Int = -1
+        private set
+
+    var playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL
+        private set
+
+    val currentTrack: Track?
+        get() = _queue.getOrNull(currentIndex)
+
+    fun setQueue(tracks: List<Track>, startIndex: Int = 0): Track? {
+        _queue.clear()
+        _queue.addAll(tracks)
+        currentIndex = if (_queue.isEmpty()) {
+            -1
+        } else {
+            startIndex.coerceIn(0, _queue.lastIndex)
+        }
+        return currentTrack
+    }
+
+    fun addToQueue(track: Track) {
+        val wasEmpty = _queue.isEmpty()
+        _queue.add(track)
+        if (wasEmpty) {
+            currentIndex = 0
+        }
+    }
+
+    fun removeAt(index: Int): Track? {
+        if (index !in _queue.indices) return currentTrack
+        _queue.removeAt(index)
+        currentIndex = when {
+            _queue.isEmpty() -> -1
+            index < currentIndex -> currentIndex - 1
+            index == currentIndex -> currentIndex.coerceAtMost(_queue.lastIndex)
+            else -> currentIndex
+        }
+        return currentTrack
+    }
+
+    fun clear() {
+        _queue.clear()
+        currentIndex = -1
+    }
+
+    fun selectIndex(index: Int): Track? {
+        if (index !in _queue.indices) return null
+        currentIndex = index
+        return currentTrack
+    }
+
+    fun setPlaybackMode(mode: PlaybackMode) {
+        playbackMode = mode
+    }
+
+    fun cyclePlaybackMode(): PlaybackMode {
+        val nextMode = when (playbackMode) {
+            PlaybackMode.REPEAT_ALL -> PlaybackMode.REPEAT_ONE
+            PlaybackMode.REPEAT_ONE -> PlaybackMode.SHUFFLE
+            PlaybackMode.SHUFFLE -> PlaybackMode.ORDER
+            PlaybackMode.ORDER -> PlaybackMode.REPEAT_ALL
+        }
+        playbackMode = nextMode
+        return nextMode
+    }
+
+    fun nextIndex(fromAutoEnd: Boolean): Int? {
+        if (_queue.isEmpty()) return null
+        val size = _queue.size
+        val safeCurrent = currentIndex.coerceIn(0, size - 1)
+        return when (playbackMode) {
+            PlaybackMode.REPEAT_ONE -> {
+                if (fromAutoEnd) safeCurrent else (safeCurrent + 1) % size
+            }
+            PlaybackMode.REPEAT_ALL -> (safeCurrent + 1) % size
+            PlaybackMode.ORDER -> {
+                if (safeCurrent + 1 < size) safeCurrent + 1 else null
+            }
+            PlaybackMode.SHUFFLE -> {
+                if (size == 1) {
+                    0
+                } else {
+                    var candidate = random.nextInt(size)
+                    while (candidate == safeCurrent) {
+                        candidate = random.nextInt(size)
+                    }
+                    candidate
+                }
+            }
+        }
+    }
+
+    fun previousIndex(): Int? {
+        if (_queue.isEmpty()) return null
+        val size = _queue.size
+        val safeCurrent = currentIndex.coerceIn(0, size - 1)
+        return when (playbackMode) {
+            PlaybackMode.ORDER -> if (safeCurrent > 0) safeCurrent - 1 else 0
+            PlaybackMode.REPEAT_ALL,
+            PlaybackMode.REPEAT_ONE,
+            PlaybackMode.SHUFFLE -> (safeCurrent - 1 + size) % size
+        }
+    }
+
+    fun toSnapshot(): QueueSnapshot {
+        return QueueSnapshot(
+            queue = queue,
+            currentIndex = currentIndex,
+            playbackMode = playbackMode
+        )
+    }
+
+    fun restoreSnapshot(snapshot: QueueSnapshot) {
+        playbackMode = snapshot.playbackMode
+        setQueue(snapshot.queue, snapshot.currentIndex)
+    }
+}
