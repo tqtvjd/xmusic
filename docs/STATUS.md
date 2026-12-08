@@ -14,7 +14,7 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | 工程骨架、AI 规范、M3 动态取色空壳 | ✅ 已完成 | `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过 |
 | **Phase 1** | `:core:model`、`:core:network`、`:core:script`（`quickjs-kt` + `globalThis.lx` v2） | ✅ 已完成 | Mock LX 脚本 `inited`、`musicUrl`、超时熔断单测通过 |
-| **Phase 2** | `:core:source`（`kw`/`wy` 搜索与 LRC 歌词解析） | ⏳ 待开始 | 离线 Fixture 单测通过，可正常搜索与解析歌词 |
+| **Phase 2** | `:core:source`（`kw`/`wy` 搜索与 LRC 歌词解析） | ✅ 已完成 | 离线 Fixture 单测通过，支持酷我/网易云搜索、歌词与音质降级 |
 | **Phase 3** | `:core:player`（Android Media3 + 后台服务 + 队列状态机） | ⏳ 待开始 | Android 后台播放、通知栏控制、进度拖动正常 |
 | **Phase 4** | `:feature:source`、`:feature:search`、`:feature:player` UI 联调闭环 | ⏳ 待开始 | 导入音源 → 搜索 → 播放 → 后台播控 → 歌词同步完整可用 |
 

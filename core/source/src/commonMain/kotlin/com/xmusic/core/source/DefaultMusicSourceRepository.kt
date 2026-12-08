@@ -1,0 +1,121 @@
+package com.xmusic.core.source
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.NoOpAppLogger
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+import com.xmusic.core.script.LxScriptEngine
+
+private const val TAG = "DefaultMusicSourceRepo"
+
+/**
+ * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
+ */
+class DefaultMusicSourceRepository(
+    providers: List<MusicMetadataProvider>,
+    private val scriptEngine: LxScriptEngine,
+    private val logger: AppLogger = NoOpAppLogger
+) : MusicSourceRepository {
+
+    private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
+        providers.associateBy { it.platform }
+
+    private val qualityFallbackOrder = listOf(
+        AudioQuality.FLAC_24BIT,
+        AudioQuality.FLAC,
+        AudioQuality.HIGH_320K,
+        AudioQuality.STANDARD_128K
+    )
+
+    override fun supportedSearchPlatforms(): List<MusicPlatform> {
+        return providerMap.keys.toList()
+    }
+
+    override suspend fun search(
+        platform: MusicPlatform,
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) {
+            return AppResult.Success(
+                SearchResult(
+                    tracks = emptyList(),
+                    total = 0,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = false
+                )
+            )
+        }
+        val provider = providerMap[platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台搜索：${platform.displayName}")
+            )
+        return provider.search(trimmed, page = page, limit = limit)
+    }
+
+    override suspend fun getLyric(track: Track): AppResult<LyricData> {
+        val provider = providerMap[track.platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}")
+            )
+        return provider.getLyric(track)
+    }
+
+    override suspend fun resolvePlayUrl(
+        track: Track,
+        preferredQuality: AudioQuality,
+        allowFallback: Boolean
+    ): AppResult<ResolvedMusicUrl> {
+        val candidates = buildQualityCandidates(track, preferredQuality, allowFallback)
+        var lastError: AppError = AppError.ScriptExecutionFailed("无法解析播放链接")
+
+        for (quality in candidates) {
+            when (val result = scriptEngine.resolveMusicUrl(track, quality)) {
+                is AppResult.Success -> return result
+                is AppResult.Failure -> {
+                    lastError = result.error
+                    logger.w(TAG, "解析音质 ${quality.lxKey} 失败: ${result.error.message}")
+                    if (result.error is AppError.ScriptInitFailed ||
+                        result.error is AppError.UnsupportedAction
+                    ) {
+                        return result
+                    }
+                }
+            }
+        }
+
+        return AppResult.Failure(lastError)
+    }
+
+    private fun buildQualityCandidates(
+        track: Track,
+        preferredQuality: AudioQuality,
+        allowFallback: Boolean
+    ): List<AudioQuality> {
+        if (!allowFallback) return listOf(preferredQuality)
+
+        val startIndex = qualityFallbackOrder.indexOf(preferredQuality).coerceAtLeast(0)
+        val fallbackChain = qualityFallbackOrder.subList(startIndex, qualityFallbackOrder.size)
+
+        val declaredQualities = scriptEngine.currentInitResult
+            ?.sources
+            ?.get(track.platform.id)
+            ?.qualities
+            ?.mapNotNull { AudioQuality.fromLxKey(it) }
+            ?.toSet()
+            .orEmpty()
+
+        if (declaredQualities.isEmpty()) return fallbackChain
+
+        val filtered = fallbackChain.filter { it in declaredQualities }
+        return filtered.ifEmpty { fallbackChain }
+    }
+}
