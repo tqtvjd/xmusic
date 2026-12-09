@@ -25,6 +25,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -55,6 +56,7 @@ class QuickJsLxScriptEngine(
     private var quickJs: QuickJs? = null
     private var nextRequestId: Long = 0L
     private val pendingDispatches = mutableMapOf<String, CompletableDeferred<String>>()
+    private val activeTimers = mutableMapOf<Long, CompletableDeferred<Boolean>>()
     override var currentInitResult: ScriptInitResult? = null
         private set
 
@@ -171,6 +173,8 @@ class QuickJsLxScriptEngine(
 
     override fun close() {
         currentInitResult = null
+        activeTimers.values.forEach { it.complete(false) }
+        activeTimers.clear()
         pendingDispatches.values.forEach { it.cancel() }
         pendingDispatches.clear()
         quickJs?.close()
@@ -223,8 +227,32 @@ class QuickJsLxScriptEngine(
             }
 
             asyncFunction("delay") { args ->
-                val ms = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
-                delay(ms)
+                val hasTimerId = args.size >= 2
+                val timerId = if (hasTimerId) {
+                    args[0]?.toString()?.toDoubleOrNull()?.toLong()
+                } else {
+                    null
+                }
+                val msArg = if (hasTimerId) args.getOrNull(1) else args.getOrNull(0)
+                val ms = msArg?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
+                if (timerId == null) {
+                    delay(ms)
+                    return@asyncFunction true
+                }
+                val signal = CompletableDeferred<Boolean>()
+                activeTimers[timerId] = signal
+                try {
+                    withTimeoutOrNull(ms) { signal.await() } ?: true
+                } finally {
+                    activeTimers.remove(timerId, signal)
+                }
+            }
+
+            function("cancelDelay") { args ->
+                val timerId = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong()
+                if (timerId != null) {
+                    activeTimers.remove(timerId)?.complete(false)
+                }
                 Unit
             }
 

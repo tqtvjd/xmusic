@@ -205,8 +205,8 @@ internal object LxBootstrapScript {
             globalThis.setTimeout = function(fn, ms, ...args) {
               const id = nextTimerId++;
               const delayMs = Math.max(0, Number(ms) || 0);
-              __lxHost.delay(delayMs).then(function() {
-                if (cancelledTimers.has(id)) {
+              __lxHost.delay(id, delayMs).then(function(shouldRun) {
+                if (!shouldRun || cancelledTimers.has(id)) {
                   cancelledTimers.delete(id);
                   return;
                 }
@@ -221,6 +221,7 @@ internal object LxBootstrapScript {
           if (typeof globalThis.clearTimeout === 'undefined') {
             globalThis.clearTimeout = function(id) {
               cancelledTimers.add(id);
+              __lxHost.cancelDelay(id);
             };
           }
 

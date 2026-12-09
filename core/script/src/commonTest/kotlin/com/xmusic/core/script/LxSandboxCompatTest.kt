@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
 
 class LxSandboxCompatTest {
 
@@ -192,5 +193,38 @@ class LxSandboxCompatTest {
         assertEquals("application/x-www-form-urlencoded", postReq.headers["Content-Type"])
         assertEquals("mid=99&q=320k", postReq.body)
         assertTrue(logger.logs.any { it.second.contains("updateAlert") })
+    }
+
+    @Test
+    fun `clearTimeout 立即取消宿主定时器不阻塞脚本解析返回`() = runTest {
+        val http = FakeNetworkHttpClient {
+            AppResult.Success(HttpResponseData(200, emptyMap(), """{"url":"https://mock.local/fast.mp3"}"""))
+        }
+        val engine = QuickJsLxScriptEngine(http)
+
+        val script = """
+            const { EVENT_NAMES, on, send, request } = globalThis.lx;
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '酷我', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+            on(EVENT_NAMES.request, () => new Promise((resolve, reject) => {
+              const timer = setTimeout(() => reject(new Error('timeout')), 10000);
+              request('https://mock.local/fast', (err, resp, body) => {
+                clearTimeout(timer);
+                if (err) return reject(err);
+                resolve(body.url);
+              });
+            }));
+        """.trimIndent()
+
+        assertIs<AppResult.Success<*>>(engine.loadScript(script))
+        val mark = TimeSource.Monotonic.markNow()
+        val res = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K)
+        val elapsedMs = mark.elapsedNow().inWholeMilliseconds
+        engine.close()
+
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(res)
+        assertEquals("https://mock.local/fast.mp3", res.data.url)
+        assertTrue(elapsedMs < 2_000L, "clearTimeout 后仍耗时 ${elapsedMs}ms，疑似未取消宿主定时器")
     }
 }
