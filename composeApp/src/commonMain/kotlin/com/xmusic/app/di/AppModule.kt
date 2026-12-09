@@ -11,6 +11,8 @@ import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.kw.KwMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
+import com.xmusic.feature.discover.LeaderboardViewModel
+import com.xmusic.feature.discover.SongListViewModel
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceViewModel
@@ -47,6 +49,20 @@ val commonAppModule = module {
             engine = get(),
             scope = get(),
             logger = get()
+        )
+    }
+    single {
+        SongListViewModel(
+            sourceRepository = get(),
+            playerController = get(),
+            scope = get()
+        )
+    }
+    single {
+        LeaderboardViewModel(
+            sourceRepository = get(),
+            playerController = get(),
+            scope = get()
         )
     }
     single {

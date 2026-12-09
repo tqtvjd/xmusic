@@ -1,5 +1,6 @@
 package com.xmusic.feature.player
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.PlaybackState
 
@@ -43,4 +44,21 @@ fun formatTimeMs(ms: Long): String {
     val min = (totalSec / 60L).toString().padStart(2, '0')
     val sec = (totalSec % 60L).toString().padStart(2, '0')
     return "$min:$sec"
+}
+
+/**
+ * 过滤多行 JS 堆栈，返回简短可读的中文错误提示。
+ */
+fun formatFriendlyError(error: AppError): String {
+    val firstLine = error.message
+        .lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+        .orEmpty()
+    return when {
+        firstLine.contains("尚未加载并初始化音源脚本") -> "请先在「设置 - 自定义音源」中导入音源"
+        firstLine.startsWith("Error:") -> firstLine.removePrefix("Error:").trim()
+        firstLine.isBlank() -> "播放失败，请稍后重试"
+        else -> firstLine
+    }
 }

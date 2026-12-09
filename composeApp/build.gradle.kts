@@ -25,6 +25,7 @@ kotlin {
             implementation(projects.core.script)
             implementation(projects.core.source)
             implementation(projects.core.player)
+            implementation(projects.feature.discover)
             implementation(projects.feature.search)
             implementation(projects.feature.player)
             implementation(projects.feature.source)

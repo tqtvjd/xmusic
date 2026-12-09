@@ -1,0 +1,146 @@
+package com.xmusic.feature.discover
+
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListItem
+import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.Track
+import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.source.MusicSourceRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * 歌单广场与歌单详情 ViewModel。
+ */
+class SongListViewModel(
+    private val sourceRepository: MusicSourceRepository,
+    private val playerController: AudioPlayerController,
+    private val scope: CoroutineScope
+) {
+    private val _state = MutableStateFlow(SongListUiState())
+    val state: StateFlow<SongListUiState> = _state.asStateFlow()
+
+    private val _detailState = MutableStateFlow(SongListDetailUiState())
+    val detailState: StateFlow<SongListDetailUiState> = _detailState.asStateFlow()
+
+    private var listJob: Job? = null
+    private var detailJob: Job? = null
+
+    fun ensureLoaded() {
+        val current = _state.value
+        if (current.items.isEmpty() && !current.isLoading) {
+            loadFirstPage()
+        }
+    }
+
+    fun selectPlatform(platform: MusicPlatform) {
+        if (_state.value.selectedPlatform == platform) return
+        _state.update { it.copy(selectedPlatform = platform, items = emptyList()) }
+        loadFirstPage()
+    }
+
+    fun selectSort(sort: SongListSort) {
+        if (_state.value.sort == sort) return
+        _state.update { it.copy(sort = sort, items = emptyList()) }
+        loadFirstPage()
+    }
+
+    fun refresh() = loadFirstPage()
+
+    fun loadMore() {
+        val current = _state.value
+        if (current.isLoading || current.isLoadingMore || !current.hasMore) return
+        val nextPage = current.currentPage + 1
+        listJob = scope.launch {
+            _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
+            when (val res = sourceRepository.getSongLists(current.selectedPlatform, current.sort, nextPage, 30)) {
+                is AppResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            items = (it.items + res.data.items).distinctBy { item -> item.id },
+                            hasMore = res.data.hasMore,
+                            currentPage = nextPage,
+                            isLoadingMore = false
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    _state.update { it.copy(isLoadingMore = false, errorMessage = res.error.message) }
+                }
+            }
+        }
+    }
+
+    fun openDetail(item: SongListItem) {
+        detailJob?.cancel()
+        detailJob = scope.launch {
+            _detailState.value = SongListDetailUiState(songList = item, isLoading = true)
+            when (val res = sourceRepository.getSongListDetail(item.platform, item.id, page = 1, limit = 100)) {
+                is AppResult.Success -> {
+                    _detailState.value = SongListDetailUiState(
+                        songList = res.data.info,
+                        tracks = res.data.tracks,
+                        isLoading = false
+                    )
+                }
+                is AppResult.Failure -> {
+                    _detailState.value = SongListDetailUiState(
+                        songList = item,
+                        isLoading = false,
+                        errorMessage = res.error.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearDetail() {
+        detailJob?.cancel()
+        _detailState.value = SongListDetailUiState()
+    }
+
+    fun playAllDetailTracks() {
+        val tracks = _detailState.value.tracks
+        if (tracks.isNotEmpty()) {
+            playerController.playQueue(tracks, startIndex = 0)
+        }
+    }
+
+    fun playDetailTrack(track: Track) {
+        val tracks = _detailState.value.tracks
+        playerController.playTrack(track, tracks)
+    }
+
+    fun addToQueue(track: Track) {
+        playerController.addToQueue(track)
+    }
+
+    private fun loadFirstPage() {
+        listJob?.cancel()
+        val current = _state.value
+        listJob = scope.launch {
+            _state.update { it.copy(isLoading = true, isLoadingMore = false, errorMessage = null, currentPage = 1) }
+            when (val res = sourceRepository.getSongLists(current.selectedPlatform, current.sort, 1, 30)) {
+                is AppResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            items = res.data.items,
+                            hasMore = res.data.hasMore,
+                            currentPage = 1,
+                            isLoading = false
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    _state.update { it.copy(isLoading = false, errorMessage = res.error.message) }
+                }
+            }
+        }
+    }
+}

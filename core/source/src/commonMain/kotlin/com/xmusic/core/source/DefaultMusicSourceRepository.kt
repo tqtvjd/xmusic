@@ -4,10 +4,14 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListPage
+import com.xmusic.core.model.SongListSort
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
 
@@ -67,6 +71,49 @@ class DefaultMusicSourceRepository(
                 AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}")
             )
         return provider.getLyric(track)
+    }
+
+    override suspend fun getSongLists(
+        platform: MusicPlatform,
+        sort: SongListSort,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val provider = providerMap[platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台歌单：${platform.displayName}")
+            )
+        return provider.getSongLists(sort = sort, page = page, limit = limit)
+    }
+
+    override suspend fun getSongListDetail(
+        platform: MusicPlatform,
+        listId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListDetail> {
+        val provider = providerMap[platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台歌单详情：${platform.displayName}")
+            )
+        return provider.getSongListDetail(listId = listId, page = page, limit = limit)
+    }
+
+    override fun getLeaderboards(platform: MusicPlatform): List<LeaderboardItem> {
+        return providerMap[platform]?.getLeaderboards().orEmpty()
+    }
+
+    override suspend fun getLeaderboardTracks(
+        platform: MusicPlatform,
+        bangId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val provider = providerMap[platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台排行榜：${platform.displayName}")
+            )
+        return provider.getLeaderboardTracks(bangId = bangId, page = page, limit = limit)
     }
 
     override suspend fun resolvePlayUrl(

@@ -11,18 +11,25 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.xmusic.feature.discover.SongListViewModel
+import org.koin.compose.koinInject
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val songListViewModel: SongListViewModel = koinInject()
+            val detailState by songListViewModel.detailState.collectAsState()
+
             var showFullPlayer by remember { mutableStateOf(false) }
+            var showSourceManager by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
             val notificationLauncher = rememberLauncherForActivityResult(
@@ -58,8 +65,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = showFullPlayer) {
-                showFullPlayer = false
+            val hasOverlay = showFullPlayer || showSourceManager || detailState.songList != null
+            BackHandler(enabled = hasOverlay) {
+                when {
+                    showFullPlayer -> showFullPlayer = false
+                    showSourceManager -> showSourceManager = false
+                    detailState.songList != null -> songListViewModel.clearDetail()
+                }
             }
 
             App(
@@ -68,7 +80,9 @@ class MainActivity : ComponentActivity() {
                     filePickerLauncher.launch(arrayOf("*/*"))
                 },
                 showFullPlayer = showFullPlayer,
-                onShowFullPlayerChange = { showFullPlayer = it }
+                onShowFullPlayerChange = { showFullPlayer = it },
+                showSourceManager = showSourceManager,
+                onShowSourceManagerChange = { showSourceManager = it }
             )
         }
     }

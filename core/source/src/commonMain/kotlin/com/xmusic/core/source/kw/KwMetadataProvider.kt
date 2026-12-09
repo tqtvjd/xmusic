@@ -2,8 +2,12 @@ package com.xmusic.core.source.kw
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListPage
+import com.xmusic.core.model.SongListSort
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -81,6 +85,82 @@ class KwMetadataProvider(
                     )
                 } else {
                     KwResponseParser.parseLyricResponse(response.data.body)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSongLists(
+        sort: SongListSort,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val order = if (sort == SongListSort.HOT) "hot" else "new"
+        val url = "https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList" +
+            "?loginUid=0&loginSid=0&appUid=76039576&pn=$page&rn=$limit&order=$order"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("酷我歌单请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    KwDiscoverParser.parseSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSongListDetail(
+        listId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListDetail> {
+        val encodedId = UrlEncoder.encodeUrlComponent(listId.trim())
+        val pn = (page - 1).coerceAtLeast(0)
+        val url = "https://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=$encodedId" +
+            "&pn=$pn&rn=$limit&encode=utf8&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("酷我歌单详情请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    KwDiscoverParser.parseSongListDetail(response.data.body, listId = listId, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override fun getLeaderboards(): List<LeaderboardItem> = listOf(
+        LeaderboardItem("kw_16", "16", "酷我热歌榜", MusicPlatform.KW, "每日更新"),
+        LeaderboardItem("kw_93", "93", "酷我飙升榜", MusicPlatform.KW, "每日更新"),
+        LeaderboardItem("kw_17", "17", "酷我新歌榜", MusicPlatform.KW, "每日更新"),
+        LeaderboardItem("kw_158", "158", "抖音热歌榜", MusicPlatform.KW, "每日更新"),
+        LeaderboardItem("kw_292", "292", "万物DJ榜", MusicPlatform.KW, "每周更新")
+    )
+
+    override suspend fun getLeaderboardTracks(
+        bangId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val encodedId = UrlEncoder.encodeUrlComponent(bangId.trim())
+        val pn = (page - 1).coerceAtLeast(0)
+        val url = "https://kbangserver.kuwo.cn/ksong.s?from=pc&fmt=json&pn=$pn&rn=$limit" +
+            "&type=bang&data=content&id=$encodedId&show_copyright_off=0&pcmp4=1&isbang=1"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("酷我排行榜请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    KwDiscoverParser.parseLeaderboardTracks(response.data.body, page = page, limit = limit)
                 }
             }
         }

@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +93,14 @@ fun FullPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                )
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -130,9 +139,40 @@ fun FullPlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (state.showLyrics) {
-                    LyricPanel(state = state)
+                    LyricPanel(state = state, onSeekTo = onSeekTo)
                 } else {
-                    CoverPanel(coverUrl = track?.coverUrl, title = track?.name.orEmpty())
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        CoverPanel(coverUrl = track?.coverUrl, title = track?.name.orEmpty())
+                        val activeLine = state.lyricLines.getOrNull(state.activeLyricIndex)
+                        if (activeLine != null) {
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Text(
+                                text = activeLine.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                            if (!activeLine.translation.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = activeLine.translation!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -157,7 +197,7 @@ fun FullPlayerScreen(
             playback.error?.let { err ->
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = err.message,
+                    text = formatFriendlyError(err),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,
@@ -292,7 +332,10 @@ private fun CoverPanel(coverUrl: String?, title: String) {
 }
 
 @Composable
-private fun LyricPanel(state: PlayerUiState) {
+private fun LyricPanel(
+    state: PlayerUiState,
+    onSeekTo: (Long) -> Unit
+) {
     val listState = rememberLazyListState()
 
     LaunchedEffect(state.activeLyricIndex) {
@@ -324,7 +367,11 @@ private fun LyricPanel(state: PlayerUiState) {
                     val isActive = index == state.activeLyricIndex
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSeekTo(line.timeMs) }
+                            .padding(vertical = 4.dp)
                     ) {
                         Text(
                             text = line.text,

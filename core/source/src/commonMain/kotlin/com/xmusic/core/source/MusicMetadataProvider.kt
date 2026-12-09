@@ -1,12 +1,17 @@
 package com.xmusic.core.source
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListPage
+import com.xmusic.core.model.SongListSort
 import com.xmusic.core.model.Track
 
 /**
- * 单平台音乐元数据适配器接口（仅负责公开搜索与歌词元数据，不包含音频直链解析）。
+ * 单平台音乐元数据适配器接口（仅负责公开搜索、歌词、歌单与排行榜元数据，不包含音频直链解析）。
  */
 interface MusicMetadataProvider {
     val platform: MusicPlatform
@@ -18,4 +23,27 @@ interface MusicMetadataProvider {
     ): AppResult<SearchResult>
 
     suspend fun getLyric(track: Track): AppResult<LyricData>
+
+    suspend fun getSongLists(
+        sort: SongListSort = SongListSort.HOT,
+        page: Int = 1,
+        limit: Int = 30
+    ): AppResult<SongListPage> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持歌单广场"))
+
+    suspend fun getSongListDetail(
+        listId: String,
+        page: Int = 1,
+        limit: Int = 50
+    ): AppResult<SongListDetail> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持歌单详情"))
+
+    fun getLeaderboards(): List<LeaderboardItem> = emptyList()
+
+    suspend fun getLeaderboardTracks(
+        bangId: String,
+        page: Int = 1,
+        limit: Int = 50
+    ): AppResult<SearchResult> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持排行榜"))
 }
