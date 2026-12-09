@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val TAG = "Media3AudioEngine"
 private const val PROGRESS_POLL_INTERVAL_MS = 500L
@@ -54,9 +56,16 @@ class Media3AudioPlayerEngine(
     private val pendingActions = mutableListOf<(MediaController) -> Unit>()
     private var onTrackEndedListener: (() -> Unit)? = null
     private var progressPollingJob: Job? = null
+    private var prepareStartMark: TimeMark? = null
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                prepareStartMark?.let { mark ->
+                    logger.d(TAG, "Media3 缓冲就绪耗时: ${mark.elapsedNow().inWholeMilliseconds}ms")
+                    prepareStartMark = null
+                }
+            }
             syncPlayerState()
             if (playbackState == Player.STATE_ENDED) {
                 onTrackEndedListener?.invoke()
@@ -115,6 +124,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
+        prepareStartMark = TimeSource.Monotonic.markNow()
         withControllerOnMain { controller ->
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.name)
@@ -155,6 +165,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun stop() {
+        prepareStartMark = null
         stopProgressPolling()
         withControllerOnMain { controller ->
             controller.stop()
@@ -164,6 +175,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun release() {
+        prepareStartMark = null
         stopProgressPolling()
         pendingActions.clear()
         mediaController?.removeListener(playerListener)

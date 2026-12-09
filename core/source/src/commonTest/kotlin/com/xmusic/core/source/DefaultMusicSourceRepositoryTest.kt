@@ -126,4 +126,29 @@ class DefaultMusicSourceRepositoryTest {
         assertIs<AppError.ScriptInitFailed>(r2.error)
         assertEquals(listOf(AudioQuality.FLAC), uninitEngine.attemptedQualities)
     }
+
+    @Test
+    fun `相同歌曲与音质命中直链缓存且失效后重新解析`() = runTest {
+        var callCount = 0
+        val engine = FakeScriptEngine { track, quality ->
+            callCount++
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}_$callCount.mp3", quality, track.platform))
+        }
+        val repo = DefaultMusicSourceRepository(listOf(FakeProvider(MusicPlatform.KW)), engine)
+
+        val first = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.STANDARD_128K)
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(first)
+        assertEquals(1, callCount)
+
+        val second = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.STANDARD_128K)
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(second)
+        assertEquals(1, callCount)
+        assertEquals(first.data.url, second.data.url)
+
+        repo.invalidatePlayUrlCache(kwTrack, AudioQuality.STANDARD_128K)
+
+        val third = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.STANDARD_128K)
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(third)
+        assertEquals(2, callCount)
+    }
 }

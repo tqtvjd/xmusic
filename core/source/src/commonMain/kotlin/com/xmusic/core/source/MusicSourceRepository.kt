@@ -29,9 +29,14 @@ interface MusicSourceRepository {
 
     suspend fun resolvePlayUrl(
         track: Track,
-        preferredQuality: AudioQuality = AudioQuality.HIGH_320K,
+        preferredQuality: AudioQuality = AudioQuality.STANDARD_128K,
         allowFallback: Boolean = true
     ): AppResult<ResolvedMusicUrl>
+
+    /**
+     * 清除指定歌曲的已缓存播放直链（如直链过期或播放出错时调用）。
+     */
+    fun invalidatePlayUrlCache(track: Track, quality: AudioQuality? = null) {}
 
     suspend fun getSongLists(
         platform: MusicPlatform,

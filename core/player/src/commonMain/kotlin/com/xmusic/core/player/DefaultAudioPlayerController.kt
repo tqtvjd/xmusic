@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
 
@@ -34,6 +35,7 @@ class DefaultAudioPlayerController(
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
     private var resolveJob: Job? = null
+    private var prefetchJob: Job? = null
     private var isResolving: Boolean = false
 
     init {
@@ -159,6 +161,7 @@ class DefaultAudioPlayerController(
         syncQueueSnapshot()
         if (queueManager.queue.isEmpty()) {
             resolveJob?.cancel()
+            prefetchJob?.cancel()
             isResolving = false
             engine.stop()
             _state.update {
@@ -177,6 +180,7 @@ class DefaultAudioPlayerController(
 
     override fun clearQueue() {
         resolveJob?.cancel()
+        prefetchJob?.cancel()
         isResolving = false
         queueManager.clear()
         engine.stop()
@@ -195,6 +199,7 @@ class DefaultAudioPlayerController(
 
     override fun release() {
         resolveJob?.cancel()
+        prefetchJob?.cancel()
         isResolving = false
         engine.release()
     }
@@ -212,6 +217,7 @@ class DefaultAudioPlayerController(
     private fun loadAndPlayCurrentTrack() {
         val track = queueManager.currentTrack ?: return
         resolveJob?.cancel()
+        prefetchJob?.cancel()
         isResolving = true
         val quality = _state.value.currentQuality
 
@@ -229,15 +235,20 @@ class DefaultAudioPlayerController(
         }
 
         resolveJob = scope.launch {
+            val resolveStartMark = TimeSource.Monotonic.markNow()
             try {
                 when (val result = urlResolver.resolve(track, quality)) {
                     is AppResult.Success -> {
+                        val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+                        logger.d(TAG, "播放链接解析完成 (${track.name}): ${elapsedMs}ms")
                         isResolving = false
                         engine.prepareAndPlay(track, result.data)
+                        prefetchNextTrack(quality)
                     }
                     is AppResult.Failure -> {
+                        val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
                         isResolving = false
-                        logger.w(TAG, "播放链接解析失败 (${track.name}): ${result.error.message}")
+                        logger.w(TAG, "播放链接解析失败 (${track.name}, ${elapsedMs}ms): ${result.error.message}")
                         engine.stop()
                         _state.update {
                             it.copy(
@@ -250,6 +261,32 @@ class DefaultAudioPlayerController(
             } catch (e: CancellationException) {
                 isResolving = false
                 throw e
+            }
+        }
+    }
+
+    private fun prefetchNextTrack(quality: AudioQuality) {
+        val queue = queueManager.queue
+        if (queue.size <= 1) return
+        val currentIdx = queueManager.currentIndex
+        val nextIndex = when (queueManager.playbackMode) {
+            PlaybackMode.ORDER -> if (currentIdx + 1 < queue.size) currentIdx + 1 else null
+            PlaybackMode.REPEAT_ALL,
+            PlaybackMode.REPEAT_ONE -> (currentIdx + 1) % queue.size
+            PlaybackMode.SHUFFLE -> null
+        } ?: return
+
+        val nextTrack = queue.getOrNull(nextIndex) ?: return
+        if (nextTrack.id == queueManager.currentTrack?.id) return
+
+        prefetchJob = scope.launch {
+            try {
+                logger.d(TAG, "后台预解析下一首: ${nextTrack.name} (${quality.lxKey})")
+                urlResolver.resolve(nextTrack, quality)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 预解析失败静默忽略，不影响当前播放
             }
         }
     }

@@ -34,6 +34,6 @@ data class PlaybackState(
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
-    val currentQuality: AudioQuality = AudioQuality.HIGH_320K,
+    val currentQuality: AudioQuality = AudioQuality.STANDARD_128K,
     val error: AppError? = null
 )

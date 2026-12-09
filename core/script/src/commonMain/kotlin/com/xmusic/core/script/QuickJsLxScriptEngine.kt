@@ -264,7 +264,7 @@ class QuickJsLxScriptEngine(
                 method = req.method,
                 headers = req.headers,
                 body = req.body,
-                timeoutMs = (req.timeout ?: 6_000L).coerceIn(1_000L, 8_000L)
+                timeoutMs = (req.timeout ?: 4_000L).coerceIn(1_000L, 6_000L)
             )
             when (val result = networkClient.execute(spec)) {
                 is AppResult.Success -> json.encodeToString(
