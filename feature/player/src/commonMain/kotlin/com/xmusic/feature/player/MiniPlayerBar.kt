@@ -1,6 +1,7 @@
 package com.xmusic.feature.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,7 +102,9 @@ fun MiniPlayerBar(
                     text = "${track.name} - ${track.artist}",
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(iterations = Int.MAX_VALUE)
                 )
 
                 Spacer(modifier = Modifier.height(5.dp))

@@ -179,15 +179,8 @@ fun DiscoverTrackRow(
                 ) {
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                val subtitle = buildString {
-                    append(track.artist)
-                    if (track.album.isNotBlank()) {
-                        append(" · ")
-                        append(track.album)
-                    }
-                }
                 Text(
-                    text = subtitle,
+                    text = track.artist,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
