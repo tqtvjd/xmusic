@@ -25,6 +25,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -257,6 +258,7 @@ class QuickJsLxScriptEngine(
     }
 
     private suspend fun handleBridgeHttpRequest(rawReq: String): String {
+        val startMark = TimeSource.Monotonic.markNow()
         return try {
             val req = json.decodeFromString<BridgeHttpRequest>(rawReq)
             val spec = HttpRequestSpec(
@@ -267,21 +269,30 @@ class QuickJsLxScriptEngine(
                 timeoutMs = (req.timeout ?: 4_000L).coerceIn(1_000L, 6_000L)
             )
             when (val result = networkClient.execute(spec)) {
-                is AppResult.Success -> json.encodeToString(
-                    BridgeHttpResponse(
-                        statusCode = result.data.statusCode,
-                        headers = result.data.headers,
-                        body = result.data.body
+                is AppResult.Success -> {
+                    val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
+                    logger.d(TAG, "JS HTTP ${spec.method} ${spec.url} -> ${result.data.statusCode} (${elapsedMs}ms)")
+                    json.encodeToString(
+                        BridgeHttpResponse(
+                            statusCode = result.data.statusCode,
+                            headers = result.data.headers,
+                            body = result.data.body
+                        )
                     )
-                )
-                is AppResult.Failure -> json.encodeToString(
-                    BridgeHttpResponse(error = result.error.message)
-                )
+                }
+                is AppResult.Failure -> {
+                    val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
+                    logger.w(TAG, "JS HTTP 失败 ${spec.method} ${spec.url} (${elapsedMs}ms): ${result.error.message}")
+                    json.encodeToString(
+                        BridgeHttpResponse(error = result.error.message)
+                    )
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            logger.e(TAG, "代理 HTTP 请求异常", e)
+            val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
+            logger.e(TAG, "代理 HTTP 请求异常 (${elapsedMs}ms)", e)
             json.encodeToString(BridgeHttpResponse(error = e.message ?: "请求异常"))
         }
     }
