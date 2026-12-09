@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,8 +20,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -44,7 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * 自定义音源管理页面（无副作用 Composable）。
+ * 自定义音源管理页面（整页可滚动，突出当前激活源并弱化次要信息）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,190 +62,192 @@ fun SourceScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "自定义音源",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "兼容 LX Music 自定义源脚本（仅本地沙箱解析播放链接）",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        item(key = "header") {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "自定义音源",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "兼容 LX 自定义源脚本，在本地安全沙箱内解析播放直链",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+        }
 
         if (state.isLoading) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            item(key = "loading") {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
         }
 
         state.errorMessage?.let { err ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            item(key = "error") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismissMessage) {
-                        Text("知道了")
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = err,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onDismissMessage) {
+                            Text("知道了")
+                        }
                     }
                 }
             }
         }
 
         state.statusMessage?.let { msg ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            item(key = "status") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = msg,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismissMessage) {
-                        Text("关闭")
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = msg,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onDismissMessage) {
+                            Text("关闭")
+                        }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        ActiveSourceCard(state = state)
+        item(key = "active_card") {
+            ActiveSourceSummaryCard(state = state)
+        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilledTonalButton(onClick = onPickLocalFile) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("本地 .js 文件")
-            }
-            OutlinedButton(onClick = { showUrlDialog = true }) {
-                Icon(Icons.Rounded.Link, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("URL 导入")
-            }
-            OutlinedButton(onClick = { showPasteDialog = true }) {
-                Icon(Icons.Rounded.Code, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("粘贴代码")
+        item(key = "import_actions") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilledTonalButton(onClick = onPickLocalFile) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("本地 .js 文件")
+                }
+                OutlinedButton(onClick = { showUrlDialog = true }) {
+                    Icon(Icons.Rounded.Link, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("URL 导入")
+                }
+                OutlinedButton(onClick = { showPasteDialog = true }) {
+                    Icon(Icons.Rounded.Code, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("粘贴代码")
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "已导入脚本 (${state.scripts.size})",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        item(key = "list_header") {
+            Text(
+                text = "已导入脚本 (${state.scripts.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         if (state.scripts.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "暂未导入任何音源脚本。请点击上方按钮导入 .js 自定义源后即可搜索并播放音乐。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
+            item(key = "empty") {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "暂未导入任何音源脚本。点击上方按钮导入 .js 自定义源后即可播放音乐。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
             }
         } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(state.scripts, key = { it.id }) { script ->
-                    val isActive = script.id == state.activeScriptId
-                    ElevatedCard(
-                        onClick = { onActivateScript(script.id) },
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = if (isActive) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+            items(state.scripts, key = { it.id }) { script ->
+                val isActive = script.id == state.activeScriptId
+                ElevatedCard(
+                    onClick = { onActivateScript(script.id) },
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = if (isActive) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = script.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (script.version.isNotBlank()) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "v${script.version}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                if (script.description.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = script.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                        Icon(
+                            imageVector = if (isActive) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (isActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                             }
-                            if (isActive) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "已启用",
-                                    tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = script.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val secondaryMeta = listOfNotNull(
+                                script.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                script.author.takeIf { it.isNotBlank() },
+                                script.description.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            if (secondaryMeta.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = secondaryMeta,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onDeleteScript(script.id) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "删除脚本"
-                                )
-                            }
+                        }
+                        IconButton(onClick = { onDeleteScript(script.id) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "删除脚本",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
                         }
                     }
                 }
@@ -273,11 +276,19 @@ fun SourceScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveSourceCard(state: SourceUiState) {
+private fun ActiveSourceSummaryCard(state: SourceUiState) {
     val active = state.activeScript
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (active != null) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = if (active != null) "当前生效：${active.name}" else "当前未启用音源",
@@ -289,21 +300,16 @@ private fun ActiveSourceCard(state: SourceUiState) {
                 }
             )
             if (active != null && state.activeCapabilities.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    state.activeCapabilities.forEach { (_, cap) ->
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                val qualitiesText = cap.qualities.joinToString("/")
-                                Text("${cap.name} ($qualitiesText)")
-                            }
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(4.dp))
+                val platformsText = state.activeCapabilities.values
+                    .joinToString(" · ") { it.name }
+                Text(
+                    text = "支持：$platformsText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

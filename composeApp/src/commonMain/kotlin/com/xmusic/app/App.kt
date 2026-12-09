@@ -1,16 +1,18 @@
 package com.xmusic.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -49,7 +51,7 @@ import com.xmusic.feature.source.SourceViewModel
 import org.koin.compose.koinInject
 
 private enum class MainTab(val title: String, val icon: ImageVector) {
-    PLAYLIST("歌单", Icons.Rounded.QueueMusic),
+    PLAYLIST("歌单", Icons.AutoMirrored.Rounded.QueueMusic),
     LEADERBOARD("排行榜", Icons.Rounded.Leaderboard),
     SEARCH("搜索", Icons.Rounded.Search),
     SETTINGS("设置", Icons.Rounded.Settings)
@@ -166,14 +168,33 @@ fun App(
             }
 
             if (detailState.songList != null) {
-                SongListDetailScreen(
-                    state = detailState,
-                    currentPlayingTrackId = playerState.playback.currentTrack?.id,
-                    onBack = songListViewModel::clearDetail,
-                    onPlayAll = songListViewModel::playAllDetailTracks,
-                    onTrackClick = songListViewModel::playDetailTrack,
-                    onAddToQueue = songListViewModel::addToQueue
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .navigationBarsPadding()
+                ) {
+                    SongListDetailScreen(
+                        state = detailState,
+                        currentPlayingTrackId = playerState.playback.currentTrack?.id,
+                        onBack = songListViewModel::clearDetail,
+                        onPlayAll = songListViewModel::playAllDetailTracks,
+                        onTrackClick = songListViewModel::playDetailTrack,
+                        onAddToQueue = songListViewModel::addToQueue,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                    if (playerState.playback.currentTrack != null) {
+                        MiniPlayerBar(
+                            playback = playerState.playback,
+                            onOpenFullPlayer = { onShowFullPlayerChange(true) },
+                            onTogglePlayPause = playerViewModel::togglePlayPause,
+                            onSkipToNext = playerViewModel::skipToNext,
+                            onOpenQueue = { showQueueSheet = true }
+                        )
+                    }
+                }
             }
 
             if (showSourceManager) {

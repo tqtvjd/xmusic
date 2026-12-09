@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
@@ -31,8 +32,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +52,7 @@ import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
 
 /**
- * 歌单广场页面（3 列封面网格 + 排序切换 + 平台下拉）。
+ * 歌单广场页面（3 列封面网格 + 排序/平台筛选滚动吸顶）。
  */
 @Composable
 fun SongListScreen(
@@ -59,84 +64,85 @@ fun SongListScreen(
     onOpenDetail: (SongListItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+    val gridState = rememberLazyGridState()
+    val showStickyFilter by remember {
+        derivedStateOf { gridState.firstVisibleItemIndex >= 1 }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(3),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            Text(
-                text = "歌单",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            SongListSort.entries.forEach { sort ->
-                FilterChip(
-                    selected = state.sort == sort,
-                    onClick = { onSelectSort(sort) },
-                    label = { Text(sort.displayName) },
-                    modifier = Modifier.padding(end = 6.dp)
+            item(span = { GridItemSpan(3) }, key = "header_title") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "歌单",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            item(span = { GridItemSpan(3) }, key = "header_filter") {
+                SongListFilterBar(
+                    sort = state.sort,
+                    selectedPlatform = state.selectedPlatform,
+                    availablePlatforms = state.availablePlatforms,
+                    onSelectSort = onSelectSort,
+                    onSelectPlatform = onSelectPlatform
                 )
             }
-            PlatformDropdownChip(
-                selectedPlatform = state.selectedPlatform,
-                platforms = state.availablePlatforms,
-                onSelectPlatform = onSelectPlatform
-            )
-        }
 
-        if (state.isLoading) {
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
+            if (state.isLoading) {
+                item(span = { GridItemSpan(3) }, key = "loading") {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
 
-        state.errorMessage?.let { err ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(onClick = onRefresh) {
-                        Text("重试")
+            state.errorMessage?.let { err ->
+                item(span = { GridItemSpan(3) }, key = "error") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(onClick = onRefresh) {
+                                Text("重试")
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                OutlinedButton(onClick = onRefresh) {
-                    Text("加载歌单")
+            if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
+                item(span = { GridItemSpan(3) }, key = "empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(onClick = onRefresh) {
+                            Text("加载歌单")
+                        }
+                    }
                 }
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f)
-            ) {
+            } else {
                 items(state.items, key = { "${it.platform.id}_${it.id}" }) { item ->
                     SongListGridCard(
                         item = item,
@@ -145,7 +151,7 @@ fun SongListScreen(
                 }
 
                 if (state.hasMore) {
-                    item(span = { GridItemSpan(3) }) {
+                    item(span = { GridItemSpan(3) }, key = "load_more") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -164,6 +170,55 @@ fun SongListScreen(
                 }
             }
         }
+
+        if (showStickyFilter) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+            ) {
+                SongListFilterBar(
+                    sort = state.sort,
+                    selectedPlatform = state.selectedPlatform,
+                    availablePlatforms = state.availablePlatforms,
+                    onSelectSort = onSelectSort,
+                    onSelectPlatform = onSelectPlatform,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongListFilterBar(
+    sort: SongListSort,
+    selectedPlatform: MusicPlatform,
+    availablePlatforms: List<MusicPlatform>,
+    onSelectSort: (SongListSort) -> Unit,
+    onSelectPlatform: (MusicPlatform) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SongListSort.entries.forEach { item ->
+            FilterChip(
+                selected = sort == item,
+                onClick = { onSelectSort(item) },
+                label = { Text(item.displayName) },
+                modifier = Modifier.padding(end = 8.dp)
+            )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        PlatformDropdownChip(
+            selectedPlatform = selectedPlatform,
+            platforms = availablePlatforms,
+            onSelectPlatform = onSelectPlatform
+        )
     }
 }
 

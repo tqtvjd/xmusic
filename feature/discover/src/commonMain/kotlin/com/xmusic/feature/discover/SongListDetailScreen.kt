@@ -60,9 +60,7 @@ fun SongListDetailScreen(
         modifier = modifier.fillMaxSize()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
+            modifier = Modifier.fillMaxSize()
         ) {
             Box(
                 modifier = Modifier

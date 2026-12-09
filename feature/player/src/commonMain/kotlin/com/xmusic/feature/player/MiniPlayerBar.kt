@@ -37,7 +37,7 @@ import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 
 /**
- * 底部迷你播放条（无副作用 Composable）。
+ * 底部通用迷你播放条（封面 + 歌名/歌手 + 进度条与当前时长/总时长 + 播控按钮）。
  */
 @Composable
 fun MiniPlayerBar(
@@ -52,7 +52,6 @@ fun MiniPlayerBar(
     val isLoading = playback.status == PlaybackStatus.LOADING ||
         playback.status == PlaybackStatus.BUFFERING
     val isPlaying = playback.status == PlaybackStatus.PLAYING
-
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -66,99 +65,108 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!track.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = track.coverUrl,
+                        contentDescription = track.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
-                    if (!track.coverUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = track.coverUrl,
-                            contentDescription = track.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
                 }
+            }
 
-                Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${track.name} - ${track.artist}",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                if (playback.error != null) {
                     Text(
-                        text = track.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val subtitle = when {
-                        playback.error != null -> formatFriendlyError(playback.error!!)
-                        isLoading -> "正在解析播放地址..."
-                        playback.durationMs > 0L ->
-                            "${track.artist} · ${formatTimeMs(playback.positionMs)}/${formatTimeMs(playback.durationMs)}"
-                        else -> track.artist
-                    }
-                    Text(
-                        text = subtitle,
+                        text = formatFriendlyError(playback.error!!),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (playback.error != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color = MaterialTheme.colorScheme.error,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .size(24.dp)
                     )
                 } else {
-                    IconButton(onClick = onTogglePlayPause) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停" else "播放"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isLoading) {
+                                "解析中..."
+                            } else {
+                                "${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            }
 
-                IconButton(onClick = onSkipToNext) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .size(24.dp)
+                )
+            } else {
+                IconButton(onClick = onTogglePlayPause) {
                     Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "下一首"
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "暂停" else "播放"
                     )
                 }
+            }
 
-                IconButton(onClick = onOpenQueue) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "播放队列"
-                    )
-                }
+            IconButton(onClick = onSkipToNext) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "下一首"
+                )
+            }
+
+            IconButton(onClick = onOpenQueue) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = "播放队列"
+                )
             }
         }
     }
