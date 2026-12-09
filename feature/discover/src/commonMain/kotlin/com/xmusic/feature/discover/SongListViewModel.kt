@@ -23,7 +23,12 @@ class SongListViewModel(
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope
 ) {
-    private val _state = MutableStateFlow(SongListUiState())
+    private val _state = MutableStateFlow(
+        SongListUiState(
+            availablePlatforms = sourceRepository.supportedSearchPlatforms()
+                .ifEmpty { listOf(MusicPlatform.WY, MusicPlatform.KW) }
+        )
+    )
     val state: StateFlow<SongListUiState> = _state.asStateFlow()
 
     private val _detailState = MutableStateFlow(SongListDetailUiState())

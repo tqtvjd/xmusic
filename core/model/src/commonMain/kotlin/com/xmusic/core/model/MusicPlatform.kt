@@ -12,6 +12,7 @@ enum class MusicPlatform(val id: String, val displayName: String) {
     TX("tx", "QQ音乐"),
     KG("kg", "酷狗音乐"),
     MG("mg", "咪咕音乐"),
+    QS("qs", "汽水音乐"),
     LOCAL("local", "本地");
 
     companion object {

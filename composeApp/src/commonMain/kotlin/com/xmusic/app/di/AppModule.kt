@@ -10,7 +10,11 @@ import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.kg.KgMetadataProvider
 import com.xmusic.core.source.kw.KwMetadataProvider
+import com.xmusic.core.source.mg.MgMetadataProvider
+import com.xmusic.core.source.qs.QsMetadataProvider
+import com.xmusic.core.source.tx.TxMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListViewModel
@@ -32,8 +36,12 @@ val commonAppModule = module {
     single<MusicSourceRepository> {
         DefaultMusicSourceRepository(
             providers = listOf(
+                TxMetadataProvider(get()),
                 KwMetadataProvider(get()),
-                WyMetadataProvider(get())
+                KgMetadataProvider(get()),
+                WyMetadataProvider(get()),
+                MgMetadataProvider(get()),
+                QsMetadataProvider(get())
             ),
             scriptEngine = get(),
             logger = get()

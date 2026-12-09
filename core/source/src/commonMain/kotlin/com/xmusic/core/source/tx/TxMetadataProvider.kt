@@ -1,0 +1,253 @@
+package com.xmusic.core.source.tx
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.LeaderboardItem
+import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListPage
+import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.Track
+import com.xmusic.core.network.HttpRequestSpec
+import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.MusicMetadataProvider
+import com.xmusic.core.source.SearchResult
+import com.xmusic.core.source.UrlEncoder
+
+/**
+ * QQ音乐（tx）元数据适配器：搜索、歌词、歌单广场与排行榜。
+ */
+class TxMetadataProvider(
+    private val httpClient: NetworkHttpClient
+) : MusicMetadataProvider {
+
+    override val platform: MusicPlatform = MusicPlatform.TX
+
+    override suspend fun search(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val escapedKeyword = keyword.trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        val body = """
+            {
+              "comm": {"ct": "19", "cv": "1859", "uin": "0"},
+              "req_0": {
+                "method": "DoSearchForQQMusicDesktop",
+                "module": "music.search.SearchCgiService",
+                "param": {
+                  "grp": 1,
+                  "num_per_page": $limit,
+                  "page_num": $page,
+                  "query": "$escapedKeyword",
+                  "search_type": 0
+                }
+              }
+            }
+        """.trimIndent()
+
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxResponseParser.parseSearchResponse(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override suspend fun getLyric(track: Track): AppResult<LyricData> {
+        val mid = UrlEncoder.encodeUrlComponent(track.songMid)
+        val request = HttpRequestSpec(
+            url = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$mid&format=json&nobase64=1",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐歌词请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxResponseParser.parseLyricResponse(response.data.body)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSongLists(
+        sort: SongListSort,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val sortId = if (sort == SongListSort.NEW) 2 else 5
+        val sin = ((page - 1).coerceAtLeast(0)) * limit
+        val body = """
+            {
+              "comm": {"cv": 1602, "ct": 20},
+              "playlist": {
+                "method": "get_playlist_by_tag",
+                "param": {
+                  "id": 10000000,
+                  "sin": $sin,
+                  "size": $limit,
+                  "order": $sortId,
+                  "cur_page": $page
+                },
+                "module": "playlist.PlayListPlazaServer"
+              }
+            }
+        """.trimIndent()
+
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐歌单请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxDiscoverParser.parseSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSongListDetail(
+        listId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListDetail> {
+        val encodedId = UrlEncoder.encodeUrlComponent(listId)
+        val request = HttpRequestSpec(
+            url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$encodedId&format=json",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐歌单详情请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxDiscoverParser.parseSongListDetail(response.data.body, listId = listId)
+                }
+            }
+        }
+    }
+
+    override fun getLeaderboards(): List<LeaderboardItem> = BUILTIN_BOARDS
+
+    override suspend fun getLeaderboardTracks(
+        bangId: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val topId = bangId.toIntOrNull() ?: 26
+        val offset = ((page - 1).coerceAtLeast(0)) * limit
+        val body = """
+            {
+              "detail": {
+                "module": "musicToplist.ToplistInfoServer",
+                "method": "GetDetail",
+                "param": {
+                  "topId": $topId,
+                  "offset": $offset,
+                  "num": $limit
+                }
+              },
+              "comm": {"ct": 24, "cv": 0}
+            }
+        """.trimIndent()
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐排行榜请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxDiscoverParser.parseLeaderboardTracks(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val DEFAULT_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+        val BUILTIN_BOARDS = listOf(
+            LeaderboardItem(id = "tx_26", bangId = "26", name = "热歌榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_27", bangId = "27", name = "新歌榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_62", bangId = "62", name = "飙升榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_4", bangId = "4", name = "流行指数榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_3", bangId = "3", name = "欧美榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_16", bangId = "16", name = "韩国榜", platform = MusicPlatform.TX),
+            LeaderboardItem(id = "tx_17", bangId = "17", name = "日本榜", platform = MusicPlatform.TX)
+        )
+    }
+}

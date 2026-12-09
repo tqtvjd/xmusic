@@ -21,7 +21,12 @@ class LeaderboardViewModel(
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope
 ) {
-    private val _state = MutableStateFlow(LeaderboardUiState())
+    private val _state = MutableStateFlow(
+        LeaderboardUiState(
+            availablePlatforms = sourceRepository.supportedSearchPlatforms()
+                .ifEmpty { listOf(MusicPlatform.WY, MusicPlatform.KW) }
+        )
+    )
     val state: StateFlow<LeaderboardUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null

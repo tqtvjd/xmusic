@@ -1,0 +1,139 @@
+package com.xmusic.core.source.tx
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListItem
+import com.xmusic.core.model.SongListPage
+import com.xmusic.core.source.SearchResult
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * QQ音乐（tx）歌单广场、歌单详情与排行榜响应解析器。
+ */
+internal object TxDiscoverParser {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val data = (root["playlist"] as? JsonObject)?.get("data") as? JsonObject
+                ?: (root["req_0"] as? JsonObject)?.get("data") as? JsonObject
+                ?: return AppResult.Success(
+                    SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
+                )
+
+            val total = data["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            val rawList = (data["v_playlist"] ?: data["list"])?.jsonArray.orEmpty()
+
+            val items = rawList.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = (obj["tid"] ?: obj["dissid"])?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@mapNotNull null
+                val name = (obj["title"] ?: obj["dissname"])?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@mapNotNull null
+                val creatorNick = (obj["creator_info"] as? JsonObject)
+                    ?.get("nick")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val coverUrl = (obj["cover_url_big"] ?: obj["cover_url_medium"] ?: obj["imgurl"])
+                    ?.jsonPrimitive?.contentOrNull?.trim()
+                val playCount = (obj["access_num"] ?: obj["listennum"])
+                    ?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                val songIdsSize = obj["song_ids"]?.jsonArray?.size ?: 0
+
+                SongListItem(
+                    id = id,
+                    name = name,
+                    coverUrl = coverUrl,
+                    author = creatorNick,
+                    playCount = playCount,
+                    trackCount = songIdsSize,
+                    description = obj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    platform = MusicPlatform.TX
+                )
+            }
+
+            AppResult.Success(
+                SongListPage(
+                    items = items,
+                    total = total.coerceAtLeast(items.size),
+                    page = page,
+                    pageSize = limit,
+                    hasMore = items.size >= limit && (total == 0 || page * limit < total)
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐歌单列表解析失败", e))
+        }
+    }
+
+    fun parseSongListDetail(rawJson: String, listId: String): AppResult<SongListDetail> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val cdObj = root["cdlist"]?.jsonArray?.firstOrNull() as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("QQ音乐歌单详情为空"))
+
+            val tracks = cdObj["songlist"]?.jsonArray.orEmpty().mapNotNull { element ->
+                (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
+            }
+            val info = SongListItem(
+                id = cdObj["dissid"]?.jsonPrimitive?.contentOrNull ?: listId,
+                name = cdObj["dissname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                coverUrl = cdObj["logo"]?.jsonPrimitive?.contentOrNull?.trim(),
+                author = cdObj["nickname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                playCount = cdObj["visitnum"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
+                trackCount = tracks.size,
+                description = cdObj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                platform = MusicPlatform.TX
+            )
+            AppResult.Success(
+                SongListDetail(
+                    info = info,
+                    tracks = tracks,
+                    total = tracks.size,
+                    page = 1,
+                    pageSize = tracks.size.coerceAtLeast(1),
+                    hasMore = false
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐歌单详情解析失败", e))
+        }
+    }
+
+    fun parseLeaderboardTracks(rawJson: String, page: Int, limit: Int): AppResult<SearchResult> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val data = (root["detail"] as? JsonObject)?.get("data") as? JsonObject
+                ?: return AppResult.Success(
+                    SearchResult(tracks = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
+                )
+            val songInfoList = data["songInfoList"]?.jsonArray.orEmpty()
+            val total = (data["data"] as? JsonObject)?.get("totalNum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: songInfoList.size
+            val tracks = songInfoList.mapNotNull { element ->
+                (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
+            }
+            AppResult.Success(
+                SearchResult(
+                    tracks = tracks,
+                    total = total,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page * limit < total
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐排行榜曲目解析失败", e))
+        }
+    }
+}
