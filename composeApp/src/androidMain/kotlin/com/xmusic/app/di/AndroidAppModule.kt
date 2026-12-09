@@ -2,6 +2,8 @@ package com.xmusic.app.di
 
 import android.util.Log
 import com.xmusic.app.storage.AndroidScriptStorage
+import com.xmusic.app.storage.AndroidUserPreferencesStorage
+import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.Media3AudioPlayerEngine
@@ -46,6 +48,12 @@ val androidAppModule = module {
     }
     single<ScriptStorage> {
         AndroidScriptStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<UserPreferencesStorage> {
+        AndroidUserPreferencesStorage(
             context = androidContext(),
             logger = get()
         )

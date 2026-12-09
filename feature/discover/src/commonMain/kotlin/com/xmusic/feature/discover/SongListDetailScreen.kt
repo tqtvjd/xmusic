@@ -1,8 +1,6 @@
 package com.xmusic.feature.discover
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,13 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -25,28 +23,33 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import com.xmusic.core.designsystem.component.XMusicCoverImage
+import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
+import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.Track
 
 /**
- * 歌单详情页面（沉浸式头图 + 播放全部 + 曲目列表）。
+ * 歌单详情全屏二级页面（沉浸式封面头图 + 主色播放全部 + 曲目列表）。
  */
 @Composable
 fun SongListDetailScreen(
     state: SongListDetailUiState,
     currentPlayingTrackId: String?,
+    bottomContentPadding: Dp = 24.dp,
+    coverModifier: Modifier = Modifier,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -60,86 +63,88 @@ fun SongListDetailScreen(
         modifier = modifier.fillMaxSize()
     ) {
         Column(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                MaterialTheme.colorScheme.background
-                            )
-                        )
-                    )
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .height(48.dp)
+                    .padding(horizontal = XMusicSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                        }
-                        Text(
-                            text = info?.platform?.displayName ?: "歌单详情",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回"
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "歌单详情",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
-                    if (info != null) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = XMusicSpacing.lg,
+                    end = XMusicSpacing.lg,
+                    top = 6.dp,
+                    bottom = bottomContentPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (info != null) {
+                    item(key = "hero") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(bottom = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            XMusicCoverImage(
+                                coverUrl = info.coverUrl,
+                                contentDescription = info.name,
+                                shape = RoundedCornerShape(16.dp),
+                                placeholderIconSize = 42.dp,
                                 modifier = Modifier
-                                    .size(104.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                if (!info.coverUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = info.coverUrl,
-                                        contentDescription = info.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
+                                    .size(132.dp)
+                                    .then(coverModifier)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = info.name,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (info.author.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val playCountText = formatPlayCount(info.playCount)
+                                val metaText = listOfNotNull(
+                                    info.author?.takeIf { it.isNotBlank() },
+                                    playCountText.takeIf { it.isNotEmpty() }?.let { "$it 播放" }
+                                ).joinToString(" · ")
+                                if (metaText.isNotEmpty()) {
                                     Text(
-                                        text = "创建者：${info.author}",
+                                        text = metaText,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                if (info.description.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                if (!info.description.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = info.description,
+                                        text = info.description.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
@@ -150,51 +155,75 @@ fun SongListDetailScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = onPlayAll,
-                            enabled = state.tracks.isNotEmpty()
+                    item(key = "actions") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("播放全部 (${state.tracks.size})")
+                            Button(
+                                onClick = onPlayAll,
+                                enabled = state.tracks.isNotEmpty(),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                                modifier = Modifier.height(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "播放全部 (${state.tracks.size})",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text(
+                                text = info.platform.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-            }
 
-            if (state.isLoading) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+                state.errorMessage?.let { err ->
+                    item(key = "error") {
+                        XMusicErrorBanner(
+                            message = err,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                }
 
-            state.errorMessage?.let { err ->
-                Text(
-                    text = err,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
-
-            LazyColumn(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                itemsIndexed(state.tracks, key = { idx, t -> "${idx}_${t.id}" }) { index, track ->
-                    DiscoverTrackRow(
-                        index = index,
-                        track = track,
-                        isPlaying = track.id == currentPlayingTrackId,
-                        highlightTopThree = false,
-                        onClick = { onTrackClick(track) },
-                        onAddToQueue = { onAddToQueue(track) }
-                    )
+                if (state.isLoading) {
+                    item(key = "loading") {
+                        XMusicTrackSkeletonList(count = 6)
+                    }
+                } else if (state.tracks.isEmpty() && state.errorMessage == null) {
+                    item(key = "empty") {
+                        XMusicEmptyState(
+                            icon = Icons.Rounded.MusicNote,
+                            title = "歌单暂无曲目",
+                            description = "请稍后重试或返回歌单广场"
+                        )
+                    }
+                } else {
+                    itemsIndexed(
+                        items = state.tracks,
+                        key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
+                    ) { index, track ->
+                        XMusicTrackRow(
+                            track = track,
+                            index = index + 1,
+                            isPlaying = track.id == currentPlayingTrackId,
+                            onClick = { onTrackClick(track) },
+                            onAddToQueue = { onAddToQueue(track) }
+                        )
+                    }
                 }
             }
         }

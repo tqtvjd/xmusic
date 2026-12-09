@@ -1,5 +1,6 @@
 package com.xmusic.app.di
 
+import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.player.AudioPlayerController
@@ -86,5 +87,8 @@ val commonAppModule = module {
             sourceRepository = get(),
             scope = get()
         )
+    }
+    single {
+        UserPreferencesViewModel(storage = get())
     }
 }

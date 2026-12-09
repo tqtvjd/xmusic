@@ -1,52 +1,63 @@
 package com.xmusic.feature.player
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import com.xmusic.core.designsystem.component.XMusicCoverImage
+import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 
 /**
- * 底部通用迷你播放条（封面 + 歌名/歌手 + 进度条与当前时长/总时长 + 播控按钮）。
+ * 悬浮黑胶胶囊迷你播放条：
+ * 48.dp 全圆角胶囊，左侧 48.dp 黑胶外环 + 32.dp 共享旋转封面内芯，
+ * 中间单行「歌名 - 歌手」，右侧 34.dp 环形进度播放键 + 24.dp 播放队列键。
  */
 @Composable
 fun MiniPlayerBar(
     playback: PlaybackState,
+    vinylRotationDegrees: Float = 0f,
+    coverModifier: Modifier = Modifier,
     onOpenFullPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipToNext: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -60,55 +71,71 @@ fun MiniPlayerBar(
         0f
     }
 
-    ElevatedCard(
+    Surface(
         onClick = onOpenFullPlayer,
-        shape = RoundedCornerShape(16.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp)
+            .height(48.dp)
+            .shadow(
+                elevation = 16.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.32f)
+            )
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .fillMaxSize()
+                .padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 左侧 48.dp 黑胶唱片外环 + 32.dp 正圆封面内芯（同级叠加，保证 sharedElement 飞行期间同步旋转）
             Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier.size(48.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = vinylRotationDegrees }
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF26272B),
+                                    Color(0xFF141518),
+                                    Color(0xFF2B2D33),
+                                    Color(0xFF101114)
+                                )
+                            )
+                        )
                 )
-                if (!track.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = track.coverUrl,
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .then(coverModifier)
+                ) {
+                    XMusicCoverImage(
+                        coverUrl = track.coverUrl,
                         contentDescription = track.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        shape = CircleShape,
+                        placeholderIconSize = 14.dp,
+                        borderWidth = 1.dp,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { rotationZ = vinylRotationDegrees }
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${track.name} - ${track.artist}",
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .basicMarquee(iterations = Int.MAX_VALUE)
-                )
-
-                Spacer(modifier = Modifier.height(5.dp))
-
+            // 中间单行：歌名 - 歌手（错误时提示错误）
+            Box(modifier = Modifier.weight(1f)) {
                 if (playback.error != null) {
                     Text(
                         text = formatFriendlyError(playback.error!!),
@@ -118,62 +145,91 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    Box(
+                    val primaryColor = MaterialTheme.colorScheme.onSurface
+                    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryColor
+                                )
+                            ) {
+                                append(track.name)
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = secondaryColor
+                                )
+                            ) {
+                                append(" - ${track.artist}")
+                            }
+                        },
+                        maxLines = 1,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(20.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progress)
-                                .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-                        )
-                        Text(
-                            text = if (isLoading) {
-                                "解析中..."
-                            } else {
-                                "${formatTimeMs(playback.positionMs)} / ${formatTimeMs(playback.durationMs)}"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(horizontal = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            if (isLoading) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.5.dp,
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(24.dp)
-                )
-            } else {
-                IconButton(onClick = onTogglePlayPause) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "暂停" else "播放"
+                            .basicMarquee(iterations = Int.MAX_VALUE)
                     )
                 }
             }
 
-            IconButton(onClick = onSkipToNext) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "下一首"
-                )
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // 右侧 1：34.dp 环形进度包裹播放/暂停键（居中 16.dp 图标）
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onTogglePlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                val progressColor = MaterialTheme.colorScheme.onSurface
+                Canvas(modifier = Modifier.size(34.dp)) {
+                    val strokeWidth = 2.2.dp.toPx()
+                    drawCircle(
+                        color = trackColor,
+                        style = Stroke(width = strokeWidth)
+                    )
+                    if (progress > 0f) {
+                        drawArc(
+                            color = progressColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f * progress,
+                            useCenter = false,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        )
+                    }
+                }
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "暂停" else "播放",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
 
-            IconButton(onClick = onOpenQueue) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "播放队列"
+            // 右侧 2：24.dp 播放队列键
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenQueue),
+                contentAlignment = Alignment.Center
+            ) {
+                XMusicQueueIcon(
+                    size = 24.dp,
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

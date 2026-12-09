@@ -2,6 +2,7 @@ package com.xmusic.feature.discover
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +21,14 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,12 +41,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import com.xmusic.core.designsystem.component.XMusicCoverImage
+import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicGridItemSkeleton
+import com.xmusic.core.designsystem.component.XMusicPlatformSelector
+import com.xmusic.core.designsystem.component.rememberSkeletonAlpha
+import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
@@ -57,11 +64,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
 /**
- * 歌单广场页面（3 列封面网格 + 排序/平台筛选滚动吸顶）。
+ * 歌单广场页面：支持 2 / 3 / 4 列自适应网格、左上角无背景耳麦播放量角标与吸顶筛选。
  */
 @Composable
 fun SongListScreen(
     state: SongListUiState,
+    columns: Int = 2,
+    bottomContentPadding: Dp = 84.dp,
+    coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSelectSort: (SongListSort) -> Unit,
     onRefresh: () -> Unit,
@@ -69,6 +79,18 @@ fun SongListScreen(
     onOpenDetail: (SongListItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val safeColumns = columns.coerceIn(2, 4)
+    val gridGap = when (safeColumns) {
+        4 -> 8.dp
+        3 -> 10.dp
+        else -> 14.dp
+    }
+    val coverCorner = when (safeColumns) {
+        4 -> 12.dp
+        3 -> 14.dp
+        else -> 18.dp
+    }
+
     val gridState = rememberLazyGridState()
     val showStickyFilter by remember {
         derivedStateOf { gridState.firstVisibleItemIndex >= 1 }
@@ -87,7 +109,7 @@ fun SongListScreen(
                 !s.isLoadingMore &&
                 s.items.isNotEmpty() &&
                 totalCount > 0 &&
-                lastVisibleIndex >= totalCount - 3
+                lastVisibleIndex >= totalCount - safeColumns
         }
             .distinctUntilChanged()
             .filter { it }
@@ -96,112 +118,99 @@ fun SongListScreen(
             }
     }
 
+    val skeletonAlpha = rememberSkeletonAlpha()
+
     Box(modifier = modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            columns = GridCells.Fixed(safeColumns),
+            contentPadding = PaddingValues(
+                start = XMusicSpacing.lg,
+                end = XMusicSpacing.lg,
+                bottom = bottomContentPadding
+            ),
+            horizontalArrangement = Arrangement.spacedBy(gridGap),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            item(span = { GridItemSpan(3) }, key = "header_title", contentType = "header_title") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(modifier = Modifier.height(12.dp))
+            item(span = { GridItemSpan(safeColumns) }, key = "header_title") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
                         text = "歌单",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface
+                    )
+                    XMusicPlatformSelector(
+                        selectedPlatform = state.selectedPlatform,
+                        platforms = state.availablePlatforms,
+                        onSelectPlatform = onSelectPlatform
                     )
                 }
             }
 
-            item(span = { GridItemSpan(3) }, key = "header_filter", contentType = "header_filter") {
-                SongListFilterBar(
+            item(span = { GridItemSpan(safeColumns) }, key = "header_filter") {
+                SongListFilterToolbar(
                     sort = state.sort,
-                    selectedPlatform = state.selectedPlatform,
-                    availablePlatforms = state.availablePlatforms,
-                    onSelectSort = onSelectSort,
-                    onSelectPlatform = onSelectPlatform
+                    columns = safeColumns,
+                    onSelectSort = onSelectSort
                 )
             }
 
-            if (state.isLoading) {
-                item(span = { GridItemSpan(3) }, key = "loading", contentType = "loading") {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-            }
-
             state.errorMessage?.let { err ->
-                item(span = { GridItemSpan(3) }, key = "error", contentType = "error") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = err,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(onClick = onRefresh) {
-                                Text("重试")
-                            }
-                        }
-                    }
+                item(span = { GridItemSpan(safeColumns) }, key = "error") {
+                    XMusicErrorBanner(
+                        message = err,
+                        actionText = "重试",
+                        onAction = onRefresh
+                    )
                 }
             }
 
-            if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
-                item(span = { GridItemSpan(3) }, key = "empty", contentType = "empty") {
+            if (state.isLoading && state.items.isEmpty()) {
+                val skeletonCount = safeColumns * 3
+                items(skeletonCount) {
+                    XMusicGridItemSkeleton(
+                        cornerRadius = coverCorner,
+                        alpha = skeletonAlpha
+                    )
+                }
+            } else if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
+                item(span = { GridItemSpan(safeColumns) }, key = "empty") {
+                    XMusicEmptyState(
+                        icon = Icons.Rounded.LibraryMusic,
+                        title = "暂无歌单内容",
+                        description = "网络连接似乎开小差了，点击下方按钮重试加载",
+                        actionText = "重新加载",
+                        onAction = onRefresh
+                    )
+                }
+            } else {
+                items(state.items, key = { "${it.platform.id}_${it.id}" }) { item ->
+                    SongListGridCard(
+                        item = item,
+                        columns = safeColumns,
+                        coverCorner = coverCorner,
+                        coverModifier = coverModifierProvider(item),
+                        onClick = { onOpenDetail(item) }
+                    )
+                }
+            }
+
+            if (state.isLoadingMore) {
+                item(span = { GridItemSpan(safeColumns) }, key = "loading_more") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 48.dp),
+                            .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        OutlinedButton(onClick = onRefresh) {
-                            Text("加载歌单")
-                        }
-                    }
-                }
-            } else {
-                items(
-                    items = state.items,
-                    key = { "${it.platform.id}_${it.id}" },
-                    contentType = { "song_list_card" }
-                ) { item ->
-                    val onCardClick = remember(item.id, onOpenDetail) { { onOpenDetail(item) } }
-                    SongListGridCard(
-                        item = item,
-                        onClick = onCardClick
-                    )
-                }
-
-                if (state.isLoadingMore) {
-                    item(span = { GridItemSpan(3) }, key = "load_more", contentType = "load_more") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "加载中...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
                     }
                 }
             }
@@ -209,51 +218,79 @@ fun SongListScreen(
 
         if (showStickyFilter) {
             Surface(
-                color = MaterialTheme.colorScheme.background,
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
             ) {
-                SongListFilterBar(
-                    sort = state.sort,
-                    selectedPlatform = state.selectedPlatform,
-                    availablePlatforms = state.availablePlatforms,
-                    onSelectSort = onSelectSort,
-                    onSelectPlatform = onSelectPlatform,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = XMusicSpacing.lg, vertical = XMusicSpacing.sm)
+                ) {
+                    SongListFilterToolbar(
+                        sort = state.sort,
+                        columns = safeColumns,
+                        onSelectSort = onSelectSort
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SongListFilterBar(
+private fun SongListFilterToolbar(
     sort: SongListSort,
-    selectedPlatform: MusicPlatform,
-    availablePlatforms: List<MusicPlatform>,
-    onSelectSort: (SongListSort) -> Unit,
-    onSelectPlatform: (MusicPlatform) -> Unit,
-    modifier: Modifier = Modifier
+    columns: Int,
+    onSelectSort: (SongListSort) -> Unit
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        SongListSort.entries.forEach { item ->
-            FilterChip(
-                selected = sort == item,
-                onClick = { onSelectSort(item) },
-                label = { Text(item.displayName) },
-                modifier = Modifier.padding(end = 8.dp)
-            )
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            SongListSort.entries.forEach { option ->
+                val selected = sort == option
+                Box(
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
+                        )
+                        .clickable { onSelectSort(option) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = option.displayName,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.weight(1f))
-        PlatformDropdownChip(
-            selectedPlatform = selectedPlatform,
-            platforms = availablePlatforms,
-            onSelectPlatform = onSelectPlatform
+
+        Text(
+            text = "精选推荐 · ${columns}列",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -261,70 +298,134 @@ private fun SongListFilterBar(
 @Composable
 private fun SongListGridCard(
     item: SongListItem,
+    columns: Int,
+    coverCorner: Dp,
+    coverModifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val countText = remember(item.playCount) { formatPlayCount(item.playCount) }
+    val countText = formatPlayCount(item.playCount)
+    val badgeTop = when (columns) {
+        4 -> 5.dp
+        3 -> 6.dp
+        else -> 8.dp
+    }
+    val badgeStart = when (columns) {
+        4 -> 6.dp
+        3 -> 7.dp
+        else -> 9.dp
+    }
+    val iconSize = when (columns) {
+        4 -> 10.dp
+        3 -> 11.dp
+        else -> 12.dp
+    }
+    val badgeFontSize = when (columns) {
+        4 -> 9.sp
+        3 -> 10.sp
+        else -> 11.sp
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
+                .then(coverModifier)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = RoundedCornerShape(coverCorner),
+                    ambientColor = Color.Black.copy(alpha = 0.22f),
+                    spotColor = Color.Black.copy(alpha = 0.26f)
+                )
+                .clip(RoundedCornerShape(coverCorner))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick
+                )
         ) {
-            if (item.coverUrl.isNullOrBlank()) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp)
-                )
-            } else {
-                AsyncImage(
-                    model = item.coverUrl,
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+            XMusicCoverImage(
+                coverUrl = item.coverUrl,
+                contentDescription = item.name,
+                shape = RoundedCornerShape(coverCorner),
+                placeholderIconSize = if (columns >= 3) 26.dp else 34.dp,
+                borderWidth = 0.dp,
+                modifier = Modifier.fillMaxSize()
+            )
             if (countText.isNotEmpty()) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .align(Alignment.TopStart)
+                        .padding(top = badgeTop, start = badgeStart),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = Icons.Rounded.Headphones,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(iconSize)
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = countText,
+                        fontSize = badgeFontSize,
+                        lineHeight = badgeFontSize,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        fontSize = 10.sp
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.5f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 4f
+                            )
+                        )
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+
+        val titleStyle = when (columns) {
+            4 -> MaterialTheme.typography.bodySmall.copy(
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            3 -> MaterialTheme.typography.bodySmall.copy(
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            else -> MaterialTheme.typography.titleSmall
+        }
+        Spacer(modifier = Modifier.height(if (columns == 4) 5.dp else 7.dp))
         Text(
             text = item.name,
-            style = MaterialTheme.typography.bodySmall,
+            style = titleStyle,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
-            minLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        if (columns == 2 && !item.author.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = item.author.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

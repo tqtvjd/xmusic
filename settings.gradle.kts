@@ -30,6 +30,7 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 include(":composeApp")
 include(":core:model")
+include(":core:designsystem")
 include(":core:network")
 include(":core:script")
 include(":core:source")

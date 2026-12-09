@@ -1,10 +1,12 @@
 package com.xmusic.feature.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,46 +16,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
+import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 
 /**
- * 音乐搜索页面（无副作用 Composable）。
+ * 音乐搜索页面：大标题 + 46.dp 全圆角胶囊搜索框 + 平台芯片 + 封面结果列表。
  */
 @Composable
 fun SearchScreen(
     state: SearchUiState,
     currentPlayingTrackId: String?,
+    bottomContentPadding: Dp = 84.dp,
     onKeywordChange: (String) -> Unit,
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSearch: () -> Unit,
@@ -65,117 +68,162 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = XMusicSpacing.lg)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        OutlinedTextField(
-            value = state.keyword,
-            onValueChange = onKeywordChange,
-            placeholder = { Text("搜索歌曲、歌手或专辑") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.keyword.isNotEmpty()) {
-                    IconButton(onClick = { onKeywordChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "清空")
-                    }
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.fillMaxWidth()
+        Text(
+            text = "搜索",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                .padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (state.keyword.isEmpty()) {
+                    Text(
+                        text = "搜索歌曲、歌手或专辑",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                BasicTextField(
+                    value = state.keyword,
+                    onValueChange = onKeywordChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (state.keyword.isNotEmpty()) {
+                IconButton(
+                    onClick = { onKeywordChange("") },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "清空",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
             state.availablePlatforms.forEach { platform ->
-                FilterChip(
-                    selected = platform == state.selectedPlatform,
-                    onClick = { onSelectPlatform(platform) },
-                    label = { Text(platform.displayName) }
-                )
+                val selected = platform == state.selectedPlatform
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            }
+                        )
+                        .clickable { onSelectPlatform(platform) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = platform.displayName,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
             }
             Spacer(modifier = Modifier.weight(1f))
-            Button(onClick = onSearch) {
-                Text("搜索")
+            Button(
+                onClick = onSearch,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp)
+            ) {
+                Text("搜索", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
-        }
-
-        if (state.isLoading) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         state.errorMessage?.let { err ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(onClick = onSearch) {
-                        Text("重试")
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(10.dp))
+            XMusicErrorBanner(message = err)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         when {
-            !state.hasSearched && state.tracks.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "输入关键词开始搜索（需先在「音源」页导入脚本才可播放）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            state.isLoading -> {
+                XMusicTrackSkeletonList(count = 6)
             }
-            state.hasSearched && !state.isLoading && state.tracks.isEmpty() && state.errorMessage == null -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "未找到相关歌曲，请尝试更换关键词或平台",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            !state.hasSearched -> {
+                XMusicEmptyState(
+                    icon = Icons.Rounded.Search,
+                    title = "探索想听的音乐",
+                    description = "输入歌名、歌手或专辑名，选择平台后点击搜索"
+                )
+            }
+            state.tracks.isEmpty() -> {
+                XMusicEmptyState(
+                    icon = Icons.Rounded.Search,
+                    title = "未找到相关结果",
+                    description = "换个关键词或切换平台试试看"
+                )
             }
             else -> {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(state.tracks, key = { it.id }) { track ->
-                        SearchTrackItem(
+                    itemsIndexed(
+                        items = state.tracks,
+                        key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
+                    ) { _, track ->
+                        XMusicTrackRow(
                             track = track,
+                            showCover = true,
                             isPlaying = track.id == currentPlayingTrackId,
                             onClick = { onTrackClick(track) },
                             onAddToQueue = { onAddToQueue(track) }
                         )
                     }
+
                     if (state.hasMore) {
                         item(key = "load_more") {
                             Box(
@@ -185,9 +233,12 @@ fun SearchScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (state.isLoadingMore) {
-                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp))
                                 } else {
-                                    OutlinedButton(onClick = onLoadMore) {
+                                    OutlinedButton(
+                                        onClick = onLoadMore,
+                                        shape = CircleShape
+                                    ) {
                                         Text("加载更多")
                                     }
                                 }
@@ -198,96 +249,4 @@ fun SearchScreen(
             }
         }
     }
-}
-
-@Composable
-private fun SearchTrackItem(
-    track: Track,
-    isPlaying: Boolean,
-    onClick: () -> Unit,
-    onAddToQueue: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (!track.coverUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = track.coverUrl,
-                    contentDescription = track.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isPlaying) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            val subtitle = buildString {
-                append(track.artist)
-                if (track.album.isNotBlank()) {
-                    append(" · ")
-                    append(track.album)
-                }
-            }
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        if (track.durationMs > 0L) {
-            Text(
-                text = formatDurationMmSs(track.durationMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 6.dp)
-            )
-        }
-
-        IconButton(onClick = onAddToQueue) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "加入播放队列"
-            )
-        }
-    }
-}
-
-private fun formatDurationMmSs(durationMs: Long): String {
-    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
-    val min = (totalSec / 60L).toString().padStart(2, '0')
-    val sec = (totalSec % 60L).toString().padStart(2, '0')
-    return "$min:$sec"
 }

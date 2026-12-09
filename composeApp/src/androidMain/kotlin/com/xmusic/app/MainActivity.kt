@@ -29,6 +29,10 @@ class MainActivity : ComponentActivity() {
             val detailState by songListViewModel.detailState.collectAsState()
 
             var showFullPlayer by remember { mutableStateOf(false) }
+            var showFavorites by remember { mutableStateOf(false) }
+            var showHistory by remember { mutableStateOf(false) }
+            var showSettings by remember { mutableStateOf(false) }
+            var showDisplaySettings by remember { mutableStateOf(false) }
             var showSourceManager by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
@@ -65,11 +69,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val hasOverlay = showFullPlayer || showSourceManager || detailState.songList != null
+            val hasOverlay = showFullPlayer ||
+                showDisplaySettings ||
+                showSourceManager ||
+                showSettings ||
+                showFavorites ||
+                showHistory ||
+                detailState.songList != null
+
             BackHandler(enabled = hasOverlay) {
                 when {
                     showFullPlayer -> showFullPlayer = false
+                    showDisplaySettings -> showDisplaySettings = false
                     showSourceManager -> showSourceManager = false
+                    showSettings -> showSettings = false
+                    showFavorites -> showFavorites = false
+                    showHistory -> showHistory = false
                     detailState.songList != null -> songListViewModel.clearDetail()
                 }
             }
@@ -81,6 +96,14 @@ class MainActivity : ComponentActivity() {
                 },
                 showFullPlayer = showFullPlayer,
                 onShowFullPlayerChange = { showFullPlayer = it },
+                showFavorites = showFavorites,
+                onShowFavoritesChange = { showFavorites = it },
+                showHistory = showHistory,
+                onShowHistoryChange = { showHistory = it },
+                showSettings = showSettings,
+                onShowSettingsChange = { showSettings = it },
+                showDisplaySettings = showDisplaySettings,
+                onShowDisplaySettingsChange = { showDisplaySettings = it },
                 showSourceManager = showSourceManager,
                 onShowSourceManagerChange = { showSourceManager = it }
             )
