@@ -131,7 +131,11 @@ class QuickJsLxScriptEngine(
                         singer = track.artist,
                         albumName = track.album,
                         interval = formatDuration(track.durationMs),
-                        hash = track.extra["hash"].orEmpty()
+                        hash = track.extra["hash"].orEmpty(),
+                        meta = LxMusicMetaPayload(
+                            songId = track.songMid,
+                            albumName = track.album
+                        )
                     )
                 )
             )
@@ -383,6 +387,13 @@ class QuickJsLxScriptEngine(
         val singer: String,
         val albumName: String,
         val interval: String,
-        val hash: String = ""
+        val hash: String = "",
+        val meta: LxMusicMetaPayload = LxMusicMetaPayload()
+    )
+
+    @Serializable
+    private data class LxMusicMetaPayload(
+        val songId: String = "",
+        val albumName: String = ""
     )
 }

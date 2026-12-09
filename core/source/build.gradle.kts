@@ -24,6 +24,29 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.ktor.client.core)
+        }
+    }
+}
+
+val quickJsVersion = libs.versions.quickjs.kt.get()
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("io.github.dokar3:quickjs-kt-android"))
+            .using(module("io.github.dokar3:quickjs-kt-jvm:$quickJsVersion"))
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    System.getProperties().forEach { (key, value) ->
+        val keyStr = key.toString()
+        if (keyStr.startsWith("xmusic.verify.")) {
+            systemProperty(keyStr, value.toString())
+        }
+    }
+    if (!System.getProperty("xmusic.verify.script").isNullOrBlank()) {
+        testLogging {
+            showStandardStreams = true
         }
     }
 }

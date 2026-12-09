@@ -161,7 +161,13 @@ class LxSandboxCompatTest {
             });
 
             on(EVENT_NAMES.request, ({ info }) => new Promise((resolve, reject) => {
-              if (info.type !== '320k' || info.quality !== '320k' || info.musicInfo.hash !== 'abc123') {
+              if (
+                info.type !== '320k' ||
+                info.quality !== '320k' ||
+                info.musicInfo.hash !== 'abc123' ||
+                !info.musicInfo.meta ||
+                info.musicInfo.meta.songId !== '99'
+              ) {
                 return reject(new Error('请求参数字段不匹配'));
               }
               request('https://mock.local/resolve', {
