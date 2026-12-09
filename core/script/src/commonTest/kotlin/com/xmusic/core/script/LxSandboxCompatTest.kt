@@ -227,4 +227,49 @@ class LxSandboxCompatTest {
         assertEquals("https://mock.local/fast.mp3", res.data.url)
         assertTrue(elapsedMs < 2_000L, "clearTimeout 后仍耗时 ${elapsedMs}ms，疑似未取消宿主定时器")
     }
+
+    @Test
+    fun `脚本初始化后启动常驻 setTimeout 心跳与后台请求不阻塞初始化和解析`() = runTest {
+        val http = FakeNetworkHttpClient { req ->
+            if (req.url.contains("config")) {
+                AppResult.Success(HttpResponseData(200, emptyMap(), """{"ok":true}"""))
+            } else {
+                AppResult.Success(HttpResponseData(200, emptyMap(), """{"url":"https://mock.local/heartbeat.mp3"}"""))
+            }
+        }
+        val engine = QuickJsLxScriptEngine(http)
+
+        val script = """
+            const { EVENT_NAMES, on, send, request } = globalThis.lx;
+            function startHeartbeat() {
+              setTimeout(function() {
+                startHeartbeat();
+              }, 60000);
+            }
+            on(EVENT_NAMES.request, () => new Promise((resolve, reject) => {
+              request('https://mock.local/resolve', (err, resp, body) => {
+                if (err) return reject(err);
+                resolve(body.url);
+              });
+            }));
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '酷我', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+            request('https://mock.local/config', () => {
+              startHeartbeat();
+            });
+        """.trimIndent()
+
+        val mark = TimeSource.Monotonic.markNow()
+        val initResult = engine.loadScript(script, initTimeoutMs = 3_000L)
+        val initElapsedMs = mark.elapsedNow().inWholeMilliseconds
+        assertIs<AppResult.Success<ScriptInitResult>>(initResult)
+        assertTrue(initElapsedMs < 2_000L, "初始化耗时过长: ${initElapsedMs}ms")
+
+        val res = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K, timeoutMs = 3_000L)
+        engine.close()
+
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(res)
+        assertEquals("https://mock.local/heartbeat.mp3", res.data.url)
+    }
 }

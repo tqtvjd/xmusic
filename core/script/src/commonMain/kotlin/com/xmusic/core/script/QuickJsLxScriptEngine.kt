@@ -1,7 +1,6 @@
 package com.xmusic.core.script
 
 import com.dokar.quickjs.QuickJs
-import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.define
 import com.dokar.quickjs.binding.function
 import com.xmusic.core.model.AppError
@@ -20,12 +19,18 @@ import com.xmusic.core.network.NetworkHttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -54,9 +59,12 @@ class QuickJsLxScriptEngine(
     }
 
     private var quickJs: QuickJs? = null
+    private var engineScope: CoroutineScope? = null
+    private val evalMutex = Mutex()
     private var nextRequestId: Long = 0L
     private val pendingDispatches = mutableMapOf<String, CompletableDeferred<String>>()
-    private val activeTimers = mutableMapOf<Long, CompletableDeferred<Boolean>>()
+    private val activeTimers = mutableMapOf<Long, Job>()
+    private val activeHttpJobs = mutableMapOf<String, Job>()
     override var currentInitResult: ScriptInitResult? = null
         private set
 
@@ -68,17 +76,20 @@ class QuickJsLxScriptEngine(
         close()
         val meta = LxScriptMetaParser.parse(rawScript, scriptId = scriptId)
         val initedDeferred = CompletableDeferred<ScriptInitResult>()
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val engine = QuickJs.create(dispatcher)
+        engineScope = scope
         quickJs = engine
 
         return try {
-            bindHostApis(engine, meta, initedDeferred)
+            bindHostApis(engine, scope, meta, initedDeferred)
             val metaJson = json.encodeToString(meta)
-            engine.evaluate<Any?>(LxBootstrapScript.build(metaJson))
-            engine.evaluate<Any?>(rawScript)
-
             val initResult = withContext(dispatcher) {
                 withTimeout(initTimeoutMs) {
+                    evalMutex.withLock {
+                        engine.evaluate<Any?>(LxBootstrapScript.build(metaJson))
+                        engine.evaluate<Any?>(rawScript)
+                    }
                     initedDeferred.await()
                 }
             }
@@ -153,7 +164,9 @@ class QuickJsLxScriptEngine(
                 withTimeout(timeoutMs) {
                     val escapedReqId = json.encodeToString(reqId)
                     val escapedPayload = json.encodeToString(payload)
-                    engine.evaluate<Any?>("globalThis.__lxDispatchRequest($escapedReqId, $escapedPayload)")
+                    evalMutex.withLock {
+                        engine.evaluate<Any?>("globalThis.__lxDispatchRequest($escapedReqId, $escapedPayload)")
+                    }
                     deferred.await()
                 }
             }
@@ -173,8 +186,12 @@ class QuickJsLxScriptEngine(
 
     override fun close() {
         currentInitResult = null
-        activeTimers.values.forEach { it.complete(false) }
+        activeTimers.values.forEach { it.cancel() }
         activeTimers.clear()
+        activeHttpJobs.values.forEach { it.cancel() }
+        activeHttpJobs.clear()
+        engineScope?.cancel()
+        engineScope = null
         pendingDispatches.values.forEach { it.cancel() }
         pendingDispatches.clear()
         quickJs?.close()
@@ -183,6 +200,7 @@ class QuickJsLxScriptEngine(
 
     private fun bindHostApis(
         engine: QuickJs,
+        scope: CoroutineScope,
         meta: ScriptMeta,
         initedDeferred: CompletableDeferred<ScriptInitResult>
     ) {
@@ -221,37 +239,62 @@ class QuickJsLxScriptEngine(
                 Unit
             }
 
-            asyncFunction("httpRequest") { args ->
-                val rawReq = args.getOrNull(0)?.toString().orEmpty()
-                handleBridgeHttpRequest(rawReq)
+            function("startHttpRequest") { args ->
+                val reqId = args.getOrNull(0)?.toString().orEmpty()
+                val rawReq = args.getOrNull(1)?.toString().orEmpty()
+                val job = scope.launch {
+                    val rawResult = handleBridgeHttpRequest(rawReq)
+                    try {
+                        val escapedReqId = json.encodeToString(reqId)
+                        val escapedResult = json.encodeToString(rawResult)
+                        evalMutex.withLock {
+                            if (quickJs === engine) {
+                                engine.evaluate<Any?>("globalThis.__lxOnHttpResult($escapedReqId, $escapedResult)")
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.w(TAG, "回传 JS HTTP 结果异常: reqId=$reqId", e)
+                    }
+                }
+                activeHttpJobs[reqId] = job
+                job.invokeOnCompletion { activeHttpJobs.remove(reqId, job) }
+                Unit
             }
 
-            asyncFunction("delay") { args ->
-                val hasTimerId = args.size >= 2
-                val timerId = if (hasTimerId) {
-                    args[0]?.toString()?.toDoubleOrNull()?.toLong()
-                } else {
-                    null
-                }
-                val msArg = if (hasTimerId) args.getOrNull(1) else args.getOrNull(0)
-                val ms = msArg?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
-                if (timerId == null) {
+            function("cancelHttpRequest") { args ->
+                val reqId = args.getOrNull(0)?.toString().orEmpty()
+                activeHttpJobs.remove(reqId)?.cancel()
+                Unit
+            }
+
+            function("startTimer") { args ->
+                val timerId = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong() ?: return@function Unit
+                val ms = args.getOrNull(1)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
+                val job = scope.launch {
                     delay(ms)
-                    return@asyncFunction true
+                    try {
+                        evalMutex.withLock {
+                            if (quickJs === engine) {
+                                engine.evaluate<Any?>("globalThis.__lxOnTimer($timerId)")
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.w(TAG, "执行 JS 定时器回调异常: timerId=$timerId", e)
+                    }
                 }
-                val signal = CompletableDeferred<Boolean>()
-                activeTimers[timerId] = signal
-                try {
-                    withTimeoutOrNull(ms) { signal.await() } ?: true
-                } finally {
-                    activeTimers.remove(timerId, signal)
-                }
+                activeTimers[timerId] = job
+                job.invokeOnCompletion { activeTimers.remove(timerId, job) }
+                Unit
             }
 
-            function("cancelDelay") { args ->
+            function("cancelTimer") { args ->
                 val timerId = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong()
                 if (timerId != null) {
-                    activeTimers.remove(timerId)?.complete(false)
+                    activeTimers.remove(timerId)?.cancel()
                 }
                 Unit
             }

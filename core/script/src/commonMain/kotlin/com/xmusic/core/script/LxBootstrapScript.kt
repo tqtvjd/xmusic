@@ -199,31 +199,35 @@ internal object LxBootstrapScript {
           }
 
           let nextTimerId = 1;
-          const cancelledTimers = new Set();
+          const timerCallbacks = Object.create(null);
 
           if (typeof globalThis.setTimeout === 'undefined') {
             globalThis.setTimeout = function(fn, ms, ...args) {
               const id = nextTimerId++;
               const delayMs = Math.max(0, Number(ms) || 0);
-              __lxHost.delay(id, delayMs).then(function(shouldRun) {
-                if (!shouldRun || cancelledTimers.has(id)) {
-                  cancelledTimers.delete(id);
-                  return;
-                }
+              timerCallbacks[id] = function() {
                 if (typeof fn === 'function') {
                   fn(...args);
                 }
-              });
+              };
+              __lxHost.startTimer(id, delayMs);
               return id;
             };
           }
 
           if (typeof globalThis.clearTimeout === 'undefined') {
             globalThis.clearTimeout = function(id) {
-              cancelledTimers.add(id);
-              __lxHost.cancelDelay(id);
+              delete timerCallbacks[id];
+              __lxHost.cancelTimer(id);
             };
           }
+
+          globalThis.__lxOnTimer = function(id) {
+            const cb = timerCallbacks[id];
+            if (!cb) return;
+            delete timerCallbacks[id];
+            cb();
+          };
 
           if (typeof globalThis.btoa === 'undefined') {
             globalThis.btoa = function(str) {
@@ -292,6 +296,9 @@ internal object LxBootstrapScript {
             };
           }
 
+          let nextHttpId = 1;
+          const pendingHttpCallbacks = Object.create(null);
+
           function request(url, optionsOrCallback, maybeCallback) {
             let options = {};
             let callback = maybeCallback;
@@ -313,6 +320,11 @@ internal object LxBootstrapScript {
               }
             }
 
+            const reqId = String(nextHttpId++);
+            if (typeof callback === 'function') {
+              pendingHttpCallbacks[reqId] = callback;
+            }
+
             const payload = JSON.stringify({
               url: String(url || ''),
               method: String(options.method || 'GET').toUpperCase(),
@@ -321,34 +333,36 @@ internal object LxBootstrapScript {
               timeout: typeof options.timeout === 'number' ? options.timeout : null
             });
 
-            __lxHost.httpRequest(payload)
-              .then(function(rawResult) {
-                const res = JSON.parse(rawResult);
-                if (res.error) {
-                  if (typeof callback === 'function') {
-                    callback(new Error(res.error), null, null);
-                  }
-                  return;
-                }
-                const parsedBody = tryParseJsonBody(res.body);
-                const resp = {
-                  statusCode: res.statusCode,
-                  headers: res.headers || {},
-                  body: parsedBody,
-                  raw: res.body
-                };
-                if (typeof callback === 'function') {
-                  callback(null, resp, parsedBody);
-                }
-              })
-              .catch(function(err) {
-                if (typeof callback === 'function') {
-                  callback(err instanceof Error ? err : new Error(String(err)), null, null);
-                }
-              });
+            __lxHost.startHttpRequest(reqId, payload);
 
-            return function cancel() {};
+            return function cancel() {
+              delete pendingHttpCallbacks[reqId];
+              __lxHost.cancelHttpRequest(reqId);
+            };
           }
+
+          globalThis.__lxOnHttpResult = function(reqId, rawResult) {
+            const callback = pendingHttpCallbacks[reqId];
+            delete pendingHttpCallbacks[reqId];
+            if (typeof callback !== 'function') return;
+            try {
+              const res = JSON.parse(rawResult);
+              if (res.error) {
+                callback(new Error(res.error), null, null);
+                return;
+              }
+              const parsedBody = tryParseJsonBody(res.body);
+              const resp = {
+                statusCode: res.statusCode,
+                headers: res.headers || {},
+                body: parsedBody,
+                raw: res.body
+              };
+              callback(null, resp, parsedBody);
+            } catch (err) {
+              callback(err instanceof Error ? err : new Error(String(err)), null, null);
+            }
+          };
 
           globalThis.lx = {
             version: '2.0.0',
