@@ -110,8 +110,7 @@ class KgMetadataProvider(
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "recommend", name = "推荐"),
         SongListSortOption(id = "hot", name = "最热"),
-        SongListSortOption(id = "new", name = "最新"),
-        SongListSortOption(id = "collect", name = "热藏")
+        SongListSortOption(id = "new", name = "最新")
     )
 
     override fun getSongListTags(): SongListTags = SongListTags(
@@ -167,14 +166,16 @@ class KgMetadataProvider(
             "recommend" -> 5
             "hot" -> 6
             "new" -> 7
-            "collect" -> 8
-            else -> if (sort == SongListSort.NEW) 5 else 6
+            else -> if (sort == SongListSort.NEW) 7 else 6
         }
-        val categoryParam = tagId?.takeIf { it.isNotBlank() }?.let { "&categoryid=${UrlEncoder.encodeUrlComponent(it)}" }.orEmpty()
+        val categoryCode = tagId?.takeIf { it.isNotBlank() }?.let(UrlEncoder::encodeUrlComponent).orEmpty()
         val request = HttpRequestSpec(
-            url = "https://m.kugou.com/plist/index&json=true&page=$page&sort=$sortType$categoryParam",
+            url = "http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=$sortType&c=$categoryCode&p=$page",
             method = "GET",
-            headers = mapOf("User-Agent" to MOBILE_UA)
+            headers = mapOf(
+                "Referer" to "https://www.kugou.com/",
+                "User-Agent" to DEFAULT_UA
+            )
         )
         return when (val response = httpClient.execute(request)) {
             is AppResult.Failure -> response

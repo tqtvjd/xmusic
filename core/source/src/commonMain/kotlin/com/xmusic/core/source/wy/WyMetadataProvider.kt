@@ -90,8 +90,7 @@ class WyMetadataProvider(
     }
 
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
-        SongListSortOption(id = "hot", name = "最热"),
-        SongListSortOption(id = "new", name = "最新")
+        SongListSortOption(id = "hot", name = "最热")
     )
 
     override fun getSongListTags(): SongListTags = SongListTags(

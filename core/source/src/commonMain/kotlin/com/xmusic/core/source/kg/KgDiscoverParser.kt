@@ -29,6 +29,40 @@ internal object KgDiscoverParser {
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
+            val specialDb = root["special_db"]?.jsonArray
+            if (specialDb != null) {
+                val items = specialDb.mapNotNull { el ->
+                    val obj = el as? JsonObject ?: return@mapNotNull null
+                    val id = obj["specialid"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    val name = obj["specialname"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    val imgUrl = (obj["img"] ?: obj["imgurl"])?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.replace("{size}", "400")
+                    val playCount = obj["play_count"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                        ?.takeIf { it > 0L }
+                        ?: parsePlayCountText(obj["total_play_count"]?.jsonPrimitive?.contentOrNull)
+                    SongListItem(
+                        id = id,
+                        name = name,
+                        coverUrl = imgUrl,
+                        author = (obj["nickname"] ?: obj["username"] ?: obj["author"])
+                            ?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        playCount = playCount,
+                        trackCount = obj["song_count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                        description = obj["intro"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        platform = MusicPlatform.KG
+                    )
+                }
+                return AppResult.Success(
+                    SongListPage(
+                        items = items,
+                        total = items.size,
+                        page = page,
+                        pageSize = limit,
+                        hasMore = items.size >= 20
+                    )
+                )
+            }
+
             val plist = root["plist"] as? JsonObject ?: return AppResult.Success(
                 SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
             )
@@ -66,6 +100,16 @@ internal object KgDiscoverParser {
             )
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗歌单列表解析失败", e))
+        }
+    }
+
+    private fun parsePlayCountText(raw: String?): Long {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return 0L
+        return when {
+            text.endsWith("亿") -> ((text.removeSuffix("亿").toDoubleOrNull() ?: 0.0) * 100_000_000.0).toLong()
+            text.endsWith("万") -> ((text.removeSuffix("万").toDoubleOrNull() ?: 0.0) * 10_000.0).toLong()
+            else -> text.toLongOrNull() ?: 0L
         }
     }
 

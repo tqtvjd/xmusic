@@ -101,35 +101,40 @@ class MgMetadataProvider(
     }
 
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
-        SongListSortOption(id = "recommend", name = "推荐"),
-        SongListSortOption(id = "new", name = "最新")
+        SongListSortOption(id = "recommend", name = "推荐")
     )
 
     override fun getSongListTags(): SongListTags = SongListTags(
         hotTags = listOf(
-            SongListTag("15127315", "精选集"),
-            SongListTag("15127272", "国风"),
-            SongListTag("15127260", "怀旧"),
-            SongListTag("15127265", "治愈"),
-            SongListTag("15127268", "跑步")
+            SongListTag("1000001672", "流行"),
+            SongListTag("1000001795", "伤感"),
+            SongListTag("1000001675", "中国风"),
+            SongListTag("1000001635", "经典老歌"),
+            SongListTag("1000001762", "国语")
         ),
         groups = listOf(
             SongListTagGroup(
-                "推荐标签",
+                "热门",
                 listOf(
-                    SongListTag("15127315", "精选集"),
-                    SongListTag("15127256", "影视原声"),
-                    SongListTag("15127272", "国风"),
-                    SongListTag("15127259", "校园"),
-                    SongListTag("15127260", "怀旧")
+                    SongListTag("1000001672", "流行"),
+                    SongListTag("1003449727", "厂牌"),
+                    SongListTag("1000001795", "伤感"),
+                    SongListTag("1001076080", "电影"),
+                    SongListTag("1000001675", "中国风"),
+                    SongListTag("1000001635", "经典老歌"),
+                    SongListTag("1000001831", "翻唱"),
+                    SongListTag("1000001762", "国语")
                 )
             ),
             SongListTagGroup(
-                "语种",
+                "场景",
                 listOf(
-                    SongListTag("15127250", "华语"),
-                    SongListTag("15127251", "欧美"),
-                    SongListTag("15127252", "日韩")
+                    SongListTag("1000587689", "清晨"),
+                    SongListTag("1000587690", "夜晚"),
+                    SongListTag("1000587688", "睡前安眠"),
+                    SongListTag("1000093923", "驾车"),
+                    SongListTag("1003449615", "运动"),
+                    SongListTag("1000001634", "咖啡馆")
                 )
             )
         )
@@ -142,14 +147,18 @@ class MgMetadataProvider(
         sortId: String?,
         tagId: String?
     ): AppResult<SongListPage> {
-        val playListType = if (sortId == "new" || sort == SongListSort.NEW) 1 else 2
-        val columnId = tagId?.takeIf { it.isNotBlank() } ?: "15127315"
+        val url = if (!tagId.isNullOrBlank()) {
+            val encodedTag = UrlEncoder.encodeUrlComponent(tagId)
+            "https://app.c.nf.migu.cn/pc/v1.0/template/musiclistplaza-listbytag/release?pageNumber=$page&templateVersion=2&tagId=$encodedTag"
+        } else {
+            "https://app.c.nf.migu.cn/pc/bmw/page-data/playlist-square-recommend/v1.0?templateVersion=2&pageNo=$page"
+        }
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/playlist_bycolumnid_tag?playListType=$playListType&type=1&columnId=$columnId&startIndex=${(page - 1).coerceAtLeast(0) * limit}",
+            url = url,
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://m.music.migu.cn/",
-                "User-Agent" to MOBILE_UA
+                "User-Agent" to DEFAULT_UA
             )
         )
         return when (val response = httpClient.execute(request)) {
@@ -176,11 +185,11 @@ class MgMetadataProvider(
     ): AppResult<SongListDetail> {
         val encodedId = UrlEncoder.encodeUrlComponent(listId)
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/query_playlist_by_id_tag?onLine=1&queryChannel=0&createUserId=migu&contentCountMin=5&playListId=$encodedId",
+            url = "https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=$page&pageSize=$limit&playlistId=$encodedId",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://m.music.migu.cn/",
-                "User-Agent" to MOBILE_UA
+                "User-Agent" to DEFAULT_UA
             )
         )
         return when (val response = httpClient.execute(request)) {

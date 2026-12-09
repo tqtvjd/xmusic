@@ -13,7 +13,6 @@ import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.kg.KgMetadataProvider
 import com.xmusic.core.source.kw.KwMetadataProvider
 import com.xmusic.core.source.mg.MgMetadataProvider
-import com.xmusic.core.source.qs.QsMetadataProvider
 import com.xmusic.core.source.tx.TxMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
 import com.xmusic.feature.discover.LeaderboardViewModel
@@ -40,8 +39,7 @@ val commonAppModule = module {
                 KwMetadataProvider(get()),
                 KgMetadataProvider(get()),
                 WyMetadataProvider(get()),
-                MgMetadataProvider(get()),
-                QsMetadataProvider(get())
+                MgMetadataProvider(get())
             ),
             scriptEngine = get(),
             logger = get()

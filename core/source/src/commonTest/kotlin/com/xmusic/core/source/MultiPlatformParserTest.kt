@@ -3,7 +3,9 @@ package com.xmusic.core.source
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.source.kg.KgDiscoverParser
 import com.xmusic.core.source.kg.KgResponseParser
+import com.xmusic.core.source.mg.MgDiscoverParser
 import com.xmusic.core.source.mg.MgResponseParser
 import com.xmusic.core.source.qs.QsResponseParser
 import com.xmusic.core.source.tx.TxResponseParser
@@ -165,5 +167,54 @@ class MultiPlatformParserTest {
         val lyricRes = QsResponseParser.parseLyricResponse("""{"lyric": {"content": "[00:03.00]一群嗜血的蚂蚁"}}""")
         assertTrue(lyricRes is AppResult.Success)
         assertEquals("一群嗜血的蚂蚁", lyricRes.data.lines.first().text)
+    }
+
+    @Test
+    fun `酷狗 special_db 与咪咕新版推荐歌单解析正确`() {
+        val kgRaw = """
+            {
+              "special_db": [
+                {
+                  "specialid": 3339907,
+                  "specialname": "乡村之旅",
+                  "nickname": "蔓若",
+                  "total_play_count": "1723.9万",
+                  "img": "http://c1.kgimg.com/cover.jpg",
+                  "intro": "简介"
+                }
+              ]
+            }
+        """.trimIndent()
+        val kgRes = KgDiscoverParser.parseSongLists(kgRaw, page = 1, limit = 30)
+        assertTrue(kgRes is AppResult.Success)
+        assertEquals("3339907", kgRes.data.items.single().id)
+        assertEquals(17_239_000L, kgRes.data.items.single().playCount)
+
+        val mgRaw = """
+            {
+              "code": "000000",
+              "data": {
+                "contents": [
+                  {
+                    "columnId": "49937024",
+                    "contents": [
+                      {
+                        "resId": "233422450",
+                        "resType": "2021",
+                        "txt": "心动循环！KPOP宝藏仙曲",
+                        "txt2": "歌单简介",
+                        "img": "https://d.musicapp.migu.cn/cover.jpeg",
+                        "view": "ZJ-SongList-Item"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val mgRes = MgDiscoverParser.parseSongLists(mgRaw, page = 1, limit = 30)
+        assertTrue(mgRes is AppResult.Success)
+        assertEquals("233422450", mgRes.data.items.single().id)
+        assertEquals("心动循环！KPOP宝藏仙曲", mgRes.data.items.single().name)
     }
 }
