@@ -160,6 +160,137 @@ internal object LxBootstrapScript {
             }
           }
 
+          function encodeFormObject(obj) {
+            if (!obj || typeof obj !== 'object') return String(obj == null ? '' : obj);
+            const parts = [];
+            for (const key of Object.keys(obj)) {
+              const val = obj[key];
+              parts.push(encodeURIComponent(key) + '=' + encodeURIComponent(val == null ? '' : String(val)));
+            }
+            return parts.join('&');
+          }
+
+          if (typeof globalThis.global === 'undefined') globalThis.global = globalThis;
+          if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+
+          function formatLogArg(arg) {
+            if (arg instanceof Error) {
+              const header = (arg.name ? arg.name + ': ' : '') + (arg.message || '');
+              return arg.stack ? (header + '\n' + arg.stack) : (header || String(arg));
+            }
+            if (arg !== null && typeof arg === 'object') {
+              try {
+                return JSON.stringify(arg);
+              } catch (_) {
+                return String(arg);
+              }
+            }
+            return String(arg);
+          }
+
+          if (typeof globalThis.console === 'undefined') {
+            globalThis.console = {
+              log: function(...args) { __lxHost.log('log', args.map(formatLogArg).join(' ')); },
+              info: function(...args) { __lxHost.log('info', args.map(formatLogArg).join(' ')); },
+              warn: function(...args) { __lxHost.log('warn', args.map(formatLogArg).join(' ')); },
+              error: function(...args) { __lxHost.log('error', args.map(formatLogArg).join(' ')); },
+              debug: function(...args) { __lxHost.log('debug', args.map(formatLogArg).join(' ')); }
+            };
+          }
+
+          let nextTimerId = 1;
+          const cancelledTimers = new Set();
+
+          if (typeof globalThis.setTimeout === 'undefined') {
+            globalThis.setTimeout = function(fn, ms, ...args) {
+              const id = nextTimerId++;
+              const delayMs = Math.max(0, Number(ms) || 0);
+              __lxHost.delay(delayMs).then(function() {
+                if (cancelledTimers.has(id)) {
+                  cancelledTimers.delete(id);
+                  return;
+                }
+                if (typeof fn === 'function') {
+                  fn(...args);
+                }
+              });
+              return id;
+            };
+          }
+
+          if (typeof globalThis.clearTimeout === 'undefined') {
+            globalThis.clearTimeout = function(id) {
+              cancelledTimers.add(id);
+            };
+          }
+
+          if (typeof globalThis.btoa === 'undefined') {
+            globalThis.btoa = function(str) {
+              const s = String(str == null ? '' : str);
+              const bytes = new Uint8Array(s.length);
+              for (let i = 0; i < s.length; i++) {
+                bytes[i] = s.charCodeAt(i) & 0xff;
+              }
+              return toBase64(bytes);
+            };
+          }
+
+          if (typeof globalThis.atob === 'undefined') {
+            globalThis.atob = function(b64) {
+              const bytes = fromBase64(String(b64 == null ? '' : b64));
+              let out = '';
+              for (let i = 0; i < bytes.length; i++) {
+                out += String.fromCharCode(bytes[i]);
+              }
+              return out;
+            };
+          }
+
+          if (typeof globalThis.URLSearchParams === 'undefined') {
+            globalThis.URLSearchParams = class URLSearchParams {
+              constructor(init) {
+                this._entries = [];
+                if (typeof init === 'string') {
+                  const clean = init.startsWith('?') ? init.slice(1) : init;
+                  if (clean) {
+                    for (const pair of clean.split('&')) {
+                      const idx = pair.indexOf('=');
+                      if (idx >= 0) {
+                        this._entries.push([
+                          decodeURIComponent(pair.slice(0, idx).replace(/\+/g, ' ')),
+                          decodeURIComponent(pair.slice(idx + 1).replace(/\+/g, ' '))
+                        ]);
+                      } else if (pair) {
+                        this._entries.push([decodeURIComponent(pair.replace(/\+/g, ' ')), '']);
+                      }
+                    }
+                  }
+                } else if (init && typeof init === 'object') {
+                  for (const key of Object.keys(init)) {
+                    this._entries.push([String(key), String(init[key])]);
+                  }
+                }
+              }
+              append(key, value) {
+                this._entries.push([String(key), String(value)]);
+              }
+              set(key, value) {
+                const k = String(key);
+                this._entries = this._entries.filter(e => e[0] !== k);
+                this._entries.push([k, String(value)]);
+              }
+              get(key) {
+                const found = this._entries.find(e => e[0] === String(key));
+                return found ? found[1] : null;
+              }
+              toString() {
+                return this._entries
+                  .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))
+                  .join('&');
+              }
+            };
+          }
+
           function request(url, optionsOrCallback, maybeCallback) {
             let options = {};
             let callback = maybeCallback;
@@ -169,13 +300,23 @@ internal object LxBootstrapScript {
               options = optionsOrCallback;
             }
 
+            const headers = Object.assign({}, options.headers || {});
+            let reqBody = null;
+            if (options.body != null) {
+              reqBody = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+            } else if (options.form != null) {
+              reqBody = typeof options.form === 'string' ? options.form : encodeFormObject(options.form);
+              const hasContentType = Object.keys(headers).some(k => k.toLowerCase() === 'content-type');
+              if (!hasContentType) {
+                headers['Content-Type'] = 'application/x-www-form-urlencoded';
+              }
+            }
+
             const payload = JSON.stringify({
               url: String(url || ''),
               method: String(options.method || 'GET').toUpperCase(),
-              headers: options.headers || {},
-              body: options.body != null
-                ? (typeof options.body === 'string' ? options.body : JSON.stringify(options.body))
-                : (options.form != null ? JSON.stringify(options.form) : null),
+              headers: headers,
+              body: reqBody,
               timeout: typeof options.timeout === 'number' ? options.timeout : null
             });
 
@@ -192,7 +333,8 @@ internal object LxBootstrapScript {
                 const resp = {
                   statusCode: res.statusCode,
                   headers: res.headers || {},
-                  body: parsedBody
+                  body: parsedBody,
+                  raw: res.body
                 };
                 if (typeof callback === 'function') {
                   callback(null, resp, parsedBody);

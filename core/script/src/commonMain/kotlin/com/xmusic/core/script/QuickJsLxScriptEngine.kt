@@ -22,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -122,13 +123,15 @@ class QuickJsLxScriptEngine(
                 action = "musicUrl",
                 info = LxDispatchInfo(
                     type = quality.lxKey,
+                    quality = quality.lxKey,
                     musicInfo = LxMusicInfoPayload(
                         id = track.id,
                         songmid = track.songMid,
                         name = track.name,
                         singer = track.artist,
                         albumName = track.album,
-                        interval = formatDuration(track.durationMs)
+                        interval = formatDuration(track.durationMs),
+                        hash = track.extra["hash"].orEmpty()
                     )
                 )
             )
@@ -178,27 +181,32 @@ class QuickJsLxScriptEngine(
             function("onSend") { args ->
                 val eventName = args.getOrNull(0)?.toString().orEmpty()
                 val rawData = args.getOrNull(1)?.toString().orEmpty()
-                if (eventName == "inited") {
-                    try {
-                        val initPayload = json.decodeFromString<LxInitedPayload>(rawData)
-                        val mappedSources = initPayload.sources.mapValues { (platformId, dto) ->
-                            ScriptSourceCapability(
-                                platformId = platformId,
-                                name = dto.name.ifBlank { platformId },
-                                type = dto.type,
-                                actions = dto.actions,
-                                qualities = dto.qualitys
+                when (eventName) {
+                    "inited" -> {
+                        try {
+                            val initPayload = json.decodeFromString<LxInitedPayload>(rawData)
+                            val mappedSources = initPayload.sources.mapValues { (platformId, dto) ->
+                                ScriptSourceCapability(
+                                    platformId = platformId,
+                                    name = dto.name.ifBlank { platformId },
+                                    type = dto.type,
+                                    actions = dto.actions,
+                                    qualities = dto.qualitys
+                                )
+                            }
+                            initedDeferred.complete(
+                                ScriptInitResult(
+                                    meta = meta,
+                                    sources = mappedSources,
+                                    openDevTools = initPayload.openDevTools
+                                )
                             )
+                        } catch (e: Exception) {
+                            initedDeferred.completeExceptionally(e)
                         }
-                        initedDeferred.complete(
-                            ScriptInitResult(
-                                meta = meta,
-                                sources = mappedSources,
-                                openDevTools = initPayload.openDevTools
-                            )
-                        )
-                    } catch (e: Exception) {
-                        initedDeferred.completeExceptionally(e)
+                    }
+                    "updateAlert" -> {
+                        logger.d(TAG, "脚本上报 updateAlert: $rawData")
                     }
                 }
                 Unit
@@ -209,13 +217,29 @@ class QuickJsLxScriptEngine(
                 handleBridgeHttpRequest(rawReq)
             }
 
+            asyncFunction("delay") { args ->
+                val ms = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
+                delay(ms)
+                Unit
+            }
+
             function("md5") { args ->
                 val input = args.getOrNull(0)?.toString().orEmpty()
                 PureMd5.digestHex(input)
             }
 
             function("log") { args ->
-                logger.d(TAG, args.joinToString(" ") { it.toString() })
+                if (args.size >= 2) {
+                    val level = args[0]?.toString().orEmpty().lowercase()
+                    val msg = args[1]?.toString().orEmpty()
+                    when (level) {
+                        "warn" -> logger.w(TAG, "[JS] $msg")
+                        "error" -> logger.e(TAG, "[JS] $msg")
+                        else -> logger.d(TAG, "[JS] $msg")
+                    }
+                } else {
+                    logger.d(TAG, "[JS] ${args.joinToString(" ") { it.toString() }}")
+                }
                 Unit
             }
 
@@ -347,6 +371,7 @@ class QuickJsLxScriptEngine(
     @Serializable
     private data class LxDispatchInfo(
         val type: String,
+        val quality: String,
         val musicInfo: LxMusicInfoPayload
     )
 
@@ -357,6 +382,7 @@ class QuickJsLxScriptEngine(
         val name: String,
         val singer: String,
         val albumName: String,
-        val interval: String
+        val interval: String,
+        val hash: String = ""
     )
 }
