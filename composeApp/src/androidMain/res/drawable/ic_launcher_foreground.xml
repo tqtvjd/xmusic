@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 同心黑胶纹理外环 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z"
+        android:strokeAlpha="0.16"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8" />
+
+    <!-- 同心黑胶纹理内环 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,27a27,27 0 1,0 0,54a27,27 0 1,0 0,-54z"
+        android:strokeAlpha="0.12"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- 圆润交叉 X 主符号 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35.5,35.5 L72.5,72.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="11.5" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M72.5,35.5 L35.5,72.5"
+        android:strokeAlpha="0.90"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="11.5" />
+
+    <!-- 黑胶中心轴心点 -->
+    <path
+        android:fillColor="#FFFA2D48"
+        android:pathData="M54,47.8a6.2,6.2 0 1,0 0,12.4a6.2,6.2 0 1,0 0,-12.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,51.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6z" />
+</vector>
