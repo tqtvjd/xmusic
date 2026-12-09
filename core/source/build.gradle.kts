@@ -44,7 +44,9 @@ tasks.withType<Test>().configureEach {
             systemProperty(keyStr, value.toString())
         }
     }
-    if (!System.getProperty("xmusic.verify.script").isNullOrBlank()) {
+    if (!System.getProperty("xmusic.verify.script").isNullOrBlank() ||
+        !System.getProperty("xmusic.verify.config").isNullOrBlank()
+    ) {
         testLogging {
             showStandardStreams = true
         }
