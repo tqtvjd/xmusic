@@ -12,6 +12,8 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
 import kotlin.time.Duration.Companion.minutes
@@ -84,17 +86,27 @@ class DefaultMusicSourceRepository(
         return provider.getLyric(track)
     }
 
+    override fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> {
+        return providerMap[platform]?.getSongListSorts() ?: super.getSongListSorts(platform)
+    }
+
+    override fun getSongListTags(platform: MusicPlatform): SongListTags {
+        return providerMap[platform]?.getSongListTags() ?: SongListTags()
+    }
+
     override suspend fun getSongLists(
         platform: MusicPlatform,
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
         val provider = providerMap[platform]
             ?: return AppResult.Failure(
                 AppError.UnsupportedAction("暂不支持平台歌单：${platform.displayName}")
             )
-        return provider.getSongLists(sort = sort, page = page, limit = limit)
+        return provider.getSongLists(sort = sort, page = page, limit = limit, sortId = sortId, tagId = tagId)
     }
 
     override suspend fun getSongListDetail(

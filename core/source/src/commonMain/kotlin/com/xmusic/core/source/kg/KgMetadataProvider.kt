@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -103,14 +107,72 @@ class KgMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "recommend", name = "推荐"),
+        SongListSortOption(id = "hot", name = "最热"),
+        SongListSortOption(id = "new", name = "最新"),
+        SongListSortOption(id = "collect", name = "热藏")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf(
+            SongListTag("68", "DJ"),
+            SongListTag("112", "网络红歌"),
+            SongListTag("9", "经典老歌"),
+            SongListTag("33", "伤感"),
+            SongListTag("80", "广场舞"),
+            SongListTag("16", "粤语")
+        ),
+        groups = listOf(
+            SongListTagGroup(
+                "热门分类",
+                listOf(
+                    SongListTag("112", "网络红歌"),
+                    SongListTag("68", "DJ热舞"),
+                    SongListTag("9", "经典老歌"),
+                    SongListTag("33", "伤感情歌"),
+                    SongListTag("130", "车载音乐")
+                )
+            ),
+            SongListTagGroup(
+                "语种",
+                listOf(
+                    SongListTag("8", "华语"),
+                    SongListTag("16", "粤语"),
+                    SongListTag("17", "欧美"),
+                    SongListTag("18", "日韩")
+                )
+            ),
+            SongListTagGroup(
+                "风格",
+                listOf(
+                    SongListTag("3", "流行"),
+                    SongListTag("26", "摇滚"),
+                    SongListTag("22", "民谣"),
+                    SongListTag("23", "古风"),
+                    SongListTag("29", "ACG")
+                )
+            )
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
-        val sortType = if (sort == SongListSort.NEW) 5 else 6
+        val sortType = when (sortId) {
+            "recommend" -> 5
+            "hot" -> 6
+            "new" -> 7
+            "collect" -> 8
+            else -> if (sort == SongListSort.NEW) 5 else 6
+        }
+        val categoryParam = tagId?.takeIf { it.isNotBlank() }?.let { "&categoryid=${UrlEncoder.encodeUrlComponent(it)}" }.orEmpty()
         val request = HttpRequestSpec(
-            url = "https://m.kugou.com/plist/index&json=true&page=$page&sort=$sortType",
+            url = "https://m.kugou.com/plist/index&json=true&page=$page&sort=$sortType$categoryParam",
             method = "GET",
             headers = mapOf("User-Agent" to MOBILE_UA)
         )
@@ -196,12 +258,12 @@ class KgMetadataProvider(
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
         val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "kg_6666", bangId = "6666", name = "酷狗飙升榜", platform = MusicPlatform.KG),
-            LeaderboardItem(id = "kg_8888", bangId = "8888", name = "酷狗TOP500", platform = MusicPlatform.KG),
-            LeaderboardItem(id = "kg_23784", bangId = "23784", name = "网络红歌榜", platform = MusicPlatform.KG),
-            LeaderboardItem(id = "kg_24971", bangId = "24971", name = "DJ热歌榜", platform = MusicPlatform.KG),
-            LeaderboardItem(id = "kg_31308", bangId = "31308", name = "华语新歌榜", platform = MusicPlatform.KG),
-            LeaderboardItem(id = "kg_31310", bangId = "31310", name = "欧美新歌榜", platform = MusicPlatform.KG)
+            LeaderboardItem(id = "kg_6666", bangId = "6666", name = "酷狗飙升榜", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "kg_8888", bangId = "8888", name = "酷狗TOP500", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "kg_23784", bangId = "23784", name = "网络红歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新"),
+            LeaderboardItem(id = "kg_24971", bangId = "24971", name = "DJ热歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新"),
+            LeaderboardItem(id = "kg_31308", bangId = "31308", name = "华语新歌榜", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "kg_31310", bangId = "31310", name = "欧美新歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新")
         )
     }
 }

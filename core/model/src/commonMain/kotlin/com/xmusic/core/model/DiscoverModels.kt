@@ -62,3 +62,39 @@ data class LeaderboardItem(
     val platform: MusicPlatform,
     val updateFrequency: String = ""
 )
+
+/**
+ * 歌单动态排序选项。
+ */
+@Serializable
+data class SongListSortOption(
+    val id: String,
+    val name: String
+)
+
+/**
+ * 歌单分类筛选标签。
+ */
+@Serializable
+data class SongListTag(
+    val id: String,
+    val name: String
+)
+
+/**
+ * 歌单分类标签分组（如语种、风格、场景等）。
+ */
+@Serializable
+data class SongListTagGroup(
+    val name: String,
+    val tags: List<SongListTag>
+)
+
+/**
+ * 平台歌单分类筛选集合。
+ */
+@Serializable
+data class SongListTags(
+    val hotTags: List<SongListTag> = emptyList(),
+    val groups: List<SongListTagGroup> = emptyList()
+)

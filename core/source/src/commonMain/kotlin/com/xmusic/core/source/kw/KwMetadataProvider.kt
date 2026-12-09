@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -90,14 +94,62 @@ class KwMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "new", name = "最新"),
+        SongListSortOption(id = "hot", name = "最热")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf(
+            SongListTag("1848", "抖音"),
+            SongListTag("621", "古风"),
+            SongListTag("146", "DJ"),
+            SongListTag("578", "伤感"),
+            SongListTag("37", "经典"),
+            SongListTag("393", "轻音乐")
+        ),
+        groups = listOf(
+            SongListTagGroup(
+                "主题",
+                listOf(
+                    SongListTag("1848", "抖音热歌"),
+                    SongListTag("37", "经典老歌"),
+                    SongListTag("38", "影视金曲"),
+                    SongListTag("1847", "网红新歌")
+                )
+            ),
+            SongListTagGroup(
+                "场景",
+                listOf(
+                    SongListTag("64", "睡前"),
+                    SongListTag("65", "运动"),
+                    SongListTag("67", "开车"),
+                    SongListTag("68", "咖啡馆")
+                )
+            )
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
-        val order = if (sort == SongListSort.HOT) "hot" else "new"
-        val url = "https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList" +
-            "?loginUid=0&loginSid=0&appUid=76039576&pn=$page&rn=$limit&order=$order"
+        val order = when (sortId) {
+            "new" -> "new"
+            "hot" -> "hot"
+            else -> if (sort == SongListSort.NEW) "new" else "hot"
+        }
+        val url = if (!tagId.isNullOrBlank()) {
+            val encodedTag = UrlEncoder.encodeUrlComponent(tagId)
+            "https://wapi.kuwo.cn/api/pc/classify/playlist/getTagPlayList" +
+                "?loginUid=0&loginSid=0&appUid=76039576&id=$encodedTag&pn=$page&rn=$limit"
+        } else {
+            "https://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList" +
+                "?loginUid=0&loginSid=0&appUid=76039576&pn=$page&rn=$limit&order=$order"
+        }
         return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
             is AppResult.Failure -> response
             is AppResult.Success -> {

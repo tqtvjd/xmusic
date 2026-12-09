@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -96,14 +100,52 @@ class MgMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "recommend", name = "推荐"),
+        SongListSortOption(id = "new", name = "最新")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf(
+            SongListTag("15127315", "精选集"),
+            SongListTag("15127272", "国风"),
+            SongListTag("15127260", "怀旧"),
+            SongListTag("15127265", "治愈"),
+            SongListTag("15127268", "跑步")
+        ),
+        groups = listOf(
+            SongListTagGroup(
+                "推荐标签",
+                listOf(
+                    SongListTag("15127315", "精选集"),
+                    SongListTag("15127256", "影视原声"),
+                    SongListTag("15127272", "国风"),
+                    SongListTag("15127259", "校园"),
+                    SongListTag("15127260", "怀旧")
+                )
+            ),
+            SongListTagGroup(
+                "语种",
+                listOf(
+                    SongListTag("15127250", "华语"),
+                    SongListTag("15127251", "欧美"),
+                    SongListTag("15127252", "日韩")
+                )
+            )
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
-        val playListType = if (sort == SongListSort.NEW) 2 else 2
+        val playListType = if (sortId == "new" || sort == SongListSort.NEW) 1 else 2
+        val columnId = tagId?.takeIf { it.isNotBlank() } ?: "15127315"
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/playlist_bycolumnid_tag?playListType=$playListType&type=1&columnId=15127315&startIndex=${(page - 1).coerceAtLeast(0) * limit}",
+            url = "https://m.music.migu.cn/migu/remoting/playlist_bycolumnid_tag?playListType=$playListType&type=1&columnId=$columnId&startIndex=${(page - 1).coerceAtLeast(0) * limit}",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://m.music.migu.cn/",
@@ -198,12 +240,12 @@ class MgMetadataProvider(
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
         val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "mg_27553319", bangId = "27553319", name = "尖叫热歌榜", platform = MusicPlatform.MG),
-            LeaderboardItem(id = "mg_27553408", bangId = "27553408", name = "尖叫新歌榜", platform = MusicPlatform.MG),
-            LeaderboardItem(id = "mg_27553539", bangId = "27553539", name = "尖叫原创榜", platform = MusicPlatform.MG),
-            LeaderboardItem(id = "mg_23603703", bangId = "23603703", name = "内地榜", platform = MusicPlatform.MG),
-            LeaderboardItem(id = "mg_23603721", bangId = "23603721", name = "港台榜", platform = MusicPlatform.MG),
-            LeaderboardItem(id = "mg_23603926", bangId = "23603926", name = "欧美榜", platform = MusicPlatform.MG)
+            LeaderboardItem(id = "mg_27553319", bangId = "27553319", name = "尖叫热歌榜", platform = MusicPlatform.MG, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "mg_27553408", bangId = "27553408", name = "尖叫新歌榜", platform = MusicPlatform.MG, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "mg_27553539", bangId = "27553539", name = "尖叫原创榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
+            LeaderboardItem(id = "mg_23603703", bangId = "23603703", name = "内地榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
+            LeaderboardItem(id = "mg_23603721", bangId = "23603721", name = "港台榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
+            LeaderboardItem(id = "mg_23603926", bangId = "23603926", name = "欧美榜", platform = MusicPlatform.MG, updateFrequency = "每周更新")
         )
     }
 }

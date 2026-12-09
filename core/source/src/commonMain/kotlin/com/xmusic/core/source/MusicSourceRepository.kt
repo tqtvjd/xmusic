@@ -10,6 +10,8 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 
 /**
@@ -38,11 +40,20 @@ interface MusicSourceRepository {
      */
     fun invalidatePlayUrlCache(track: Track, quality: AudioQuality? = null) {}
 
+    fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "hot", name = "最热"),
+        SongListSortOption(id = "new", name = "最新")
+    )
+
+    fun getSongListTags(platform: MusicPlatform): SongListTags = SongListTags()
+
     suspend fun getSongLists(
         platform: MusicPlatform,
         sort: SongListSort = SongListSort.HOT,
         page: Int = 1,
-        limit: Int = 30
+        limit: Int = 30,
+        sortId: String? = null,
+        tagId: String? = null
     ): AppResult<SongListPage> =
         AppResult.Failure(AppError.UnsupportedAction("暂不支持平台歌单：${platform.displayName}"))
 

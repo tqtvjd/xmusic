@@ -41,7 +41,9 @@ class DiscoverViewModelsTest {
             platform: MusicPlatform,
             sort: SongListSort,
             page: Int,
-            limit: Int
+            limit: Int,
+            sortId: String?,
+            tagId: String?
         ): AppResult<SongListPage> {
             return AppResult.Success(
                 SongListPage(

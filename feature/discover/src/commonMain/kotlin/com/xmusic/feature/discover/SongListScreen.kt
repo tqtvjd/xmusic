@@ -24,7 +24,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +64,8 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
@@ -74,11 +80,16 @@ fun SongListScreen(
     coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSelectSort: (SongListSort) -> Unit,
+    onSelectSortId: (String) -> Unit = { id ->
+        onSelectSort(if (id == "new") SongListSort.NEW else SongListSort.HOT)
+    },
+    onSelectTag: (SongListTag?) -> Unit = {},
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenDetail: (SongListItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showTagSheet by remember { mutableStateOf(false) }
     val safeColumns = columns.coerceIn(2, 4)
     val gridGap = when (safeColumns) {
         4 -> 8.dp
@@ -156,9 +167,12 @@ fun SongListScreen(
 
             item(span = { GridItemSpan(safeColumns) }, key = "header_filter") {
                 SongListFilterToolbar(
-                    sort = state.sort,
-                    columns = safeColumns,
-                    onSelectSort = onSelectSort
+                    sorts = state.availableSorts,
+                    selectedSortId = state.selectedSortId,
+                    selectedTag = state.selectedTag,
+                    hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
+                    onSelectSortId = onSelectSortId,
+                    onOpenTagSheet = { showTagSheet = true }
                 )
             }
 
@@ -230,21 +244,37 @@ fun SongListScreen(
                         .padding(horizontal = XMusicSpacing.lg, vertical = XMusicSpacing.sm)
                 ) {
                     SongListFilterToolbar(
-                        sort = state.sort,
-                        columns = safeColumns,
-                        onSelectSort = onSelectSort
+                        sorts = state.availableSorts,
+                        selectedSortId = state.selectedSortId,
+                        selectedTag = state.selectedTag,
+                        hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
+                        onSelectSortId = onSelectSortId,
+                        onOpenTagSheet = { showTagSheet = true }
                     )
                 }
             }
         }
     }
+
+    if (showTagSheet) {
+        SongListTagSheet(
+            platform = state.selectedPlatform,
+            tags = state.tags,
+            selectedTag = state.selectedTag,
+            onSelectTag = onSelectTag,
+            onDismiss = { showTagSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun SongListFilterToolbar(
-    sort: SongListSort,
-    columns: Int,
-    onSelectSort: (SongListSort) -> Unit
+    sorts: List<SongListSortOption>,
+    selectedSortId: String,
+    selectedTag: SongListTag?,
+    hasTags: Boolean,
+    onSelectSortId: (String) -> Unit,
+    onOpenTagSheet: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -253,45 +283,99 @@ private fun SongListFilterToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            SongListSort.entries.forEach { option ->
-                val selected = sort == option
-                Box(
-                    modifier = Modifier
-                        .height(28.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
+        if (sorts.size > 1) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                sorts.forEach { option ->
+                    val selected = selectedSortId == option.id
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
+                            )
+                            .clickable { onSelectSortId(option.id) }
+                            .padding(horizontal = 13.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = option.name,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
-                        .clickable { onSelectSort(option) }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = option.displayName,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                    }
                 }
             }
+        } else {
+            Text(
+                text = sorts.firstOrNull()?.let { "${it.name}歌单" } ?: "推荐歌单",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
-        Text(
-            text = "精选推荐 · ${columns}列",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (hasTags) {
+            val tagActive = selectedTag != null
+            Row(
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (tagActive) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        }
+                    )
+                    .clickable(onClick = onOpenTagSheet)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FilterList,
+                    contentDescription = null,
+                    tint = if (tagActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = selectedTag?.name ?: "筛选",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tagActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = if (tagActive) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
     }
 }
 

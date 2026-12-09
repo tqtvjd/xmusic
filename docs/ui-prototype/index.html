@@ -525,6 +525,37 @@
       color: var(--color-on-surface);
       box-shadow: 0 1px 4px rgba(0,0,0,0.08);
     }
+    .tag-filter-btn {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-full);
+      border: none;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface-variant);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tag-filter-btn:hover { background: var(--color-surface-container-high); color: var(--color-on-surface); }
+    .tag-filter-btn.active {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+    }
+    .tag-section-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-on-surface-variant);
+      margin: 12px 0 8px;
+    }
+    .tag-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
 
     .playlist-grid { display: grid; }
     .playlist-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -1483,6 +1514,16 @@
         <div id="queue-sheet" class="sheet"></div>
       </div>
 
+      <!-- 歌单标签筛选抽屉 -->
+      <div id="tag-sheet-scrim" class="scrim" onclick="if(event.target===this) closeTagSheet()">
+        <div id="tag-sheet" class="sheet"></div>
+      </div>
+
+      <!-- 平台选择抽屉 -->
+      <div id="platform-sheet-scrim" class="scrim" onclick="if(event.target===this) closePlatformSheet()">
+        <div id="platform-sheet" class="sheet"></div>
+      </div>
+
       <!-- 通用弹窗 -->
       <div id="dialog-scrim" class="scrim" style="align-items:center;" onclick="if(event.target===this) closeDialog()">
         <div id="dialog-card" class="dialog-card"></div>
@@ -1641,12 +1682,103 @@
       { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', grad: 3 }
     ];
 
-    const BOARDS = [
-      { id: 'b1', name: '飙升榜', updated: '每日更新 · 100首' },
-      { id: 'b2', name: '热歌榜', updated: '每日更新 · 200首' },
-      { id: 'b3', name: '新歌榜', updated: '每日更新 · 100首' },
-      { id: 'b4', name: '原创榜', updated: '每周四更新 · 100首' }
-    ];
+    const DISCOVER_PLATFORMS = ['网易云音乐', 'QQ音乐', '酷狗音乐', '酷我音乐', '咪咕音乐', '汽水音乐'];
+
+    const PLATFORM_DISCOVER_CONFIG = {
+      '网易云音乐': {
+        sorts: [{ id: 'hot', name: '最热' }, { id: 'new', name: '最新' }],
+        hotTags: ['华语', '流行', '说唱', '民谣', '电子', '轻音乐', 'ACG'],
+        tagGroups: [
+          { name: '语种', tags: ['华语', '欧美', '日语', '韩语', '粤语'] },
+          { name: '风格', tags: ['流行', '摇滚', '民谣', '电子', '说唱', '轻音乐', '古风'] },
+          { name: '场景', tags: ['清晨', '夜晚', '学习', '工作', '运动', '驾车'] }
+        ],
+        boards: [
+          { id: 'wy_3778678', name: '热歌榜', updated: '每周四更新 · 200首' },
+          { id: 'wy_19723756', name: '飙升榜', updated: '每日更新 · 100首' },
+          { id: 'wy_3779629', name: '新歌榜', updated: '每日更新 · 100首' },
+          { id: 'wy_2884035', name: '原创榜', updated: '每周四更新 · 100首' }
+        ]
+      },
+      'QQ音乐': {
+        sorts: [{ id: 'hot', name: '最热' }, { id: 'new', name: '最新' }],
+        hotTags: ['流行', '国语', '经典', 'KTV热歌', '治愈', '车载'],
+        tagGroups: [
+          { name: '语种', tags: ['国语', '粤语', '英语', '韩语', '日语'] },
+          { name: '流派', tags: ['流行', 'R&B', 'Hip-Hop', '摇滚', '民谣', '电音'] },
+          { name: '心情', tags: ['伤感', '安静', '快乐', '治愈', '励志'] }
+        ],
+        boards: [
+          { id: 'tx_26', name: '热歌榜', updated: '每日更新 · 300首' },
+          { id: 'tx_27', name: '新歌榜', updated: '每日更新 · 100首' },
+          { id: 'tx_62', name: '飙升榜', updated: '每日更新 · 100首' },
+          { id: 'tx_4', name: '流行指数榜', updated: '每日更新 · 100首' },
+          { id: 'tx_3', name: '欧美榜', updated: '每周四更新 · 100首' }
+        ]
+      },
+      '酷狗音乐': {
+        sorts: [
+          { id: 'recommend', name: '推荐' },
+          { id: 'hot', name: '最热' },
+          { id: 'new', name: '最新' },
+          { id: 'collect', name: '热藏' }
+        ],
+        hotTags: ['DJ', '网络红歌', '经典老歌', '伤感', '广场舞', '粤语'],
+        tagGroups: [
+          { name: '热门分类', tags: ['网络红歌', 'DJ热舞', '经典老歌', '伤感情歌', '车载音乐'] },
+          { name: '语种', tags: ['华语', '粤语', '欧美', '日韩'] },
+          { name: '风格', tags: ['流行', '摇滚', '民谣', '古风', 'ACG'] }
+        ],
+        boards: [
+          { id: 'kg_6666', name: '酷狗飙升榜', updated: '每日更新 · 100首' },
+          { id: 'kg_8888', name: '酷狗TOP500', updated: '每日更新 · 500首' },
+          { id: 'kg_23784', name: '网络红歌榜', updated: '每周更新 · 100首' },
+          { id: 'kg_24971', name: 'DJ热歌榜', updated: '每周更新 · 100首' },
+          { id: 'kg_31308', name: '华语新歌榜', updated: '每日更新 · 100首' }
+        ]
+      },
+      '酷我音乐': {
+        sorts: [{ id: 'new', name: '最新' }, { id: 'hot', name: '最热' }],
+        hotTags: ['抖音', '古风', 'DJ', '伤感', '经典', '轻音乐'],
+        tagGroups: [
+          { name: '主题', tags: ['抖音热歌', '经典老歌', '影视金曲', '网红新歌'] },
+          { name: '场景', tags: ['睡前', '运动', '开车', '咖啡馆'] }
+        ],
+        boards: [
+          { id: 'kw_16', name: '酷我热歌榜', updated: '每日更新 · 200首' },
+          { id: 'kw_17', name: '酷我新歌榜', updated: '每日更新 · 100首' },
+          { id: 'kw_93', name: '酷我飙升榜', updated: '每日更新 · 100首' },
+          { id: 'kw_145', name: '会员畅听榜', updated: '每周更新 · 100首' }
+        ]
+      },
+      '咪咕音乐': {
+        sorts: [{ id: 'recommend', name: '推荐' }, { id: 'new', name: '最新' }],
+        hotTags: ['国风', '怀旧', '铃声热歌', '治愈', '跑步'],
+        tagGroups: [
+          { name: '推荐标签', tags: ['精选集', '影视原声', '国风', '校园', '怀旧'] },
+          { name: '语种', tags: ['华语', '欧美', '日韩'] }
+        ],
+        boards: [
+          { id: 'mg_27553319', name: '尖叫热歌榜', updated: '每日更新 · 100首' },
+          { id: 'mg_27553408', name: '尖叫新歌榜', updated: '每日更新 · 100首' },
+          { id: 'mg_27553539', name: '尖叫原创榜', updated: '每周更新 · 100首' },
+          { id: 'mg_23603703', name: '内地榜', updated: '每周更新 · 100首' }
+        ]
+      },
+      '汽水音乐': {
+        sorts: [{ id: 'recommend', name: '推荐' }],
+        hotTags: ['抖音热曲', 'R&B', 'CityPop', '氛围感', '深夜'],
+        tagGroups: [
+          { name: '氛围风格', tags: ['抖音热曲', 'R&B', 'CityPop', 'Indie', '电子'] },
+          { name: '情绪', tags: ['深夜', 'chill', '微醺', '通勤'] }
+        ],
+        boards: [
+          { id: 'qs_hot', name: '汽水热歌榜', updated: '每日更新 · 100首' },
+          { id: 'qs_new', name: '汽水新歌榜', updated: '每日更新 · 100首' },
+          { id: 'qs_douyin', name: '抖音热歌榜', updated: '实时更新 · 100首' }
+        ]
+      }
+    };
 
     const LYRICS = [
       '故事的小黄花 从出生那年就飘着',
@@ -1679,9 +1811,10 @@
       showMiniBar: true,
       viewState: 'normal',
       platformPlaylist: '网易云音乐',
-      sortPlaylist: 'HOT',
+      sortPlaylist: 'hot',
+      playlistTag: '默认',
       platformBoard: '网易云音乐',
-      selectedBoard: 'b1',
+      selectedBoard: 'wy_3778678',
       platformSearch: '酷我音乐',
       searchKeyword: '周杰伦',
       currentTrackId: 't1',
@@ -1800,6 +1933,11 @@
     function renderPlaylist() {
       const el = document.getElementById('screen-playlist');
       const colsCls = `cols-${state.playlistCols}`;
+      const cfg = PLATFORM_DISCOVER_CONFIG[state.platformPlaylist] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
+      const activeSort = cfg.sorts.some(s => s.id === state.sortPlaylist) ? state.sortPlaylist : cfg.sorts[0].id;
+      const sortObj = cfg.sorts.find(s => s.id === activeSort) || cfg.sorts[0];
+      const tagActive = state.playlistTag && state.playlistTag !== '默认';
+
       let body = '';
       if (state.viewState === 'loading') {
         const skCount = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 9 : 6;
@@ -1827,17 +1965,22 @@
         `).join('')}</div>`;
       }
 
+      const sortHtml = cfg.sorts.length > 1
+        ? `<div class="segmented">${cfg.sorts.map(s => `<button class="seg-item ${activeSort === s.id ? 'active' : ''}" onclick="state.sortPlaylist='${s.id}';renderPlaylist()">${s.name}</button>`).join('')}</div>`
+        : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);">${sortObj.name}歌单</span>`;
+
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">歌单</h2>
-          <button class="platform-pill" onclick="togglePlatform('playlist')">${state.platformPlaylist} ▾</button>
+          <button class="platform-pill" onclick="openPlatformSheet('playlist')">${state.platformPlaylist} ▾</button>
         </div>
         <div class="filter-toolbar">
-          <div class="segmented">
-            <button class="seg-item ${state.sortPlaylist === 'HOT' ? 'active' : ''}" onclick="state.sortPlaylist='HOT';renderPlaylist()">最热</button>
-            <button class="seg-item ${state.sortPlaylist === 'NEW' ? 'active' : ''}" onclick="state.sortPlaylist='NEW';renderPlaylist()">最新</button>
-          </div>
-          <span style="font-size:12px;color:var(--color-on-surface-variant);">精选推荐 · ${state.playlistCols}列</span>
+          ${sortHtml}
+          <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16l-6 7.5v5l-4 1.5v-6.5z"/></svg>
+            <span>${tagActive ? state.playlistTag : '筛选'}</span>
+            <span style="font-size:10px;opacity:0.8;">▾</span>
+          </button>
         </div>
         ${body}
         <div class="detail-scroll-spacer"></div>
@@ -1881,7 +2024,11 @@
 
     function renderLeaderboard() {
       const el = document.getElementById('screen-leaderboard');
-      const board = BOARDS.find(b => b.id === state.selectedBoard) || BOARDS[0];
+      const cfg = PLATFORM_DISCOVER_CONFIG[state.platformBoard] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
+      const boards = cfg.boards;
+      const board = boards.find(b => b.id === state.selectedBoard) || boards[0];
+      state.selectedBoard = board.id;
+
       const body = state.viewState === 'loading' ? renderSkeletonRows(7)
         : state.viewState === 'empty' ? `<div class="state-box"><p class="state-title">榜单加载失败</p><p class="state-desc">无法获取当前榜单曲目，请检查网络</p></div>`
         : TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('');
@@ -1889,10 +2036,10 @@
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">排行榜</h2>
-          <button class="platform-pill" onclick="togglePlatform('board')">${state.platformBoard} ▾</button>
+          <button class="platform-pill" onclick="openPlatformSheet('board')">${state.platformBoard} ▾</button>
         </div>
         <div class="chip-row">
-          ${BOARDS.map(b => `<button class="chip ${b.id === state.selectedBoard ? 'selected' : ''}" onclick="state.selectedBoard='${b.id}';renderLeaderboard()">${b.name}</button>`).join('')}
+          ${boards.map(b => `<button class="chip ${b.id === board.id ? 'selected' : ''}" onclick="state.selectedBoard='${b.id}';renderLeaderboard()">${b.name}</button>`).join('')}
         </div>
         <div class="board-summary">
           <div>
@@ -2627,9 +2774,67 @@
     function closeDialog() { document.getElementById('dialog-scrim').classList.remove('active'); }
 
     function togglePlatform(target) {
-      if (target === 'playlist') state.platformPlaylist = state.platformPlaylist === '网易云音乐' ? '酷我音乐' : '网易云音乐';
-      if (target === 'board') state.platformBoard = state.platformBoard === '网易云音乐' ? '酷我音乐' : '网易云音乐';
-      renderAll();
+      openPlatformSheet(target);
+    }
+
+    function openTagSheet() {
+      const cfg = PLATFORM_DISCOVER_CONFIG[state.platformPlaylist] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
+      const sheet = document.getElementById('tag-sheet');
+      sheet.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <h3 style="margin:0;font-size:17px;">歌单筛选 · ${state.platformPlaylist}</h3>
+          ${state.playlistTag !== '默认' ? `<button class="text-action-btn" onclick="selectPlaylistTag('默认')">恢复默认</button>` : ''}
+        </div>
+        <div class="tag-section-title">热门标签</div>
+        <div class="tag-grid">
+          ${['默认', ...cfg.hotTags].map(t => `<button class="chip ${state.playlistTag === t ? 'selected' : ''}" onclick="selectPlaylistTag('${t}')">${t}</button>`).join('')}
+        </div>
+        ${cfg.tagGroups.map(g => `
+          <div class="tag-section-title">${g.name}</div>
+          <div class="tag-grid">
+            ${g.tags.map(t => `<button class="chip ${state.playlistTag === t ? 'selected' : ''}" onclick="selectPlaylistTag('${t}')">${t}</button>`).join('')}
+          </div>
+        `).join('')}
+      `;
+      document.getElementById('tag-sheet-scrim').classList.add('active');
+    }
+    function closeTagSheet() { document.getElementById('tag-sheet-scrim').classList.remove('active'); }
+    function selectPlaylistTag(tag) {
+      state.playlistTag = tag;
+      closeTagSheet();
+      renderPlaylist();
+    }
+
+    function openPlatformSheet(target) {
+      const current = target === 'playlist' ? state.platformPlaylist : state.platformBoard;
+      const sheet = document.getElementById('platform-sheet');
+      sheet.innerHTML = `
+        <h3 style="margin:0 0 12px;font-size:17px;">选择音乐平台</h3>
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          ${DISCOVER_PLATFORMS.map(p => `
+            <div class="settings-row" style="padding:12px 8px;border-radius:12px;" onclick="selectDiscoverPlatform('${target}', '${p}')">
+              <span style="flex:1;font-size:15px;font-weight:${p === current ? '700' : '500'};color:${p === current ? 'var(--color-primary)' : 'var(--color-on-surface)'};">${p}</span>
+              ${p === current ? `<span style="color:var(--color-primary);font-weight:700;">✓</span>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+      document.getElementById('platform-sheet-scrim').classList.add('active');
+    }
+    function closePlatformSheet() { document.getElementById('platform-sheet-scrim').classList.remove('active'); }
+    function selectDiscoverPlatform(target, name) {
+      const cfg = PLATFORM_DISCOVER_CONFIG[name] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
+      if (target === 'playlist') {
+        state.platformPlaylist = name;
+        state.sortPlaylist = cfg.sorts[0].id;
+        state.playlistTag = '默认';
+        renderPlaylist();
+      } else {
+        state.platformBoard = name;
+        state.selectedBoard = cfg.boards[0].id;
+        renderLeaderboard();
+      }
+      closePlatformSheet();
     }
     function playTrack(id) {
       state.currentTrackId = id;

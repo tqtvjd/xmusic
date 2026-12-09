@@ -4,6 +4,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListTag
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
@@ -24,10 +25,20 @@ class SongListViewModel(
     private val scope: CoroutineScope
 ) {
     private val _state = MutableStateFlow(
-        SongListUiState(
-            availablePlatforms = sourceRepository.supportedSearchPlatforms()
+        run {
+            val platforms = sourceRepository.supportedSearchPlatforms()
                 .ifEmpty { listOf(MusicPlatform.WY, MusicPlatform.KW) }
-        )
+            val defaultPlatform = MusicPlatform.WY.takeIf { it in platforms } ?: platforms.first()
+            val sorts = sourceRepository.getSongListSorts(defaultPlatform)
+            val tags = sourceRepository.getSongListTags(defaultPlatform)
+            SongListUiState(
+                selectedPlatform = defaultPlatform,
+                availablePlatforms = platforms,
+                availableSorts = sorts,
+                selectedSortId = sorts.firstOrNull()?.id ?: "hot",
+                tags = tags
+            )
+        }
     )
     val state: StateFlow<SongListUiState> = _state.asStateFlow()
 
@@ -46,13 +57,40 @@ class SongListViewModel(
 
     fun selectPlatform(platform: MusicPlatform) {
         if (_state.value.selectedPlatform == platform) return
-        _state.update { it.copy(selectedPlatform = platform, items = emptyList()) }
+        val sorts = sourceRepository.getSongListSorts(platform)
+        val firstSortId = sorts.firstOrNull()?.id ?: "hot"
+        val tags = sourceRepository.getSongListTags(platform)
+        _state.update {
+            it.copy(
+                selectedPlatform = platform,
+                availableSorts = sorts,
+                selectedSortId = firstSortId,
+                sort = if (firstSortId == "new") SongListSort.NEW else SongListSort.HOT,
+                tags = tags,
+                selectedTag = null,
+                items = emptyList()
+            )
+        }
         loadFirstPage()
     }
 
     fun selectSort(sort: SongListSort) {
-        if (_state.value.sort == sort) return
-        _state.update { it.copy(sort = sort, items = emptyList()) }
+        val targetSortId = if (sort == SongListSort.NEW) "new" else "hot"
+        if (_state.value.sort == sort && _state.value.selectedSortId == targetSortId) return
+        _state.update { it.copy(sort = sort, selectedSortId = targetSortId, items = emptyList()) }
+        loadFirstPage()
+    }
+
+    fun selectSortId(sortId: String) {
+        if (_state.value.selectedSortId == sortId) return
+        val mappedSort = if (sortId == "new") SongListSort.NEW else SongListSort.HOT
+        _state.update { it.copy(selectedSortId = sortId, sort = mappedSort, items = emptyList()) }
+        loadFirstPage()
+    }
+
+    fun selectTag(tag: SongListTag?) {
+        if (_state.value.selectedTag?.id == tag?.id) return
+        _state.update { it.copy(selectedTag = tag, items = emptyList()) }
         loadFirstPage()
     }
 
@@ -64,7 +102,16 @@ class SongListViewModel(
         val nextPage = current.currentPage + 1
         listJob = scope.launch {
             _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
-            when (val res = sourceRepository.getSongLists(current.selectedPlatform, current.sort, nextPage, 30)) {
+            when (
+                val res = sourceRepository.getSongLists(
+                    platform = current.selectedPlatform,
+                    sort = current.sort,
+                    page = nextPage,
+                    limit = 30,
+                    sortId = current.selectedSortId,
+                    tagId = current.selectedTag?.id
+                )
+            ) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(
@@ -131,7 +178,16 @@ class SongListViewModel(
         val current = _state.value
         listJob = scope.launch {
             _state.update { it.copy(isLoading = true, isLoadingMore = false, errorMessage = null, currentPage = 1) }
-            when (val res = sourceRepository.getSongLists(current.selectedPlatform, current.sort, 1, 30)) {
+            when (
+                val res = sourceRepository.getSongLists(
+                    platform = current.selectedPlatform,
+                    sort = current.sort,
+                    page = 1,
+                    limit = 30,
+                    sortId = current.selectedSortId,
+                    tagId = current.selectedTag?.id
+                )
+            ) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(

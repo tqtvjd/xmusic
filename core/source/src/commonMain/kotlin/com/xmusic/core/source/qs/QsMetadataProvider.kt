@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -83,14 +87,29 @@ class QsMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "recommend", name = "推荐")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf("抖音热曲", "R&B", "CityPop", "氛围感", "深夜").map { SongListTag(it, it) },
+        groups = listOf(
+            SongListTagGroup("氛围风格", listOf("抖音热曲", "R&B", "CityPop", "Indie", "电子").map { SongListTag(it, it) }),
+            SongListTagGroup("情绪", listOf("深夜", "chill", "微醺", "通勤").map { SongListTag(it, it) })
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
         val offset = ((page - 1).coerceAtLeast(0)) * limit
+        val tagParam = tagId?.takeIf { it.isNotBlank() }?.let { "&tag=${UrlEncoder.encodeUrlComponent(it)}" }.orEmpty()
         val request = HttpRequestSpec(
-            url = "https://api.qishui.com/luna/pc/discover/playlists?offset=$offset&count=$limit",
+            url = "https://api.qishui.com/luna/pc/discover/playlists?offset=$offset&count=$limit$tagParam",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://music.douyin.com/",
@@ -183,9 +202,9 @@ class QsMetadataProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
         val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "qs_hot", bangId = "hot", name = "汽水热歌榜", platform = MusicPlatform.QS),
-            LeaderboardItem(id = "qs_new", bangId = "new", name = "汽水新歌榜", platform = MusicPlatform.QS),
-            LeaderboardItem(id = "qs_douyin", bangId = "douyin", name = "抖音热歌榜", platform = MusicPlatform.QS)
+            LeaderboardItem(id = "qs_hot", bangId = "hot", name = "汽水热歌榜", platform = MusicPlatform.QS, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "qs_new", bangId = "new", name = "汽水新歌榜", platform = MusicPlatform.QS, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "qs_douyin", bangId = "douyin", name = "抖音热歌榜", platform = MusicPlatform.QS, updateFrequency = "实时更新")
         )
     }
 }

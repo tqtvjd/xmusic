@@ -8,6 +8,8 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 
 /**
@@ -24,10 +26,19 @@ interface MusicMetadataProvider {
 
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
+    fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "hot", name = "最热"),
+        SongListSortOption(id = "new", name = "最新")
+    )
+
+    fun getSongListTags(): SongListTags = SongListTags()
+
     suspend fun getSongLists(
         sort: SongListSort = SongListSort.HOT,
         page: Int = 1,
-        limit: Int = 30
+        limit: Int = 30,
+        sortId: String? = null,
+        tagId: String? = null
     ): AppResult<SongListPage> =
         AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持歌单广场"))
 

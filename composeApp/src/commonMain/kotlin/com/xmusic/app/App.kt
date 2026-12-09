@@ -306,6 +306,8 @@ fun App(
                                                         },
                                                         onSelectPlatform = songListViewModel::selectPlatform,
                                                         onSelectSort = songListViewModel::selectSort,
+                                                        onSelectSortId = songListViewModel::selectSortId,
+                                                        onSelectTag = songListViewModel::selectTag,
                                                         onRefresh = songListViewModel::refresh,
                                                         onLoadMore = songListViewModel::loadMore,
                                                         onOpenDetail = songListViewModel::openDetail

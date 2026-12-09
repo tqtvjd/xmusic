@@ -4,6 +4,9 @@ import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 
 /**
@@ -13,6 +16,13 @@ data class SongListUiState(
     val selectedPlatform: MusicPlatform = MusicPlatform.WY,
     val availablePlatforms: List<MusicPlatform> = listOf(MusicPlatform.WY, MusicPlatform.KW),
     val sort: SongListSort = SongListSort.HOT,
+    val availableSorts: List<SongListSortOption> = listOf(
+        SongListSortOption("hot", "最热"),
+        SongListSortOption("new", "最新")
+    ),
+    val selectedSortId: String = "hot",
+    val tags: SongListTags = SongListTags(),
+    val selectedTag: SongListTag? = null,
     val items: List<SongListItem> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,

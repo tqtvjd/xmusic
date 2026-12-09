@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -104,12 +108,68 @@ class TxMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "hot", name = "最热"),
+        SongListSortOption(id = "new", name = "最新")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf(
+            SongListTag("10000000", "流行"),
+            SongListTag("165", "国语"),
+            SongListTag("136", "经典"),
+            SongListTag("141", "KTV热歌"),
+            SongListTag("52", "治愈"),
+            SongListTag("142", "车载")
+        ),
+        groups = listOf(
+            SongListTagGroup(
+                "语种",
+                listOf(
+                    SongListTag("165", "国语"),
+                    SongListTag("166", "粤语"),
+                    SongListTag("167", "英语"),
+                    SongListTag("168", "韩语"),
+                    SongListTag("169", "日语")
+                )
+            ),
+            SongListTagGroup(
+                "流派",
+                listOf(
+                    SongListTag("6", "流行"),
+                    SongListTag("8", "R&B"),
+                    SongListTag("15", "Hip-Hop"),
+                    SongListTag("11", "摇滚"),
+                    SongListTag("28", "民谣"),
+                    SongListTag("24", "电音")
+                )
+            ),
+            SongListTagGroup(
+                "心情",
+                listOf(
+                    SongListTag("52", "伤感"),
+                    SongListTag("122", "安静"),
+                    SongListTag("117", "快乐"),
+                    SongListTag("116", "治愈"),
+                    SongListTag("125", "励志")
+                )
+            )
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
-        val sortId = if (sort == SongListSort.NEW) 2 else 5
+        val orderId = when (sortId) {
+            "new" -> 2
+            "hot" -> 5
+            else -> if (sort == SongListSort.NEW) 2 else 5
+        }
+        val categoryId = tagId?.toIntOrNull() ?: 10000000
         val sin = ((page - 1).coerceAtLeast(0)) * limit
         val body = """
             {
@@ -117,10 +177,10 @@ class TxMetadataProvider(
               "playlist": {
                 "method": "get_playlist_by_tag",
                 "param": {
-                  "id": 10000000,
+                  "id": $categoryId,
                   "sin": $sin,
                   "size": $limit,
-                  "order": $sortId,
+                  "order": $orderId,
                   "cur_page": $page
                 },
                 "module": "playlist.PlayListPlazaServer"
@@ -241,13 +301,13 @@ class TxMetadataProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
         val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "tx_26", bangId = "26", name = "热歌榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_27", bangId = "27", name = "新歌榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_62", bangId = "62", name = "飙升榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_4", bangId = "4", name = "流行指数榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_3", bangId = "3", name = "欧美榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_16", bangId = "16", name = "韩国榜", platform = MusicPlatform.TX),
-            LeaderboardItem(id = "tx_17", bangId = "17", name = "日本榜", platform = MusicPlatform.TX)
+            LeaderboardItem(id = "tx_26", bangId = "26", name = "热歌榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "tx_27", bangId = "27", name = "新歌榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "tx_62", bangId = "62", name = "飙升榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "tx_4", bangId = "4", name = "流行指数榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
+            LeaderboardItem(id = "tx_3", bangId = "3", name = "欧美榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新"),
+            LeaderboardItem(id = "tx_16", bangId = "16", name = "韩国榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新"),
+            LeaderboardItem(id = "tx_17", bangId = "17", name = "日本榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新")
         )
     }
 }

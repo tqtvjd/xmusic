@@ -8,6 +8,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListSortOption
+import com.xmusic.core.model.SongListTag
+import com.xmusic.core.model.SongListTagGroup
+import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
@@ -85,15 +89,36 @@ class WyMetadataProvider(
         }
     }
 
+    override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "hot", name = "最热"),
+        SongListSortOption(id = "new", name = "最新")
+    )
+
+    override fun getSongListTags(): SongListTags = SongListTags(
+        hotTags = listOf("华语", "流行", "说唱", "民谣", "电子", "轻音乐", "ACG").map { SongListTag(it, it) },
+        groups = listOf(
+            SongListTagGroup("语种", listOf("华语", "欧美", "日语", "韩语", "粤语").map { SongListTag(it, it) }),
+            SongListTagGroup("风格", listOf("流行", "摇滚", "民谣", "电子", "说唱", "轻音乐", "古风").map { SongListTag(it, it) }),
+            SongListTagGroup("场景", listOf("清晨", "夜晚", "学习", "工作", "运动", "驾车").map { SongListTag(it, it) })
+        )
+    )
+
     override suspend fun getSongLists(
         sort: SongListSort,
         page: Int,
-        limit: Int
+        limit: Int,
+        sortId: String?,
+        tagId: String?
     ): AppResult<SongListPage> {
-        val order = if (sort == SongListSort.HOT) "hot" else "new"
+        val order = when (sortId) {
+            "new" -> "new"
+            "hot" -> "hot"
+            else -> if (sort == SongListSort.NEW) "new" else "hot"
+        }
+        val cat = UrlEncoder.encodeUrlComponent(tagId?.takeIf { it.isNotBlank() } ?: "全部")
         val offset = ((page - 1).coerceAtLeast(0)) * limit
         val request = HttpRequestSpec(
-            url = "https://music.163.com/api/playlist/list?cat=%E5%85%A8%E9%83%A8&order=$order&offset=$offset&limit=$limit&total=true",
+            url = "https://music.163.com/api/playlist/list?cat=$cat&order=$order&offset=$offset&limit=$limit&total=true",
             method = "GET",
             headers = mapOf("Referer" to "https://music.163.com/")
         )
