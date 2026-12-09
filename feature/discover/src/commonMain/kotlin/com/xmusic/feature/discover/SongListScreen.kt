@@ -35,9 +35,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,8 @@ import coil3.compose.AsyncImage
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListSort
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 /**
  * 歌单广场页面（3 列封面网格 + 排序/平台筛选滚动吸顶）。
@@ -68,6 +73,28 @@ fun SongListScreen(
     val showStickyFilter by remember {
         derivedStateOf { gridState.firstVisibleItemIndex >= 1 }
     }
+    val currentState by rememberUpdatedState(state)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
+
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            val layoutInfo = gridState.layoutInfo
+            val totalCount = layoutInfo.totalItemsCount
+            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val s = currentState
+            s.hasMore &&
+                !s.isLoading &&
+                !s.isLoadingMore &&
+                s.items.isNotEmpty() &&
+                totalCount > 0 &&
+                lastVisibleIndex >= totalCount - 3
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                currentOnLoadMore()
+            }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -78,7 +105,7 @@ fun SongListScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            item(span = { GridItemSpan(3) }, key = "header_title") {
+            item(span = { GridItemSpan(3) }, key = "header_title", contentType = "header_title") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
@@ -89,7 +116,7 @@ fun SongListScreen(
                 }
             }
 
-            item(span = { GridItemSpan(3) }, key = "header_filter") {
+            item(span = { GridItemSpan(3) }, key = "header_filter", contentType = "header_filter") {
                 SongListFilterBar(
                     sort = state.sort,
                     selectedPlatform = state.selectedPlatform,
@@ -100,13 +127,13 @@ fun SongListScreen(
             }
 
             if (state.isLoading) {
-                item(span = { GridItemSpan(3) }, key = "loading") {
+                item(span = { GridItemSpan(3) }, key = "loading", contentType = "loading") {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
 
             state.errorMessage?.let { err ->
-                item(span = { GridItemSpan(3) }, key = "error") {
+                item(span = { GridItemSpan(3) }, key = "error", contentType = "error") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                         modifier = Modifier.fillMaxWidth()
@@ -130,7 +157,7 @@ fun SongListScreen(
             }
 
             if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
-                item(span = { GridItemSpan(3) }, key = "empty") {
+                item(span = { GridItemSpan(3) }, key = "empty", contentType = "empty") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -143,28 +170,37 @@ fun SongListScreen(
                     }
                 }
             } else {
-                items(state.items, key = { "${it.platform.id}_${it.id}" }) { item ->
+                items(
+                    items = state.items,
+                    key = { "${it.platform.id}_${it.id}" },
+                    contentType = { "song_list_card" }
+                ) { item ->
+                    val onCardClick = remember(item.id, onOpenDetail) { { onOpenDetail(item) } }
                     SongListGridCard(
                         item = item,
-                        onClick = { onOpenDetail(item) }
+                        onClick = onCardClick
                     )
                 }
 
-                if (state.hasMore) {
-                    item(span = { GridItemSpan(3) }, key = "load_more") {
-                        Box(
+                if (state.isLoadingMore) {
+                    item(span = { GridItemSpan(3) }, key = "load_more", contentType = "load_more") {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (state.isLoadingMore) {
-                                CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                            } else {
-                                OutlinedButton(onClick = onLoadMore) {
-                                    Text("加载更多歌单")
-                                }
-                            }
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "加载中...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -227,10 +263,10 @@ private fun SongListGridCard(
     item: SongListItem,
     onClick: () -> Unit
 ) {
+    val countText = remember(item.playCount) { formatPlayCount(item.playCount) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -241,13 +277,14 @@ private fun SongListGridCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp)
-            )
-            if (!item.coverUrl.isNullOrBlank()) {
+            if (item.coverUrl.isNullOrBlank()) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp)
+                )
+            } else {
                 AsyncImage(
                     model = item.coverUrl,
                     contentDescription = item.name,
@@ -255,7 +292,6 @@ private fun SongListGridCard(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            val countText = formatPlayCount(item.playCount)
             if (countText.isNotEmpty()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
