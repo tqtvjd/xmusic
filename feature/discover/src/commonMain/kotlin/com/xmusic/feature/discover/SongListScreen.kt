@@ -298,7 +298,7 @@ private fun SongListFilterToolbar(
                             .height(28.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) MaterialTheme.colorScheme.surface else Color.Transparent
+                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
                             )
                             .clickable { onSelectSortId(option.id) }
                             .padding(horizontal = 13.dp),
@@ -309,7 +309,7 @@ private fun SongListFilterToolbar(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (selected) {
-                                MaterialTheme.colorScheme.onSurface
+                                MaterialTheme.colorScheme.onPrimary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }

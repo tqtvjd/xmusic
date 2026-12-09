@@ -5,43 +5,43 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 同心黑胶纹理外环 -->
+    <!-- 同心黑胶纹理外环（留足安全区外边距） -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z"
-        android:strokeAlpha="0.16"
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z"
+        android:strokeAlpha="0.18"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8" />
+        android:strokeWidth="1.5" />
 
     <!-- 同心黑胶纹理内环 -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,27a27,27 0 1,0 0,54a27,27 0 1,0 0,-54z"
-        android:strokeAlpha="0.12"
+        android:pathData="M54,35a19,19 0 1,0 0,38a19,19 0 1,0 0,-38z"
+        android:strokeAlpha="0.14"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.4" />
+        android:strokeWidth="1.2" />
 
     <!-- 圆润交叉 X 主符号 -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M35.5,35.5 L72.5,72.5"
+        android:pathData="M39.5,39.5 L68.5,68.5"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="11.5" />
+        android:strokeWidth="9.5" />
 
     <path
         android:fillColor="#00000000"
-        android:pathData="M72.5,35.5 L35.5,72.5"
+        android:pathData="M68.5,39.5 L39.5,68.5"
         android:strokeAlpha="0.90"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="11.5" />
+        android:strokeWidth="9.5" />
 
     <!-- 黑胶中心轴心点 -->
     <path
         android:fillColor="#FFFA2D48"
-        android:pathData="M54,47.8a6.2,6.2 0 1,0 0,12.4a6.2,6.2 0 1,0 0,-12.4z" />
+        android:pathData="M54,48.8a5.2,5.2 0 1,0 0,10.4a5.2,5.2 0 1,0 0,-10.4z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M54,51.2a2.8,2.8 0 1,0 0,5.6a2.8,2.8 0 1,0 0,-5.6z" />
+        android:pathData="M54,51.6a2.4,2.4 0 1,0 0,4.8a2.4,2.4 0 1,0 0,-4.8z" />
 </vector>
