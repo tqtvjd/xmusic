@@ -1,5 +1,15 @@
 package com.xmusic.feature.search
 
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,13 +32,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,13 +50,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicPlatformPopupGrid
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -86,7 +100,22 @@ fun SearchScreen(
         )
 
         var platformMenuExpanded by remember { mutableStateOf(false) }
+        val transitionState = remember { MutableTransitionState(false) }
+        transitionState.targetState = platformMenuExpanded
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (platformMenuExpanded) 180f else 0f,
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            label = "searchPlatformChevron"
+        )
+        val density = LocalDensity.current
+        val popupOffsetY = with(density) { 46.dp.roundToPx() }
         val selectedLabel = state.selectedPlatform?.localizedName()?.removeSuffix("音乐") ?: "聚合"
+        val popupItems: List<Pair<MusicPlatform?, String>> = buildList {
+            add(null to "聚合搜索")
+            state.availablePlatforms.forEach { platform ->
+                add(platform to platform.localizedName())
+            }
+        }
 
         Row(
             modifier = Modifier
@@ -103,7 +132,7 @@ fun SearchScreen(
                     modifier = Modifier
                         .height(34.dp)
                         .clip(CircleShape)
-                        .clickable { platformMenuExpanded = true }
+                        .clickable { platformMenuExpanded = !platformMenuExpanded }
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -118,49 +147,48 @@ fun SearchScreen(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "切换搜索平台",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
-                DropdownMenu(
-                    expanded = platformMenuExpanded,
-                    onDismissRequest = { platformMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("聚合搜索") },
-                        trailingIcon = if (state.selectedPlatform == null) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+
+                if (transitionState.currentState || transitionState.targetState) {
+                    Popup(
+                        alignment = Alignment.TopStart,
+                        offset = IntOffset(0, popupOffsetY),
+                        onDismissRequest = { platformMenuExpanded = false },
+                        properties = PopupProperties(focusable = true)
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visibleState = transitionState,
+                            enter = fadeIn(tween(140)) + scaleIn(
+                                initialScale = 0.72f,
+                                transformOrigin = TransformOrigin(0.10f, 0f),
+                                animationSpec = spring(
+                                    dampingRatio = 0.68f,
+                                    stiffness = 520f
                                 )
-                            }
-                        } else null,
-                        onClick = {
-                            platformMenuExpanded = false
-                            onSelectPlatform(null)
+                            ),
+                            exit = fadeOut(tween(140)) + scaleOut(
+                                targetScale = 0.72f,
+                                transformOrigin = TransformOrigin(0.10f, 0f),
+                                animationSpec = tween(160, easing = FastOutLinearInEasing)
+                            )
+                        ) {
+                            XMusicPlatformPopupGrid(
+                                title = "选择搜索平台",
+                                items = popupItems,
+                                selectedId = state.selectedPlatform,
+                                caretAlignment = Alignment.Start,
+                                caretOffset = 18.dp,
+                                onSelect = { platform ->
+                                    platformMenuExpanded = false
+                                    onSelectPlatform(platform)
+                                },
+                                modifier = Modifier.width(256.dp)
+                            )
                         }
-                    )
-                    state.availablePlatforms.forEach { platform ->
-                        val selected = platform == state.selectedPlatform
-                        DropdownMenuItem(
-                            text = { Text(platform.localizedName()) },
-                            trailingIcon = if (selected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                platformMenuExpanded = false
-                                onSelectPlatform(platform)
-                            }
-                        )
                     }
                 }
             }

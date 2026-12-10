@@ -793,10 +793,10 @@
     }
     .search-source-trigger {
       height: 34px;
-      padding: 0 10px 0 12px;
+      padding: 0 8px 0 10px;
       border-radius: var(--radius-full);
       border: none;
-      background: var(--color-surface);
+      background: transparent;
       color: var(--color-on-surface);
       font-size: 13px;
       font-weight: 600;
@@ -805,7 +805,6 @@
       gap: 3px;
       cursor: pointer;
       white-space: nowrap;
-      box-shadow: 0 1px 3px rgba(18, 19, 22, 0.08);
       transition: background-color 0.16s ease, transform 0.12s ease;
     }
     .search-source-trigger:active { transform: scale(0.96); }
@@ -2434,7 +2433,7 @@
       }
 
       const activePlatform = SEARCH_PLATFORMS.find(p => p.id === state.platformSearch) || SEARCH_PLATFORMS[0];
-      const shortLabel = activePlatform.short;
+      const shortLabel = state.showOriginalPlatformName ? activePlatform.short : (activePlatform.aliasShort || activePlatform.short);
 
       el.innerHTML = `
         <div class="page-header"><h2 class="page-title">搜索</h2></div>
@@ -2456,10 +2455,13 @@
               onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
             />
             ${state.searchKeyword ? `
-              <button class="icon-btn" style="width:30px;height:30px;" onclick="state.searchKeyword='';renderSearch()">
+              <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" onclick="state.searchKeyword='';renderSearch()" aria-label="清空">
                 ${ICONS.closeRounded}
               </button>
             ` : ''}
+            <button class="icon-btn" style="width:32px;height:32px;flex-shrink:0;color:var(--color-primary);" onclick="triggerHtmlSearch()" aria-label="搜索">
+              ${ICONS.searchRounded(18, 'currentColor')}
+            </button>
           </div>
           <div id="search-source-dropdown" class="search-source-dropdown ${state.searchPlatformDropdownOpen ? 'open' : ''}">
             <div class="search-source-header">
@@ -2471,7 +2473,7 @@
                 const isSelected = state.platformSearch === p.id;
                 return `
                   <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectSearchPlatform('${p.id}')">
-                    <span>${p.id}</span>
+                    <span>${getPlatformDisplayName(p.id)}</span>
                     ${isSelected ? '<span class="search-source-check">✓</span>' : ''}
                   </button>
                 `;
