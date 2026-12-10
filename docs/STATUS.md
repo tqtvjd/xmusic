@@ -18,6 +18,7 @@
 | **Phase 3** | `:core:player`（Android Media3 + 后台服务 + 队列状态机） | ✅ 已完成 | 队列与播控单测通过，Media3 后台服务与 Manifest 注册就绪 |
 | **Phase 4** | `:feature:source`、`:feature:search`、`:feature:player` UI 联调闭环 | ✅ 已完成 | 全量单测与 `:composeApp:assembleDebug` 通过，V1 闭环达成 |
 | **Phase 5** | `:feature:discover`（歌单广场/排行榜）、设置导航与 M3 视觉升级 | ✅ 已完成 | 4 Tab 导航、歌单/榜单适配、歌词点击跳转与全量门禁通过 |
+| **Phase 6 (P0)** | 开源准备（Apache-2.0、双语 README、协作模板与 GitHub Actions CI） | ✅ 已完成 | 门禁脚本回归、单测与 `:composeApp:assembleDebug` 通过 |
 
 ---
 

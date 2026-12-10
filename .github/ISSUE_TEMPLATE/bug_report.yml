@@ -1,0 +1,38 @@
+name: Bug 反馈（Bug Report）
+description: 反馈 XMusic 应用崩溃、异常或逻辑错误（音源脚本失效请勿在此反馈）
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **注意**：本项目不提供或维护任何第三方音源脚本。如果是特定音源无法解析/播放，请联系脚本作者，不要在此提交 Issue。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么问题。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现错误 ...
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统版本
+      placeholder: 例如：Android 14 / Pixel 8
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错日志或截图（可选）
+      description: 请勿包含个人隐私、Cookie 或 WebDAV 密码。

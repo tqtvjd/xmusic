@@ -1,44 +1,10 @@
 #!/bin/sh
-# XMusic UI 原型先行提交校验门禁
+# XMusic UI 原型先行提交校验门禁（调用公共检查脚本）
 
 MSG_FILE="$1"
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+TMP_FILES=$(mktemp)
+trap 'rm -f "$TMP_FILES"' EXIT
 
-# 1. 若提交信息包含 [skip-proto]，则跳过检查
-if grep -qF "[skip-proto]" "$MSG_FILE"; then
-  exit 0
-fi
-
-# 2. 获取本次暂存区变动的文件列表
-STAGED_FILES=$(git diff --cached --name-only)
-
-if [ -z "$STAGED_FILES" ]; then
-  exit 0
-fi
-
-# 3. 匹配 UI 改动文件：
-#    - feature/** 或 composeApp/src/**/ui/** 下的 *Screen.kt|*Sheet.kt|*Section.kt|*Bar.kt|*Components.kt|*Theme*.kt|*Color*.kt
-#    - composeApp/src/androidMain/res/**
-UI_FILES=$(printf '%s\n' "$STAGED_FILES" | grep -E '^(feature/.*/.*(Screen|Sheet|Section|Bar|Components|Theme.*|Color.*)\.kt|composeApp/src/.*/ui/.*(Screen|Sheet|Section|Bar|Components|Theme.*|Color.*)\.kt|composeApp/src/androidMain/res/.*)$' || true)
-
-if [ -z "$UI_FILES" ]; then
-  exit 0
-fi
-
-# 4. 检查暂存区是否包含 docs/ui-prototype/ 下的改动
-PROTO_FILES=$(printf '%s\n' "$STAGED_FILES" | grep -E '^docs/ui-prototype/' || true)
-
-if [ -z "$PROTO_FILES" ]; then
-  echo ""
-  echo "❌ [UI 原型门禁] 提交被拒绝：检测到 UI 文件改动，但暂存区未包含 docs/ui-prototype/ 的原型同步。"
-  echo ""
-  echo "命中的 UI 文件："
-  printf '%s\n' "$UI_FILES" | sed 's/^/  - /'
-  echo ""
-  echo "请按以下方式处理："
-  echo "  1. 先在 docs/ui-prototype/ 更新 HTML 原型并一同 git add 后再提交；"
-  echo "  2. 若本次仅为纯逻辑调整（不涉及视觉/交互变化），请在提交信息中加入 [skip-proto] 并简述原因。"
-  echo ""
-  exit 1
-fi
-
-exit 0
+git diff --cached --name-only > "$TMP_FILES"
+exec sh "$REPO_ROOT/scripts/check-ui-prototype.sh" "$TMP_FILES" "$MSG_FILE"

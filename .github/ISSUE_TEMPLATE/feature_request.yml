@@ -1,0 +1,26 @@
+name: 功能建议（Feature Request）
+description: 为 XMusic 提出新功能或体验优化建议
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 需求描述
+      description: 你希望增加什么功能或优化什么体验？
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 使用场景
+      description: 为什么需要这个功能？它将解决什么问题？
+    validations:
+      required: true
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: 合规确认
+      options:
+        - label: 我确认该建议不涉及内置破解接口、版权音频分发或盗链功能
+          required: true

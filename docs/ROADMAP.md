@@ -6,11 +6,11 @@
 ---
 
 ## P0：开源准备与工程基线（对外发布前置条件）
-- **敏感信息与 Git 历史扫描**：排查完整提交历史中的签名密钥、WebDAV 账号、测试用真实音源脚本与抓包 Cookie，确保 `_reference/` 从未被误提交。
-- **开源许可证（LICENSE）**：明确采用 Apache-2.0 或 GPL-3.0（待最终拍板），若包含参考 `lx-music-mobile` 的兼容逻辑，在 `NOTICE` 中保留来源与版权声明。
-- **项目文档与免责声明**：编写中英双语 `README.md`（含架构图、功能截图、音源导入说明、仅限学习与不内置/不提供版权音频的免责声明）以及 `CONTRIBUTING.md`（说明中文提交规范与 HTML 原型先行流程）。
-- **GitHub 协作模板**：补充 `.github/pull_request_template.md`（强制勾选 HTML 原型同步项）与 Issue 模板。
-- **GitHub Actions CI 门禁**：配置自动化工作流，每次 PR/Push 自动执行 `testDebugUnitTest`、`assembleDebug` 与 UI 原型同步检查。
+- ✅ **敏感信息与 Git 历史扫描**：已排查完整提交历史，无签名密钥、WebDAV 账号、真实音源脚本与抓包 Cookie，`_reference/` 从未被提交。
+- ✅ **开源许可证（LICENSE）**：已确立 Apache License 2.0，并在 `NOTICE` 中保留 `lx-music-mobile` 参考来源与第三方依赖说明。
+- ✅ **项目文档与免责声明**：已完成中英双语 `README.md` / `README.en.md`（含架构图、音源导入说明、免责声明；待补应用截图）及 `CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`。
+- ✅ **GitHub 协作模板**：已补充 `.github/pull_request_template.md` 与 Issue 模板（`bug_report.yml`、`feature_request.yml`、`config.yml`）。
+- ✅ **GitHub Actions CI 门禁**：已配置 `.github/workflows/ci.yml`，自动执行 `testDebugUnitTest`、`assembleDebug` 与 UI 原型同步检查（待推送到 GitHub 启用）。
 
 ## P1：新手引导与核心稳定性（解决“能用且不困惑”）
 - **首次启动音源引导** **【需先改 HTML 原型】**：空壳状态下首次进入应用时展示清晰引导卡片，指引用户前往“音源管理”导入自定义 JS 脚本，避免误以为应用不可用。
