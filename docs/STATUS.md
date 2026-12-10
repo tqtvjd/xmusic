@@ -19,6 +19,7 @@
 | **Phase 4** | `:feature:source`、`:feature:search`、`:feature:player` UI 联调闭环 | ✅ 已完成 | 全量单测与 `:composeApp:assembleDebug` 通过，V1 闭环达成 |
 | **Phase 5** | `:feature:discover`（歌单广场/排行榜）、设置导航与 M3 视觉升级 | ✅ 已完成 | 4 Tab 导航、歌单/榜单适配、歌词点击跳转与全量门禁通过 |
 | **Phase 6 (P0)** | 开源准备（Apache-2.0、双语 README、协作模板与 GitHub Actions CI） | ✅ 已完成 | 门禁脚本回归、单测与 `:composeApp:assembleDebug` 通过 |
+| **Phase 6.5** | 合规闭环（首启许可协议门禁、关于页协议入口、24 小时条款文案） | ✅ 已完成 | 首启未同意不可用、拒绝退出、同意状态持久化；协议文档页可查看与返回；门禁通过 |
 
 ---
 
