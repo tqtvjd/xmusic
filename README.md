@@ -4,7 +4,15 @@
 
 基于 **Kotlin Multiplatform (KMP)** 与 **Compose Multiplatform (CMP)** 构建的开源空壳音乐播放器。采用“元数据适配层 + 自定义 JS 音源脚本沙箱”解耦设计，不内置任何音频直链或版权内容，由用户自行导入兼容 `globalThis.lx` v2 规范的自定义音源脚本进行播放。
 
-<!-- TODO: 补充应用截图（发现页 / 搜索页 / 播放页 / 音源管理页） -->
+## 应用截图
+
+| 发现 | 排行榜 | 搜索 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/discover.jpg" alt="发现页" width="220"> | <img src="docs/screenshots/charts.jpg" alt="排行榜页" width="220"> | <img src="docs/screenshots/search.jpg" alt="搜索页" width="220"> |
+
+| 我的 | 设置 | 播放 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/profile.jpg" alt="我的页面" width="220"> | <img src="docs/screenshots/settings.jpg" alt="设置页" width="220"> | <img src="docs/screenshots/player.jpg" alt="播放页" width="220"> |
 
 ---
 

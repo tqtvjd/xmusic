@@ -28,7 +28,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 - **日期**：2026-12-10
-- **完成**：P0 开源准备（Apache-2.0、双语 README、协作模板、CI、UI 原型门禁）；合规说明 `docs/COMPLIANCE.md`；AI 接力入口文件。
+- **完成**：在中文 README 中加入 6 张应用截图，图片位于 `docs/screenshots/`。提交前的单元测试和 Debug APK 构建均通过。
+- **本地待提交**：搜索页平台弹窗及其 HTML 原型。已修复 `AnimatedVisibility` 的重载解析编译错误，原型同步检查通过，并在 PLW110 上覆盖安装验证了 `0.1.0-alpha01`（版本号 `1`）。
 - **进行中 / 下一步**：ROADMAP P1 —— 首次启动许可协议弹窗与音源引导（先做 HTML 原型）、统一三态页面、系统音频行为实机验证。
-- **待用户提供**：README 应用截图。
 - **已知问题**：`composeApp/.../App.kt:289` 存在重复 label 编译警告（不影响构建）。
