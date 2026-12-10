@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,6 +42,27 @@ class SearchViewModelTest {
                 SearchResult(
                     tracks = listOf(track),
                     total = 40,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page == 1
+                )
+            )
+        }
+
+        override suspend fun searchAll(
+            keyword: String,
+            page: Int,
+            limit: Int
+        ): AppResult<SearchResult> {
+            if (shouldFail) return AppResult.Failure(AppError.Network("模拟网络失败"))
+            val tracks = listOf(
+                Track("kw_$page", "$page", "$keyword-$page", "酷我歌手", platform = MusicPlatform.KW),
+                Track("wy_$page", "$page", "$keyword-$page", "网易歌手", platform = MusicPlatform.WY)
+            )
+            return AppResult.Success(
+                SearchResult(
+                    tracks = tracks,
+                    total = 80,
                     page = page,
                     pageSize = limit,
                     hasMore = page == 1
@@ -76,32 +98,44 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `搜索分页与切换平台自动重搜`() = runTest {
+    fun `聚合搜索分页与切换平台自动重搜`() = runTest {
         val repo = FakeRepo()
         val player = FakePlayerController()
         val vm = SearchViewModel(repo, player, backgroundScope)
+
+        // 默认选中聚合搜索（selectedPlatform == null）
+        assertNull(vm.state.value.selectedPlatform)
+        assertTrue(vm.state.value.isAggregateSearch)
 
         vm.onKeywordChange("晴天")
         vm.search()
         runCurrent()
 
-        assertEquals(1, vm.state.value.tracks.size)
+        assertEquals(2, vm.state.value.tracks.size)
         assertTrue(vm.state.value.hasMore)
 
         vm.loadMore()
         runCurrent()
-        assertEquals(2, vm.state.value.tracks.size)
+        assertEquals(4, vm.state.value.tracks.size)
         assertFalse(vm.state.value.hasMore)
 
         // 点击歌曲播放
         vm.onTrackClick(vm.state.value.tracks.first())
         assertEquals("kw_1", player.lastPlayed?.id)
 
-        // 切换平台自动重搜
+        // 切换单平台自动重搜
         vm.onSelectPlatform(MusicPlatform.WY)
         runCurrent()
         assertEquals(MusicPlatform.WY, vm.state.value.selectedPlatform)
+        assertFalse(vm.state.value.isAggregateSearch)
+        assertEquals(1, vm.state.value.tracks.size)
         assertEquals("wy_1", vm.state.value.tracks.first().id)
+
+        // 切回聚合搜索自动重搜
+        vm.onSelectPlatform(null)
+        runCurrent()
+        assertNull(vm.state.value.selectedPlatform)
+        assertEquals(2, vm.state.value.tracks.size)
     }
 
     @Test

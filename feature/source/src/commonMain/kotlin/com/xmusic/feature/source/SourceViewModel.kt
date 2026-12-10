@@ -31,14 +31,29 @@ class SourceViewModel(
         if (restoredOnce) return
         restoredOnce = true
         scope.launch {
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
-            val saved = storage.loadAll()
-            val savedActiveId = storage.getActiveScriptId()
-            _state.update { it.copy(scripts = saved, isLoading = false) }
-            val target = saved.firstOrNull { it.id == savedActiveId }
-            if (target != null) {
-                activateInternal(target)
-            }
+            restoreSavedScriptsSuspend()
+        }
+    }
+
+    /**
+     * 挂起式恢复已保存的自定义音源脚本并激活当前选中项，便于启动流程顺序等待。
+     */
+    suspend fun restoreSavedScriptsSuspend() {
+        restoredOnce = true
+        reloadFromStorage()
+    }
+
+    /**
+     * 从存储重新加载脚本列表并激活已选脚本（WebDAV 恢复后调用）。
+     */
+    suspend fun reloadFromStorage() {
+        _state.update { it.copy(isLoading = true, errorMessage = null) }
+        val saved = storage.loadAll()
+        val savedActiveId = storage.getActiveScriptId()
+        _state.update { it.copy(scripts = saved, isLoading = false) }
+        val target = saved.firstOrNull { it.id == savedActiveId }
+        if (target != null) {
+            activateInternal(target)
         }
     }
 

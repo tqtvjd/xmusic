@@ -23,7 +23,10 @@ data class DisplayPreferences(
     val playlistColumns: Int = 2,
     val themePreset: ThemePreset = ThemePreset.CORAL,
     val dynamicColorEnabled: Boolean = true,
-    val compactNavigationBar: Boolean = false
+    val compactNavigationBar: Boolean = false,
+    val lastSongListPlatform: MusicPlatform = MusicPlatform.WY,
+    val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
+    val lastSearchPlatform: MusicPlatform? = null
 ) {
     /**
      * 规范化字段边界，确保歌单列数始终在 2..4 之间。

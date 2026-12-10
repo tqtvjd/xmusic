@@ -124,7 +124,25 @@ class Media3AudioPlayerEngine(
     }
 
     override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
+        prepareAndPlay(track, resolvedUrl, startPositionMs = 0L, playWhenReady = true)
+    }
+
+    override fun prepareAndPlay(
+        track: Track,
+        resolvedUrl: ResolvedMusicUrl,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ) {
         prepareStartMark = TimeSource.Monotonic.markNow()
+        val safeStartMs = startPositionMs.coerceAtLeast(0L)
+        val cacheKey = "${track.platform.id}_${track.id}_${resolvedUrl.quality.lxKey}"
+        _engineState.update {
+            it.copy(
+                status = PlaybackStatus.BUFFERING,
+                positionMs = safeStartMs,
+                error = null
+            )
+        }
         withControllerOnMain { controller ->
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.name)
@@ -140,12 +158,17 @@ class Media3AudioPlayerEngine(
             val mediaItem = MediaItem.Builder()
                 .setMediaId(track.id)
                 .setUri(resolvedUrl.url)
+                .setCustomCacheKey(cacheKey)
                 .setMediaMetadata(metadata)
                 .build()
 
-            controller.setMediaItem(mediaItem)
+            controller.setMediaItem(mediaItem, safeStartMs)
             controller.prepare()
-            controller.play()
+            if (playWhenReady) {
+                controller.play()
+            } else {
+                controller.pause()
+            }
         }
     }
 
@@ -187,6 +210,16 @@ class Media3AudioPlayerEngine(
         onTrackEndedListener = listener
     }
 
+    override fun setOnTransportActionsListener(
+        onNext: () -> Unit,
+        onPrevious: () -> Unit,
+        onStop: () -> Unit
+    ) {
+        XMusicPlaybackService.MediaActionBridge.onSkipNext = onNext
+        XMusicPlaybackService.MediaActionBridge.onSkipPrevious = onPrevious
+        XMusicPlaybackService.MediaActionBridge.onStopPlayback = onStop
+    }
+
     private fun withControllerOnMain(action: (MediaController) -> Unit) {
         mainExecutor.execute {
             val controller = mediaController
@@ -212,9 +245,14 @@ class Media3AudioPlayerEngine(
         val duration = controller.duration.takeIf { it > 0L } ?: 0L
         val position = controller.currentPosition.coerceAtLeast(0L)
         _engineState.update { current ->
+            val effectivePosition = if (status == PlaybackStatus.BUFFERING && position == 0L && current.positionMs > 0L) {
+                current.positionMs
+            } else {
+                position
+            }
             current.copy(
                 status = status,
-                positionMs = position,
+                positionMs = effectivePosition,
                 durationMs = duration,
                 error = if (status == PlaybackStatus.ERROR) current.error else null
             )

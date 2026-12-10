@@ -19,13 +19,18 @@ import kotlinx.coroutines.launch
 class SearchViewModel(
     private val sourceRepository: MusicSourceRepository,
     private val playerController: AudioPlayerController,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    initialPlatform: MusicPlatform? = null
 ) {
     private val _state = MutableStateFlow(
-        SearchUiState(
-            availablePlatforms = sourceRepository.supportedSearchPlatforms()
+        run {
+            val platforms = sourceRepository.supportedSearchPlatforms()
                 .ifEmpty { listOf(MusicPlatform.KW, MusicPlatform.WY) }
-        )
+            SearchUiState(
+                selectedPlatform = initialPlatform?.takeIf { it in platforms },
+                availablePlatforms = platforms
+            )
+        }
     )
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
@@ -35,7 +40,7 @@ class SearchViewModel(
         _state.update { it.copy(keyword = keyword, errorMessage = null) }
     }
 
-    fun onSelectPlatform(platform: MusicPlatform) {
+    fun onSelectPlatform(platform: MusicPlatform?) {
         if (_state.value.selectedPlatform == platform) return
         _state.update { it.copy(selectedPlatform = platform) }
         if (_state.value.keyword.isNotBlank()) {
@@ -60,7 +65,12 @@ class SearchViewModel(
                     currentPage = 1
                 )
             }
-            when (val result = sourceRepository.search(platform, keyword, page = 1, limit = 20)) {
+            val result = if (platform == null) {
+                sourceRepository.searchAll(keyword, page = 1, limit = 20)
+            } else {
+                sourceRepository.search(platform, keyword, page = 1, limit = 20)
+            }
+            when (result) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(
@@ -96,11 +106,18 @@ class SearchViewModel(
         val platform = current.selectedPlatform
         searchJob = scope.launch {
             _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
-            when (val result = sourceRepository.search(platform, keyword, page = nextPage, limit = 20)) {
+            val result = if (platform == null) {
+                sourceRepository.searchAll(keyword, page = nextPage, limit = 20)
+            } else {
+                sourceRepository.search(platform, keyword, page = nextPage, limit = 20)
+            }
+            when (result) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(
-                            tracks = it.tracks + result.data.tracks,
+                            tracks = (it.tracks + result.data.tracks).distinctBy { track ->
+                                "${track.platform.id}_${track.id}"
+                            },
                             hasMore = result.data.hasMore,
                             currentPage = nextPage,
                             isLoadingMore = false

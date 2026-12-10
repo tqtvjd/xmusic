@@ -4,9 +4,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +67,7 @@ fun PlayerVinylSection(
     activeLyricIndex: Int,
     coverModifier: Modifier = Modifier,
     onToggleFavorite: () -> Unit,
+    onLongClickFavorite: () -> Unit = {},
     onSwitchToLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -222,10 +225,20 @@ fun PlayerVinylSection(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onToggleFavorite) {
+            @OptIn(ExperimentalFoundationApi::class)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = onToggleFavorite,
+                        onLongClick = onLongClickFavorite
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (isFavorite) "取消收藏" else "收藏",
+                    contentDescription = if (isFavorite) "取消收藏（长按选择分组）" else "收藏（长按选择分组）",
                     tint = if (isFavorite) {
                         MaterialTheme.colorScheme.primary
                     } else {

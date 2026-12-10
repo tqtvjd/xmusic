@@ -1,12 +1,18 @@
 package com.xmusic.app.di
 
 import android.util.Log
+import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
 import com.xmusic.app.storage.AndroidScriptStorage
+import com.xmusic.app.storage.AndroidSongListCacheStorage
 import com.xmusic.app.storage.AndroidUserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.core.model.AppLogger
+import com.xmusic.core.player.AndroidAudioCacheManager
+import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.Media3AudioPlayerEngine
+import com.xmusic.feature.discover.LeaderboardCacheStorage
+import com.xmusic.feature.discover.SongListCacheStorage
 import com.xmusic.feature.source.ScriptStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +62,25 @@ val androidAppModule = module {
         AndroidUserPreferencesStorage(
             context = androidContext(),
             logger = get()
+        )
+    }
+    single<SongListCacheStorage> {
+        AndroidSongListCacheStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<LeaderboardCacheStorage> {
+        AndroidLeaderboardCacheStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<AudioCacheManager> {
+        val prefs = get<UserPreferencesStorage>().loadPlaybackPreferences()
+        AndroidAudioCacheManager.getOrCreate(
+            context = androidContext(),
+            initialMaxBytes = prefs.maxCacheSizeBytes
         )
     }
 }

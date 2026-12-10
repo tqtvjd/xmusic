@@ -1,8 +1,12 @@
 package com.xmusic.app.di
 
+import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.storage.currentEpochMillis
+import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.network.WebDavClient
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.DefaultAudioPlayerController
 import com.xmusic.core.player.PlayUrlResolver
@@ -51,25 +55,38 @@ val commonAppModule = module {
         }
     }
     single<AudioPlayerController> {
+        val prefsStorage: UserPreferencesStorage = get()
         DefaultAudioPlayerController(
             urlResolver = get(),
             engine = get(),
             scope = get(),
-            logger = get()
+            logger = get(),
+            audioCacheManager = get(),
+            onSaveSnapshot = { snapshot ->
+                prefsStorage.savePlaybackSnapshot(
+                    snapshot.copy(savedAtEpochMs = currentEpochMillis())
+                )
+            }
         )
     }
     single {
+        val displayPrefs = get<UserPreferencesStorage>().loadDisplayPreferences()
         SongListViewModel(
             sourceRepository = get(),
             playerController = get(),
-            scope = get()
+            scope = get(),
+            initialPlatform = displayPrefs.lastSongListPlatform,
+            cacheStorage = get()
         )
     }
     single {
+        val displayPrefs = get<UserPreferencesStorage>().loadDisplayPreferences()
         LeaderboardViewModel(
             sourceRepository = get(),
             playerController = get(),
-            scope = get()
+            scope = get(),
+            initialPlatform = displayPrefs.lastLeaderboardPlatform,
+            cacheStorage = get()
         )
     }
     single {
@@ -81,10 +98,12 @@ val commonAppModule = module {
         )
     }
     single {
+        val displayPrefs = get<UserPreferencesStorage>().loadDisplayPreferences()
         SearchViewModel(
             sourceRepository = get(),
             playerController = get(),
-            scope = get()
+            scope = get(),
+            initialPlatform = displayPrefs.lastSearchPlatform
         )
     }
     single {
@@ -96,5 +115,20 @@ val commonAppModule = module {
     }
     single {
         UserPreferencesViewModel(storage = get())
+    }
+    single {
+        WebDavClient(httpClient = get())
+    }
+    single {
+        WebDavSyncViewModel(
+            webDavClient = get(),
+            prefsStorage = get(),
+            userPrefsViewModel = get(),
+            playerController = get(),
+            audioCacheManager = get(),
+            scriptStorage = get(),
+            sourceViewModel = get(),
+            scope = get()
+        )
     }
 }

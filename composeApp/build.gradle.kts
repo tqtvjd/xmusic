@@ -55,6 +55,11 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0-alpha01"
+
+        // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     packaging {

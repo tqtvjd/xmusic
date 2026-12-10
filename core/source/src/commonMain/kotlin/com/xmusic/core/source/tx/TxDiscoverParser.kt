@@ -27,6 +27,43 @@ internal object TxDiscoverParser {
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
+
+            val recomData = (root["recomPlaylist"] as? JsonObject)?.get("data") as? JsonObject
+            val vHot = recomData?.get("v_hot")?.jsonArray
+            if (vHot != null) {
+                val hotItems = vHot.mapNotNull { element ->
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val id = (obj["content_id"] ?: obj["tid"] ?: obj["dissid"])
+                        ?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    val name = (obj["title"] ?: obj["dissname"])
+                        ?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                    val coverUrl = (obj["cover"] ?: obj["cover_url_big"] ?: obj["imgurl"])
+                        ?.jsonPrimitive?.contentOrNull?.trim()
+                    val playCount = (obj["listen_num"] ?: obj["access_num"])
+                        ?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                    SongListItem(
+                        id = id,
+                        name = name,
+                        coverUrl = coverUrl,
+                        author = (obj["username"] ?: obj["nick"])
+                            ?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        playCount = playCount,
+                        trackCount = 0,
+                        description = obj["rcmdcontent"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        platform = MusicPlatform.TX
+                    )
+                }
+                return AppResult.Success(
+                    SongListPage(
+                        items = hotItems,
+                        total = hotItems.size,
+                        page = page,
+                        pageSize = hotItems.size.coerceAtLeast(1),
+                        hasMore = false
+                    )
+                )
+            }
+
             val data = (root["playlist"] as? JsonObject)?.get("data") as? JsonObject
                 ?: (root["req_0"] as? JsonObject)?.get("data") as? JsonObject
                 ?: return AppResult.Success(
@@ -78,7 +115,39 @@ internal object TxDiscoverParser {
 
     fun parseSongListDetail(rawJson: String, listId: String): AppResult<SongListDetail> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
+            val cleaned = unwrapJsonp(rawJson)
+            val root = json.parseToJsonElement(cleaned).jsonObject
+
+            val musicuData = (root["req_0"] as? JsonObject)?.get("data") as? JsonObject
+            if (musicuData != null) {
+                val dirInfo = musicuData["dirinfo"] as? JsonObject
+                val tracks = musicuData["songlist"]?.jsonArray.orEmpty().mapNotNull { element ->
+                    (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
+                }
+                if (dirInfo != null || tracks.isNotEmpty()) {
+                    val info = SongListItem(
+                        id = dirInfo?.get("id")?.jsonPrimitive?.contentOrNull?.trim() ?: listId,
+                        name = dirInfo?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        coverUrl = dirInfo?.get("picurl")?.jsonPrimitive?.contentOrNull?.trim(),
+                        author = dirInfo?.get("host_nick")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        playCount = dirInfo?.get("listennum")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
+                        trackCount = dirInfo?.get("songnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: tracks.size,
+                        description = dirInfo?.get("desc")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        platform = MusicPlatform.TX
+                    )
+                    return AppResult.Success(
+                        SongListDetail(
+                            info = info,
+                            tracks = tracks,
+                            total = tracks.size,
+                            page = 1,
+                            pageSize = tracks.size.coerceAtLeast(1),
+                            hasMore = false
+                        )
+                    )
+                }
+            }
+
             val cdObj = root["cdlist"]?.jsonArray?.firstOrNull() as? JsonObject
                 ?: return AppResult.Failure(AppError.ParseError("QQ音乐歌单详情为空"))
 
@@ -107,6 +176,18 @@ internal object TxDiscoverParser {
             )
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐歌单详情解析失败", e))
+        }
+    }
+
+    private fun unwrapJsonp(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed
+        val firstBrace = trimmed.indexOf('{')
+        val lastBrace = trimmed.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            trimmed.substring(firstBrace, lastBrace + 1)
+        } else {
+            trimmed
         }
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -18,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
@@ -39,6 +42,7 @@ import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
 
 /**
@@ -50,6 +54,8 @@ fun SongListDetailScreen(
     currentPlayingTrackId: String?,
     bottomContentPadding: Dp = 24.dp,
     coverModifier: Modifier = Modifier,
+    isFavoriteSongList: Boolean = false,
+    onToggleFavoriteSongList: (SongListItem) -> Unit = {},
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -66,6 +72,7 @@ fun SongListDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
             Row(
                 modifier = Modifier
@@ -84,8 +91,26 @@ fun SongListDetailScreen(
                 Text(
                     text = "歌单详情",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
+                if (info != null) {
+                    IconButton(onClick = { onToggleFavoriteSongList(info) }) {
+                        Icon(
+                            imageVector = if (isFavoriteSongList) {
+                                Icons.Rounded.Favorite
+                            } else {
+                                Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = if (isFavoriteSongList) "取消收藏歌单" else "收藏歌单",
+                            tint = if (isFavoriteSongList) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
             }
 
             LazyColumn(
@@ -111,9 +136,8 @@ fun SongListDetailScreen(
                                 contentDescription = info.name,
                                 shape = RoundedCornerShape(16.dp),
                                 placeholderIconSize = 42.dp,
-                                modifier = Modifier
-                                    .size(132.dp)
-                                    .then(coverModifier)
+                                borderWidth = 0.dp,
+                                modifier = coverModifier.size(132.dp)
                             )
                             Spacer(modifier = Modifier.width(16.dp))
                             Column(modifier = Modifier.weight(1f)) {

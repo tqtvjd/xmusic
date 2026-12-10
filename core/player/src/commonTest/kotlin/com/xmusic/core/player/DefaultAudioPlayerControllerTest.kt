@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -30,12 +31,23 @@ class DefaultAudioPlayerControllerTest {
 
         private var onEnded: (() -> Unit)? = null
         val preparedTracks = mutableListOf<Pair<Track, ResolvedMusicUrl>>()
+        val preparedStartPositions = mutableListOf<Long>()
 
         override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
+            prepareAndPlay(track, resolvedUrl, 0L, true)
+        }
+
+        override fun prepareAndPlay(
+            track: Track,
+            resolvedUrl: ResolvedMusicUrl,
+            startPositionMs: Long,
+            playWhenReady: Boolean
+        ) {
             preparedTracks.add(track to resolvedUrl)
+            preparedStartPositions.add(startPositionMs)
             _engineState.value = PlayerEngineState(
-                status = PlaybackStatus.PLAYING,
-                positionMs = 0L,
+                status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+                positionMs = startPositionMs,
                 durationMs = track.durationMs
             )
         }
@@ -79,12 +91,14 @@ class DefaultAudioPlayerControllerTest {
 
     private fun TestScope.createController(
         engine: FakeAudioPlayerEngine,
+        onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null,
         resolver: PlayUrlResolver
     ): DefaultAudioPlayerController {
         return DefaultAudioPlayerController(
             urlResolver = resolver,
             engine = engine,
-            scope = backgroundScope
+            scope = backgroundScope,
+            onSaveSnapshot = onSaveSnapshot
         )
     }
 
@@ -189,5 +203,77 @@ class DefaultAudioPlayerControllerTest {
         engine.simulateTrackEnded()
         runCurrent()
         assertEquals(PlaybackStatus.ENDED, controller.state.value.status)
+    }
+
+    @Test
+    fun `恢复快照支持暂停态延迟续播与自动播放`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val savedSnapshots = mutableListOf<PlaybackSnapshot>()
+        val controller = createController(engine, onSaveSnapshot = { savedSnapshots.add(it) }) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val t1 = track("1")
+        val t2 = track("2")
+        val snapshot = PlaybackSnapshot(
+            queue = listOf(t1, t2),
+            currentIndex = 1,
+            positionMs = 68_000L,
+            playbackMode = PlaybackMode.SHUFFLE,
+            preferredQuality = AudioQuality.HIGH_320K
+        )
+
+        // 1. autoPlay = false：仅恢复状态到 PAUSED，不触发网络解析
+        controller.restoreSnapshot(snapshot, autoPlay = false)
+        runCurrent()
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertEquals(68_000L, controller.state.value.positionMs)
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        assertEquals(PlaybackMode.SHUFFLE, controller.state.value.playbackMode)
+        assertEquals(AudioQuality.HIGH_320K, controller.state.value.currentQuality)
+        assertEquals(0, engine.preparedTracks.size)
+
+        // 用户点击播放时，携带着 68_000L 断点续播
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(1, engine.preparedTracks.size)
+        assertEquals(68_000L, engine.preparedStartPositions.single())
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(true, savedSnapshots.isNotEmpty())
+
+        // 2. autoPlay = true：直接解析并从断点位置开始播放
+        val engine2 = FakeAudioPlayerEngine()
+        val controller2 = createController(engine2) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        controller2.restoreSnapshot(snapshot, autoPlay = true)
+        runCurrent()
+        assertEquals(1, engine2.preparedTracks.size)
+        assertEquals(68_000L, engine2.preparedStartPositions.single())
+        assertEquals(PlaybackStatus.PLAYING, controller2.state.value.status)
+    }
+
+    @Test
+    fun `播放失败自动切下一首且预加载顺延到可用曲目`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val resolvedCalls = mutableListOf<String>()
+        val controller = createController(engine) { t, q ->
+            resolvedCalls.add(t.songMid)
+            when (t.songMid) {
+                "1", "3" -> AppResult.Failure(AppError.ScriptExecutionFailed("解析失败"))
+                else -> AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+            }
+        }
+        val t1 = track("1")
+        val t2 = track("2")
+        val t3 = track("3")
+        val t4 = track("4")
+
+        controller.playQueue(listOf(t1, t2, t3, t4), startIndex = 0)
+        runCurrent()
+
+        // t1 解析失败，自动切到 t2 并播放；同时后台预加载顺延跳过失败的 t3，成功预加载 t4
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(listOf("1", "2", "3", "4"), resolvedCalls)
     }
 }

@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
+import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
+import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -90,40 +92,14 @@ fun LeaderboardScreen(
             )
         }
 
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(state.boards, key = { it.id }) { board ->
-                val selected = board.bangId == state.selectedBoardId
-                Box(
-                    modifier = Modifier
-                        .height(32.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            }
-                        )
-                        .clickable { onSelectBoard(board.bangId) }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = board.name,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1
-                    )
-                }
-            }
+        if (state.boards.isNotEmpty()) {
+            XMusicSegmentedTabBar(
+                items = state.boards.map { XMusicTabItem(id = it.bangId, label = it.name) },
+                selectedId = state.selectedBoardId ?: state.boards.first().bangId,
+                isLoading = state.isLoading,
+                onSelect = onSelectBoard,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         if (selectedBoard != null) {
@@ -192,9 +168,9 @@ fun LeaderboardScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (state.isLoading && state.tracks.isEmpty()) {
+        if ((state.isLoading || !state.hasLoadedOnce) && state.tracks.isEmpty() && state.errorMessage == null) {
             XMusicTrackSkeletonList(count = 7)
-        } else if (!state.isLoading && state.tracks.isEmpty() && state.errorMessage == null) {
+        } else if (!state.isLoading && state.hasLoadedOnce && state.tracks.isEmpty() && state.errorMessage == null) {
             XMusicEmptyState(
                 icon = Icons.Rounded.Leaderboard,
                 title = "暂无榜单曲目",

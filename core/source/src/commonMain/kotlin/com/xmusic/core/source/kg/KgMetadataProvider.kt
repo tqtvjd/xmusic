@@ -110,7 +110,9 @@ class KgMetadataProvider(
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "recommend", name = "推荐"),
         SongListSortOption(id = "hot", name = "最热"),
-        SongListSortOption(id = "new", name = "最新")
+        SongListSortOption(id = "new", name = "最新"),
+        SongListSortOption(id = "hot_collect", name = "热藏"),
+        SongListSortOption(id = "soar", name = "飙升")
     )
 
     override fun getSongListTags(): SongListTags = SongListTags(
@@ -166,6 +168,8 @@ class KgMetadataProvider(
             "recommend" -> 5
             "hot" -> 6
             "new" -> 7
+            "hot_collect" -> 3
+            "soar" -> 8
             else -> if (sort == SongListSort.NEW) 7 else 6
         }
         val categoryCode = tagId?.takeIf { it.isNotBlank() }?.let(UrlEncoder::encodeUrlComponent).orEmpty()
@@ -200,12 +204,25 @@ class KgMetadataProvider(
         limit: Int
     ): AppResult<SongListDetail> {
         val encodedId = UrlEncoder.encodeUrlComponent(listId)
-        val request = HttpRequestSpec(
+        val apiRequest = HttpRequestSpec(
+            url = "https://mobilecdnbj.kugou.com/api/v3/special/song?specialid=$encodedId&page=$page&pagesize=$limit&plat=0&version=9108",
+            method = "GET",
+            headers = mapOf("User-Agent" to MOBILE_UA)
+        )
+        val apiResponse = httpClient.execute(apiRequest)
+        if (apiResponse is AppResult.Success && apiResponse.data.statusCode in 200..299) {
+            val parsed = KgDiscoverParser.parseSongListDetail(apiResponse.data.body, listId = listId)
+            if (parsed is AppResult.Success && parsed.data.tracks.isNotEmpty()) {
+                return parsed
+            }
+        }
+
+        val fallbackRequest = HttpRequestSpec(
             url = "https://m.kugou.com/plist/list/$encodedId?json=true&page=$page",
             method = "GET",
             headers = mapOf("User-Agent" to MOBILE_UA)
         )
-        return when (val response = httpClient.execute(request)) {
+        return when (val response = httpClient.execute(fallbackRequest)) {
             is AppResult.Failure -> response
             is AppResult.Success -> {
                 if (response.data.statusCode !in 200..299) {

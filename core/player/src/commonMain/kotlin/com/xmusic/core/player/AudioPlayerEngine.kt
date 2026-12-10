@@ -23,10 +23,21 @@ interface AudioPlayerEngine {
     val engineState: StateFlow<PlayerEngineState>
 
     fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl)
+    fun prepareAndPlay(
+        track: Track,
+        resolvedUrl: ResolvedMusicUrl,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ) = prepareAndPlay(track, resolvedUrl)
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
     fun stop()
     fun release()
     fun setOnTrackEndedListener(listener: () -> Unit)
+    fun setOnTransportActionsListener(
+        onNext: () -> Unit,
+        onPrevious: () -> Unit,
+        onStop: () -> Unit
+    ) {}
 }

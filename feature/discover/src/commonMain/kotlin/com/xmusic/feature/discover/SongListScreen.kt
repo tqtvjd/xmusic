@@ -2,7 +2,9 @@ package com.xmusic.feature.discover
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +63,8 @@ import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicGridItemSkeleton
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
+import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
+import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.rememberSkeletonAlpha
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
@@ -77,6 +83,7 @@ fun SongListScreen(
     state: SongListUiState,
     columns: Int = 2,
     bottomContentPadding: Dp = 84.dp,
+    gridState: LazyGridState = rememberLazyGridState(),
     coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSelectSort: (SongListSort) -> Unit,
@@ -102,9 +109,11 @@ fun SongListScreen(
         else -> 18.dp
     }
 
-    val gridState = rememberLazyGridState()
     val showStickyFilter by remember {
-        derivedStateOf { gridState.firstVisibleItemIndex >= 1 }
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 1 ||
+                (gridState.firstVisibleItemIndex == 1 && gridState.firstVisibleItemScrollOffset > 0)
+        }
     }
     val currentState by rememberUpdatedState(state)
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
@@ -170,6 +179,7 @@ fun SongListScreen(
                     sorts = state.availableSorts,
                     selectedSortId = state.selectedSortId,
                     selectedTag = state.selectedTag,
+                    isLoading = state.isLoading,
                     hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
                     onSelectSortId = onSelectSortId,
                     onOpenTagSheet = { showTagSheet = true }
@@ -186,7 +196,7 @@ fun SongListScreen(
                 }
             }
 
-            if (state.isLoading && state.items.isEmpty()) {
+            if ((state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty() && state.errorMessage == null) {
                 val skeletonCount = safeColumns * 3
                 items(skeletonCount) {
                     XMusicGridItemSkeleton(
@@ -194,7 +204,7 @@ fun SongListScreen(
                         alpha = skeletonAlpha
                     )
                 }
-            } else if (!state.isLoading && state.items.isEmpty() && state.errorMessage == null) {
+            } else if (!state.isLoading && state.hasLoadedOnce && state.items.isEmpty() && state.errorMessage == null) {
                 item(span = { GridItemSpan(safeColumns) }, key = "empty") {
                     XMusicEmptyState(
                         icon = Icons.Rounded.LibraryMusic,
@@ -231,9 +241,7 @@ fun SongListScreen(
         }
 
         if (showStickyFilter) {
-            Surface(
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
-                shadowElevation = 2.dp,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
@@ -241,17 +249,32 @@ fun SongListScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = XMusicSpacing.lg, vertical = XMusicSpacing.sm)
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = XMusicSpacing.lg)
                 ) {
                     SongListFilterToolbar(
                         sorts = state.availableSorts,
                         selectedSortId = state.selectedSortId,
                         selectedTag = state.selectedTag,
+                        isLoading = state.isLoading,
                         hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
                         onSelectSortId = onSelectSortId,
                         onOpenTagSheet = { showTagSheet = true }
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.06f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
             }
         }
     }
@@ -272,6 +295,7 @@ private fun SongListFilterToolbar(
     sorts: List<SongListSortOption>,
     selectedSortId: String,
     selectedTag: SongListTag?,
+    isLoading: Boolean = false,
     hasTags: Boolean,
     onSelectSortId: (String) -> Unit,
     onOpenTagSheet: () -> Unit
@@ -279,54 +303,30 @@ private fun SongListFilterToolbar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         if (sorts.size > 1) {
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                sorts.forEach { option ->
-                    val selected = selectedSortId == option.id
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-                            )
-                            .clickable { onSelectSortId(option.id) }
-                            .padding(horizontal = 13.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = option.name,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                }
-            }
+            XMusicSegmentedTabBar(
+                items = sorts.map { XMusicTabItem(id = it.id, label = it.name) },
+                selectedId = selectedSortId,
+                isLoading = isLoading,
+                onSelect = onSelectSortId,
+                modifier = Modifier.weight(1f)
+            )
         } else {
             Text(
                 text = sorts.firstOrNull()?.let { "${it.name}歌单" } ?: "推荐歌单",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
             )
         }
 
         if (hasTags) {
+            Spacer(modifier = Modifier.width(8.dp))
             val tagActive = selectedTag != null
             Row(
                 modifier = Modifier
@@ -336,7 +336,7 @@ private fun SongListFilterToolbar(
                         if (tagActive) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         }
                     )
                     .clickable(onClick = onOpenTagSheet)
@@ -358,6 +358,8 @@ private fun SongListFilterToolbar(
                     text = selectedTag?.name ?: "筛选",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                     color = if (tagActive) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
@@ -424,7 +426,6 @@ private fun SongListGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .then(coverModifier)
                 .shadow(
                     elevation = 10.dp,
                     shape = RoundedCornerShape(coverCorner),
@@ -444,7 +445,7 @@ private fun SongListGridCard(
                 shape = RoundedCornerShape(coverCorner),
                 placeholderIconSize = if (columns >= 3) 26.dp else 34.dp,
                 borderWidth = 0.dp,
-                modifier = Modifier.fillMaxSize()
+                modifier = coverModifier.fillMaxSize()
             )
             if (countText.isNotEmpty()) {
                 Row(

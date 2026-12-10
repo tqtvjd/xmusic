@@ -19,10 +19,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,28 +48,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.AppInfo
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.PlaybackPreferences
 
 /**
- * 设置全屏二级页面（外观与显示 / 自定义音源管理 / 偏好音质 / 关于）。
- * 图标无圆角底色框，统一使用 28.dp 中性主色圆润图标。
+ * 设置全屏二级页面（外观与显示 / 自定义音源管理 / 播放与缓存 / WebDAV 云同步 / 关于）。
  */
 @Composable
 fun SettingsScreen(
     activeSourceName: String?,
     currentQuality: AudioQuality,
     displayPreferences: DisplayPreferences,
+    playbackPreferences: PlaybackPreferences,
+    currentCacheSizeBytes: Long,
+    webDavConfigured: Boolean,
     onBack: () -> Unit,
     onOpenDisplaySettings: () -> Unit,
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
+    onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
+    onSelectMaxCacheSize: (Long) -> Unit,
+    onClearAudioCache: () -> Unit,
+    onOpenWebDavSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showCacheDialog by remember { mutableStateOf(false) }
 
     val themeSummary = if (displayPreferences.dynamicColorEnabled) {
         "动态取色"
@@ -78,6 +91,9 @@ fun SettingsScreen(
             append(" · 精简导航")
         }
     }
+    val cacheSummary = "已用 ${formatByteSize(currentCacheSizeBytes)} · 上限 ${
+        PlaybackPreferences.formatCacheLimit(playbackPreferences.maxCacheSizeBytes)
+    }"
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -151,6 +167,41 @@ fun SettingsScreen(
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
                     )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                    )
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.PlayCircleOutline,
+                        title = "下次进入自动播放",
+                        subtitle = "启动时恢复上次歌曲进度后自动继续播放",
+                        checked = playbackPreferences.autoPlayOnLaunch,
+                        onCheckedChange = onToggleAutoPlayOnLaunch
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                    )
+                    SettingsRow(
+                        icon = Icons.Rounded.Storage,
+                        title = "本地音频缓存",
+                        subtitle = cacheSummary,
+                        onClick = { showCacheDialog = true }
+                    )
+                }
+
+                SettingsGroupLabel("云端同步")
+                SettingsGroupCard {
+                    SettingsRow(
+                        icon = Icons.Rounded.CloudSync,
+                        title = "WebDAV 备份与恢复",
+                        subtitle = if (webDavConfigured) {
+                            "已配置（点击管理配置、备份或恢复数据）"
+                        } else {
+                            "未配置（点击设置服务器地址与备份）"
+                        },
+                        onClick = onOpenWebDavSettings
+                    )
                 }
 
                 SettingsGroupLabel("关于")
@@ -170,31 +221,45 @@ fun SettingsScreen(
     }
 
     if (showQualityDialog) {
+        XMusicQualityPickerDialog(
+            currentQuality = currentQuality,
+            onSelectQuality = onSelectQuality,
+            onDismiss = { showQualityDialog = false }
+        )
+    }
+
+    if (showCacheDialog) {
         AlertDialog(
-            onDismissRequest = { showQualityDialog = false },
-            title = { Text("选择偏好音质") },
+            onDismissRequest = { showCacheDialog = false },
+            title = { Text("本地音频缓存设置") },
             text = {
                 Column {
-                    AudioQuality.entries.forEach { quality ->
+                    Text(
+                        text = "当前已占用：${formatByteSize(currentCacheSizeBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    PlaybackPreferences.CACHE_SIZE_OPTIONS.forEach { option ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    onSelectQuality(quality)
-                                    showQualityDialog = false
+                                    onSelectMaxCacheSize(option.bytes)
+                                    showCacheDialog = false
                                 }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
-                                selected = quality == currentQuality,
+                                selected = playbackPreferences.maxCacheSizeBytes == option.bytes,
                                 onClick = {
-                                    onSelectQuality(quality)
-                                    showQualityDialog = false
+                                    onSelectMaxCacheSize(option.bytes)
+                                    showCacheDialog = false
                                 }
                             )
                             Text(
-                                text = quality.displayName,
+                                text = option.label,
                                 style = MaterialTheme.typography.bodyLarge
                             )
                         }
@@ -202,11 +267,33 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showQualityDialog = false }) {
+                TextButton(onClick = { showCacheDialog = false }) {
                     Text("关闭")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onClearAudioCache()
+                        showCacheDialog = false
+                    }
+                ) {
+                    Text("清空缓存")
                 }
             }
         )
+    }
+}
+
+private fun formatByteSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        val gb = ((mb / 1024.0) * 10).toInt() / 10.0
+        "$gb GB"
+    } else {
+        val rounded = (mb * 10).toInt() / 10.0
+        "$rounded MB"
     }
 }
 
@@ -288,5 +375,50 @@ private fun SettingsRow(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(28.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }

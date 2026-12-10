@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
@@ -68,6 +69,7 @@ fun FullPlayerScreen(
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleLyricsView: () -> Unit,
     onToggleFavorite: (Track) -> Unit = {},
+    onOpenFavoriteCategories: (Track) -> Unit = {},
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,6 +176,7 @@ fun FullPlayerScreen(
                             activeLyricIndex = state.activeLyricIndex,
                             coverModifier = coverModifier,
                             onToggleFavorite = { onToggleFavorite(track) },
+                            onLongClickFavorite = { onOpenFavoriteCategories(track) },
                             onSwitchToLyrics = onToggleLyricsView
                         )
                     }
@@ -196,49 +199,11 @@ fun FullPlayerScreen(
 
     if (showQualityDialog) {
         val availableQualities = track.availableQualities.ifEmpty { AudioQuality.entries }
-        AlertDialog(
-            onDismissRequest = { showQualityDialog = false },
-            title = { Text("选择音质") },
-            text = {
-                Column {
-                    availableQualities.forEach { quality ->
-                        val selected = quality == playback.currentQuality
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onSelectQuality(quality)
-                                    showQualityDialog = false
-                                }
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                onClick = {
-                                    onSelectQuality(quality)
-                                    showQualityDialog = false
-                                }
-                            )
-                            Text(
-                                text = quality.displayName,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showQualityDialog = false }) {
-                    Text("关闭")
-                }
-            }
+        XMusicQualityPickerDialog(
+            currentQuality = playback.currentQuality,
+            availableQualities = availableQualities,
+            onSelectQuality = onSelectQuality,
+            onDismiss = { showQualityDialog = false }
         )
     }
 }

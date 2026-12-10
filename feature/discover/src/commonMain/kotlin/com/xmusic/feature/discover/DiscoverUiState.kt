@@ -25,6 +25,7 @@ data class SongListUiState(
     val selectedTag: SongListTag? = null,
     val items: List<SongListItem> = emptyList(),
     val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
@@ -38,6 +39,7 @@ data class SongListDetailUiState(
     val songList: SongListItem? = null,
     val tracks: List<Track> = emptyList(),
     val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -51,6 +53,7 @@ data class LeaderboardUiState(
     val selectedBoardId: String? = null,
     val tracks: List<Track> = emptyList(),
     val isLoading: Boolean = false,
+    val hasLoadedOnce: Boolean = false,
     val errorMessage: String? = null
 )
 

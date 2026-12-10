@@ -1,27 +1,44 @@
 package com.xmusic.app.storage
 
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.FavoriteCategory
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.PlaybackPreferences
+import com.xmusic.core.model.PlaybackSnapshot
+import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.ThemePreset
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.WebDavConfig
+import com.xmusic.core.model.WebDavRestoreMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * 用户显示偏好与收藏歌曲跨平台持久化接口。
+ * 用户偏好、播放快照、收藏分组、试听记录与 WebDAV 配置跨平台持久化接口。
  */
 interface UserPreferencesStorage {
     fun loadDisplayPreferences(): DisplayPreferences
     fun saveDisplayPreferences(preferences: DisplayPreferences)
     fun loadFavoriteTracks(): List<Track>
     fun saveFavoriteTracks(tracks: List<Track>)
+    fun loadFavoriteCategories(): List<FavoriteCategory> = emptyList()
+    fun saveFavoriteCategories(categories: List<FavoriteCategory>) {}
+    fun loadFavoriteSongLists(): List<SongListItem> = emptyList()
+    fun saveFavoriteSongLists(lists: List<SongListItem>) {}
     fun loadListeningHistory(): List<Track>
     fun saveListeningHistory(tracks: List<Track>)
+    fun loadPlaybackPreferences(): PlaybackPreferences = PlaybackPreferences()
+    fun savePlaybackPreferences(preferences: PlaybackPreferences) {}
+    fun loadPlaybackSnapshot(): PlaybackSnapshot? = null
+    fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) {}
+    fun loadWebDavConfig(): WebDavConfig = WebDavConfig()
+    fun saveWebDavConfig(config: WebDavConfig) {}
 }
 
 /**
- * 用户显示偏好与收藏状态管理（UDF 单向数据流）。
+ * 用户显示偏好、播放偏好、收藏分组与试听记录状态管理（UDF 单向数据流）。
  */
 class UserPreferencesViewModel(
     private val storage: UserPreferencesStorage
@@ -29,11 +46,39 @@ class UserPreferencesViewModel(
     private val _displayPreferences = MutableStateFlow(storage.loadDisplayPreferences().normalized())
     val displayPreferences: StateFlow<DisplayPreferences> = _displayPreferences.asStateFlow()
 
-    private val _favoriteTracks = MutableStateFlow(storage.loadFavoriteTracks())
+    private val _playbackPreferences = MutableStateFlow(storage.loadPlaybackPreferences())
+    val playbackPreferences: StateFlow<PlaybackPreferences> = _playbackPreferences.asStateFlow()
+
+    private val _favoriteCategories = MutableStateFlow(loadInitialCategories())
+    val favoriteCategories: StateFlow<List<FavoriteCategory>> = _favoriteCategories.asStateFlow()
+
+    private val _favoriteTracks = MutableStateFlow(flattenDistinctTracks(_favoriteCategories.value))
     val favoriteTracks: StateFlow<List<Track>> = _favoriteTracks.asStateFlow()
+
+    private val _favoriteSongLists = MutableStateFlow(storage.loadFavoriteSongLists())
+    val favoriteSongLists: StateFlow<List<SongListItem>> = _favoriteSongLists.asStateFlow()
 
     private val _listeningHistory = MutableStateFlow(storage.loadListeningHistory())
     val listeningHistory: StateFlow<List<Track>> = _listeningHistory.asStateFlow()
+
+    private fun loadInitialCategories(): List<FavoriteCategory> {
+        val stored = storage.loadFavoriteCategories()
+        if (stored.isNotEmpty()) {
+            return ensureDefaultCategory(stored)
+        }
+        val legacyTracks = storage.loadFavoriteTracks()
+        val migrated = listOf(
+            FavoriteCategory(
+                id = FavoriteCategory.DEFAULT_ID,
+                name = FavoriteCategory.DEFAULT_NAME,
+                tracks = legacyTracks,
+                isDefault = true,
+                createdAtEpochMs = currentEpochMillis()
+            )
+        )
+        storage.saveFavoriteCategories(migrated)
+        return migrated
+    }
 
     fun setPlaylistColumns(columns: Int) {
         updateDisplay { it.copy(playlistColumns = columns).normalized() }
@@ -51,28 +96,147 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(compactNavigationBar = compact) }
     }
 
+    fun setLastSongListPlatform(platform: MusicPlatform) {
+        updateDisplay { it.copy(lastSongListPlatform = platform) }
+    }
+
+    fun setLastLeaderboardPlatform(platform: MusicPlatform) {
+        updateDisplay { it.copy(lastLeaderboardPlatform = platform) }
+    }
+
+    fun setLastSearchPlatform(platform: MusicPlatform?) {
+        updateDisplay { it.copy(lastSearchPlatform = platform) }
+    }
+
+    fun setAutoPlayOnLaunch(enabled: Boolean) {
+        updatePlaybackPrefs { it.copy(autoPlayOnLaunch = enabled) }
+    }
+
+    fun setMaxCacheSizeBytes(maxBytes: Long) {
+        updatePlaybackPrefs { it.copy(maxCacheSizeBytes = maxBytes) }
+    }
+
     fun isFavorite(trackId: String?): Boolean {
         if (trackId == null) return false
         return _favoriteTracks.value.any { it.id == trackId }
     }
 
-    fun toggleFavorite(track: Track) {
-        _favoriteTracks.update { current ->
-            val exists = current.any { it.id == track.id }
+    fun isFavoriteSongList(item: SongListItem?): Boolean {
+        if (item == null) return false
+        return _favoriteSongLists.value.any { it.platform == item.platform && it.id == item.id }
+    }
+
+    fun toggleFavoriteSongList(item: SongListItem) {
+        _favoriteSongLists.update { current ->
+            val exists = current.any { it.platform == item.platform && it.id == item.id }
             val updated = if (exists) {
-                current.filterNot { it.id == track.id }
+                current.filterNot { it.platform == item.platform && it.id == item.id }
             } else {
-                listOf(track) + current
+                listOf(item) + current
             }
-            storage.saveFavoriteTracks(updated)
+            storage.saveFavoriteSongLists(updated)
             updated
+        }
+    }
+
+    fun getTrackCategoryIds(track: Track): Set<String> {
+        return _favoriteCategories.value
+            .filter { category -> category.tracks.any { sameTrack(it, track) } }
+            .map { it.id }
+            .toSet()
+    }
+
+    /**
+     * 在默认收藏分组中快速切换收藏状态。
+     */
+    fun toggleFavorite(track: Track) {
+        updateCategories { categories ->
+            categories.map { category ->
+                if (!category.isDefault && category.id != FavoriteCategory.DEFAULT_ID) {
+                    category
+                } else {
+                    val exists = category.tracks.any { sameTrack(it, track) }
+                    val updatedTracks = if (exists) {
+                        category.tracks.filterNot { sameTrack(it, track) }
+                    } else {
+                        listOf(track) + category.tracks
+                    }
+                    category.copy(tracks = updatedTracks)
+                }
+            }
+        }
+    }
+
+    fun createFavoriteCategory(name: String): FavoriteCategory? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        if (_favoriteCategories.value.any { it.name.equals(trimmed, ignoreCase = true) }) {
+            return null
+        }
+        val now = currentEpochMillis()
+        val created = FavoriteCategory(
+            id = "cat_${now}_${_favoriteCategories.value.size}",
+            name = trimmed,
+            tracks = emptyList(),
+            isDefault = false,
+            createdAtEpochMs = now
+        )
+        updateCategories { it + created }
+        return created
+    }
+
+    fun renameFavoriteCategory(categoryId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        updateCategories { categories ->
+            categories.map { category ->
+                if (category.id == categoryId && !category.isDefault) {
+                    category.copy(name = trimmed)
+                } else {
+                    category
+                }
+            }
+        }
+    }
+
+    fun deleteFavoriteCategory(categoryId: String) {
+        updateCategories { categories ->
+            categories.filterNot { it.id == categoryId && !it.isDefault }
+        }
+    }
+
+    fun setTrackFavoriteCategories(track: Track, categoryIds: Set<String>) {
+        updateCategories { categories ->
+            categories.map { category ->
+                val shouldInclude = category.id in categoryIds
+                val alreadyIn = category.tracks.any { sameTrack(it, track) }
+                when {
+                    shouldInclude && !alreadyIn -> category.copy(tracks = listOf(track) + category.tracks)
+                    !shouldInclude && alreadyIn -> category.copy(
+                        tracks = category.tracks.filterNot { sameTrack(it, track) }
+                    )
+                    else -> category
+                }
+            }
+        }
+    }
+
+    fun removeTrackFromCategory(track: Track, categoryId: String) {
+        updateCategories { categories ->
+            categories.map { category ->
+                if (category.id == categoryId) {
+                    category.copy(tracks = category.tracks.filterNot { sameTrack(it, track) })
+                } else {
+                    category
+                }
+            }
         }
     }
 
     fun recordListeningHistory(track: Track) {
         _listeningHistory.update { current ->
             val updated = (listOf(track) + current.filterNot {
-                it.platform == track.platform && it.id == track.id
+                sameTrack(it, track)
             }).take(MAX_HISTORY_SIZE)
             storage.saveListeningHistory(updated)
             updated
@@ -84,8 +248,110 @@ class UserPreferencesViewModel(
         storage.saveListeningHistory(emptyList())
     }
 
-    private companion object {
-        const val MAX_HISTORY_SIZE = 100
+    /**
+     * 应用 WebDAV 恢复的偏好设置、收藏分组与试听记录。
+     */
+    fun applyRestoredData(
+        displayPreferences: DisplayPreferences,
+        playbackPreferences: PlaybackPreferences,
+        favoriteCategories: List<FavoriteCategory>,
+        listeningHistory: List<Track>,
+        mode: WebDavRestoreMode,
+        favoriteSongLists: List<SongListItem> = emptyList()
+    ) {
+        val normalizedDisplay = displayPreferences.normalized()
+        _displayPreferences.value = normalizedDisplay
+        storage.saveDisplayPreferences(normalizedDisplay)
+
+        _playbackPreferences.value = playbackPreferences
+        storage.savePlaybackPreferences(playbackPreferences)
+
+        val mergedCategories = when (mode) {
+            WebDavRestoreMode.OVERWRITE -> ensureDefaultCategory(favoriteCategories)
+            WebDavRestoreMode.MERGE -> mergeFavoriteCategories(_favoriteCategories.value, favoriteCategories)
+        }
+        val ensured = ensureDefaultCategory(mergedCategories)
+        _favoriteCategories.value = ensured
+        storage.saveFavoriteCategories(ensured)
+        val flattened = flattenDistinctTracks(ensured)
+        _favoriteTracks.value = flattened
+        storage.saveFavoriteTracks(flattened)
+
+        val mergedHistory = when (mode) {
+            WebDavRestoreMode.OVERWRITE -> listeningHistory.take(MAX_HISTORY_SIZE)
+            WebDavRestoreMode.MERGE -> (_listeningHistory.value + listeningHistory)
+                .distinctBy { "${it.platform.id}_${it.id}" }
+                .take(MAX_HISTORY_SIZE)
+        }
+        _listeningHistory.value = mergedHistory
+        storage.saveListeningHistory(mergedHistory)
+
+        val mergedSongLists = when (mode) {
+            WebDavRestoreMode.OVERWRITE -> favoriteSongLists
+            WebDavRestoreMode.MERGE -> (_favoriteSongLists.value + favoriteSongLists)
+                .distinctBy { "${it.platform.id}_${it.id}" }
+        }
+        _favoriteSongLists.value = mergedSongLists
+        storage.saveFavoriteSongLists(mergedSongLists)
+    }
+
+    private fun mergeFavoriteCategories(
+        local: List<FavoriteCategory>,
+        remote: List<FavoriteCategory>
+    ): List<FavoriteCategory> {
+        val result = local.toMutableList()
+        for (remoteCat in remote) {
+            val localIdx = result.indexOfFirst {
+                it.id == remoteCat.id || (it.isDefault && remoteCat.isDefault)
+            }
+            if (localIdx >= 0) {
+                val existing = result[localIdx]
+                val mergedTracks = (existing.tracks + remoteCat.tracks)
+                    .distinctBy { "${it.platform.id}_${it.id}" }
+                result[localIdx] = existing.copy(tracks = mergedTracks)
+            } else {
+                result.add(remoteCat)
+            }
+        }
+        return ensureDefaultCategory(result)
+    }
+
+    private fun ensureDefaultCategory(list: List<FavoriteCategory>): List<FavoriteCategory> {
+        val hasDefault = list.any { it.isDefault || it.id == FavoriteCategory.DEFAULT_ID }
+        if (hasDefault) {
+            return list.map {
+                if (it.id == FavoriteCategory.DEFAULT_ID) it.copy(isDefault = true) else it
+            }
+        }
+        return listOf(
+            FavoriteCategory(
+                id = FavoriteCategory.DEFAULT_ID,
+                name = FavoriteCategory.DEFAULT_NAME,
+                tracks = emptyList(),
+                isDefault = true,
+                createdAtEpochMs = currentEpochMillis()
+            )
+        ) + list
+    }
+
+    private fun flattenDistinctTracks(categories: List<FavoriteCategory>): List<Track> {
+        return categories.flatMap { it.tracks }
+            .distinctBy { "${it.platform.id}_${it.id}" }
+    }
+
+    private fun sameTrack(a: Track, b: Track): Boolean {
+        return a.platform == b.platform && a.id == b.id
+    }
+
+    private fun updateCategories(transform: (List<FavoriteCategory>) -> List<FavoriteCategory>) {
+        _favoriteCategories.update { current ->
+            val updated = ensureDefaultCategory(transform(current))
+            storage.saveFavoriteCategories(updated)
+            val flattened = flattenDistinctTracks(updated)
+            _favoriteTracks.value = flattened
+            storage.saveFavoriteTracks(flattened)
+            updated
+        }
     }
 
     private fun updateDisplay(transform: (DisplayPreferences) -> DisplayPreferences) {
@@ -94,5 +360,17 @@ class UserPreferencesViewModel(
             storage.saveDisplayPreferences(updated)
             updated
         }
+    }
+
+    private fun updatePlaybackPrefs(transform: (PlaybackPreferences) -> PlaybackPreferences) {
+        _playbackPreferences.update { current ->
+            val updated = transform(current)
+            storage.savePlaybackPreferences(updated)
+            updated
+        }
+    }
+
+    private companion object {
+        const val MAX_HISTORY_SIZE = 100
     }
 }

@@ -16,6 +16,10 @@ import com.xmusic.core.model.SongListSortOption
 import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -76,6 +80,81 @@ class DefaultMusicSourceRepository(
                 AppError.UnsupportedAction("暂不支持平台搜索：${platform.displayName}")
             )
         return provider.search(trimmed, page = page, limit = limit)
+    }
+
+    override suspend fun searchAll(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) {
+            return AppResult.Success(
+                SearchResult(
+                    tracks = emptyList(),
+                    total = 0,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = false
+                )
+            )
+        }
+        val providers = providerMap.values.toList()
+        if (providers.isEmpty()) {
+            return AppResult.Failure(AppError.UnsupportedAction("暂无可用搜索平台"))
+        }
+
+        val perPlatformLimit = limit.coerceIn(10, 15)
+        val results = coroutineScope {
+            providers.map { provider ->
+                async {
+                    val outcome = try {
+                        provider.search(trimmed, page = page, limit = perPlatformLimit)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 搜索异常", e))
+                    }
+                    provider.platform to outcome
+                }
+            }.awaitAll()
+        }
+
+        val successPairs = mutableListOf<Pair<MusicPlatform, List<Track>>>()
+        val successResults = mutableListOf<SearchResult>()
+        var firstFailure: AppResult.Failure? = null
+
+        for ((platform, res) in results) {
+            when (res) {
+                is AppResult.Success -> {
+                    successResults.add(res.data)
+                    if (res.data.tracks.isNotEmpty()) {
+                        successPairs.add(platform to res.data.tracks)
+                    }
+                }
+                is AppResult.Failure -> {
+                    logger.w(TAG, "聚合搜索单平台失败 (${platform.displayName}): ${res.error.message}")
+                    if (firstFailure == null) {
+                        firstFailure = res
+                    }
+                }
+            }
+        }
+
+        if (successResults.isEmpty()) {
+            return firstFailure ?: AppResult.Failure(AppError.Unknown("聚合搜索失败"))
+        }
+
+        val merged = AggregateSearchSorter.mergeAndSort(trimmed, successPairs)
+        return AppResult.Success(
+            SearchResult(
+                tracks = merged,
+                total = successResults.sumOf { it.total },
+                page = page,
+                pageSize = merged.size.coerceAtLeast(limit),
+                hasMore = successResults.any { it.hasMore }
+            )
+        )
     }
 
     override suspend fun getLyric(track: Track): AppResult<LyricData> {

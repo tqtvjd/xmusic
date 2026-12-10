@@ -27,6 +27,19 @@ interface MusicSourceRepository {
         limit: Int = 20
     ): AppResult<SearchResult>
 
+    /**
+     * 聚合搜索：并发查询所有已注册平台并按相关性合并排序。
+     */
+    suspend fun searchAll(
+        keyword: String,
+        page: Int = 1,
+        limit: Int = 20
+    ): AppResult<SearchResult> {
+        val fallbackPlatform = supportedSearchPlatforms().firstOrNull()
+            ?: return AppResult.Failure(AppError.UnsupportedAction("暂无可用搜索平台"))
+        return search(fallbackPlatform, keyword, page, limit)
+    }
+
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
     suspend fun resolvePlayUrl(

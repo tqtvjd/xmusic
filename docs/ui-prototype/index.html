@@ -334,6 +334,78 @@
       font-weight: 600;
     }
 
+    /* 统一分类 Tab（弹性滑行指示器 + 柔和横向扫光加载） */
+    .unified-tab-scroll {
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+    .unified-tab-scroll::-webkit-scrollbar { display: none; }
+    .unified-tab-track {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      height: 36px;
+      padding: 3px;
+      border-radius: var(--radius-full);
+      background: var(--color-surface-container);
+      vertical-align: middle;
+    }
+    .unified-tab-indicator {
+      position: absolute;
+      top: 3px;
+      left: 0;
+      height: 30px;
+      border-radius: var(--radius-full);
+      background: var(--color-primary);
+      box-shadow: 0 3px 10px var(--color-primary-glow);
+      pointer-events: none;
+      overflow: hidden;
+      transition: transform 0.28s var(--ease-emphasized), width 0.28s var(--ease-emphasized);
+    }
+    .unified-tab-indicator.loading::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 15%, rgba(255, 255, 255, 0.36) 50%, transparent 85%);
+      animation: tabShimmerSweep 1.05s linear infinite;
+    }
+    @keyframes tabShimmerSweep {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(110%); }
+    }
+    .unified-tab-item {
+      position: relative;
+      z-index: 1;
+      height: 30px;
+      padding: 0 14px;
+      border: none;
+      background: transparent;
+      border-radius: var(--radius-full);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--color-on-surface-variant);
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.22s ease, transform 0.14s ease;
+    }
+    .unified-tab-item:active { transform: scale(0.95); }
+    .unified-tab-item.active {
+      color: var(--color-on-primary);
+      font-weight: 600;
+    }
+    @keyframes tabContentSwap {
+      from { opacity: 0.45; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .tab-content-anim {
+      animation: tabContentSwap 0.22s var(--ease-emphasized);
+    }
+
     .cover {
       position: relative;
       overflow: hidden;
@@ -704,19 +776,151 @@
       gap: 12px;
     }
 
+    .search-box-wrap {
+      position: relative;
+      margin-bottom: 14px;
+      z-index: 15;
+    }
     .search-box {
       height: 46px;
       border-radius: var(--radius-full);
       background: var(--color-surface-container);
       border: 1px solid var(--color-outline-variant);
-      padding: 0 8px 0 14px;
+      padding: 0 8px 0 6px;
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 10px;
+    }
+    .search-source-trigger {
+      height: 34px;
+      padding: 0 10px 0 12px;
+      border-radius: var(--radius-full);
+      border: none;
+      background: var(--color-surface);
+      color: var(--color-on-surface);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+      white-space: nowrap;
+      box-shadow: 0 1px 3px rgba(18, 19, 22, 0.08);
+      transition: background-color 0.16s ease, transform 0.12s ease;
+    }
+    .search-source-trigger:active { transform: scale(0.96); }
+    .search-source-trigger .chevron {
+      transition: transform 0.22s var(--ease-emphasized);
+      color: var(--color-on-surface-variant);
+    }
+    .search-source-trigger.open .chevron {
+      transform: rotate(180deg);
+    }
+    .search-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--color-outline-variant);
+      flex-shrink: 0;
+    }
+    .search-source-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 14;
+      background: transparent;
+      display: none;
+    }
+    .search-source-backdrop.open {
+      display: block;
+    }
+    .search-source-dropdown {
+      position: absolute;
+      top: 56px;
+      left: 0;
+      right: 0;
+      padding: 12px;
+      border-radius: 18px;
+      background: var(--color-glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--color-outline-variant);
+      box-shadow: 0 18px 44px rgba(18, 19, 22, 0.18), 0 2px 8px rgba(18, 19, 22, 0.08);
+      transform-origin: 34px -6px;
+      opacity: 0;
+      transform: scale(0.72);
+      pointer-events: none;
+      transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.4, 0, 1, 1);
+      z-index: 16;
+    }
+    .search-source-dropdown::before {
+      content: "";
+      position: absolute;
+      top: -6px;
+      left: 28px;
+      width: 10px;
+      height: 10px;
+      background: var(--color-glass);
+      border-top: 1px solid var(--color-outline-variant);
+      border-left: 1px solid var(--color-outline-variant);
+      transform: rotate(45deg);
+    }
+    .search-source-dropdown.open {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+      transition: opacity 0.14s ease, transform 0.24s cubic-bezier(0.18, 1.16, 0.32, 1);
+    }
+    .search-source-header {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-on-surface-variant);
+      letter-spacing: 0.4px;
+      margin: 0 2px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .search-source-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .search-source-option {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease;
+    }
+    .search-source-option:active { transform: scale(0.97); }
+    .search-source-option.active {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      border-color: var(--color-primary);
+      font-weight: 600;
+    }
+    .search-source-check {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
     .search-input {
       flex: 1;
+      min-width: 0;
       border: none;
       background: transparent;
       color: var(--color-on-surface);
@@ -1320,6 +1524,8 @@
       position: absolute;
       inset: 0;
       background: var(--color-scrim);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       z-index: 40;
       display: flex;
       align-items: flex-end;
@@ -1327,41 +1533,123 @@
       opacity: 0;
       pointer-events: none;
       visibility: hidden;
-      transition: opacity 0.22s ease, visibility 0s linear 0.22s;
+      transition: opacity 0.24s ease, visibility 0s linear 0.24s;
     }
     .scrim.active {
       opacity: 1;
       pointer-events: auto;
       visibility: visible;
-      transition: opacity 0.22s ease, visibility 0s;
+      transition: opacity 0.24s ease, visibility 0s;
     }
     .sheet {
       width: 100%;
-      max-height: 70%;
+      max-height: 74%;
       background: var(--color-surface);
-      border-radius: 24px 24px 0 0;
-      padding: 10px 16px 28px;
+      border-top: 1px solid var(--color-outline-variant);
+      border-radius: 28px 28px 0 0;
+      padding: 12px 20px 28px;
+      box-shadow: 0 -16px 48px rgba(18, 19, 22, 0.22);
       display: flex;
       flex-direction: column;
       transform: translateY(100%);
-      transition: transform 0.30s var(--ease-emphasized);
+      transition: transform 0.32s var(--ease-emphasized);
     }
     .scrim.active .sheet { transform: translateY(0); }
-    .sheet-handle { width: 36px; height: 4px; border-radius: 999px; background: var(--color-outline-variant); margin: 0 auto 14px; }
+    .sheet-handle { width: 38px; height: 4px; border-radius: 999px; background: var(--color-outline-variant); margin: 0 auto 14px; }
     .sheet-scroll { overflow-y: auto; scrollbar-width: none; }
     .sheet-scroll::-webkit-scrollbar { display: none; }
 
     .dialog-card {
       width: calc(100% - 48px);
       background: var(--color-surface);
-      border-radius: 20px;
-      padding: 20px;
+      border-radius: 24px;
+      padding: 22px 20px 20px;
       margin: auto;
       border: 1px solid var(--color-outline-variant);
-      transform: scale(0.94);
-      transition: transform 0.22s var(--ease-emphasized);
+      box-shadow: 0 24px 60px rgba(18, 19, 22, 0.28), 0 4px 14px rgba(18, 19, 22, 0.12);
+      transform: scale(0.92) translateY(10px);
+      transition: transform 0.26s var(--ease-emphasized);
     }
-    .scrim.active .dialog-card { transform: scale(1); }
+    .scrim.active .dialog-card { transform: scale(1) translateY(0); }
+
+    /* 平台选择 Popup（锚定右上角胶囊下方，毛玻璃卡片网格） */
+    .platform-popup-wrap {
+      position: relative;
+      z-index: 20;
+    }
+    .platform-popup-menu {
+      position: absolute;
+      top: 42px;
+      right: 0;
+      width: 248px;
+      padding: 12px;
+      border-radius: 18px;
+      background: var(--color-glass);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--color-outline-variant);
+      box-shadow: 0 18px 44px rgba(18, 19, 22, 0.20), 0 2px 8px rgba(18, 19, 22, 0.08);
+      transform-origin: calc(100% - 22px) -6px;
+      opacity: 0;
+      transform: scale(0.72);
+      pointer-events: none;
+      transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.4, 0, 1, 1);
+      z-index: 22;
+    }
+    .platform-popup-menu::before {
+      content: "";
+      position: absolute;
+      top: -6px;
+      right: 18px;
+      width: 10px;
+      height: 10px;
+      background: var(--color-glass);
+      border-top: 1px solid var(--color-outline-variant);
+      border-left: 1px solid var(--color-outline-variant);
+      transform: rotate(45deg);
+    }
+    .platform-popup-menu.open {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+      transition: opacity 0.14s ease, transform 0.24s cubic-bezier(0.18, 1.16, 0.32, 1);
+    }
+
+    /* 卡片式偏好音质选择 */
+    .quality-card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .quality-option-card {
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1.5px solid transparent;
+      background: var(--color-surface-container);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease;
+    }
+    .quality-option-card:active { transform: scale(0.98); }
+    .quality-option-card.active {
+      background: var(--color-primary-container);
+      border-color: var(--color-primary);
+    }
+    .quality-option-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--color-on-surface);
+    }
+    .quality-option-card.active .quality-option-title {
+      color: var(--color-on-primary-container);
+    }
+    .quality-option-desc {
+      font-size: 11px;
+      color: var(--color-on-surface-variant);
+      margin-top: 2px;
+    }
 
     /* ============================================================
        空态 / 骨架屏
@@ -1850,8 +2138,12 @@
       playlistTag: '默认',
       platformBoard: '网易云音乐',
       selectedBoard: 'wy_3778678',
-      platformSearch: '酷我音乐',
+      platformSearch: '聚合搜索',
+      platformPopupTarget: null,
+      searchPlatformDropdownOpen: false,
       searchKeyword: '周杰伦',
+      tabIndicatorPrev: {},
+      tabLoadingGroup: null,
       currentTrackId: 't1',
       isPlaying: true,
       isFav: false,
@@ -2001,15 +2293,20 @@
       }
 
       const sortHtml = cfg.sorts.length > 1
-        ? `<div class="segmented">${cfg.sorts.map(s => `<button class="seg-item ${activeSort === s.id ? 'active' : ''}" onclick="state.sortPlaylist='${s.id}';renderPlaylist()">${s.name}</button>`).join('')}</div>`
-        : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);">${sortObj.name}歌单</span>`;
+        ? `<div class="unified-tab-scroll" style="flex:1;min-width:0;">
+            <div class="unified-tab-track" data-tab-group="playlistSort">
+              <div class="unified-tab-indicator ${state.tabLoadingGroup === 'playlistSort' ? 'loading' : ''}"></div>
+              ${cfg.sorts.map(s => `<button class="unified-tab-item ${activeSort === s.id ? 'active' : ''}" onclick="switchUnifiedTab('playlistSort', '${s.id}', 'sortPlaylist', renderPlaylist)">${s.name}</button>`).join('')}
+            </div>
+          </div>`
+        : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);flex:1;">${sortObj.name}歌单</span>`;
 
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">歌单</h2>
-          <button class="platform-pill" onclick="openPlatformSheet('playlist')">${state.platformPlaylist} ▾</button>
+          ${platformPopupHtml('playlist', state.platformPlaylist)}
         </div>
-        <div class="filter-toolbar">
+        <div class="filter-toolbar" style="gap:8px;">
           ${sortHtml}
           <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16l-6 7.5v5l-4 1.5v-6.5z"/></svg>
@@ -2017,10 +2314,11 @@
             <span style="font-size:10px;opacity:0.8;">▾</span>
           </button>
         </div>
-        ${body}
+        <div class="tab-content-anim">${body}</div>
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
+      initUnifiedTabIndicators();
     }
 
     function renderDetail() {
@@ -2071,23 +2369,38 @@
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">排行榜</h2>
-          <button class="platform-pill" onclick="openPlatformSheet('board')">${state.platformBoard} ▾</button>
+          ${platformPopupHtml('board', state.platformBoard)}
         </div>
-        <div class="chip-row">
-          ${boards.map(b => `<button class="chip ${b.id === board.id ? 'selected' : ''}" onclick="state.selectedBoard='${b.id}';renderLeaderboard()">${b.name}</button>`).join('')}
-        </div>
-        <div class="board-summary">
-          <div>
-            <div style="font-size:16px;font-weight:700;">${board.name}</div>
-            <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">${board.updated}</div>
+        <div class="unified-tab-scroll" style="margin-bottom:4px;">
+          <div class="unified-tab-track" data-tab-group="boardTab">
+            <div class="unified-tab-indicator ${state.tabLoadingGroup === 'boardTab' ? 'loading' : ''}"></div>
+            ${boards.map(b => `<button class="unified-tab-item ${b.id === board.id ? 'active' : ''}" onclick="switchUnifiedTab('boardTab', '${b.id}', 'selectedBoard', renderLeaderboard)">${b.name}</button>`).join('')}
           </div>
-          <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>
         </div>
-        ${body}
+        <div class="tab-content-anim">
+          <div class="board-summary">
+            <div>
+              <div style="font-size:16px;font-weight:700;">${board.name}</div>
+              <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">${board.updated}</div>
+            </div>
+            <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>
+          </div>
+          ${body}
+        </div>
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
+      initUnifiedTabIndicators();
     }
+
+    const SEARCH_PLATFORMS = [
+      { id: '聚合搜索', short: '聚合' },
+      { id: '酷我音乐', short: '酷我' },
+      { id: '网易云音乐', short: '网易' },
+      { id: 'QQ音乐', short: 'QQ' },
+      { id: '酷狗音乐', short: '酷狗' },
+      { id: '咪咕音乐', short: '咪咕' }
+    ];
 
     function renderSearch() {
       const el = document.getElementById('screen-search');
@@ -2099,31 +2412,145 @@
           <div class="state-box">
             <div class="state-icon">${ICONS.searchRounded(24, 'currentColor')}</div>
             <p class="state-title">未找到相关结果</p>
-            <p class="state-desc">换个关键词或切换右侧平台试试看</p>
+            <p class="state-desc">换个关键词或点击左侧分类切换平台试试看</p>
           </div>`;
       } else {
         body = TRACKS.map((t, i) => trackRowHtml(t, i, true, false)).join('');
       }
 
+      const activePlatform = SEARCH_PLATFORMS.find(p => p.id === state.platformSearch) || SEARCH_PLATFORMS[0];
+      const shortLabel = activePlatform.short;
+
       el.innerHTML = `
         <div class="page-header"><h2 class="page-title">搜索</h2></div>
-        <div class="search-box">
-          ${ICONS.searchRounded(18, 'var(--color-on-surface-variant)')}
-          <input class="search-input" value="${state.searchKeyword}" placeholder="搜索歌曲、歌手或专辑" oninput="state.searchKeyword=this.value" />
-          <button class="icon-btn" style="width:30px;height:30px;" onclick="state.searchKeyword='';renderSearch()">
-            ${ICONS.closeRounded}
-          </button>
+        <div id="search-source-backdrop" class="search-source-backdrop ${state.searchPlatformDropdownOpen ? 'open' : ''}" onclick="toggleSearchSourceDropdown(false)"></div>
+        <div class="search-box-wrap">
+          <div class="search-box">
+            <button id="search-source-trigger" class="search-source-trigger ${state.searchPlatformDropdownOpen ? 'open' : ''}" onclick="toggleSearchSourceDropdown()">
+              <span>${shortLabel}</span>
+              <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="search-divider"></div>
+            <input
+              class="search-input"
+              type="search"
+              enterkeyhint="search"
+              value="${state.searchKeyword}"
+              placeholder="搜索歌曲、歌手或专辑（回车搜索）"
+              oninput="state.searchKeyword=this.value"
+              onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
+            />
+            ${state.searchKeyword ? `
+              <button class="icon-btn" style="width:30px;height:30px;" onclick="state.searchKeyword='';renderSearch()">
+                ${ICONS.closeRounded}
+              </button>
+            ` : ''}
+          </div>
+          <div id="search-source-dropdown" class="search-source-dropdown ${state.searchPlatformDropdownOpen ? 'open' : ''}">
+            <div class="search-source-header">
+              <span>选择搜索平台</span>
+              <span>点击切换</span>
+            </div>
+            <div class="search-source-grid">
+              ${SEARCH_PLATFORMS.map(p => {
+                const isSelected = state.platformSearch === p.id;
+                return `
+                  <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectSearchPlatform('${p.id}')">
+                    <span>${p.id}</span>
+                    ${isSelected ? '<span class="search-source-check">✓</span>' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-          <button class="chip ${state.platformSearch === '酷我音乐' ? 'selected' : ''}" onclick="state.platformSearch='酷我音乐';renderSearch()">酷我音乐</button>
-          <button class="chip ${state.platformSearch === '网易云音乐' ? 'selected' : ''}" onclick="state.platformSearch='网易云音乐';renderSearch()">网易云音乐</button>
-          <div style="flex:1;"></div>
-          <button class="btn-primary-pill" style="height:32px;padding:0 16px;font-size:13px;" onclick="renderSearch()">搜索</button>
-        </div>
-        ${body}
+        <div class="tab-content-anim">${body}</div>
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
+    }
+
+    function toggleSearchSourceDropdown(forceState) {
+      state.searchPlatformDropdownOpen = typeof forceState === 'boolean'
+        ? forceState
+        : !state.searchPlatformDropdownOpen;
+      const open = state.searchPlatformDropdownOpen;
+      document.getElementById('search-source-dropdown')?.classList.toggle('open', open);
+      document.getElementById('search-source-trigger')?.classList.toggle('open', open);
+      document.getElementById('search-source-backdrop')?.classList.toggle('open', open);
+    }
+
+    function selectSearchPlatform(platformName) {
+      state.platformSearch = platformName;
+      state.searchPlatformDropdownOpen = false;
+      renderSearch();
+    }
+
+    function triggerHtmlSearch() {
+      state.searchPlatformDropdownOpen = false;
+      renderSearch();
+    }
+
+    let tabLoadingTimer = null;
+    function switchUnifiedTab(groupKey, nextValue, stateKey, rerenderFn) {
+      if (state[stateKey] === nextValue) return;
+      const track = document.querySelector(`.unified-tab-track[data-tab-group="${groupKey}"]`);
+      if (track) {
+        const activeBtn = track.querySelector('.unified-tab-item.active');
+        if (activeBtn) {
+          state.tabIndicatorPrev[groupKey] = {
+            left: activeBtn.offsetLeft,
+            width: activeBtn.offsetWidth,
+            scrollLeft: track.parentElement ? track.parentElement.scrollLeft : 0
+          };
+        }
+      }
+      state[stateKey] = nextValue;
+      state.tabLoadingGroup = groupKey;
+      clearTimeout(tabLoadingTimer);
+      rerenderFn();
+      tabLoadingTimer = setTimeout(() => {
+        if (state.tabLoadingGroup === groupKey) {
+          state.tabLoadingGroup = null;
+          document.querySelectorAll(`.unified-tab-track[data-tab-group="${groupKey}"] .unified-tab-indicator`)
+            .forEach(ind => ind.classList.remove('loading'));
+        }
+      }, 650);
+    }
+
+    function initUnifiedTabIndicators() {
+      document.querySelectorAll('.unified-tab-track').forEach(track => {
+        const groupKey = track.getAttribute('data-tab-group');
+        const indicator = track.querySelector('.unified-tab-indicator');
+        const activeBtn = track.querySelector('.unified-tab-item.active');
+        if (!indicator || !activeBtn) return;
+
+        const prev = state.tabIndicatorPrev[groupKey];
+        const targetLeft = activeBtn.offsetLeft;
+        const targetWidth = activeBtn.offsetWidth;
+
+        if (prev && track.parentElement) {
+          track.parentElement.scrollLeft = prev.scrollLeft || 0;
+          indicator.style.transition = 'none';
+          indicator.style.width = `${prev.width}px`;
+          indicator.style.transform = `translateX(${prev.left}px)`;
+          indicator.getBoundingClientRect();
+          requestAnimationFrame(() => {
+            indicator.style.transition = '';
+            indicator.style.width = `${targetWidth}px`;
+            indicator.style.transform = `translateX(${targetLeft}px)`;
+            activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+          });
+          delete state.tabIndicatorPrev[groupKey];
+        } else {
+          indicator.style.transition = 'none';
+          indicator.style.width = `${targetWidth}px`;
+          indicator.style.transform = `translateX(${targetLeft}px)`;
+          requestAnimationFrame(() => {
+            indicator.style.transition = '';
+          });
+        }
+      });
     }
 
     function renderMine() {
@@ -2748,19 +3175,32 @@
 
     function openQualityDialog() {
       const qualities = [
-        { k: '128k', label: '标准 128k' },
-        { k: '320k', label: '高品 320k (HQ)' },
-        { k: 'FLAC', label: '无损 FLAC (SQ)' },
-        { k: '24bit', label: 'Hi-Res 24bit' }
+        { k: '24bit', badge: '24bit', highlight: true, label: 'Hi-Res 24bit', desc: '母带级高解析音频，细节最丰富' },
+        { k: 'FLAC', badge: 'SQ', highlight: true, label: '无损 FLAC', desc: 'CD 级无损音质（推荐）' },
+        { k: '320k', badge: 'HQ', highlight: false, label: '高品 320k', desc: '高清流畅听感，兼顾流量' },
+        { k: '128k', badge: '128k', highlight: false, label: '标准 128k', desc: '极速加载，最省流量' }
       ];
       document.getElementById('dialog-card').innerHTML = `
-        <h3 style="margin:0 0 12px;font-size:17px;">选择偏好音质</h3>
-        ${qualities.map(q => `
-          <div class="settings-row" style="padding:10px 4px;border-radius:10px;" onclick="state.quality='${q.k}';closeDialog();renderAll()">
-            <span style="flex:1;font-size:14px;font-weight:${state.quality === q.k ? '700' : '400'};color:${state.quality === q.k ? 'var(--color-primary)' : 'var(--color-on-surface)'}">${q.label}</span>
-            ${state.quality === q.k ? '<span style="color:var(--color-primary);font-weight:700;">✓</span>' : ''}
-          </div>
-        `).join('')}
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+          <h3 style="margin:0;font-size:18px;font-weight:700;">选择偏好音质</h3>
+          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()">${ICONS.closeRounded}</button>
+        </div>
+        <p style="margin:0 0 14px;font-size:12px;color:var(--color-on-surface-variant);">播放时将按所选音质优先解析，不可用时自动降级</p>
+        <div class="quality-card-list">
+          ${qualities.map(q => {
+            const active = state.quality === q.k;
+            return `
+              <div class="quality-option-card ${active ? 'active' : ''}" onclick="state.quality='${q.k}';closeDialog();renderAll()">
+                <span class="quality-badge ${q.highlight ? '' : 'neutral'}">${q.badge}</span>
+                <div style="flex:1;min-width:0;">
+                  <div class="quality-option-title">${q.label}</div>
+                  <div class="quality-option-desc">${q.desc}</div>
+                </div>
+                ${active ? '<span class="search-source-check">✓</span>' : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
       `;
       document.getElementById('dialog-scrim').classList.add('active');
     }
@@ -2831,25 +3271,52 @@
       renderPlaylist();
     }
 
-    function openPlatformSheet(target) {
-      const current = target === 'playlist' ? state.platformPlaylist : state.platformBoard;
-      const sheet = document.getElementById('platform-sheet');
-      sheet.innerHTML = `
-        <h3 style="margin:0 0 12px;font-size:17px;">选择音乐平台</h3>
-        <div style="display:flex;flex-direction:column;gap:4px;">
-          ${DISCOVER_PLATFORMS.map(p => `
-            <div class="settings-row" style="padding:12px 8px;border-radius:12px;" onclick="selectDiscoverPlatform('${target}', '${p}')">
-              <span style="flex:1;font-size:15px;font-weight:${p === current ? '700' : '500'};color:${p === current ? 'var(--color-primary)' : 'var(--color-on-surface)'};">${p}</span>
-              ${p === current ? `<span style="color:var(--color-primary);font-weight:700;">✓</span>` : ''}
+    function platformPopupHtml(target, currentName) {
+      const isOpen = state.platformPopupTarget === target;
+      return `
+        <div id="platform-backdrop-${target}" class="search-source-backdrop ${isOpen ? 'open' : ''}" onclick="closePlatformSheet()"></div>
+        <div class="platform-popup-wrap">
+          <button class="platform-pill" onclick="openPlatformSheet('${target}')">${currentName} ▾</button>
+          <div id="platform-popup-${target}" class="platform-popup-menu ${isOpen ? 'open' : ''}">
+            <div class="search-source-header">
+              <span>选择音乐平台</span>
+              <span>点击切换</span>
             </div>
-          `).join('')}
+            <div class="search-source-grid">
+              ${DISCOVER_PLATFORMS.map(p => {
+                const isSelected = p === currentName;
+                return `
+                  <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectDiscoverPlatform('${target}', '${p}')">
+                    <span>${p}</span>
+                    ${isSelected ? '<span class="search-source-check">✓</span>' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
         </div>
       `;
-      document.getElementById('platform-sheet-scrim').classList.add('active');
     }
-    function closePlatformSheet() { document.getElementById('platform-sheet-scrim').classList.remove('active'); }
+
+    function openPlatformSheet(target) {
+      const nextOpen = state.platformPopupTarget === target ? null : target;
+      state.platformPopupTarget = nextOpen;
+      ['playlist', 'board'].forEach(t => {
+        const open = nextOpen === t;
+        document.getElementById(`platform-popup-${t}`)?.classList.toggle('open', open);
+        document.getElementById(`platform-backdrop-${t}`)?.classList.toggle('open', open);
+      });
+    }
+    function closePlatformSheet() {
+      state.platformPopupTarget = null;
+      ['playlist', 'board'].forEach(t => {
+        document.getElementById(`platform-popup-${t}`)?.classList.remove('open');
+        document.getElementById(`platform-backdrop-${t}`)?.classList.remove('open');
+      });
+    }
     function selectDiscoverPlatform(target, name) {
       const cfg = PLATFORM_DISCOVER_CONFIG[name] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
+      state.platformPopupTarget = null;
       if (target === 'playlist') {
         state.platformPlaylist = name;
         state.sortPlaylist = cfg.sorts[0].id;
@@ -2860,7 +3327,6 @@
         state.selectedBoard = cfg.boards[0].id;
         renderLeaderboard();
       }
-      closePlatformSheet();
     }
     function playTrack(id) {
       state.currentTrackId = id;

@@ -116,6 +116,37 @@ internal object KgDiscoverParser {
     fun parseSongListDetail(rawJson: String, listId: String): AppResult<SongListDetail> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
+
+            val dataObj = root["data"] as? JsonObject
+            if (dataObj != null) {
+                val songs = dataObj["info"]?.jsonArray.orEmpty()
+                val tracks = songs.mapNotNull { el ->
+                    (el as? JsonObject)?.let(::parseKgSimpleTrack)
+                }
+                if (tracks.isNotEmpty() || (root["errcode"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() == 0)) {
+                    val info = SongListItem(
+                        id = listId,
+                        name = "",
+                        coverUrl = null,
+                        author = "",
+                        playCount = 0L,
+                        trackCount = dataObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: tracks.size,
+                        description = "",
+                        platform = MusicPlatform.KG
+                    )
+                    return AppResult.Success(
+                        SongListDetail(
+                            info = info,
+                            tracks = tracks,
+                            total = tracks.size,
+                            page = 1,
+                            pageSize = tracks.size.coerceAtLeast(1),
+                            hasMore = false
+                        )
+                    )
+                }
+            }
+
             val infoObj = (root["info"] as? JsonObject)?.get("list") as? JsonObject
             val listObj = (root["list"] as? JsonObject)?.get("list") as? JsonObject
             val songs = listObj?.get("info")?.jsonArray.orEmpty()

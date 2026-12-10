@@ -17,10 +17,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.storage.currentEpochMillis
+import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.discover.SongListViewModel
+import org.koin.android.ext.android.inject
 import org.koin.compose.koinInject
 
 class MainActivity : ComponentActivity() {
+    private val playerController: AudioPlayerController by inject()
+    private val prefsStorage: UserPreferencesStorage by inject()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -34,6 +41,7 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(false) }
             var showDisplaySettings by remember { mutableStateOf(false) }
             var showSourceManager by remember { mutableStateOf(false) }
+            var showWebDavSettings by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
             val notificationLauncher = rememberLauncherForActivityResult(
@@ -72,6 +80,7 @@ class MainActivity : ComponentActivity() {
             val hasOverlay = showFullPlayer ||
                 showDisplaySettings ||
                 showSourceManager ||
+                showWebDavSettings ||
                 showSettings ||
                 showFavorites ||
                 showHistory ||
@@ -82,6 +91,7 @@ class MainActivity : ComponentActivity() {
                     showFullPlayer -> showFullPlayer = false
                     showDisplaySettings -> showDisplaySettings = false
                     showSourceManager -> showSourceManager = false
+                    showWebDavSettings -> showWebDavSettings = false
                     showSettings -> showSettings = false
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
@@ -105,7 +115,19 @@ class MainActivity : ComponentActivity() {
                 showDisplaySettings = showDisplaySettings,
                 onShowDisplaySettingsChange = { showDisplaySettings = it },
                 showSourceManager = showSourceManager,
-                onShowSourceManagerChange = { showSourceManager = it }
+                onShowSourceManagerChange = { showSourceManager = it },
+                showWebDavSettings = showWebDavSettings,
+                onShowWebDavSettingsChange = { showWebDavSettings = it }
+            )
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val snapshot = playerController.captureSnapshot()
+        if (snapshot.queue.isNotEmpty()) {
+            prefsStorage.savePlaybackSnapshot(
+                snapshot.copy(savedAtEpochMs = currentEpochMillis())
             )
         }
     }

@@ -2,6 +2,7 @@ package com.xmusic.core.player
 
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.flow.StateFlow
@@ -26,5 +27,7 @@ interface AudioPlayerController {
     fun addToQueue(track: Track)
     fun removeFromQueue(index: Int)
     fun clearQueue()
+    fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {}
+    fun captureSnapshot(): PlaybackSnapshot = PlaybackSnapshot()
     fun release()
 }

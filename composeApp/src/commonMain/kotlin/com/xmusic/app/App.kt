@@ -6,6 +6,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Leaderboard
@@ -43,8 +45,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -56,14 +60,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.app.ui.DisplaySettingsScreen
+import com.xmusic.app.ui.FavoriteCategoryPickerSheet
 import com.xmusic.app.ui.FavoritesScreen
 import com.xmusic.app.ui.ListeningHistoryScreen
 import com.xmusic.app.ui.MineScreen
 import com.xmusic.app.ui.SettingsScreen
+import com.xmusic.app.ui.WebDavSettingsScreen
 import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.model.Track
+import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.discover.LeaderboardScreen
 import com.xmusic.feature.discover.LeaderboardViewModel
@@ -78,6 +88,7 @@ import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceScreen
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 private enum class MainTab(val title: String, val icon: ImageVector) {
@@ -105,7 +116,9 @@ fun App(
     showDisplaySettings: Boolean = false,
     onShowDisplaySettingsChange: (Boolean) -> Unit = {},
     showSourceManager: Boolean = false,
-    onShowSourceManagerChange: (Boolean) -> Unit = {}
+    onShowSourceManagerChange: (Boolean) -> Unit = {},
+    showWebDavSettings: Boolean = false,
+    onShowWebDavSettingsChange: (Boolean) -> Unit = {}
 ) {
     val songListViewModel: SongListViewModel = koinInject()
     val leaderboardViewModel: LeaderboardViewModel = koinInject()
@@ -113,7 +126,11 @@ fun App(
     val searchViewModel: SearchViewModel = koinInject()
     val playerViewModel: PlayerViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
+    val audioCacheManager: AudioCacheManager = koinInject()
+    val userPrefsStorage: UserPreferencesStorage = koinInject()
     val userPrefsViewModel: UserPreferencesViewModel = koinInject()
+    val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
+    val appScope = rememberCoroutineScope()
 
     val songListState by songListViewModel.state.collectAsState()
     val detailState by songListViewModel.detailState.collectAsState()
@@ -122,11 +139,17 @@ fun App(
     val searchState by searchViewModel.state.collectAsState()
     val playerState by playerViewModel.state.collectAsState()
     val displayPrefs by userPrefsViewModel.displayPreferences.collectAsState()
+    val playbackPrefs by userPrefsViewModel.playbackPreferences.collectAsState()
+    val favoriteCategories by userPrefsViewModel.favoriteCategories.collectAsState()
     val favoriteTracks by userPrefsViewModel.favoriteTracks.collectAsState()
+    val favoriteSongLists by userPrefsViewModel.favoriteSongLists.collectAsState()
     val listeningHistory by userPrefsViewModel.listeningHistory.collectAsState()
+    val webDavState by webDavSyncViewModel.state.collectAsState()
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
+    var cacheSizeBytes by remember { mutableLongStateOf(0L) }
 
     // 全局单一黑胶旋转相位角（15°/秒），彻底消除迷你条 <-> 全屏页转场角度跳变
     var vinylRotationDegrees by remember { mutableFloatStateOf(0f) }
@@ -146,8 +169,24 @@ fun App(
     }
 
     LaunchedEffect(Unit) {
-        sourceViewModel.restoreSavedScripts()
+        val snapshot = userPrefsStorage.loadPlaybackSnapshot()
+        if (snapshot != null && snapshot.queue.isNotEmpty() && playerController.state.value.queue.isEmpty()) {
+            playerController.restoreSnapshot(
+                snapshot = snapshot,
+                autoPlay = false
+            )
+        }
         songListViewModel.ensureLoaded()
+        sourceViewModel.restoreSavedScriptsSuspend()
+        if (playbackPrefs.autoPlayOnLaunch && playerController.state.value.queue.isNotEmpty()) {
+            playerController.play()
+        }
+    }
+
+    LaunchedEffect(showSettings) {
+        if (showSettings) {
+            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+        }
     }
 
     LaunchedEffect(currentTab) {
@@ -159,12 +198,14 @@ fun App(
         }
     }
 
-    val hasOverlay = detailState.songList != null ||
-        showFavorites ||
+    val hasMainSubOverlay = showFavorites ||
         showHistory ||
         showSettings ||
         showDisplaySettings ||
-        showSourceManager
+        showSourceManager ||
+        showWebDavSettings
+    val hasOverlay = detailState.songList != null || hasMainSubOverlay
+    val songListGridState = rememberLazyGridState()
 
     val currentTrack = playerState.playback.currentTrack
     LaunchedEffect(currentTrack?.platform, currentTrack?.id) {
@@ -175,7 +216,8 @@ fun App(
     val showMiniBar = currentTrack != null &&
         !showSettings &&
         !showDisplaySettings &&
-        !showSourceManager
+        !showSourceManager &&
+        !showWebDavSettings
 
     val tabBottomPadding = 76.dp
     val overlayBottomPadding = 96.dp
@@ -230,6 +272,7 @@ fun App(
                             onSelectQuality = playerViewModel::setPreferredQuality,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,
                             onToggleFavorite = userPrefsViewModel::toggleFavorite,
+                            onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
                             onOpenQueue = { showQueueSheet = true }
                         )
                     } else {
@@ -238,14 +281,18 @@ fun App(
                             AnimatedContent(
                                 targetState = detailState.songList != null,
                                 transitionSpec = {
-                                    fadeIn(tween(260, easing = LinearOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(220, easing = LinearOutSlowInEasing))
+                                    fadeIn(tween(240, easing = LinearOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(200, easing = LinearOutSlowInEasing))
                                 },
                                 label = "playlistDetailTransition"
                             ) { isDetail ->
+                                val detailTransitionScope = this@AnimatedContent
                                 if (isDetail) {
                                     val activeDetail = if (detailState.songList != null) detailState else cachedDetailState
                                     val detailInfo = activeDetail.songList
+                                    val isFavList = favoriteSongLists.any {
+                                        detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
+                                    }
                                     SongListDetailScreen(
                                         state = activeDetail,
                                         currentPlayingTrackId = currentTrack?.id,
@@ -255,14 +302,16 @@ fun App(
                                                 state = rememberSharedContentState(
                                                     key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
                                                 ),
-                                                animatedVisibilityScope = this@AnimatedContent,
+                                                animatedVisibilityScope = detailTransitionScope,
                                                 boundsTransform = { _, _ ->
-                                                    tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                                                    tween(durationMillis = 280, easing = FastOutSlowInEasing)
                                                 }
                                             )
                                         } else {
                                             Modifier
                                         },
+                                        isFavoriteSongList = isFavList,
+                                        onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
                                         onBack = songListViewModel::clearDetail,
                                         onPlayAll = songListViewModel::playAllDetailTracks,
                                         onTrackClick = songListViewModel::playDetailTrack,
@@ -293,18 +342,22 @@ fun App(
                                                         state = songListState,
                                                         columns = displayPrefs.playlistColumns,
                                                         bottomContentPadding = tabBottomPadding,
+                                                        gridState = songListGridState,
                                                         coverModifierProvider = { item ->
                                                             Modifier.sharedElement(
                                                                 state = rememberSharedContentState(
                                                                     key = "playlist_cover_${item.platform.id}_${item.id}"
                                                                 ),
-                                                                animatedVisibilityScope = this@AnimatedContent,
+                                                                animatedVisibilityScope = detailTransitionScope,
                                                                 boundsTransform = { _, _ ->
-                                                                    tween(durationMillis = 360, easing = FastOutSlowInEasing)
+                                                                    tween(durationMillis = 280, easing = FastOutSlowInEasing)
                                                                 }
                                                             )
                                                         },
-                                                        onSelectPlatform = songListViewModel::selectPlatform,
+                                                        onSelectPlatform = { platform ->
+                                                            userPrefsViewModel.setLastSongListPlatform(platform)
+                                                            songListViewModel.selectPlatform(platform)
+                                                        },
                                                         onSelectSort = songListViewModel::selectSort,
                                                         onSelectSortId = songListViewModel::selectSortId,
                                                         onSelectTag = songListViewModel::selectTag,
@@ -316,7 +369,10 @@ fun App(
                                                         state = leaderboardState,
                                                         currentPlayingTrackId = currentTrack?.id,
                                                         bottomContentPadding = tabBottomPadding,
-                                                        onSelectPlatform = leaderboardViewModel::selectPlatform,
+                                                        onSelectPlatform = { platform ->
+                                                            userPrefsViewModel.setLastLeaderboardPlatform(platform)
+                                                            leaderboardViewModel.selectPlatform(platform)
+                                                        },
                                                         onSelectBoard = leaderboardViewModel::selectBoard,
                                                         onRefresh = leaderboardViewModel::refresh,
                                                         onPlayAll = leaderboardViewModel::playAll,
@@ -328,7 +384,10 @@ fun App(
                                                         currentPlayingTrackId = currentTrack?.id,
                                                         bottomContentPadding = tabBottomPadding,
                                                         onKeywordChange = searchViewModel::onKeywordChange,
-                                                        onSelectPlatform = searchViewModel::onSelectPlatform,
+                                                        onSelectPlatform = { platform ->
+                                                            userPrefsViewModel.setLastSearchPlatform(platform)
+                                                            searchViewModel.onSelectPlatform(platform)
+                                                        },
                                                         onSearch = searchViewModel::search,
                                                         onLoadMore = searchViewModel::loadMore,
                                                         onTrackClick = searchViewModel::onTrackClick,
@@ -346,7 +405,7 @@ fun App(
                                                 }
                                             }
 
-                                            if (!hasOverlay) {
+                                            if (!hasMainSubOverlay) {
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.BottomCenter)
@@ -365,7 +424,7 @@ fun App(
                                         }
 
                                         AnimatedVisibility(
-                                            visible = !hasOverlay,
+                                            visible = !hasMainSubOverlay,
                                             enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
                                                 fadeIn(tween(200)),
                                             exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { it } +
@@ -390,21 +449,33 @@ fun App(
                                     fadeOut(tween(200))
                             ) {
                                 FavoritesScreen(
-                                    favoriteTracks = favoriteTracks,
+                                    categories = favoriteCategories,
+                                    favoriteSongLists = favoriteSongLists,
                                     currentPlayingTrackId = currentTrack?.id,
                                     bottomContentPadding = overlayBottomPadding,
                                     onBack = { onShowFavoritesChange(false) },
-                                    onPlayAll = {
-                                        if (favoriteTracks.isNotEmpty()) {
-                                            playerController.playQueue(favoriteTracks, 0)
+                                    onPlayAll = { tracks ->
+                                        if (tracks.isNotEmpty()) {
+                                            playerController.playQueue(tracks, 0)
                                         }
                                     },
-                                    onTrackClick = { track ->
-                                        val idx = favoriteTracks.indexOfFirst { it.id == track.id }
-                                            .coerceAtLeast(0)
-                                        playerController.playQueue(favoriteTracks, idx)
+                                    onTrackClick = { track, queue ->
+                                        val idx = queue.indexOfFirst {
+                                            it.platform == track.platform && it.id == track.id
+                                        }.coerceAtLeast(0)
+                                        playerController.playQueue(queue, idx)
                                     },
-                                    onAddToQueue = playerController::addToQueue
+                                    onAddToQueue = playerController::addToQueue,
+                                    onCreateCategory = userPrefsViewModel::createFavoriteCategory,
+                                    onRenameCategory = userPrefsViewModel::renameFavoriteCategory,
+                                    onDeleteCategory = userPrefsViewModel::deleteFavoriteCategory,
+                                    onManageTrackCategories = { track -> categoryPickerTrack = track },
+                                    onRemoveFromCategory = userPrefsViewModel::removeTrackFromCategory,
+                                    onOpenSongList = { songList ->
+                                        onShowFavoritesChange(false)
+                                        songListViewModel.openDetail(songList)
+                                    },
+                                    onRemoveFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList
                                 )
                             }
 
@@ -449,10 +520,31 @@ fun App(
                                     activeSourceName = sourceState.activeScript?.name,
                                     currentQuality = playerState.playback.currentQuality,
                                     displayPreferences = displayPrefs,
+                                    playbackPreferences = playbackPrefs,
+                                    currentCacheSizeBytes = cacheSizeBytes,
+                                    webDavConfigured = webDavState.config.isConfigured,
                                     onBack = { onShowSettingsChange(false) },
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
-                                    onSelectQuality = playerViewModel::setPreferredQuality
+                                    onSelectQuality = playerViewModel::setPreferredQuality,
+                                    onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
+                                    onSelectMaxCacheSize = { maxBytes ->
+                                        userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
+                                        appScope.launch {
+                                            audioCacheManager.updateMaxCacheSizeBytes(maxBytes)
+                                            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+                                        }
+                                    },
+                                    onClearAudioCache = {
+                                        appScope.launch {
+                                            audioCacheManager.clearCache()
+                                            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+                                        }
+                                    },
+                                    onOpenWebDavSettings = {
+                                        webDavSyncViewModel.clearMessage()
+                                        onShowWebDavSettingsChange(true)
+                                    }
                                 )
                             }
 
@@ -498,12 +590,49 @@ fun App(
                                 )
                             }
 
+                            // 6.5 三级全屏页：WebDAV 同步设置
+                            AnimatedVisibility(
+                                visible = showWebDavSettings,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                WebDavSettingsScreen(
+                                    state = webDavState,
+                                    onBack = { onShowWebDavSettingsChange(false) },
+                                    onServerUrlChange = { url ->
+                                        webDavSyncViewModel.updateConfig { it.copy(serverUrl = url) }
+                                    },
+                                    onUsernameChange = { user ->
+                                        webDavSyncViewModel.updateConfig { it.copy(username = user) }
+                                    },
+                                    onPasswordChange = { pwd ->
+                                        webDavSyncViewModel.updateConfig { it.copy(password = pwd) }
+                                    },
+                                    onRemoteDirChange = { dir ->
+                                        webDavSyncViewModel.updateConfig { it.copy(remoteDir = dir) }
+                                    },
+                                    onIncludeScriptsChange = { include ->
+                                        webDavSyncViewModel.updateConfig { it.copy(includeScripts = include) }
+                                    },
+                                    onTestConnection = webDavSyncViewModel::testConnection,
+                                    onBackupNow = webDavSyncViewModel::backupNow,
+                                    onRestoreNow = webDavSyncViewModel::restoreNow
+                                )
+                            }
+
                             // 7. 底部悬浮黑胶胶囊（单实例悬浮，位于底栏上方或手势安全区上方）
-                            val miniBottomOffset = when {
+                            val targetMiniBottomOffset = when {
                                 hasOverlay -> 12.dp
                                 displayPrefs.compactNavigationBar -> 54.dp
                                 else -> 64.dp
                             }
+                            val miniBottomOffset by animateDpAsState(
+                                targetValue = targetMiniBottomOffset,
+                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                label = "miniBarBottomOffset"
+                            )
                             AnimatedVisibility(
                                 visible = showMiniBar,
                                 enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
@@ -550,6 +679,18 @@ fun App(
                         },
                         onRemoveIndex = playerViewModel::removeQueueIndex,
                         onClearQueue = playerViewModel::clearQueue
+                    )
+                }
+
+                categoryPickerTrack?.let { pickerTrack ->
+                    FavoriteCategoryPickerSheet(
+                        track = pickerTrack,
+                        categories = favoriteCategories,
+                        onCreateCategory = userPrefsViewModel::createFavoriteCategory,
+                        onApplyCategories = { selectedIds ->
+                            userPrefsViewModel.setTrackFavoriteCategories(pickerTrack, selectedIds)
+                        },
+                        onDismiss = { categoryPickerTrack = null }
                     )
                 }
             }

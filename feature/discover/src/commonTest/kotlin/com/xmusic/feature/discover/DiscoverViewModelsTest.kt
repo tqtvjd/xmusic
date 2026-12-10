@@ -166,4 +166,69 @@ class DiscoverViewModelsTest {
         assertEquals("12.5万", formatPlayCount(125_000))
         assertEquals("1.2亿", formatPlayCount(120_000_000))
     }
+
+    @Test
+    fun `歌单分类优先读取本地缓存并在后台静默更新`() = runTest {
+        val cachedItem = SongListItem(id = "cached_1", name = "缓存歌单", platform = MusicPlatform.WY)
+        val fakeStorage = object : SongListCacheStorage {
+            val map = mutableMapOf("wy_hot_" to listOf(cachedItem))
+            override fun load(key: String): List<SongListItem> = map[key].orEmpty()
+            override fun save(key: String, items: List<SongListItem>) {
+                map[key] = items
+            }
+        }
+        val vm = SongListViewModel(
+            sourceRepository = FakeRepo(),
+            playerController = FakePlayerController(),
+            scope = backgroundScope,
+            cacheStorage = fakeStorage
+        )
+
+        vm.ensureLoaded()
+        // 协程尚未推进完成前，应已优先展示缓存数据
+        assertEquals("cached_1", vm.state.value.items.first().id)
+
+        runCurrent()
+        // 网络返回新数据后，更新列表并回写持久化缓存
+        assertEquals("wy_hot_1", vm.state.value.items.first().id)
+        assertEquals("wy_hot_1", fakeStorage.load("wy_hot_").first().id)
+    }
+
+    @Test
+    fun `排行榜按平台与榜单分类隔离缓存并后台更新`() = runTest {
+        val wyHotCached = Track("wy_cached", "1", "网易缓存歌", "歌手", platform = MusicPlatform.WY)
+        val kwHotCached = Track("kw_cached", "1", "酷我缓存歌", "歌手", platform = MusicPlatform.KW)
+        val fakeStorage = object : LeaderboardCacheStorage {
+            val map = mutableMapOf(
+                "wy_hot" to listOf(wyHotCached),
+                "kw_hot" to listOf(kwHotCached)
+            )
+            override fun load(key: String): List<Track> = map[key].orEmpty()
+            override fun save(key: String, tracks: List<Track>) {
+                map[key] = tracks
+            }
+        }
+        val vm = LeaderboardViewModel(
+            sourceRepository = FakeRepo(),
+            playerController = FakePlayerController(),
+            scope = backgroundScope,
+            cacheStorage = fakeStorage
+        )
+
+        vm.ensureLoaded()
+        // 协程推进前，立即展示 wy_hot 缓存
+        assertEquals("wy_cached", vm.state.value.tracks.first().id)
+
+        runCurrent()
+        assertEquals("榜单歌-hot", vm.state.value.tracks.first().name)
+        assertEquals("榜单歌-hot", fakeStorage.load("wy_hot").first().name)
+
+        // 切换平台到酷我，读取独立 key "kw_hot" 缓存，互不串扰
+        vm.selectPlatform(MusicPlatform.KW)
+        assertEquals("kw_cached", vm.state.value.tracks.first().id)
+
+        runCurrent()
+        assertEquals("榜单歌-hot", vm.state.value.tracks.first().name)
+        assertEquals("榜单歌-hot", fakeStorage.load("kw_hot").first().name)
+    }
 }

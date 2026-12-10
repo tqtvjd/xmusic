@@ -109,6 +109,7 @@ class TxMetadataProvider(
     }
 
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
+        SongListSortOption(id = "recommend", name = "推荐"),
         SongListSortOption(id = "hot", name = "最热"),
         SongListSortOption(id = "new", name = "最新")
     )
@@ -164,29 +165,44 @@ class TxMetadataProvider(
         sortId: String?,
         tagId: String?
     ): AppResult<SongListPage> {
-        val orderId = when (sortId) {
-            "new" -> 2
-            "hot" -> 5
-            else -> if (sort == SongListSort.NEW) 2 else 5
-        }
-        val categoryId = tagId?.toIntOrNull() ?: 10000000
-        val sin = ((page - 1).coerceAtLeast(0)) * limit
-        val body = """
-            {
-              "comm": {"cv": 1602, "ct": 20},
-              "playlist": {
-                "method": "get_playlist_by_tag",
-                "param": {
-                  "id": $categoryId,
-                  "sin": $sin,
-                  "size": $limit,
-                  "order": $orderId,
-                  "cur_page": $page
-                },
-                "module": "playlist.PlayListPlazaServer"
-              }
+        val useHotRecommend = (sortId == "recommend" || sortId == null) && tagId.isNullOrBlank()
+        val body = if (useHotRecommend) {
+            """
+                {
+                  "comm": {"cv": 1602, "ct": 20},
+                  "recomPlaylist": {
+                    "method": "get_hot_recommend",
+                    "param": {"async": 1, "cmd": 2},
+                    "module": "playlist.HotRecommendServer"
+                  }
+                }
+            """.trimIndent()
+        } else {
+            val orderId = when (sortId) {
+                "new" -> 2
+                "recommend",
+                "hot" -> 5
+                else -> if (sort == SongListSort.NEW) 2 else 5
             }
-        """.trimIndent()
+            val categoryId = tagId?.toIntOrNull() ?: 10000000
+            val sin = ((page - 1).coerceAtLeast(0)) * limit
+            """
+                {
+                  "comm": {"cv": 1602, "ct": 20},
+                  "playlist": {
+                    "method": "get_playlist_by_tag",
+                    "param": {
+                      "id": $categoryId,
+                      "sin": $sin,
+                      "size": $limit,
+                      "order": $orderId,
+                      "cur_page": $page
+                    },
+                    "module": "playlist.PlayListPlazaServer"
+                  }
+                }
+            """.trimIndent()
+        }
 
         val request = HttpRequestSpec(
             url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
@@ -220,16 +236,55 @@ class TxMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SongListDetail> {
+        val dissId = listId.trim().toLongOrNull()
+        if (dissId != null) {
+            val songBegin = ((page - 1).coerceAtLeast(0)) * limit
+            val musicuBody = """
+                {
+                  "comm": {"cv": 4747474, "ct": 24, "format": "json", "inCharset": "utf-8", "outCharset": "utf-8", "uin": 0},
+                  "req_0": {
+                    "module": "music.srfDissInfo.aiDissInfo",
+                    "method": "uniform_get_Dissinfo",
+                    "param": {
+                      "disstid": $dissId,
+                      "userinfo": 1,
+                      "tag": 1,
+                      "song_begin": $songBegin,
+                      "song_num": $limit,
+                      "onlysonglist": 0
+                    }
+                  }
+                }
+            """.trimIndent()
+            val musicuRequest = HttpRequestSpec(
+                url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+                method = "POST",
+                headers = mapOf(
+                    "Content-Type" to "application/json;charset=utf-8",
+                    "Referer" to "https://y.qq.com/",
+                    "User-Agent" to DEFAULT_UA
+                ),
+                body = musicuBody
+            )
+            val musicuResponse = httpClient.execute(musicuRequest)
+            if (musicuResponse is AppResult.Success && musicuResponse.data.statusCode in 200..299) {
+                val parsed = TxDiscoverParser.parseSongListDetail(musicuResponse.data.body, listId = listId)
+                if (parsed is AppResult.Success && parsed.data.tracks.isNotEmpty()) {
+                    return parsed
+                }
+            }
+        }
+
         val encodedId = UrlEncoder.encodeUrlComponent(listId)
-        val request = HttpRequestSpec(
+        val fallbackRequest = HttpRequestSpec(
             url = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$encodedId&format=json",
             method = "GET",
             headers = mapOf(
-                "Referer" to "https://y.qq.com/",
+                "Referer" to "https://y.qq.com/n/yqq/playlist/$encodedId.html",
                 "User-Agent" to DEFAULT_UA
             )
         )
-        return when (val response = httpClient.execute(request)) {
+        return when (val response = httpClient.execute(fallbackRequest)) {
             is AppResult.Failure -> response
             is AppResult.Success -> {
                 if (response.data.statusCode !in 200..299) {

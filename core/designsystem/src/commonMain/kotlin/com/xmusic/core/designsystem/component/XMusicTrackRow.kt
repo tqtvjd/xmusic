@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 
 /**
@@ -46,6 +47,7 @@ fun XMusicTrackRow(
     onAddToQueue: (() -> Unit)? = null,
     index: Int? = null,
     showCover: Boolean = false,
+    showPlatformBadge: Boolean = false,
     highlightTop3: Boolean = false,
     trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -130,6 +132,10 @@ fun XMusicTrackRow(
             )
             Spacer(modifier = Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showPlatformBadge) {
+                    XMusicPlatformTag(platform = track.platform)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 XMusicTrackQualityBadge(qualities = track.availableQualities)
                 if (track.availableQualities.any {
                         it == com.xmusic.core.model.AudioQuality.FLAC_24BIT ||
@@ -169,5 +175,39 @@ fun XMusicTrackRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun XMusicPlatformTag(
+    platform: MusicPlatform,
+    modifier: Modifier = Modifier
+) {
+    val label = when (platform) {
+        MusicPlatform.KW -> "酷我"
+        MusicPlatform.WY -> "网易"
+        MusicPlatform.TX -> "QQ"
+        MusicPlatform.KG -> "酷狗"
+        MusicPlatform.MG -> "咪咕"
+        MusicPlatform.QS -> "汽水"
+        MusicPlatform.LOCAL -> "本地"
+    }
+    Box(
+        modifier = modifier
+            .height(17.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }

@@ -59,4 +59,44 @@ class DomainModelsTest {
         failure.onFailure { capturedMessage = it.message }
         assertTrue(capturedMessage.contains("网络异常"))
     }
+
+    @Test
+    fun `播放偏好快照收藏分组与备份载荷序列化`() {
+        val track = Track("wy_1", "1", "晴天", "周杰伦", platform = MusicPlatform.WY)
+        val payload = XMusicBackupPayload(
+            exportedAtEpochMs = 1_700_000_000_000L,
+            displayPreferences = DisplayPreferences(playlistColumns = 3),
+            playbackPreferences = PlaybackPreferences(
+                autoPlayOnLaunch = true,
+                maxCacheSizeBytes = 1024L * 1024L * 1024L
+            ),
+            favoriteCategories = listOf(
+                FavoriteCategory(
+                    id = FavoriteCategory.DEFAULT_ID,
+                    name = FavoriteCategory.DEFAULT_NAME,
+                    tracks = listOf(track),
+                    isDefault = true
+                ),
+                FavoriteCategory(
+                    id = "cat_1",
+                    name = "跑步",
+                    tracks = listOf(track)
+                )
+            ),
+            listeningHistory = listOf(track),
+            playbackSnapshot = PlaybackSnapshot(
+                queue = listOf(track),
+                currentIndex = 0,
+                positionMs = 42_000L,
+                playbackMode = PlaybackMode.REPEAT_ONE,
+                preferredQuality = AudioQuality.FLAC
+            )
+        )
+
+        val encoded = Json.encodeToString(payload)
+        val decoded = Json.decodeFromString<XMusicBackupPayload>(encoded)
+
+        assertEquals(payload, decoded)
+        assertEquals("1 GB", PlaybackPreferences.formatCacheLimit(decoded.playbackPreferences.maxCacheSizeBytes))
+    }
 }
