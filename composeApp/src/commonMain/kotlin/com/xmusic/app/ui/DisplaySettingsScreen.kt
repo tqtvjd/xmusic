@@ -77,7 +77,9 @@ fun DisplaySettingsScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回设置"
+                        contentDescription = "返回设置",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))

@@ -90,7 +90,9 @@ fun WebDavSettingsScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回设置"
+                        contentDescription = "返回设置",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -184,7 +186,9 @@ fun WebDavSettingsScreen(
                                         } else {
                                             XMusicIcons.Visibility
                                         },
-                                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             },

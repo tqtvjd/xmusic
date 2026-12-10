@@ -75,7 +75,7 @@ fun MineScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MineGridCard(
-                    icon = XMusicIcons.Favorite,
+                    icon = XMusicIcons.FavoritesShortcut,
                     title = "我的收藏",
                     subtitle = if (favoriteCount > 0) "$favoriteCount 首歌曲" else "暂无收藏",
                     onClick = onOpenFavorites,

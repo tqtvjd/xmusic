@@ -94,7 +94,9 @@ fun SourceScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回设置"
+                        contentDescription = "返回设置",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -212,7 +214,7 @@ fun SourceScreen(
                 if (state.scripts.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = XMusicIcons.Extension,
+                            icon = null,
                             title = "尚未导入任何音源",
                             description = "请从上方选择本地 .js 文件、URL 或粘贴脚本导入"
                         )
