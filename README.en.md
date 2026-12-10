@@ -75,7 +75,9 @@ On Windows, use `.\gradlew.bat` instead of `./gradlew`.
 1. **Educational Purpose Only**: XMusic is an open-source technical project for learning KMP, Compose Multiplatform, and media playback architecture.
 2. **No Copyrighted Content**: This project does not include, store, or distribute any copyrighted audio files, direct stream URLs, or circumvention tools. Metadata adapters interact with external platforms whose content belongs to their respective owners.
 3. **User Responsibility**: Users are solely responsible for any third-party JS source scripts they import and any resulting network requests or content access.
-4. **Takedown**: If you believe any content in this repository infringes your rights, please contact us to have it reviewed and removed promptly.
+4. **Copyrighted Data**: Any cached audio or copyrighted data produced during use is not owned by this project; please delete it within 24 hours.
+5. **Non-commercial**: Free and ad-free. Commercial use or use in violation of local laws is prohibited.
+6. **Takedown**: If you believe any content in this repository infringes your rights, please contact us to have it reviewed and removed promptly.
 
 ---
 

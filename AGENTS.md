@@ -45,4 +45,8 @@ core:script  /  core:network
 - `.\gradlew.bat :composeApp:assembleDebug`
 - UI 改动需通过原型同步检查（`.githooks/commit-msg`）
 
-更多细节规则见 `.agents/rules/`，架构决策见 `docs/DECISIONS.md`，当前进度见 `docs/STATUS.md`。
+更多细节规则见 `.agents/rules/`，架构决策见 `docs/DECISIONS.md`，当前进度见 `docs/STATUS.md`，合规边界见 `docs/COMPLIANCE.md`。
+
+## 6. AI 接力
+- 接手前先读 `docs/HANDOFF.md`；结束工作前必须更新其中「最近一次交接」一节。
+- `CLAUDE.md`、`GEMINI.md`、`.cursor/rules/xmusic.mdc`、`.github/copilot-instructions.md` 仅为指向本文件的入口，规范内容只在本文件与 `.agents/rules/` 维护。
