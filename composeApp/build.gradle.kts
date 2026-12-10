@@ -46,6 +46,16 @@ kotlin {
 }
 
 android {
+    val releaseKeystorePath = providers.environmentVariable("XMUSIC_RELEASE_KEYSTORE_PATH").orNull
+    val releaseSigning = releaseKeystorePath?.let { path ->
+        signingConfigs.create("release") {
+            storeFile = file(path)
+            storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
+        }
+    }
+
     namespace = "com.xmusic.app"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
@@ -53,8 +63,8 @@ android {
         applicationId = "com.xmusic.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0-alpha01"
+        versionCode = providers.environmentVariable("XMUSIC_RELEASE_VERSION_CODE").orNull?.toInt() ?: 1
+        versionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull ?: "0.1.0-alpha01"
 
         // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
         ndk {
@@ -71,6 +81,7 @@ android {
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
+            signingConfig = releaseSigning
         }
     }
 
