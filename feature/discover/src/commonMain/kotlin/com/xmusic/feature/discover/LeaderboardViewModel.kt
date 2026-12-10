@@ -118,9 +118,9 @@ class LeaderboardViewModel(
         }
 
         loadJob = scope.launch {
-            when (val res = sourceRepository.getLeaderboardTracks(platform, bangId, page = 1, limit = 100)) {
+            when (val res = fetchBoardTracks(platform, bangId)) {
                 is AppResult.Success -> {
-                    val freshTracks = res.data.tracks
+                    val freshTracks = res.data
                     if (freshTracks.isNotEmpty()) {
                         memoryCache[cacheKey] = freshTracks
                         cacheStorage.save(cacheKey, freshTracks)
@@ -146,5 +146,28 @@ class LeaderboardViewModel(
                 }
             }
         }
+    }
+
+    private suspend fun fetchBoardTracks(platform: MusicPlatform, bangId: String): AppResult<List<Track>> {
+        val pageSize = 100
+        val first = when (val result = sourceRepository.getLeaderboardTracks(platform, bangId, 1, pageSize)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> result.data
+        }
+        if (platform != MusicPlatform.KG || !first.hasMore) return AppResult.Success(first.tracks)
+
+        // 酷狗 TOP500、网络红歌榜等榜单需要继续取后续页，整榜可直接播放。
+        val tracks = first.tracks.toMutableList()
+        val lastPage = (first.total - 1) / pageSize + 1
+        for (page in 2..lastPage) {
+            when (val result = sourceRepository.getLeaderboardTracks(platform, bangId, page, pageSize)) {
+                is AppResult.Failure -> return result
+                is AppResult.Success -> {
+                    tracks += result.data.tracks
+                    if (!result.data.hasMore) break
+                }
+            }
+        }
+        return AppResult.Success(tracks.distinctBy { it.id })
     }
 }

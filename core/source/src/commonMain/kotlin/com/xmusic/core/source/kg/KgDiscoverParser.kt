@@ -10,6 +10,7 @@ import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -182,22 +183,25 @@ internal object KgDiscoverParser {
     fun parseLeaderboardTracks(rawJson: String, page: Int, limit: Int): AppResult<SearchResult> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
-            val songsObj = root["songs"] as? JsonObject ?: return AppResult.Success(
-                SearchResult(tracks = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
-            )
-            val total = songsObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-            val list = songsObj["list"]?.jsonArray.orEmpty()
-            val tracks = list.mapNotNull { el ->
-                (el as? JsonObject)?.let(::parseKgSimpleTrack)
+            val errorCode = root["errcode"]?.jsonPrimitive?.contentOrNull
+                ?: return AppResult.Failure(AppError.ParseError("酷狗榜单响应缺少状态码"))
+            if (errorCode != "0") {
+                return AppResult.Failure(AppError.Network("酷狗榜单接口返回错误（$errorCode）"))
             }
-            val pagesize = songsObj["pagesize"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: limit
+            val data = root["data"] as? JsonObject
+            val list = data?.get("info")?.jsonArray
+                ?: return AppResult.Failure(AppError.ParseError("酷狗榜单响应缺少曲目列表"))
+            val total = data["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: list.size
+            val tracks = list.mapNotNull { el ->
+                (el as? JsonObject)?.let(::parseKgRankTrack)
+            }
             AppResult.Success(
                 SearchResult(
                     tracks = tracks,
                     total = total,
                     page = page,
-                    pageSize = pagesize,
-                    hasMore = page * pagesize < total
+                    pageSize = limit,
+                    hasMore = list.isNotEmpty() && page.toLong() * limit < total
                 )
             )
         } catch (e: Exception) {
@@ -205,13 +209,28 @@ internal object KgDiscoverParser {
         }
     }
 
-    private fun parseKgSimpleTrack(obj: JsonObject): Track? {
+    private fun parseKgRankTrack(obj: JsonObject): Track? {
+        val songName = obj["songname"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+        val track = parseKgSimpleTrack(obj, songName) ?: return null
+        val artists = (obj["authors"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("author_name")?.jsonPrimitive?.contentOrNull }
+            .filter { it.isNotBlank() }
+        val hasHiRes = (obj["filesize_high"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0) > 0
+        return track.copy(
+            artist = artists.joinToString(" / ").ifEmpty { track.artist },
+            availableQualities = if (hasHiRes) track.availableQualities + AudioQuality.FLAC_24BIT
+                else track.availableQualities,
+            extra = mapOf("hash" to track.songMid)
+        )
+    }
+
+    private fun parseKgSimpleTrack(obj: JsonObject, title: String? = null): Track? {
         val hash = obj["hash"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
         if (hash.isEmpty()) return null
         val filename = obj["filename"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val parts = filename.split(" - ", limit = 2)
         val artist = if (parts.size == 2) parts[0].trim() else ""
-        val songName = (if (parts.size == 2) parts[1].trim() else filename).ifEmpty { return null }
+        val songName = (title ?: if (parts.size == 2) parts[1].trim() else filename).ifEmpty { return null }
         val durationSec = obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
         val albumName = obj["remark"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val rawCover = (obj["album_sizable_cover"] ?: obj["img"])?.jsonPrimitive?.contentOrNull?.trim()

@@ -8,7 +8,6 @@ import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
-import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -114,19 +113,37 @@ internal object WyDiscoverParser {
         }
     }
 
-    fun parseLeaderboardTracks(rawJson: String, bangId: String, page: Int, limit: Int): AppResult<SearchResult> {
-        return when (val detail = parsePlaylistDetail(rawJson, listId = bangId, page = page, limit = limit)) {
-            is AppResult.Failure -> detail
-            is AppResult.Success -> AppResult.Success(
-                SearchResult(
-                    tracks = detail.data.tracks,
-                    total = detail.data.tracks.size,
-                    page = page,
-                    pageSize = limit,
-                    hasMore = false
-                )
-            )
+    data class LeaderboardTracks(val ids: List<String>, val tracks: List<Track>)
+
+    fun parseLeaderboard(rawJson: String): AppResult<LeaderboardTracks> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val playlist = root["playlist"] as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云榜单响应缺少 playlist 字段"))
+            val tracks = parseTracks(playlist["tracks"])
+            val ids = playlist["trackIds"]?.jsonArray.orEmpty().mapNotNull { item ->
+                (item as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { id -> id.toLongOrNull() != null }
+            }.ifEmpty { tracks.map { it.songMid } }
+            AppResult.Success(LeaderboardTracks(ids, tracks))
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("网易云榜单曲目解析失败", e))
         }
+    }
+
+    fun parseLeaderboardTrackDetails(rawJson: String): AppResult<List<Track>> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val songs = root["songs"]
+                ?: return AppResult.Failure(AppError.ParseError("网易云榜单详情响应缺少曲目列表"))
+            AppResult.Success(parseTracks(songs))
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("网易云榜单详情解析失败", e))
+        }
+    }
+
+    private fun parseTracks(raw: JsonElement?): List<Track> = raw?.jsonArray.orEmpty().mapNotNull { item ->
+        (item as? JsonObject)?.let(::parseWyTrack)
     }
 
     private fun parseWyTrack(obj: JsonObject): Track? {

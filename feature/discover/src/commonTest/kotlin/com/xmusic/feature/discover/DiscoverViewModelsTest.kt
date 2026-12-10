@@ -29,7 +29,7 @@ import kotlin.test.assertTrue
 class DiscoverViewModelsTest {
 
     private class FakeRepo : MusicSourceRepository {
-        override fun supportedSearchPlatforms() = listOf(MusicPlatform.WY, MusicPlatform.KW)
+        override fun supportedSearchPlatforms() = listOf(MusicPlatform.WY, MusicPlatform.KW, MusicPlatform.KG)
         override suspend fun search(platform: MusicPlatform, keyword: String, page: Int, limit: Int) =
             AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
 
@@ -86,9 +86,26 @@ class DiscoverViewModelsTest {
             page: Int,
             limit: Int
         ): AppResult<SearchResult> {
+            if (platform == MusicPlatform.KG) {
+                val track = Track("kg_$page", "$page", "第${page}页", "歌手", platform = platform)
+                return AppResult.Success(SearchResult(listOf(track), 205, page, limit, page < 3))
+            }
             val tracks = listOf(Track("${platform.id}_$bangId", "1", "榜单歌-$bangId", "歌手", platform = platform))
             return AppResult.Success(SearchResult(tracks, 1, page, limit, false))
         }
+    }
+
+    @Test
+    fun `酷狗排行榜取完所有页并按榜单顺序播放`() = runTest {
+        val player = FakePlayerController()
+        val viewModel = LeaderboardViewModel(FakeRepo(), player, this, initialPlatform = MusicPlatform.KG)
+
+        viewModel.ensureLoaded()
+        runCurrent()
+        viewModel.playAll()
+
+        assertEquals(listOf("kg_1", "kg_2", "kg_3"), viewModel.state.value.tracks.map { it.id })
+        assertEquals(viewModel.state.value.tracks, player.lastQueue)
     }
 
     private class FakePlayerController : AudioPlayerController {

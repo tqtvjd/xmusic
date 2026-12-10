@@ -10,7 +10,9 @@ import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -208,29 +210,85 @@ internal object MgDiscoverParser {
     fun parseLeaderboardTracks(rawJson: String, page: Int, limit: Int): AppResult<SearchResult> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
-            val list = root["result"]?.jsonObject?.get("results")?.jsonArray
-                ?: root["songs"]?.jsonArray
-                ?: return AppResult.Success(
-                    SearchResult(tracks = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
-                )
-            val tracks = list.mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val songData = (obj["songData"] as? JsonObject) ?: obj
-                parseDetailTrack(songData)
+            val code = root.text("code")
+                ?: return AppResult.Failure(AppError.ParseError("咪咕排行榜响应缺少状态码"))
+            if (code != "000000") {
+                return AppResult.Failure(AppError.Network("咪咕排行榜接口返回错误（$code）"))
             }
+            val contents = (root["columnInfo"] as? JsonObject)?.get("contents") as? JsonArray
+                ?: return AppResult.Failure(AppError.ParseError("咪咕排行榜响应缺少曲目列表"))
+            val tracks = contents.mapNotNull { entry ->
+                val song = (entry as? JsonObject)?.get("objectInfo") as? JsonObject
+                song?.let(::parseRankTrack)
+            }.distinctBy { it.id }
+
+            // 接口一次返回整个榜单，按调用方要求在本地分页。
+            val offset = (page.toLong() - 1).coerceAtLeast(0) * limit
+            val start = offset.coerceAtMost(tracks.size.toLong()).toInt()
+            val end = (offset + limit).coerceAtMost(tracks.size.toLong()).toInt()
             AppResult.Success(
                 SearchResult(
-                    tracks = tracks,
+                    tracks = tracks.subList(start, end),
                     total = tracks.size,
                     page = page,
                     pageSize = limit,
-                    hasMore = false
+                    hasMore = end < tracks.size
                 )
             )
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("咪咕排行榜曲目解析失败", e))
         }
     }
+
+    private fun parseRankTrack(song: JsonObject): Track? {
+        val songId = song.text("songId") ?: return null
+        val copyrightId = song.text("copyrightId") ?: songId
+        val name = song.text("songName") ?: return null
+        val artist = (song["artists"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.text("name") }
+            .joinToString(" / ")
+            .ifEmpty { song.text("singer").orEmpty().replace(",", " / ") }
+        val coverUrl = (song["albumImgs"] as? JsonArray).orEmpty()
+            .firstNotNullOfOrNull { (it as? JsonObject)?.text("img") }
+        val durationMs = parseRankDuration(song.text("length"))
+        val qualities = (song["newRateFormats"] as? JsonArray).orEmpty().mapNotNull { format ->
+            when ((format as? JsonObject)?.text("formatType")) {
+                "PQ" -> AudioQuality.STANDARD_128K
+                "HQ" -> AudioQuality.HIGH_320K
+                "SQ" -> AudioQuality.FLAC
+                "ZQ" -> AudioQuality.FLAC_24BIT
+                else -> null
+            }
+        }.distinct().ifEmpty { listOf(AudioQuality.STANDARD_128K) }
+
+        return Track(
+            id = "mg_$copyrightId",
+            songMid = copyrightId,
+            name = name,
+            artist = artist,
+            album = song.text("album").orEmpty(),
+            durationMs = durationMs,
+            coverUrl = coverUrl,
+            platform = MusicPlatform.MG,
+            availableQualities = qualities,
+            extra = buildMap {
+                put("songId", songId)
+                song.text("lrcUrl")?.let { put("lyricUrl", it) }
+            }
+        )
+    }
+
+    private fun parseRankDuration(length: String?): Long {
+        val parts = length?.split(':') ?: return 0L
+        if (parts.size !in 2..3) return 0L
+        val seconds = parts.fold(0L) { total, part ->
+            total * 60 + (part.toIntOrNull()?.takeIf { it >= 0 } ?: return 0L)
+        }
+        return seconds * 1000
+    }
+
+    private fun JsonObject.text(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun parseDetailTrack(obj: JsonObject): Track? {
         val copyrightId = obj["copyrightId"]?.jsonPrimitive?.contentOrNull?.trim()

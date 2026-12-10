@@ -1,0 +1,17 @@
+{
+  "errcode": 0,
+  "data": {
+    "total": 570,
+    "info": [
+      {
+        "hash": "TEST_KG_HASH",
+        "songname": "榜单测试曲",
+        "filename": "歌手甲、歌手乙 - 榜单测试曲",
+        "authors": [{ "author_name": "歌手甲" }, { "author_name": "歌手乙" }],
+        "duration": 189,
+        "album_sizable_cover": "https://example.invalid/cover/{size}.jpg",
+        "filesize_high": 100
+      }
+    ]
+  }
+}

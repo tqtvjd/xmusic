@@ -127,8 +127,8 @@ class DiscoverParsersTest {
             }
         """.trimIndent()
 
-        val boardRes = WyDiscoverParser.parseLeaderboardTracks(detailJson, bangId = "3778678", page = 1, limit = 50)
-        assertIs<AppResult.Success<SearchResult>>(boardRes)
+        val boardRes = WyDiscoverParser.parseLeaderboard(detailJson)
+        assertIs<AppResult.Success<WyDiscoverParser.LeaderboardTracks>>(boardRes)
         val track = boardRes.data.tracks.first()
         assertEquals("wy_186016", track.id)
         assertTrue(track.availableQualities.contains(AudioQuality.FLAC_24BIT))

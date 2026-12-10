@@ -1,0 +1,23 @@
+{
+  "code": "000000",
+  "columnInfo": {
+    "contents": [
+      { "objectInfo": { "resourceType": "1", "album": "榜单推荐卡片" } },
+      {
+        "objectInfo": {
+          "songId": "10001",
+          "copyrightId": "TEST001",
+          "songName": "榜首测试曲",
+          "artists": [{ "name": "歌手甲" }, { "name": "歌手乙" }],
+          "album": "测试专辑",
+          "albumImgs": [{ "img": "https://example.invalid/cover.jpg" }],
+          "length": "00:03:09",
+          "lrcUrl": "https://example.invalid/lyrics.lrc",
+          "newRateFormats": [{ "formatType": "PQ" }, { "formatType": "ZQ" }]
+        }
+      },
+      { "objectInfo": { "songId": "10001", "copyrightId": "TEST001", "songName": "重复曲目" } },
+      { "objectInfo": { "songId": "10002", "copyrightId": "TEST002", "songName": "第二首测试曲" } }
+    ]
+  }
+}

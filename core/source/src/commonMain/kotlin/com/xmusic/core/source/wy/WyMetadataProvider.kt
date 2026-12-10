@@ -15,6 +15,7 @@ import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
@@ -160,12 +161,7 @@ class WyMetadataProvider(
         }
     }
 
-    override fun getLeaderboards(): List<LeaderboardItem> = listOf(
-        LeaderboardItem("wy_3778678", "3778678", "热歌榜", MusicPlatform.WY, "每周四更新"),
-        LeaderboardItem("wy_19723756", "19723756", "飙升榜", MusicPlatform.WY, "每日更新"),
-        LeaderboardItem("wy_3779629", "3779629", "新歌榜", MusicPlatform.WY, "每日更新"),
-        LeaderboardItem("wy_2884035", "2884035", "原创榜", MusicPlatform.WY, "每周四更新")
-    )
+    override fun getLeaderboards(): List<LeaderboardItem> = LxLeaderboardCatalog.netease
 
     override suspend fun getLeaderboardTracks(
         bangId: String,
@@ -186,9 +182,42 @@ class WyMetadataProvider(
                         AppError.Network("网易云排行榜请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
                     )
                 } else {
-                    WyDiscoverParser.parseLeaderboardTracks(response.data.body, bangId = bangId, page = page, limit = limit)
+                    completeLeaderboard(response.data.body, page, limit)
                 }
             }
         }
+    }
+
+    private suspend fun completeLeaderboard(rawJson: String, page: Int, limit: Int): AppResult<SearchResult> {
+        val board = when (val parsed = WyDiscoverParser.parseLeaderboard(rawJson)) {
+            is AppResult.Failure -> return parsed
+            is AppResult.Success -> parsed.data
+        }
+        val tracksById = board.tracks.associateBy { it.songMid }.toMutableMap()
+        // 部分榜单只内嵌前十首的详情，剩余曲目按榜单 ID 和顺序补齐。
+        val missingIds = board.ids.filterNot(tracksById::containsKey).distinct()
+        for (batch in missingIds.chunked(50)) {
+            val ids = batch.joinToString(",", prefix = "[", postfix = "]") { """{"id":$it}""" }
+            val query = UrlEncoder.encodeUrlComponent(ids)
+            val request = HttpRequestSpec(
+                url = "https://music.163.com/api/v3/song/detail?c=$query",
+                headers = mapOf("Referer" to "https://music.163.com/")
+            )
+            val response = when (val result = httpClient.execute(request)) {
+                is AppResult.Failure -> return result
+                is AppResult.Success -> result.data
+            }
+            if (response.statusCode !in 200..299) {
+                return AppResult.Failure(
+                    AppError.Network("网易云榜单曲目请求失败 (HTTP ${response.statusCode})", response.statusCode)
+                )
+            }
+            when (val details = WyDiscoverParser.parseLeaderboardTrackDetails(response.body)) {
+                is AppResult.Failure -> return details
+                is AppResult.Success -> details.data.forEach { tracksById[it.songMid] = it }
+            }
+        }
+        val tracks = board.ids.mapNotNull(tracksById::get)
+        return AppResult.Success(SearchResult(tracks, tracks.size, page, limit, hasMore = false))
     }
 }

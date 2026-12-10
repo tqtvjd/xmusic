@@ -15,6 +15,7 @@ import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
@@ -187,13 +188,7 @@ class KwMetadataProvider(
         }
     }
 
-    override fun getLeaderboards(): List<LeaderboardItem> = listOf(
-        LeaderboardItem("kw_16", "16", "酷我热歌榜", MusicPlatform.KW, "每日更新"),
-        LeaderboardItem("kw_93", "93", "酷我飙升榜", MusicPlatform.KW, "每日更新"),
-        LeaderboardItem("kw_17", "17", "酷我新歌榜", MusicPlatform.KW, "每日更新"),
-        LeaderboardItem("kw_158", "158", "抖音热歌榜", MusicPlatform.KW, "每日更新"),
-        LeaderboardItem("kw_292", "292", "万物DJ榜", MusicPlatform.KW, "每周更新")
-    )
+    override fun getLeaderboards(): List<LeaderboardItem> = LxLeaderboardCatalog.kuwo
 
     override suspend fun getLeaderboardTracks(
         bangId: String,

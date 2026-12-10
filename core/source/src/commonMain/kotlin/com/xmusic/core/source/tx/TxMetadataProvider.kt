@@ -15,6 +15,7 @@ import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
@@ -301,7 +302,7 @@ class TxMetadataProvider(
         }
     }
 
-    override fun getLeaderboards(): List<LeaderboardItem> = BUILTIN_BOARDS
+    override fun getLeaderboards(): List<LeaderboardItem> = LxLeaderboardCatalog.qq
 
     override suspend fun getLeaderboardTracks(
         bangId: String,
@@ -354,15 +355,5 @@ class TxMetadataProvider(
     private companion object {
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-        val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "tx_26", bangId = "26", name = "热歌榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "tx_27", bangId = "27", name = "新歌榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "tx_62", bangId = "62", name = "飙升榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "tx_4", bangId = "4", name = "流行指数榜", platform = MusicPlatform.TX, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "tx_3", bangId = "3", name = "欧美榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新"),
-            LeaderboardItem(id = "tx_16", bangId = "16", name = "韩国榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新"),
-            LeaderboardItem(id = "tx_17", bangId = "17", name = "日本榜", platform = MusicPlatform.TX, updateFrequency = "每周四更新")
-        )
     }
 }

@@ -218,12 +218,8 @@ class MgMetadataProvider(
     ): AppResult<SearchResult> {
         val encodedId = UrlEncoder.encodeUrlComponent(bangId)
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/ranking_list_tag?nid=$encodedId&pageSize=$limit&pageNo=${(page - 1).coerceAtLeast(0)}",
-            method = "GET",
-            headers = mapOf(
-                "Referer" to "https://m.music.migu.cn/",
-                "User-Agent" to MOBILE_UA
-            )
+            url = "https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querycontentbyId.do?columnId=$encodedId&needAll=0",
+            method = "GET"
         )
         return when (val response = httpClient.execute(request)) {
             is AppResult.Failure -> response
@@ -248,13 +244,19 @@ class MgMetadataProvider(
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+        // 沿用洛雪的榜单顺序与名称。欧美榜（19190036）已返回 302001，暂不展示。
         val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "mg_27553319", bangId = "27553319", name = "尖叫热歌榜", platform = MusicPlatform.MG, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "mg_27553408", bangId = "27553408", name = "尖叫新歌榜", platform = MusicPlatform.MG, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "mg_27553539", bangId = "27553539", name = "尖叫原创榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
-            LeaderboardItem(id = "mg_23603703", bangId = "23603703", name = "内地榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
-            LeaderboardItem(id = "mg_23603721", bangId = "23603721", name = "港台榜", platform = MusicPlatform.MG, updateFrequency = "每周更新"),
-            LeaderboardItem(id = "mg_23603926", bangId = "23603926", name = "欧美榜", platform = MusicPlatform.MG, updateFrequency = "每周更新")
-        )
+            "27553319" to "新歌榜",
+            "27186466" to "热歌榜",
+            "27553408" to "原创榜",
+            "75959118" to "音乐风向榜",
+            "76557036" to "彩铃分贝榜",
+            "76557745" to "会员臻爱榜",
+            "23189800" to "港台榜",
+            "23189399" to "内地榜",
+            "83176390" to "国风金曲榜"
+        ).map { (bangId, name) ->
+            LeaderboardItem(id = "mg_$bangId", bangId = bangId, name = name, platform = MusicPlatform.MG)
+        }
     }
 }

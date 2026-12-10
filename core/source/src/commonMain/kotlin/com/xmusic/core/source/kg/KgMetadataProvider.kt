@@ -15,6 +15,7 @@ import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
@@ -239,7 +240,7 @@ class KgMetadataProvider(
         }
     }
 
-    override fun getLeaderboards(): List<LeaderboardItem> = BUILTIN_BOARDS
+    override fun getLeaderboards(): List<LeaderboardItem> = LxLeaderboardCatalog.kugou
 
     override suspend fun getLeaderboardTracks(
         bangId: String,
@@ -247,10 +248,11 @@ class KgMetadataProvider(
         limit: Int
     ): AppResult<SearchResult> {
         val encodedId = UrlEncoder.encodeUrlComponent(bangId)
+        val pageSize = limit.coerceIn(1, 500)
+        // 洛雪使用的酷狗公开榜单接口仅提供 HTTP，支持按页返回完整的榜单元数据。
         val request = HttpRequestSpec(
-            url = "https://m.kugou.com/rank/info/?rankid=$encodedId&page=$page&json=true",
-            method = "GET",
-            headers = mapOf("User-Agent" to MOBILE_UA)
+            url = "http://mobilecdnbj.kugou.com/api/v3/rank/song?version=9108&ranktype=1&plat=0" +
+                "&pagesize=$pageSize&area_code=1&page=$page&rankid=$encodedId&with_res_tag=0&show_portrait_mv=1"
         )
         return when (val response = httpClient.execute(request)) {
             is AppResult.Failure -> response
@@ -263,7 +265,7 @@ class KgMetadataProvider(
                         )
                     )
                 } else {
-                    KgDiscoverParser.parseLeaderboardTracks(response.data.body, page = page, limit = limit)
+                    KgDiscoverParser.parseLeaderboardTracks(response.data.body, page = page, limit = pageSize)
                 }
             }
         }
@@ -274,14 +276,5 @@ class KgMetadataProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-
-        val BUILTIN_BOARDS = listOf(
-            LeaderboardItem(id = "kg_6666", bangId = "6666", name = "酷狗飙升榜", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "kg_8888", bangId = "8888", name = "酷狗TOP500", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "kg_23784", bangId = "23784", name = "网络红歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新"),
-            LeaderboardItem(id = "kg_24971", bangId = "24971", name = "DJ热歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新"),
-            LeaderboardItem(id = "kg_31308", bangId = "31308", name = "华语新歌榜", platform = MusicPlatform.KG, updateFrequency = "每日更新"),
-            LeaderboardItem(id = "kg_31310", bangId = "31310", name = "欧美新歌榜", platform = MusicPlatform.KG, updateFrequency = "每周更新")
-        )
     }
 }
