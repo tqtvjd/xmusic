@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
             var showDisplaySettings by remember { mutableStateOf(false) }
             var showSourceManager by remember { mutableStateOf(false) }
             var showWebDavSettings by remember { mutableStateOf(false) }
+            var showAgreementDocument by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
             val notificationLauncher = rememberLauncherForActivityResult(
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 showSettings ||
                 showFavorites ||
                 showHistory ||
+                showAgreementDocument ||
                 detailState.songList != null
 
             BackHandler(enabled = hasOverlay) {
@@ -93,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     showDisplaySettings -> showDisplaySettings = false
                     showSourceManager -> showSourceManager = false
                     showWebDavSettings -> showWebDavSettings = false
+                    showAgreementDocument -> showAgreementDocument = false
                     showSettings -> showSettings = false
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
@@ -119,7 +122,10 @@ class MainActivity : ComponentActivity() {
                 onShowSourceManagerChange = { showSourceManager = it },
                 showWebDavSettings = showWebDavSettings,
                 onShowWebDavSettingsChange = { showWebDavSettings = it },
-                appVersionName = appVersionName
+                showAgreementDocument = showAgreementDocument,
+                onShowAgreementDocumentChange = { showAgreementDocument = it },
+                appVersionName = appVersionName,
+                onExitApp = { finish() }
             )
         }
     }

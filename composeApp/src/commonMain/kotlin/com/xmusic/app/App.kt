@@ -41,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,10 +58,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.app.ui.DisplaySettingsScreen
+import com.xmusic.app.ui.AgreementDocumentScreen
+import com.xmusic.app.ui.AgreementGateScreen
 import com.xmusic.app.ui.FavoriteCategoryPickerSheet
 import com.xmusic.app.ui.FavoritesScreen
 import com.xmusic.app.ui.ListeningHistoryScreen
@@ -117,8 +121,36 @@ fun App(
     onShowSourceManagerChange: (Boolean) -> Unit = {},
     showWebDavSettings: Boolean = false,
     onShowWebDavSettingsChange: (Boolean) -> Unit = {},
-    appVersionName: String? = null
+    showAgreementDocument: Boolean = false,
+    onShowAgreementDocumentChange: (Boolean) -> Unit = {},
+    appVersionName: String? = null,
+    onExitApp: () -> Unit = {}
 ) {
+    val userPrefsStorage: UserPreferencesStorage = koinInject()
+    val initialDisplayPrefs = remember { userPrefsStorage.loadDisplayPreferences() }
+    var acceptedAgreementVersion by remember {
+        mutableIntStateOf(userPrefsStorage.loadAcceptedAgreementVersion())
+    }
+
+    // 首启许可协议门禁：未同意当前版本前不初始化任何业务数据，也不进入主界面。
+    if (acceptedAgreementVersion < AgreementDocument.VERSION) {
+        XMusicTheme(
+            dynamicColor = initialDisplayPrefs.dynamicColorEnabled,
+            themePreset = initialDisplayPrefs.themePreset
+        ) {
+            AgreementGateScreen(
+                onAccept = {
+                    userPrefsStorage.saveAcceptedAgreementVersion(AgreementDocument.VERSION)
+                    acceptedAgreementVersion = AgreementDocument.VERSION
+                },
+                onReject = onExitApp
+            )
+        }
+        return
+    }
+
+    val userPrefsViewModel: UserPreferencesViewModel = koinInject()
+    val displayPrefs by userPrefsViewModel.displayPreferences.collectAsState()
     val songListViewModel: SongListViewModel = koinInject()
     val leaderboardViewModel: LeaderboardViewModel = koinInject()
     val sourceViewModel: SourceViewModel = koinInject()
@@ -126,8 +158,6 @@ fun App(
     val playerViewModel: PlayerViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
     val audioCacheManager: AudioCacheManager = koinInject()
-    val userPrefsStorage: UserPreferencesStorage = koinInject()
-    val userPrefsViewModel: UserPreferencesViewModel = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
     val appScope = rememberCoroutineScope()
 
@@ -137,7 +167,6 @@ fun App(
     val sourceState by sourceViewModel.state.collectAsState()
     val searchState by searchViewModel.state.collectAsState()
     val playerState by playerViewModel.state.collectAsState()
-    val displayPrefs by userPrefsViewModel.displayPreferences.collectAsState()
     val playbackPrefs by userPrefsViewModel.playbackPreferences.collectAsState()
     val favoriteCategories by userPrefsViewModel.favoriteCategories.collectAsState()
     val favoriteTracks by userPrefsViewModel.favoriteTracks.collectAsState()
@@ -202,7 +231,8 @@ fun App(
         showSettings ||
         showDisplaySettings ||
         showSourceManager ||
-        showWebDavSettings
+        showWebDavSettings ||
+        showAgreementDocument
     val hasOverlay = detailState.songList != null || hasMainSubOverlay
     val songListGridState = rememberLazyGridState()
 
@@ -216,7 +246,8 @@ fun App(
         !showSettings &&
         !showDisplaySettings &&
         !showSourceManager &&
-        !showWebDavSettings
+        !showWebDavSettings &&
+        !showAgreementDocument
 
     val tabBottomPadding = 76.dp
     val overlayBottomPadding = 96.dp
@@ -547,7 +578,8 @@ fun App(
                                     onOpenWebDavSettings = {
                                         webDavSyncViewModel.clearMessage()
                                         onShowWebDavSettingsChange(true)
-                                    }
+                                    },
+                                    onOpenAgreement = { onShowAgreementDocumentChange(true) }
                                 )
                             }
 
@@ -623,6 +655,19 @@ fun App(
                                     onTestConnection = webDavSyncViewModel::testConnection,
                                     onBackupNow = webDavSyncViewModel::backupNow,
                                     onRestoreNow = webDavSyncViewModel::restoreNow
+                                )
+                            }
+
+                            // 6.6 三级全屏页：用户许可协议文档
+                            AnimatedVisibility(
+                                visible = showAgreementDocument,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                AgreementDocumentScreen(
+                                    onBack = { onShowAgreementDocumentChange(false) }
                                 )
                             }
 

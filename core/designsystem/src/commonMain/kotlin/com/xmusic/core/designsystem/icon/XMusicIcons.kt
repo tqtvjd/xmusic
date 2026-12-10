@@ -20,6 +20,22 @@ object XMusicIcons {
         )
     }
 
+    val Agreement: ImageVector by lazy {
+        icon(
+            "Agreement",
+            Shape(
+                """
+                M6.5 3.5h7.2L18.5 8v12.5a1.5 1.5 0 0 1 -1.5 1.5h-10a1.5 1.5 0 0 1 -1.5 -1.5v-15a1.5 1.5 0 0 1 1.5
+                -1.5Z
+                """.trimIndent(),
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape("M13.5 3.8V8h4.2", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M9 12h6M9 15.5h6", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
     val ArrowBack: ImageVector by lazy {
         icon(
             "ArrowBack",

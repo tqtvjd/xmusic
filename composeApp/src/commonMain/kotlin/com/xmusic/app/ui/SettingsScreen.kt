@@ -79,6 +79,7 @@ fun SettingsScreen(
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
+    onOpenAgreement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
@@ -219,6 +220,16 @@ fun SettingsScreen(
                         subtitle = "KMP + Compose Multiplatform · 空壳本地沙箱播放器",
                         showArrow = false,
                         onClick = null
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                    )
+                    SettingsRow(
+                        icon = XMusicIcons.Agreement,
+                        title = "用户许可协议",
+                        subtitle = "许可协议、免责声明与缓存规则",
+                        onClick = onOpenAgreement
                     )
                 }
 

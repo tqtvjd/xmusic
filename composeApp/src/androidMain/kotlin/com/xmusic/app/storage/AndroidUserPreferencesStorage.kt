@@ -45,6 +45,20 @@ class AndroidUserPreferencesStorage(
         }
     }
 
+    override fun loadAcceptedAgreementVersion(): Int {
+        return prefs.getInt(KEY_AGREEMENT_VERSION, 0)
+    }
+
+    override fun saveAcceptedAgreementVersion(version: Int) {
+        runCatching {
+            prefs.edit()
+                .putInt(KEY_AGREEMENT_VERSION, version)
+                .apply()
+        }.onFailure { error ->
+            logger.e(TAG, "保存许可协议同意状态失败", error)
+        }
+    }
+
     override fun loadFavoriteTracks(): List<Track> {
         val raw = prefs.getString(KEY_FAVORITE_TRACKS, null) ?: return emptyList()
         return runCatching {
@@ -189,6 +203,7 @@ class AndroidUserPreferencesStorage(
         const val TAG = "AndroidUserPrefs"
         const val PREFS_NAME = "xmusic_user_prefs"
         const val KEY_DISPLAY_PREFS = "display_preferences"
+        const val KEY_AGREEMENT_VERSION = "agreement_accepted_version"
         const val KEY_FAVORITE_TRACKS = "favorite_tracks"
         const val KEY_FAVORITE_CATEGORIES = "favorite_categories"
         const val KEY_FAVORITE_SONG_LISTS = "favorite_song_lists"

@@ -1649,6 +1649,162 @@
     }
     .scrim.active .dialog-card { transform: scale(1) translateY(0); }
 
+    /* ============================================================
+       首次启动许可协议页 / 关于页协议文档
+       ============================================================ */
+    .first-launch {
+      position: absolute;
+      inset: 0;
+      z-index: 35;
+      background:
+        radial-gradient(circle at 50% 0%, var(--color-primary-glow), transparent 56%),
+        var(--color-bg);
+      display: flex;
+      flex-direction: column;
+      padding: 52px 22px 22px;
+      opacity: 0;
+      pointer-events: none;
+      visibility: hidden;
+      transition: opacity 0.26s var(--ease-standard), visibility 0s linear 0.26s;
+    }
+    .first-launch.active {
+      opacity: 1;
+      pointer-events: auto;
+      visibility: visible;
+      transition: opacity 0.26s var(--ease-standard), visibility 0s;
+    }
+    .agreement-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-bottom: 14px;
+    }
+    .agreement-app-name {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.4px;
+      color: var(--color-on-surface);
+    }
+    .agreement-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--color-on-surface);
+    }
+    .agreement-sub {
+      max-width: 300px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--color-on-surface-variant);
+    }
+    .agreement-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-width: none;
+      padding: 2px;
+    }
+    .agreement-scroll::-webkit-scrollbar { display: none; }
+    .agreement-doc {
+      background: var(--color-surface);
+      border: 1px solid var(--color-outline-variant);
+      border-radius: 20px;
+      padding: 18px 16px 20px;
+    }
+    .agreement-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .agreement-tag {
+      padding: 4px 9px;
+      border-radius: var(--radius-full);
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .agreement-paragraph {
+      margin: 0 0 8px;
+      font-size: 12.5px;
+      line-height: 1.75;
+      color: var(--color-on-surface);
+    }
+    .agreement-section-title {
+      margin: 16px 0 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--color-primary);
+    }
+    .agreement-list {
+      margin: 0;
+      padding-left: 16px;
+    }
+    .agreement-list li {
+      margin-bottom: 5px;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: var(--color-on-surface);
+    }
+    .agreement-meta {
+      margin: 16px 0 0;
+      font-size: 11px;
+      line-height: 1.6;
+      color: var(--color-on-surface-variant);
+    }
+    .first-launch-actions {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 14px;
+    }
+    .agreement-primary-btn {
+      height: 48px;
+      border: none;
+      border-radius: var(--radius-full);
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 10px 24px var(--color-primary-glow);
+    }
+    .agreement-primary-btn:active { transform: scale(0.985); }
+    .agreement-text-btn {
+      height: 40px;
+      border: none;
+      background: transparent;
+      color: var(--color-on-surface-variant);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .agreement-exit {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      padding: 0 24px;
+    }
+    .agreement-exit-title {
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--color-on-surface);
+    }
+    .agreement-exit-desc {
+      max-width: 280px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--color-on-surface-variant);
+    }
+
     /* 平台选择 Popup（锚定右上角胶囊下方，毛玻璃卡片网格） */
     .platform-popup-wrap {
       position: relative;
@@ -1809,6 +1965,7 @@
         <section id="overlay-display" class="overlay-screen sub-level"></section>
         <section id="overlay-source" class="overlay-screen sub-level"></section>
         <section id="overlay-webdav" class="overlay-screen sub-level"></section>
+        <section id="overlay-agreement" class="overlay-screen sub-level"></section>
       </div>
 
       <!-- 底部悬浮 MiniPlayerBar + 4 Tab 导航 -->
@@ -1940,6 +2097,9 @@
         </div>
       </section>
 
+      <!-- 首次启动许可协议（未同意前阻断全部使用） -->
+      <section id="first-launch" class="first-launch"></section>
+
       <!-- 播放队列弹窗 -->
       <div id="queue-scrim" class="scrim" onclick="if(event.target===this) closeQueueSheet()">
         <div id="queue-sheet" class="sheet"></div>
@@ -2025,6 +2185,8 @@
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
           <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
+          <button class="ctrl-btn" onclick="jumpTo('agreement')">首启协议页</button>
+          <button class="ctrl-btn" onclick="jumpTo('agreement-doc')">关于页协议</button>
           <button class="ctrl-btn" onclick="jumpTo('player-cover')">全屏播放(封面)</button>
           <button class="ctrl-btn" onclick="jumpTo('player-lyrics')">全屏播放(歌词)</button>
           <button class="ctrl-btn" onclick="jumpTo('queue')">播放队列</button>
@@ -2253,6 +2415,87 @@
       ['覆盖恢复', '以云端备份完全替换本地收藏、历史与偏好设置']
     ];
 
+    // 许可协议文案草案：与 docs/COMPLIANCE.md 附录保持一致，待确认后再同步 Compose。
+    const AGREEMENT_META = { version: 'v1.0', updated: '2026-12-10' };
+    const AGREEMENT_SECTIONS = [
+      {
+        title: '一、软件性质与能力边界',
+        items: [
+          'XMusic 是开源、免费、非商业的个人学习交流工具，采用“空壳播放器”模式。',
+          '本软件不内置、不提供、不存储、不分发任何音频内容或音源接口。',
+          '音频解析能力来自您自行导入的第三方 JS 脚本；本软件仅提供脚本沙箱与本地播放能力。',
+          '本软件与任何音乐平台均无关联，未获得任何平台的授权或认可。'
+        ]
+      },
+      {
+        title: '二、数据来源与合法性',
+        items: [
+          '歌单、排行榜、搜索、歌词等元数据来自公开接口，仅用于展示与检索。',
+          '实际播放地址由第三方脚本返回，其合法性、可用性与安全性由脚本提供者及使用者自行负责。',
+          '您应确保导入的脚本及使用行为符合所在地法律法规和平台服务条款。'
+        ]
+      },
+      {
+        title: '三、版权保护与 24 小时清除义务',
+        items: [
+          '本软件不支持也不鼓励任何侵犯版权的内容获取、下载、保存或传播行为。',
+          '通过本软件播放产生的临时音频缓存可能涉及版权数据，<strong>使用者务必在 24 小时内清除</strong>。',
+          '您可以在“设置 → 本地音频缓存”中随时手动清空全部缓存；本软件不提供下载或导出功能。',
+          '请勿使用本软件下载、复制或向他人传播未经授权的内容。'
+        ]
+      },
+      {
+        title: '四、使用限制',
+        items: [
+          '仅限个人学习、研究与技术交流，禁止任何形式的商业使用。',
+          '禁止绕过付费、批量抓取、传播盗版或其他违法、侵权用途。',
+          '因违反上述限制产生的全部责任由使用者自行承担。'
+        ]
+      },
+      {
+        title: '五、免责声明',
+        items: [
+          '本软件按“现状”提供，不对可用性、稳定性、适用性作出任何明示或暗示担保。',
+          '因使用本软件或第三方脚本导致的直接或间接损失、纠纷或法律责任，作者与贡献者不承担责任。',
+          '权利人如认为相关内容侵权，可通过仓库 Issue 联系，我们将及时处理。'
+        ]
+      },
+      {
+        title: '六、隐私与本地数据',
+        items: [
+          '本软件不收集、不上传您的个人信息；偏好、收藏、试听记录与播放进度默认仅保存在本地。',
+          'WebDAV 同步由您自行配置，数据直接传输至您指定的服务器。',
+          '卸载应用或清除应用数据后，本地数据将被删除且无法恢复。'
+        ]
+      },
+      {
+        title: '七、协议更新',
+        items: [
+          '我们可能根据法律法规或产品变化更新本协议，并在应用内展示更新内容。',
+          '更新后继续使用本软件，即视为您接受更新后的协议；如不同意，请停止使用并退出应用。'
+        ]
+      }
+    ];
+
+    function agreementDocumentHtml() {
+      return `
+        <div class="agreement-tags">
+          <span class="agreement-tag">空壳播放器</span>
+          <span class="agreement-tag">无内置音源</span>
+          <span class="agreement-tag">用户 24 小时内清除</span>
+          <span class="agreement-tag">仅限学习交流</span>
+        </div>
+        <p class="agreement-paragraph">欢迎使用 XMusic（以下简称“本软件”）。本软件是开源、免费、非商业的个人学习交流工具。请在使用前完整阅读并理解以下条款；点击“同意并继续”即表示您已阅读并同意本协议，如不同意，请退出并停止使用本软件。</p>
+        ${AGREEMENT_SECTIONS.map(section => `
+          <div class="agreement-section-title">${section.title}</div>
+          <ul class="agreement-list">
+            ${section.items.map(item => `<li>${item}</li>`).join('')}
+          </ul>
+        `).join('')}
+        <p class="agreement-meta">协议版本 ${AGREEMENT_META.version} · 更新日期 ${AGREEMENT_META.updated} · XMusic 项目组</p>
+      `;
+    }
+
     const state = {
       tab: 'playlist',
       appVersionName: '0.1.0-alpha02', // 原型示例值，Android 端读取已安装 APK 的版本名。
@@ -2298,6 +2541,10 @@
       showDisplayOverlay: false,
       showSourceOverlay: false,
       showWebDavOverlay: false,
+      showAgreementOverlay: false,
+      firstLaunchVisible: true,
+      agreementRejected: false,
+      agreementAccepted: false,
       isFullPlayerOpen: false,
       isAnimatingPlayer: false
     };
@@ -2376,6 +2623,11 @@
         <path d="M13.9 10.1v6.3l2.7-2.4" stroke-width="1.65"/>
       </svg>`,
       cloud: (symbol, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 19a5 5 0 0 1-.5-10A7 7 0 0 1 19 10a4.5 4.5 0 0 1-.5 9Z"/><path d="${symbol}"/></svg>`,
+      agreement: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6.5 3.5h7.2L18.5 8v12.5a1.5 1.5 0 0 1-1.5 1.5h-10a1.5 1.5 0 0 1-1.5-1.5v-15a1.5 1.5 0 0 1 1.5-1.5Z" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M13.5 3.8V8h4.2"/>
+        <path d="M9 12h6M9 15.5h6"/>
+      </svg>`,
       visibility: (visible) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${visible ? '<path d="M3 3l18 18"/>' : ''}</svg>`,
       chevronDown: `<svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`
     };
@@ -2929,6 +3181,15 @@
               <div class="track-sub">KMP + Compose Multiplatform · 空壳本地沙箱播放器</div>
             </div>
           </div>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openAgreementOverlay()">
+            <span class="settings-icon-box">${ICONS.agreement}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">用户许可协议</span>
+              <span class="track-sub">许可协议、免责声明与缓存规则</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
         </div>
         <div class="detail-scroll-spacer"></div>
         </div>
@@ -3453,6 +3714,88 @@
       renderSettings();
     }
 
+    function renderFirstLaunch() {
+      const el = document.getElementById('first-launch');
+      el.classList.toggle('active', state.firstLaunchVisible);
+      if (!state.firstLaunchVisible) return;
+
+      if (state.agreementRejected) {
+        el.innerHTML = `
+          <div class="agreement-exit">
+            ${getLogoSvg('vinyl-wave', 64)}
+            <div class="agreement-exit-title">已退出 XMusic</div>
+            <div class="agreement-exit-desc">您未同意《用户许可协议与免责声明》，应用无法继续使用。</div>
+            <button type="button" class="agreement-primary-btn" style="width:100%;max-width:300px;margin-top:10px;" onclick="reopenAgreement()">重新阅读协议</button>
+          </div>
+        `;
+        return;
+      }
+
+      el.innerHTML = `
+        <div class="agreement-hero">
+          ${getLogoSvg('vinyl-wave', 56)}
+          <div class="agreement-app-name">XMusic</div>
+          <div class="agreement-title">用户许可协议与免责声明</div>
+          <div class="agreement-sub">首次使用前请完整阅读以下条款。同意后方可使用本软件。</div>
+        </div>
+        <div class="agreement-scroll">
+          <div class="agreement-doc">${agreementDocumentHtml()}</div>
+        </div>
+        <div class="first-launch-actions">
+          <button type="button" class="agreement-primary-btn" onclick="acceptAgreement()">同意并继续</button>
+          <button type="button" class="agreement-text-btn" onclick="rejectAgreement()">不同意，退出应用</button>
+        </div>
+      `;
+    }
+
+    function acceptAgreement() {
+      state.agreementAccepted = true;
+      state.agreementRejected = false;
+      state.firstLaunchVisible = false;
+      renderAll();
+    }
+
+    function rejectAgreement() {
+      state.agreementRejected = true;
+      renderFirstLaunch();
+    }
+
+    function reopenAgreement() {
+      state.agreementRejected = false;
+      renderFirstLaunch();
+    }
+
+    function renderAgreementOverlay() {
+      const el = document.getElementById('overlay-agreement');
+      el.classList.toggle('active', state.showAgreementOverlay);
+      if (!state.showAgreementOverlay) return;
+
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="closeAgreementOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
+          <span style="font-size:16px;font-weight:600;">返回设置</span>
+        </div>
+        <div class="overlay-scroll">
+          <h2 class="page-title" style="margin:4px 0 10px;">用户许可协议</h2>
+          <p class="settings-caption" style="margin:0 0 12px;">当前状态：${state.agreementAccepted ? '已同意' : '未同意'} · 协议版本 ${AGREEMENT_META.version}</p>
+          <div class="agreement-doc">${agreementDocumentHtml()}</div>
+          <div class="detail-scroll-spacer"></div>
+        </div>
+      `;
+    }
+
+    function openAgreementOverlay() {
+      state.showAgreementOverlay = true;
+      syncChromeVisibility();
+      renderAgreementOverlay();
+    }
+
+    function closeAgreementOverlay() {
+      state.showAgreementOverlay = false;
+      syncChromeVisibility();
+      renderAgreementOverlay();
+    }
+
     function isWebDavConfigured() {
       return Boolean(state.webDav.serverUrl.trim() && state.webDav.username.trim());
     }
@@ -3789,13 +4132,17 @@
         state.showSettingsOverlay ||
         state.showDisplayOverlay ||
         state.showSourceOverlay ||
-        state.showWebDavOverlay
+        state.showWebDavOverlay ||
+        state.showAgreementOverlay ||
+        state.firstLaunchVisible
       );
       const miniVisible = state.showMiniBar &&
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
         !state.showSourceOverlay &&
-        !state.showWebDavOverlay;
+        !state.showWebDavOverlay &&
+        !state.showAgreementOverlay &&
+        !state.firstLaunchVisible;
       phone.classList.toggle('nav-hidden', hasOverlay);
       phone.classList.toggle('mini-visible', miniVisible);
       phone.classList.toggle('has-mini', miniVisible);
@@ -3835,6 +4182,10 @@
     }
     function jumpTo(target) {
       closeDialog();
+      if (target !== 'agreement') {
+        // 原型控制台便捷跳转：离开首启协议页时不再阻断浏览。
+        state.firstLaunchVisible = false;
+      }
       if (target === 'playlist' || target === 'leaderboard' || target === 'search' || target === 'mine') {
         switchTab(target);
       } else if (target === 'detail') {
@@ -3861,6 +4212,15 @@
         switchTab('mine');
         openSettingsOverlay();
         openWebDavOverlay();
+      } else if (target === 'agreement') {
+        state.firstLaunchVisible = true;
+        state.agreementRejected = false;
+        syncChromeVisibility();
+        renderFirstLaunch();
+      } else if (target === 'agreement-doc') {
+        switchTab('mine');
+        openSettingsOverlay();
+        openAgreementOverlay();
       } else if (target === 'player-cover') {
         closeQueueSheet();
         openFullPlayer(false);
@@ -3980,6 +4340,8 @@
       renderDisplayOverlay();
       renderSourceOverlay();
       renderWebDavOverlay();
+      renderAgreementOverlay();
+      renderFirstLaunch();
       renderMiniAndFullPlayer();
     }
 
