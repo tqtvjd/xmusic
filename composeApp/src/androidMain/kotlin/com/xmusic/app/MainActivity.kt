@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appVersionName = readInstalledVersionName()
         setContent {
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
@@ -117,9 +118,22 @@ class MainActivity : ComponentActivity() {
                 showSourceManager = showSourceManager,
                 onShowSourceManagerChange = { showSourceManager = it },
                 showWebDavSettings = showWebDavSettings,
-                onShowWebDavSettingsChange = { showWebDavSettings = it }
+                onShowWebDavSettingsChange = { showWebDavSettings = it },
+                appVersionName = appVersionName
             )
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readInstalledVersionName(): String? = try {
+        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        packageInfo.versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
     }
 
     override fun onStop() {

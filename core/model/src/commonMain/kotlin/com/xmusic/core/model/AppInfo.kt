@@ -5,5 +5,4 @@ package com.xmusic.core.model
  */
 object AppInfo {
     const val NAME: String = "XMusic"
-    const val VERSION: String = "0.1.0-alpha01"
 }

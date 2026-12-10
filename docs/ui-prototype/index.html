@@ -996,6 +996,84 @@
       flex-shrink: 0;
     }
     .settings-divider { height: 1px; background: var(--color-outline-variant); margin: 0 16px; }
+    button.settings-row {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      font: inherit;
+    }
+    .settings-switch-row { padding-block: 10px; }
+    .settings-row-copy { flex: 1; min-width: 0; }
+    .settings-row-copy > span { display: block; }
+    .settings-dialog-title { margin: 0 0 12px; font-size: 18px; }
+    .settings-caption { margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-on-surface-variant); }
+    .settings-dialog-option {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 44px;
+      padding: 6px 8px;
+      cursor: pointer;
+    }
+    .settings-dialog-option input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-primary); }
+    .settings-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .settings-dialog-action {
+      min-height: 40px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--color-primary);
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .settings-dialog-action:hover { background: var(--color-surface-container); }
+
+    .webdav-form { display: grid; gap: 12px; margin: 0; padding: 16px; min-width: 0; border: 0; }
+    .webdav-field { position: relative; display: block; margin-top: 4px; }
+    .webdav-field label {
+      position: absolute;
+      top: 0;
+      left: 12px;
+      padding: 0 4px;
+      transform: translateY(-50%);
+      background: var(--color-surface);
+      color: var(--color-on-surface-variant);
+      font-size: 12px;
+    }
+    .webdav-field input {
+      width: 100%;
+      height: 52px;
+      padding: 0 14px;
+      border: 1px solid var(--color-outline-variant);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--color-on-surface);
+      font: inherit;
+    }
+    .webdav-field input:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+    .webdav-field input::placeholder { font-size: 14px; }
+    .webdav-field input[name="password"] { padding-right: 48px; }
+    .webdav-field .icon-btn { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+    .webdav-script-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; }
+    .webdav-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .webdav-actions button { justify-content: center; gap: 6px; min-height: 40px; padding: 0 8px; font-size: 14px; }
+    .webdav-actions button svg { flex-shrink: 0; }
+    .webdav-actions button:first-child { grid-column: 1 / -1; }
+    .webdav-actions .webdav-outlined { border: 1px solid var(--color-outline-variant); background: transparent; color: var(--color-primary); }
+    #overlay-webdav button:disabled { opacity: 0.5; cursor: default; }
+    .webdav-notice {
+      margin: 0 0 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      font-size: 14px;
+    }
+    .webdav-notice.error { background: var(--color-surface); color: var(--color-error); border: 1px solid currentColor; }
 
     /* 显示设置专属控件 */
     .display-card {
@@ -1650,6 +1728,36 @@
       margin-top: 2px;
     }
 
+    .cache-dialog-close { position: absolute; top: 14px; right: 14px; }
+    .cache-usage { display: flex; align-items: baseline; gap: 8px; }
+    .cache-usage strong { font-size: 14px; color: var(--color-on-surface); }
+    .cache-option-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .cache-option-grid .quality-option-card {
+      position: relative;
+      min-height: 50px;
+      padding: 10px 12px;
+      gap: 6px;
+      justify-content: space-between;
+    }
+    .cache-option-grid .quality-option-title { white-space: nowrap; }
+    .cache-option-grid input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+    .cache-option-grid .quality-option-card:has(input:focus-visible) {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+    .cache-option-grid .search-source-check { flex-shrink: 0; }
+    .cache-clear-action { display: inline-flex; align-items: center; gap: 6px; }
+
     /* ============================================================
        空态 / 骨架屏
        ============================================================ */
@@ -1697,9 +1805,10 @@
         <section id="overlay-favorites" class="overlay-screen"></section>
         <section id="overlay-history" class="overlay-screen"></section>
         <section id="overlay-settings" class="overlay-screen"></section>
-        <!-- 三级页（侧滑转场）：显示设置 / 音源管理 -->
+        <!-- 三级页（侧滑转场）：显示设置 / 音源管理 / WebDAV 同步 -->
         <section id="overlay-display" class="overlay-screen sub-level"></section>
         <section id="overlay-source" class="overlay-screen sub-level"></section>
+        <section id="overlay-webdav" class="overlay-screen sub-level"></section>
       </div>
 
       <!-- 底部悬浮 MiniPlayerBar + 4 Tab 导航 -->
@@ -1903,7 +2012,7 @@
       </div>
 
       <div class="ctrl-group">
-        <span class="ctrl-label">11 个页面/弹层快捷直达</span>
+        <span class="ctrl-label">页面与弹层快捷入口</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn" onclick="jumpTo('playlist')">歌单广场</button>
           <button class="ctrl-btn" onclick="jumpTo('detail')">歌单详情</button>
@@ -1915,6 +2024,7 @@
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置页</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
+          <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
           <button class="ctrl-btn" onclick="jumpTo('player-cover')">全屏播放(封面)</button>
           <button class="ctrl-btn" onclick="jumpTo('player-lyrics')">全屏播放(歌词)</button>
           <button class="ctrl-btn" onclick="jumpTo('queue')">播放队列</button>
@@ -2137,8 +2247,15 @@
       { id: 's2', name: '备用无损测试脚本', version: 'v1.1.2', author: 'LocalTest', active: false, caps: ['KW · HQ'] }
     ];
 
+    const CACHE_LIMITS = ['关闭', '256 MB', '512 MB', '1 GB', '2 GB', '不限'];
+    const WEBDAV_RESTORE_MODES = [
+      ['合并恢复', '保留本地数据，并将云端收藏与历史记录去重合并'],
+      ['覆盖恢复', '以云端备份完全替换本地收藏、历史与偏好设置']
+    ];
+
     const state = {
       tab: 'playlist',
+      appVersionName: '0.1.0-alpha02', // 原型示例值，Android 端读取已安装 APK 的版本名。
       themeMode: 'light',
       themePreset: 'coral',
       dynamicColor: false,
@@ -2163,6 +2280,14 @@
       isFav: false,
       activeLyricIndex: 9,
       quality: 'FLAC',
+      autoPlayOnLaunch: false,
+      cacheLimit: '512 MB',
+      cacheUsedMb: 128, // 用于演示清空缓存的示例用量。
+      webDav: { serverUrl: '', username: '', password: '', remoteDir: '/XMusic', includeScripts: false },
+      webDavBusy: false,
+      webDavNotice: '',
+      webDavError: false,
+      webDavPasswordVisible: false,
       favoriteIds: ['t1', 't2', 't3'],
       historyIds: ['t1', 't4', 't5', 't2'],
       queue: [...TRACKS.slice(0, 5)],
@@ -2172,6 +2297,7 @@
       showSettingsOverlay: false,
       showDisplayOverlay: false,
       showSourceOverlay: false,
+      showWebDavOverlay: false,
       isFullPlayerOpen: false,
       isAnimatingPlayer: false
     };
@@ -2232,6 +2358,25 @@
       searchRounded: (size = 18, color = 'currentColor') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>`,
       trashRounded: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15"/><path d="M9.5 4.2h5"/><path d="M6.8 7l.9 11.4a2 2 0 0 0 2 1.8h4.6a2 2 0 0 0 2-1.8L17.2 7"/><path d="M10.2 11.2v4.8M13.8 11.2v4.8"/></svg>`,
       chevronRight: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-on-surface-variant)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>`,
+      playCircle: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M10 8.7v6.6a.6.6 0 0 0 .9.5l5-3.3a.6.6 0 0 0 0-1l-5-3.3a.6.6 0 0 0-.9.5Z" fill="currentColor" stroke="none"/>
+      </svg>`,
+      storage: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+        <g fill="currentColor" fill-opacity="0.14">
+          <rect x="3.5" y="3.6" width="17" height="4" rx="1.4"/>
+          <rect x="3.5" y="10" width="17" height="4" rx="1.4"/>
+          <rect x="3.5" y="16.4" width="17" height="4" rx="1.4"/>
+        </g>
+        <path d="M6.8 5.6h.5m-.5 6.4h.5m-.5 6.4h.5"/>
+      </svg>`,
+      cloudTransfer: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M6.2 19.5a4.5 4.5 0 0 1-.8-8.93 6.5 6.5 0 0 1 12.55-.48A4.71 4.71 0 0 1 18 19.5Z" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M7 12.2l3.1-2.1v6.3" stroke-width="1.65"/>
+        <path d="M13.9 10.1v6.3l2.7-2.4" stroke-width="1.65"/>
+      </svg>`,
+      cloud: (symbol, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 19a5 5 0 0 1-.5-10A7 7 0 0 1 19 10a4.5 4.5 0 0 1-.5 9Z"/><path d="${symbol}"/></svg>`,
+      visibility: (visible) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${visible ? '<path d="M3 3l18 18"/>' : ''}</svg>`,
       chevronDown: `<svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>`
     };
 
@@ -2737,6 +2882,36 @@
             </div>
             ${ICONS.chevronRight}
           </div>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row settings-switch-row" role="switch" aria-labelledby="autoplay-label" aria-describedby="autoplay-description" aria-checked="${state.autoPlayOnLaunch}" onclick="toggleSettingsSwitch(this, state, 'autoPlayOnLaunch')">
+            <span class="settings-icon-box">${ICONS.playCircle}</span>
+            <span class="settings-row-copy">
+              <span class="track-title" id="autoplay-label">下次进入自动播放</span>
+              <span class="track-sub" id="autoplay-description">启动时恢复上次歌曲进度后自动继续播放</span>
+            </span>
+            <span class="m3-switch ${state.autoPlayOnLaunch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+          </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openCacheDialog()">
+            <span class="settings-icon-box">${ICONS.storage}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">本地音频缓存</span>
+              <span class="track-sub">已用 ${state.cacheUsedMb} MB · 上限 ${state.cacheLimit === '关闭' ? '已关闭' : state.cacheLimit}</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
+        </div>
+
+        <div class="group-label">云端同步</div>
+        <div class="settings-card">
+          <button type="button" class="settings-row" onclick="openWebDavOverlay()">
+            <span class="settings-icon-box">${ICONS.cloudTransfer}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">WebDAV 备份与恢复</span>
+              <span class="track-sub">${isWebDavConfigured() ? '已配置（点击管理配置、备份或恢复数据）' : '未配置（点击设置服务器地址与备份）'}</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
         </div>
 
         <div class="group-label">关于</div>
@@ -2750,7 +2925,7 @@
               </svg>
             </div>
             <div style="flex:1;min-width:0;">
-              <div class="track-title">XMusic v1.0.0</div>
+              <div class="track-title">XMusic${state.appVersionName ? ` v${state.appVersionName}` : ''}</div>
               <div class="track-sub">KMP + Compose Multiplatform · 空壳本地沙箱播放器</div>
             </div>
           </div>
@@ -2758,6 +2933,73 @@
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
+    }
+
+    function renderWebDavOverlay() {
+      const el = document.getElementById('overlay-webdav');
+      el.classList.toggle('active', state.showWebDavOverlay);
+      if (!state.showWebDavOverlay) return;
+
+      const { includeScripts } = state.webDav;
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="closeWebDavOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
+          <span style="font-size:16px;font-weight:600;">返回设置</span>
+        </div>
+        <div class="overlay-scroll">
+          <h2 class="page-title" style="margin:4px 0 12px;">WebDAV 同步</h2>
+          <p class="webdav-notice" role="status" hidden></p>
+          <div class="settings-card">
+            <fieldset class="webdav-form" aria-label="WebDAV 服务器配置" ${state.webDavBusy ? 'disabled' : ''}>
+              <div class="webdav-field">
+                <input id="webdav-server" name="serverUrl" type="url" placeholder="如 https://dav.jianguoyun.com/dav/" autocomplete="off" />
+                <label for="webdav-server">服务器地址</label>
+              </div>
+              <div class="webdav-field">
+                <input id="webdav-username" name="username" type="text" autocomplete="off" />
+                <label for="webdav-username">用户名</label>
+              </div>
+              <div class="webdav-field">
+                <input id="webdav-password" name="password" type="password" autocomplete="off" />
+                <label for="webdav-password">密码 / 应用专用密码</label>
+                <button type="button" class="icon-btn" onclick="toggleWebDavPassword(this)"></button>
+              </div>
+              <div class="webdav-field">
+                <input id="webdav-directory" name="remoteDir" type="text" placeholder="/XMusic" autocomplete="off" />
+                <label for="webdav-directory">远程备份目录</label>
+              </div>
+              <div class="webdav-script-row">
+                <div class="settings-row-copy">
+                  <span id="webdav-scripts-label">备份包含已导入音源脚本</span>
+                  <p class="settings-caption" id="webdav-scripts-description">勾选后将同步自定义 .js 音源元数据（不含密码）</p>
+                </div>
+                <button type="button" class="m3-switch ${includeScripts ? 'on' : ''}" role="switch" aria-labelledby="webdav-scripts-label" aria-describedby="webdav-scripts-description" aria-checked="${includeScripts}" onclick="toggleSettingsSwitch(this, state.webDav, 'includeScripts')"><span class="m3-switch-thumb" aria-hidden="true"></span></button>
+              </div>
+            </fieldset>
+          </div>
+          <div class="webdav-actions">
+            <button class="btn-primary-pill webdav-outlined" onclick="simulateWebDav('连接成功，WebDAV 服务器可用')">测试连接</button>
+            <button class="btn-primary-pill" onclick="simulateWebDav('备份成功，已同步收藏、偏好与进度到云端')">${ICONS.cloud('M12 16v-6m-2.5 2.5L12 10l2.5 2.5', 18)}立即备份</button>
+            <button class="btn-primary-pill webdav-outlined" onclick="openWebDavRestoreDialog()">${ICONS.cloud('M12 10v6m-2.5-2.5L12 16l2.5-2.5', 18)}从云端恢复</button>
+          </div>
+          <p class="settings-caption">备份文件将保存在远程目录下的 xmusic-backup.json，包含收藏分组、试听记录、显示与播放偏好、最近播放进度。账号密码仅保存在本地，不会上传到云端。</p>
+          <div class="detail-scroll-spacer"></div>
+        </div>
+      `;
+
+      el.querySelectorAll('input').forEach(input => {
+        input.value = state.webDav[input.name];
+        input.addEventListener('input', () => {
+          state.webDav[input.name] = input.value;
+          if (state.webDavError) {
+            state.webDavNotice = '';
+            state.webDavError = false;
+            updateWebDavFeedback();
+          }
+        });
+      });
+      setWebDavPasswordVisibility(el.querySelector('.webdav-field .icon-btn'));
+      updateWebDavFeedback();
     }
 
     function renderDisplayOverlay() {
@@ -3103,6 +3345,8 @@
       state.showSettingsOverlay = false;
       state.showDisplayOverlay = false;
       state.showSourceOverlay = false;
+      state.showWebDavOverlay = false;
+      state.webDavPasswordVisible = false;
       closeFullPlayer(true);
       closeQueueSheet();
       document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -3193,6 +3437,72 @@
     function openSourceOverlay() { state.showSourceOverlay = true; syncChromeVisibility(); renderSourceOverlay(); }
     function closeSourceOverlay() { state.showSourceOverlay = false; syncChromeVisibility(); renderSourceOverlay(); }
 
+    function openWebDavOverlay() {
+      state.showWebDavOverlay = true;
+      state.webDavNotice = '';
+      state.webDavError = false;
+      syncChromeVisibility();
+      renderWebDavOverlay();
+    }
+
+    function closeWebDavOverlay() {
+      state.showWebDavOverlay = false;
+      state.webDavPasswordVisible = false;
+      syncChromeVisibility();
+      renderWebDavOverlay();
+      renderSettings();
+    }
+
+    function isWebDavConfigured() {
+      return Boolean(state.webDav.serverUrl.trim() && state.webDav.username.trim());
+    }
+
+    function toggleSettingsSwitch(button, preferences, key) {
+      preferences[key] = !preferences[key];
+      button.setAttribute('aria-checked', preferences[key]);
+      const indicator = button.querySelector('.m3-switch') || button;
+      indicator.classList.toggle('on', preferences[key]);
+    }
+
+    function setWebDavPasswordVisibility(button) {
+      const visible = state.webDavPasswordVisible;
+      document.getElementById('webdav-password').type = visible ? 'text' : 'password';
+      button.setAttribute('aria-label', visible ? '隐藏密码' : '显示密码');
+      button.innerHTML = ICONS.visibility(visible);
+    }
+
+    function toggleWebDavPassword(button) {
+      state.webDavPasswordVisible = !state.webDavPasswordVisible;
+      setWebDavPasswordVisibility(button);
+    }
+
+    function updateWebDavFeedback() {
+      const el = document.getElementById('overlay-webdav');
+      const notice = el.querySelector('.webdav-notice');
+      notice.textContent = state.webDavNotice;
+      notice.hidden = !state.webDavNotice;
+      notice.classList.toggle('error', state.webDavError);
+      el.querySelector('.webdav-form').disabled = state.webDavBusy;
+      el.querySelectorAll('.webdav-actions button').forEach(button => { button.disabled = state.webDavBusy; });
+    }
+
+    function simulateWebDav(successMessage) {
+      if (state.webDavBusy) return;
+      state.webDavError = !isWebDavConfigured();
+      state.webDavNotice = state.webDavError ? '请先填写 WebDAV 服务器地址和用户名' : '正在处理…';
+      state.webDavBusy = !state.webDavError;
+      updateWebDavFeedback();
+      document.querySelector('#overlay-webdav .overlay-scroll').scrollTop = 0;
+      if (state.webDavError) return;
+
+      // 原型仅预览反馈，不发起请求或保存凭据。
+      setTimeout(() => {
+        state.webDavBusy = false;
+        state.webDavNotice = `模拟结果 · ${successMessage}`;
+        if (state.showWebDavOverlay) updateWebDavFeedback();
+      }, 450);
+    }
+
     function toggleLyricsView(force) {
       const lyricsEl = document.getElementById('fp-lyrics-stage');
       const coverEl = document.getElementById('fp-cover-stage');
@@ -3203,6 +3513,70 @@
 
     function openQueueSheet() { renderQueueSheet(); document.getElementById('queue-scrim').classList.add('active'); }
     function closeQueueSheet() { document.getElementById('queue-scrim').classList.remove('active'); }
+
+    function showSettingsDialog(title, content) {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+          <h3 class="settings-dialog-title" id="settings-dialog-title">${title}</h3>
+          ${content}
+        </div>
+      `;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('input:checked').focus();
+    }
+
+    function openCacheDialog() {
+      showSettingsDialog('本地音频缓存设置', `
+        <button type="button" class="icon-btn cache-dialog-close" onclick="closeDialog()" aria-label="关闭弹窗">${ICONS.closeRounded}</button>
+        <p class="settings-caption cache-usage">当前已占用 <strong>${state.cacheUsedMb} MB</strong></p>
+        <div class="cache-option-grid" role="radiogroup" aria-label="缓存上限">
+          ${CACHE_LIMITS.map(limit => {
+            const selected = state.cacheLimit === limit;
+            return `
+              <label class="quality-option-card ${selected ? 'active' : ''}">
+                <input type="radio" name="cache-limit" value="${limit}" ${selected ? 'checked' : ''} onclick="setCacheLimit(this.value)" />
+                <span class="quality-option-title">${limit}</span>
+                ${selected ? '<span class="search-source-check" aria-hidden="true">✓</span>' : ''}
+              </label>
+            `;
+          }).join('')}
+        </div>
+        <div class="settings-dialog-actions">
+          <button type="button" class="settings-dialog-action cache-clear-action" onclick="clearAudioCache()">${ICONS.trashRounded}清空缓存</button>
+        </div>
+      `);
+    }
+
+    function setCacheLimit(limit) {
+      state.cacheLimit = limit;
+      if (limit === '关闭') state.cacheUsedMb = 0;
+      closeDialog();
+      renderSettings();
+    }
+
+    function clearAudioCache() {
+      state.cacheUsedMb = 0;
+      closeDialog();
+      renderSettings();
+    }
+
+    function openWebDavRestoreDialog() {
+      showSettingsDialog('选择恢复模式', `
+        <form onsubmit="event.preventDefault(); closeDialog(); simulateWebDav('恢复成功（' + this.elements.restoreMode.value + '）')">
+          ${WEBDAV_RESTORE_MODES.map(([name, description], index) => `
+            <label class="settings-dialog-option">
+              <input type="radio" name="restoreMode" value="${name}" ${index === 0 ? 'checked' : ''} />
+              <span>${name}<span class="settings-caption" style="display:block;">${description}</span></span>
+            </label>
+          `).join('')}
+          <div class="settings-dialog-actions">
+            <button type="button" class="settings-dialog-action" onclick="closeDialog()">取消</button>
+            <button type="submit" class="settings-dialog-action">开始恢复</button>
+          </div>
+        </form>
+      `);
+    }
 
     function openQualityDialog() {
       const qualities = [
@@ -3414,12 +3788,14 @@
         state.showHistoryOverlay ||
         state.showSettingsOverlay ||
         state.showDisplayOverlay ||
-        state.showSourceOverlay
+        state.showSourceOverlay ||
+        state.showWebDavOverlay
       );
       const miniVisible = state.showMiniBar &&
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
-        !state.showSourceOverlay;
+        !state.showSourceOverlay &&
+        !state.showWebDavOverlay;
       phone.classList.toggle('nav-hidden', hasOverlay);
       phone.classList.toggle('mini-visible', miniVisible);
       phone.classList.toggle('has-mini', miniVisible);
@@ -3481,6 +3857,10 @@
         switchTab('mine');
         openSettingsOverlay();
         openSourceOverlay();
+      } else if (target === 'webdav') {
+        switchTab('mine');
+        openSettingsOverlay();
+        openWebDavOverlay();
       } else if (target === 'player-cover') {
         closeQueueSheet();
         openFullPlayer(false);
@@ -3599,6 +3979,7 @@
       renderDetail();
       renderDisplayOverlay();
       renderSourceOverlay();
+      renderWebDavOverlay();
       renderMiniAndFullPlayer();
     }
 

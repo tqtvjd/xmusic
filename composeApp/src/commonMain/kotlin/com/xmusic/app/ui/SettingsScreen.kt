@@ -1,27 +1,34 @@
 package com.xmusic.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -33,11 +40,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -52,6 +64,7 @@ import com.xmusic.core.model.PlaybackPreferences
  */
 @Composable
 fun SettingsScreen(
+    appVersionName: String?,
     activeSourceName: String?,
     currentQuality: AudioQuality,
     displayPreferences: DisplayPreferences,
@@ -71,6 +84,7 @@ fun SettingsScreen(
     var showQualityDialog by remember { mutableStateOf(false) }
     var showCacheDialog by remember { mutableStateOf(false) }
 
+    val appTitle = if (appVersionName.isNullOrBlank()) AppInfo.NAME else "${AppInfo.NAME} v$appVersionName"
     val themeSummary = if (displayPreferences.dynamicColorEnabled) {
         "动态取色"
     } else {
@@ -106,7 +120,9 @@ fun SettingsScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回我的"
+                        contentDescription = "返回我的",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -199,7 +215,7 @@ fun SettingsScreen(
                 SettingsGroupCard {
                     SettingsRow(
                         icon = XMusicIcons.Info,
-                        title = "${AppInfo.NAME} v${AppInfo.VERSION}",
+                        title = appTitle,
                         subtitle = "KMP + Compose Multiplatform · 空壳本地沙箱播放器",
                         showArrow = false,
                         onClick = null
@@ -220,59 +236,156 @@ fun SettingsScreen(
     }
 
     if (showCacheDialog) {
-        AlertDialog(
-            onDismissRequest = { showCacheDialog = false },
-            title = { Text("本地音频缓存设置") },
-            text = {
-                Column {
-                    Text(
-                        text = "当前已占用：${formatByteSize(currentCacheSizeBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    PlaybackPreferences.CACHE_SIZE_OPTIONS.forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectMaxCacheSize(option.bytes)
-                                    showCacheDialog = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = playbackPreferences.maxCacheSizeBytes == option.bytes,
-                                onClick = {
-                                    onSelectMaxCacheSize(option.bytes)
-                                    showCacheDialog = false
-                                }
-                            )
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.bodyLarge
+        AudioCacheDialog(
+            currentUsage = formatByteSize(currentCacheSizeBytes),
+            selectedLimit = playbackPreferences.maxCacheSizeBytes,
+            onSelectLimit = onSelectMaxCacheSize,
+            onClearCache = onClearAudioCache,
+            onDismiss = { showCacheDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun AudioCacheDialog(
+    currentUsage: String,
+    selectedLimit: Long,
+    onSelectLimit: (Long) -> Unit,
+    onClearCache: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
+            Surface(
+                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = colors.surface,
+                border = BorderStroke(1.dp, colors.outlineVariant),
+                shadowElevation = 16.dp
+            ) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "本地音频缓存设置",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+                            Icon(
+                                imageVector = XMusicIcons.Close,
+                                contentDescription = "关闭弹窗",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCacheDialog = false }) {
-                    Text("关闭")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        onClearAudioCache()
-                        showCacheDialog = false
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "当前已占用",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                        Text(
+                            text = currentUsage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                ) {
-                    Text("清空缓存")
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PlaybackPreferences.CACHE_SIZE_OPTIONS.chunked(2).forEach { options ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                options.forEach { option ->
+                                    CacheLimitCard(
+                                        label = option.label,
+                                        selected = option.bytes == selectedLimit,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            onSelectLimit(option.bytes)
+                                            onDismiss()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    TextButton(
+                        onClick = {
+                            onClearCache()
+                            onDismiss()
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("清空缓存")
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CacheLimitCard(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .heightIn(min = 50.dp)
+            .clip(shape)
+            .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
+            .border(1.5.dp, if (selected) colors.primary else Color.Transparent, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface
         )
+        if (selected) {
+            Box(
+                modifier = Modifier.size(16.dp).background(colors.primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = XMusicIcons.Check,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
     }
 }
 
@@ -340,7 +453,7 @@ private fun SettingsRow(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(32.dp).padding(2.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -363,7 +476,7 @@ private fun SettingsRow(
                 imageVector = XMusicIcons.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -388,7 +501,7 @@ private fun SettingsSwitchRow(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(32.dp).padding(2.dp)
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

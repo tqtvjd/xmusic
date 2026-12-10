@@ -116,7 +116,8 @@ fun App(
     showSourceManager: Boolean = false,
     onShowSourceManagerChange: (Boolean) -> Unit = {},
     showWebDavSettings: Boolean = false,
-    onShowWebDavSettingsChange: (Boolean) -> Unit = {}
+    onShowWebDavSettingsChange: (Boolean) -> Unit = {},
+    appVersionName: String? = null
 ) {
     val songListViewModel: SongListViewModel = koinInject()
     val leaderboardViewModel: LeaderboardViewModel = koinInject()
@@ -518,6 +519,7 @@ fun App(
                                     fadeOut(tween(200))
                             ) {
                                 SettingsScreen(
+                                    appVersionName = appVersionName,
                                     activeSourceName = sourceState.activeScript?.name,
                                     currentQuality = playerState.playback.currentQuality,
                                     displayPreferences = displayPrefs,
