@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
@@ -237,7 +235,7 @@ fun PlayerVinylSection(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    imageVector = if (isFavorite) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
                     contentDescription = if (isFavorite) "取消收藏（长按选择分组）" else "收藏（长按选择分组）",
                     tint = if (isFavorite) {
                         MaterialTheme.colorScheme.primary

@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.Track
@@ -158,7 +157,7 @@ fun FavoriteCategoryPickerSheet(
                         }
                     }
                 ) {
-                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                    Icon(imageVector = XMusicIcons.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(2.dp))
                     Text("新建")
                 }

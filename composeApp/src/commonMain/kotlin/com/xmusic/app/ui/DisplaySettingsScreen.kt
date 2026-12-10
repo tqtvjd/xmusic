@@ -21,8 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
@@ -77,7 +76,7 @@ fun DisplaySettingsScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回设置"
                     )
                 }

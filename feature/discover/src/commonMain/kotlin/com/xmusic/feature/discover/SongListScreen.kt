@@ -26,11 +26,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
@@ -207,7 +203,7 @@ fun SongListScreen(
             } else if (!state.isLoading && state.hasLoadedOnce && state.items.isEmpty() && state.errorMessage == null) {
                 item(span = { GridItemSpan(safeColumns) }, key = "empty") {
                     XMusicEmptyState(
-                        icon = Icons.Rounded.LibraryMusic,
+                        icon = XMusicIcons.LibraryMusic,
                         title = "暂无歌单内容",
                         description = "网络连接似乎开小差了，点击下方按钮重试加载",
                         actionText = "重新加载",
@@ -345,7 +341,7 @@ private fun SongListFilterToolbar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FilterList,
+                    imageVector = XMusicIcons.FilterList,
                     contentDescription = null,
                     tint = if (tagActive) {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -367,7 +363,7 @@ private fun SongListFilterToolbar(
                     }
                 )
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = XMusicIcons.KeyboardArrowDown,
                     contentDescription = null,
                     tint = if (tagActive) {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -455,7 +451,7 @@ private fun SongListGridCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Headphones,
+                        imageVector = XMusicIcons.Headphones,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(iconSize)

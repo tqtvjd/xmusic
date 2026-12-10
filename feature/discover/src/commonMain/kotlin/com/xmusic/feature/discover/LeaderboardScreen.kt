@@ -21,9 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
@@ -145,7 +143,7 @@ fun LeaderboardScreen(
                             modifier = Modifier.height(36.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                imageVector = XMusicIcons.PlayArrow,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -172,7 +170,7 @@ fun LeaderboardScreen(
             XMusicTrackSkeletonList(count = 7)
         } else if (!state.isLoading && state.hasLoadedOnce && state.tracks.isEmpty() && state.errorMessage == null) {
             XMusicEmptyState(
-                icon = Icons.Rounded.Leaderboard,
+                icon = XMusicIcons.Leaderboard,
                 title = "暂无榜单曲目",
                 description = "无法获取当前榜单曲目，请检查网络后重试",
                 actionText = "重新加载",

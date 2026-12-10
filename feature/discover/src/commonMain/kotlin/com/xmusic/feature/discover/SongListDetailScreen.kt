@@ -17,12 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
@@ -83,7 +78,7 @@ fun SongListDetailScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回"
                     )
                 }
@@ -98,9 +93,9 @@ fun SongListDetailScreen(
                     IconButton(onClick = { onToggleFavoriteSongList(info) }) {
                         Icon(
                             imageVector = if (isFavoriteSongList) {
-                                Icons.Rounded.Favorite
+                                XMusicIcons.Favorite
                             } else {
-                                Icons.Rounded.FavoriteBorder
+                                XMusicIcons.FavoriteBorder
                             },
                             contentDescription = if (isFavoriteSongList) "取消收藏歌单" else "收藏歌单",
                             tint = if (isFavoriteSongList) {
@@ -195,7 +190,7 @@ fun SongListDetailScreen(
                                 modifier = Modifier.height(40.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
+                                    imageVector = XMusicIcons.PlayArrow,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -230,7 +225,7 @@ fun SongListDetailScreen(
                 } else if (state.tracks.isEmpty() && state.errorMessage == null) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = Icons.Rounded.MusicNote,
+                            icon = XMusicIcons.MusicNote,
                             title = "歌单暂无曲目",
                             description = "请稍后重试或返回歌单广场"
                         )

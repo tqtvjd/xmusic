@@ -31,10 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicPlatformPopupGrid
@@ -144,7 +141,7 @@ fun SearchScreen(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = XMusicIcons.KeyboardArrowDown,
                         contentDescription = "切换搜索平台",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -229,7 +226,7 @@ fun SearchScreen(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = XMusicIcons.Close,
                         contentDescription = "清空",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -241,7 +238,7 @@ fun SearchScreen(
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    imageVector = XMusicIcons.Search,
                     contentDescription = "搜索",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
@@ -262,14 +259,14 @@ fun SearchScreen(
             }
             !state.hasSearched -> {
                 XMusicEmptyState(
-                    icon = Icons.Rounded.Search,
+                    icon = XMusicIcons.Search,
                     title = "探索想听的音乐",
                     description = "输入歌名、歌手或专辑名，选择平台后点击搜索"
                 )
             }
             state.tracks.isEmpty() -> {
                 XMusicEmptyState(
-                    icon = Icons.Rounded.Search,
+                    icon = XMusicIcons.Search,
                     title = "未找到相关结果",
                     description = "换个关键词或切换平台试试看"
                 )

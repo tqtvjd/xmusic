@@ -31,11 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Leaderboard
-import androidx.compose.material.icons.rounded.PersonOutline
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
@@ -94,10 +90,10 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 private enum class MainTab(val title: String, val icon: ImageVector) {
-    PLAYLIST("歌单", Icons.Rounded.GridView),
-    LEADERBOARD("排行榜", Icons.Rounded.Leaderboard),
-    SEARCH("搜索", Icons.Rounded.Search),
-    MINE("我的", Icons.Rounded.PersonOutline)
+    PLAYLIST("歌单", XMusicIcons.GridView),
+    LEADERBOARD("排行榜", XMusicIcons.Leaderboard),
+    SEARCH("搜索", XMusicIcons.Search),
+    MINE("我的", XMusicIcons.PersonOutline)
 }
 
 /**

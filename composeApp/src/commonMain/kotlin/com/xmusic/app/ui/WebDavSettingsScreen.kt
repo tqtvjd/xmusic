@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.app.sync.WebDavSyncUiState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -94,7 +89,7 @@ fun WebDavSettingsScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回设置"
                     )
                 }
@@ -185,9 +180,9 @@ fun WebDavSettingsScreen(
                                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                     Icon(
                                         imageVector = if (passwordVisible) {
-                                            Icons.Rounded.VisibilityOff
+                                            XMusicIcons.VisibilityOff
                                         } else {
-                                            Icons.Rounded.Visibility
+                                            XMusicIcons.Visibility
                                         },
                                         contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
                                     )
@@ -261,7 +256,7 @@ fun WebDavSettingsScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudUpload,
+                            imageVector = XMusicIcons.CloudUpload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -274,7 +269,7 @@ fun WebDavSettingsScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudDownload,
+                            imageVector = XMusicIcons.CloudDownload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

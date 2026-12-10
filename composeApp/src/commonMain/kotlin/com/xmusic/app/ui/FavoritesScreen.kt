@@ -22,16 +22,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -56,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
@@ -124,7 +115,7 @@ fun FavoritesScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回我的"
                     )
                 }
@@ -143,13 +134,13 @@ fun FavoritesScreen(
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Edit,
+                            imageVector = XMusicIcons.Edit,
                             contentDescription = "重命名分组"
                         )
                     }
                     IconButton(onClick = { deleteTarget = activeCategory }) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = XMusicIcons.DeleteOutline,
                             contentDescription = "删除分组"
                         )
                     }
@@ -187,7 +178,7 @@ fun FavoritesScreen(
                                 modifier = Modifier.height(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
+                                    imageVector = XMusicIcons.PlayArrow,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -223,7 +214,7 @@ fun FavoritesScreen(
                     if (favoriteSongLists.isEmpty()) {
                         item(key = "empty_songlists") {
                             XMusicEmptyState(
-                                icon = Icons.Rounded.LibraryMusic,
+                                icon = XMusicIcons.LibraryMusic,
                                 title = "暂无收藏歌单",
                                 description = "进入任意歌单详情页点击右上角爱心即可收藏歌单"
                             )
@@ -271,7 +262,7 @@ fun FavoritesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = XMusicIcons.Add,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
@@ -292,7 +283,7 @@ fun FavoritesScreen(
                 if (activeTracks.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = Icons.Rounded.FavoriteBorder,
+                            icon = XMusicIcons.FavoriteBorder,
                             title = "该分组暂无歌曲",
                             description = "在全屏播放页单击爱心加入默认收藏，长按爱心可选择任意分组"
                         )
@@ -315,7 +306,7 @@ fun FavoritesScreen(
                                         modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.MoreVert,
+                                            imageVector = XMusicIcons.MoreVert,
                                             contentDescription = "更多操作",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp)
@@ -503,7 +494,7 @@ private fun FavoriteSongListRow(
             modifier = Modifier.size(36.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Favorite,
+                imageVector = XMusicIcons.Favorite,
                 contentDescription = "取消收藏歌单",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)

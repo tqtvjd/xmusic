@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 - **日期**：2026-12-10
+- **Release 优化与实机验证**：已开启 R8 和资源裁剪，移除扩展 Material Icons 依赖并改用 42 个本地矢量图标。补充 QuickJS JNI 对 `kotlin.Unit` 类名的保留规则，修复混淆后的音源初始化失败。正式签名 APK 为 3.94 MB。PLW110 使用与旧包同签名的 Release 实测副本覆盖安装，已验证 URL 导入、JS 初始化与 `musicUrl`、真实搜索返回、退回桌面后继续播放本地合成音频。测试音源已清理，原音源已恢复。单元测试、Debug 和 Release 构建、原型同步检查通过。
+- **优化版发布**：`v0.1.0-alpha02` 包含 R8、资源裁剪和本地矢量图标。首发 APK 为 17.16 MB，其中 DEX 占 15.14 MB。优化后本地 Release APK 为 3.94 MB，缩小约 77%。
 - **发布配置**：新增 `.github/workflows/release.yml`，推送版本标签后构建、签名并验证 arm64-v8a APK，再发布到 GitHub Releases。带后缀的版本标签发布为预发布。APK 的版本名称来自标签，内部版本号使用发布工作流运行编号。
 - **发布验证**：单元测试、Debug 构建、临时密钥签名的 Release 构建和 `apksigner verify` 均在本地通过，已核对 APK 的版本名称和内部版本号。
 - **首次发布**：正式签名密钥库和公钥证书已生成并验证，文件保存在仓库之外。发布所需的四项 GitHub Actions Secrets 已由维护者配置。首发标签为 `v0.1.0-alpha01`，发布产物在对应的 GitHub Release 中核对。

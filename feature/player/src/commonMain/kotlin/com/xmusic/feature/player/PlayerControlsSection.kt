@@ -12,14 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -39,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
@@ -179,10 +172,10 @@ fun PlayerControlsSection(
         ) {
             IconButton(onClick = onCyclePlaybackMode) {
                 val modeIcon = when (playback.playbackMode) {
-                    PlaybackMode.REPEAT_ONE -> Icons.Rounded.RepeatOne
-                    PlaybackMode.SHUFFLE -> Icons.Rounded.Shuffle
+                    PlaybackMode.REPEAT_ONE -> XMusicIcons.RepeatOne
+                    PlaybackMode.SHUFFLE -> XMusicIcons.Shuffle
                     PlaybackMode.ORDER,
-                    PlaybackMode.REPEAT_ALL -> Icons.Rounded.Repeat
+                    PlaybackMode.REPEAT_ALL -> XMusicIcons.Repeat
                 }
                 Icon(
                     imageVector = modeIcon,
@@ -201,7 +194,7 @@ fun PlayerControlsSection(
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
+                    imageVector = XMusicIcons.SkipPrevious,
                     contentDescription = "上一曲",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(30.dp)
@@ -225,7 +218,7 @@ fun PlayerControlsSection(
                     )
                 } else {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (isPlaying) XMusicIcons.Pause else XMusicIcons.PlayArrow,
                         contentDescription = if (isPlaying) "暂停" else "播放",
                         modifier = Modifier.size(32.dp)
                     )
@@ -237,7 +230,7 @@ fun PlayerControlsSection(
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipNext,
+                    imageVector = XMusicIcons.SkipNext,
                     contentDescription = "下一曲",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(30.dp)

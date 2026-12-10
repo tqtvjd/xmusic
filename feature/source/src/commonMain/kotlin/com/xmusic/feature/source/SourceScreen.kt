@@ -23,13 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicQualityBadge
@@ -99,7 +93,7 @@ fun SourceScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回设置"
                     )
                 }
@@ -186,19 +180,19 @@ fun SourceScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ImportTile(
-                            icon = Icons.Rounded.FolderOpen,
+                            icon = XMusicIcons.FolderOpen,
                             label = "本地文件",
                             onClick = onPickLocalFile,
                             modifier = Modifier.weight(1f)
                         )
                         ImportTile(
-                            icon = Icons.Rounded.Link,
+                            icon = XMusicIcons.Link,
                             label = "URL 导入",
                             onClick = { showUrlDialog = true },
                             modifier = Modifier.weight(1f)
                         )
                         ImportTile(
-                            icon = Icons.Rounded.Code,
+                            icon = XMusicIcons.Code,
                             label = "粘贴脚本",
                             onClick = { showPasteDialog = true },
                             modifier = Modifier.weight(1f)
@@ -218,7 +212,7 @@ fun SourceScreen(
                 if (state.scripts.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = Icons.Rounded.Extension,
+                            icon = XMusicIcons.Extension,
                             title = "尚未导入任何音源",
                             description = "请从上方选择本地 .js 文件、URL 或粘贴脚本导入"
                         )
@@ -399,7 +393,7 @@ private fun SourceScriptCard(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = XMusicIcons.DeleteOutline,
                         contentDescription = "删除脚本",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)

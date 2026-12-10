@@ -4,3 +4,5 @@ Copyright 2026 XMusic Contributors
 本产品包含参考 lx-music-mobile (https://github.com/lyswhut/lx-music-mobile, Apache-2.0) 的架构设计与自定义源脚本 API（globalThis.lx）兼容约定。
 
 第三方依赖各自遵循其开源许可证，具体版本与组件列表见 gradle/libs.versions.toml。
+
+部分矢量路径源自 AndroidX Compose Material Icons 的 Rounded 图标，版权所有者为 The Android Open Source Project，遵循 Apache License 2.0。本项目将这些路径转为本地 Compose ImageVector 数据。

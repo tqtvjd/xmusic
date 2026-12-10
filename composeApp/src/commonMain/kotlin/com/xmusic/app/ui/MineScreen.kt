@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.DisplayPreferences
 
@@ -78,21 +75,21 @@ fun MineScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MineGridCard(
-                    icon = Icons.Rounded.Favorite,
+                    icon = XMusicIcons.Favorite,
                     title = "我的收藏",
                     subtitle = if (favoriteCount > 0) "$favoriteCount 首歌曲" else "暂无收藏",
                     onClick = onOpenFavorites,
                     modifier = Modifier.weight(1f)
                 )
                 MineGridCard(
-                    icon = Icons.Rounded.History,
+                    icon = XMusicIcons.History,
                     title = "试听记录",
                     subtitle = if (historyCount > 0) "$historyCount 首记录" else "暂无记录",
                     onClick = onOpenHistory,
                     modifier = Modifier.weight(1f)
                 )
                 MineGridCard(
-                    icon = Icons.Rounded.Settings,
+                    icon = XMusicIcons.Settings,
                     title = "设置",
                     subtitle = "${displayPreferences.playlistColumns}列 · $themeSummary",
                     onClick = onOpenSettings,

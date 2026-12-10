@@ -16,16 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -114,7 +105,7 @@ fun SettingsScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回我的"
                     )
                 }
@@ -142,7 +133,7 @@ fun SettingsScreen(
                 SettingsGroupLabel("外观与显示")
                 SettingsGroupCard {
                     SettingsRow(
-                        icon = Icons.Rounded.Palette,
+                        icon = XMusicIcons.Palette,
                         title = "显示设置",
                         subtitle = displaySummary,
                         onClick = onOpenDisplaySettings
@@ -152,7 +143,7 @@ fun SettingsScreen(
                 SettingsGroupLabel("音源与播放")
                 SettingsGroupCard {
                     SettingsRow(
-                        icon = Icons.Rounded.Extension,
+                        icon = XMusicIcons.Extension,
                         title = "自定义音源管理",
                         subtitle = activeSourceName?.let { "当前启用：$it" } ?: "未导入音源（点击导入 .js 脚本）",
                         onClick = onOpenSourceManager
@@ -162,7 +153,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.GraphicEq,
+                        icon = XMusicIcons.GraphicEq,
                         title = "偏好音质",
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
@@ -172,7 +163,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                     )
                     SettingsSwitchRow(
-                        icon = Icons.Rounded.PlayCircleOutline,
+                        icon = XMusicIcons.PlayCircleOutline,
                         title = "下次进入自动播放",
                         subtitle = "启动时恢复上次歌曲进度后自动继续播放",
                         checked = playbackPreferences.autoPlayOnLaunch,
@@ -183,7 +174,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                     )
                     SettingsRow(
-                        icon = Icons.Rounded.Storage,
+                        icon = XMusicIcons.Storage,
                         title = "本地音频缓存",
                         subtitle = cacheSummary,
                         onClick = { showCacheDialog = true }
@@ -193,7 +184,7 @@ fun SettingsScreen(
                 SettingsGroupLabel("云端同步")
                 SettingsGroupCard {
                     SettingsRow(
-                        icon = Icons.Rounded.CloudSync,
+                        icon = XMusicIcons.CloudSync,
                         title = "WebDAV 备份与恢复",
                         subtitle = if (webDavConfigured) {
                             "已配置（点击管理配置、备份或恢复数据）"
@@ -207,7 +198,7 @@ fun SettingsScreen(
                 SettingsGroupLabel("关于")
                 SettingsGroupCard {
                     SettingsRow(
-                        icon = Icons.Rounded.Info,
+                        icon = XMusicIcons.Info,
                         title = "${AppInfo.NAME} v${AppInfo.VERSION}",
                         subtitle = "KMP + Compose Multiplatform · 空壳本地沙箱播放器",
                         showArrow = false,
@@ -369,7 +360,7 @@ private fun SettingsRow(
         }
         if (showArrow) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                imageVector = XMusicIcons.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
