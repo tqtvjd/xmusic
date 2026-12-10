@@ -28,6 +28,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 - **日期**：2026-12-10
+- **许可协议门禁（Compose 同步）**：`App` 启动先从 `UserPreferencesStorage` 读取 `agreement_accepted_version`，未达到 `AgreementDocument.VERSION` 时仅渲染 `AgreementGateScreen`，不初始化业务 ViewModel/数据；同意后写入 SharedPreferences 并进入主界面，拒绝通过 `MainActivity` 的 `finish()` 退出。设置 → 关于新增「用户许可协议」入口与独立 `AgreementDocumentScreen`（`showAgreementDocument` 由 MainActivity 管理，系统返回与页面返回均可关闭）。协议文案集中在 `composeApp/.../agreement/AgreementDocument.kt`，与 COMPLIANCE 第 4 节、HTML 原型一致；24 小时条款保持用户义务措辞，未加入自动清理。`XMusicIcons.Agreement` 为对应入口图标。`testDebugUnitTest` 与 `:composeApp:assembleDebug` 均通过。
+- **合规闭环（原型与协议）**：`docs/ui-prototype/index.html` 新增首启许可协议页（必须同意，拒绝显示退出态）、设置 → 关于「用户许可协议」入口与协议文档页，全部使用 `docs/COMPLIANCE.md` 第 4 节协议草案 v1.0；已在本地 HTTP 预览中验证首启展示、同意进入主界面、关于入口打开与返回。24 小时条款按洛雪 PactModal 口径改为用户义务（“使用者务必在 24 小时内清除版权数据”），未加入强制自动清理逻辑。首启协议与关于入口的 Compose 同步待用户确认原型后进行；`testDebugUnitTest` 与 `:composeApp:assembleDebug` 已通过。
+- **封面渐现**：`XMusicCoverImage` 的 `AsyncImage` 改为通过 `ImageRequest` 指定 `crossfade(300)`，封面加载完成后 300ms 交叉淡入，淡入期间底层音符占位自然透出，全部使用该组件的页面统一生效。`testDebugUnitTest` 与 `:composeApp:assembleDebug` 均通过。
+- **CI 版本号解析加固**：`composeApp/build.gradle.kts` 的 `git describe` 改为容错读取，在无标签、浅克隆或非 Git 环境下回退到 `versionCode = 1`、`versionName = 0.0.0-dev`，不再导致配置阶段失败。`.github/workflows/ci.yml` 的构建任务 checkout 改为 `fetch-depth: 0`，确保标签可用。已用伪造 `GIT_DIR` 模拟非 Git 环境验证配置阶段通过，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 均通过。
 - **Android 设置与缓存弹窗**：按 HTML 原型同步自动播放、本地音频缓存和 WebDAV 入口图标，以及 WebDAV 页的密码显隐、备份和恢复图标。设置、显示设置、自定义音源和 WebDAV 页的返回图标统一为 22 dp，设置条目右箭头为 18 dp。自定义音源空态按原型仅显示文字。缓存设置采用两列三行单选卡片和右上角关闭按钮，保留实时用量、档位设置和清空入口。单元测试、Debug 构建和原型同步检查通过。Android 模拟器已核对设置、显示设置、自定义音源和 WebDAV 页的图标，以及密码显隐。浅色和深色下均核对了缓存弹窗，已验证档位更新、重开后选中状态、右上角关闭和系统返回，并使用空缓存验证了清空入口。
 - **缓存弹窗与图标 HTML 原型**：Edge 已验证桌面与移动尺寸、浅色与深色主题、WebDAV 入口和缓存操作。WebDAV 入口云朵内采用并排的单边折线箭头，上箭头向左出头，下箭头向右出头。
 - **设置页 HTML 原型**：对照现有 Compose 页面补齐下次进入自动播放、本地音频缓存设置和 WebDAV 同步。缓存采用 128 MB 示例用量，支持更改上限与清空。WebDAV 提供表单、密码显隐、脚本备份开关、模拟连接和备份反馈，以及合并或覆盖恢复弹窗。Edge 已验证桌面和移动尺寸下的设置流程，单元测试、Debug 构建和原型同步检查通过。
