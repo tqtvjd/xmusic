@@ -63,6 +63,10 @@ class DefaultAudioPlayerController(
         scope.launch {
             engine.engineState.collect { engineState ->
                 _state.update { current ->
+                    // 解析失败后引擎可能迟到地报告停止，仍需保留本次失败供重试。
+                    if (!isResolving && !hasPreparedCurrentTrack && current.error != null &&
+                        engineState.status == PlaybackStatus.IDLE
+                    ) return@update current
                     val status = when {
                         isResolving -> PlaybackStatus.LOADING
                         !hasPreparedCurrentTrack &&
@@ -91,11 +95,14 @@ class DefaultAudioPlayerController(
                         }
                         else -> engineState.positionMs
                     }
+                    val error = if (isResolving) null else engineState.error
+                    val newError = error != null && error != current.error
                     current.copy(
                         status = status,
                         positionMs = position,
                         durationMs = duration,
-                        error = if (isResolving) null else engineState.error
+                        error = error,
+                        errorRevision = current.errorRevision + if (newError) 1 else 0
                     )
                 }
                 if (hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
@@ -413,7 +420,8 @@ class DefaultAudioPlayerController(
                                 _state.update {
                                     it.copy(
                                         status = PlaybackStatus.ERROR,
-                                        error = result.error
+                                        error = result.error,
+                                        errorRevision = it.errorRevision + 1
                                     )
                                 }
                             }

@@ -85,6 +85,8 @@ import com.xmusic.feature.discover.SongListViewModel
 import com.xmusic.feature.player.FullPlayerScreen
 import com.xmusic.feature.player.MiniPlayerBar
 import com.xmusic.feature.player.PlayQueueSheet
+import com.xmusic.feature.player.PlaybackErrorBar
+import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
@@ -176,12 +178,36 @@ fun App(
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showPlaybackSourceGuide by remember { mutableStateOf(false) }
+    var sourcesRestored by remember { mutableStateOf(false) }
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
 
     // 全局单一黑胶旋转相位角（15°/秒），彻底消除迷你条 <-> 全屏页转场角度跳变
     var vinylRotationDegrees by remember { mutableFloatStateOf(0f) }
     val isPlaying = playerState.playback.status == PlaybackStatus.PLAYING
+
+    fun playWithSource(play: () -> Unit) {
+        if (!sourcesRestored) return
+        if (sourceViewModel.state.value.scripts.isEmpty()) {
+            playerViewModel.clearPlaybackNotice()
+            showPlaybackSourceGuide = true
+        } else {
+            play()
+        }
+    }
+
+    val togglePlayback: () -> Unit = {
+        when (playerController.state.value.status) {
+            PlaybackStatus.PLAYING, PlaybackStatus.LOADING, PlaybackStatus.BUFFERING ->
+                playerViewModel.togglePlayPause()
+            else -> playWithSource(playerViewModel::togglePlayPause)
+        }
+    }
+
+    LaunchedEffect(sourceState.activeScriptId, sourceState.scripts.isEmpty()) {
+        playerViewModel.clearPlaybackNotice()
+    }
     LaunchedEffect(isPlaying) {
         if (!isPlaying) return@LaunchedEffect
         var lastFrameNs = 0L
@@ -206,7 +232,11 @@ fun App(
         }
         songListViewModel.ensureLoaded()
         sourceViewModel.restoreSavedScriptsSuspend()
-        if (playbackPrefs.autoPlayOnLaunch && playerController.state.value.queue.isNotEmpty()) {
+        sourcesRestored = true
+        if (playbackPrefs.autoPlayOnLaunch &&
+            sourceViewModel.state.value.scripts.isNotEmpty() &&
+            playerController.state.value.queue.isNotEmpty()
+        ) {
             playerController.play()
         }
     }
@@ -297,9 +327,9 @@ fun App(
                                     }
                             ),
                             onCollapse = { onShowFullPlayerChange(false) },
-                            onTogglePlayPause = playerViewModel::togglePlayPause,
-                            onSkipToNext = playerViewModel::skipToNext,
-                            onSkipToPrevious = playerViewModel::skipToPrevious,
+                            onTogglePlayPause = togglePlayback,
+                            onSkipToNext = { playWithSource(playerViewModel::skipToNext) },
+                            onSkipToPrevious = { playWithSource(playerViewModel::skipToPrevious) },
                             onSeekTo = playerViewModel::seekTo,
                             onCyclePlaybackMode = playerViewModel::cyclePlaybackMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
@@ -346,8 +376,8 @@ fun App(
                                         isFavoriteSongList = isFavList,
                                         onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
                                         onBack = songListViewModel::clearDetail,
-                                        onPlayAll = songListViewModel::playAllDetailTracks,
-                                        onTrackClick = songListViewModel::playDetailTrack,
+                                        onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
+                                        onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
                                         onAddToQueue = songListViewModel::addToQueue
                                     )
                                 } else {
@@ -408,8 +438,8 @@ fun App(
                                                         },
                                                         onSelectBoard = leaderboardViewModel::selectBoard,
                                                         onRefresh = leaderboardViewModel::refresh,
-                                                        onPlayAll = leaderboardViewModel::playAll,
-                                                        onTrackClick = leaderboardViewModel::playTrack,
+                                                        onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
+                                                        onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
                                                         onAddToQueue = leaderboardViewModel::addToQueue
                                                     )
                                                     MainTab.SEARCH -> SearchScreen(
@@ -423,7 +453,7 @@ fun App(
                                                         },
                                                         onSearch = searchViewModel::search,
                                                         onLoadMore = searchViewModel::loadMore,
-                                                        onTrackClick = searchViewModel::onTrackClick,
+                                                        onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
                                                         onAddToQueue = searchViewModel::onAddToQueue
                                                     )
                                                     MainTab.MINE -> MineScreen(
@@ -489,14 +519,14 @@ fun App(
                                     onBack = { onShowFavoritesChange(false) },
                                     onPlayAll = { tracks ->
                                         if (tracks.isNotEmpty()) {
-                                            playerController.playQueue(tracks, 0)
+                                            playWithSource { playerController.playQueue(tracks, 0) }
                                         }
                                     },
                                     onTrackClick = { track, queue ->
                                         val idx = queue.indexOfFirst {
                                             it.platform == track.platform && it.id == track.id
                                         }.coerceAtLeast(0)
-                                        playerController.playQueue(queue, idx)
+                                        playWithSource { playerController.playQueue(queue, idx) }
                                     },
                                     onAddToQueue = playerController::addToQueue,
                                     onCreateCategory = userPrefsViewModel::createFavoriteCategory,
@@ -527,7 +557,7 @@ fun App(
                                     onBack = { onShowHistoryChange(false) },
                                     onPlayAll = {
                                         if (listeningHistory.isNotEmpty()) {
-                                            playerController.playQueue(listeningHistory, 0)
+                                            playWithSource { playerController.playQueue(listeningHistory, 0) }
                                         }
                                     },
                                     onClearHistory = userPrefsViewModel::clearListeningHistory,
@@ -535,7 +565,7 @@ fun App(
                                         val idx = listeningHistory.indexOfFirst {
                                             it.platform == track.platform && it.id == track.id
                                         }.coerceAtLeast(0)
-                                        playerController.playQueue(listeningHistory, idx)
+                                        playWithSource { playerController.playQueue(listeningHistory, idx) }
                                     },
                                     onAddToQueue = playerController::addToQueue
                                 )
@@ -695,24 +725,27 @@ fun App(
                                     .padding(bottom = miniBottomOffset)
                             ) {
                                 val coverKey = currentTrack?.let { "album_cover_${it.id}" }.orEmpty()
-                                MiniPlayerBar(
-                                    playback = playerState.playback,
-                                    vinylRotationDegrees = vinylRotationDegrees,
-                                    coverModifier = if (coverKey.isNotEmpty()) {
-                                        Modifier.sharedElement(
-                                            state = rememberSharedContentState(key = coverKey),
-                                            animatedVisibilityScope = this@AnimatedContent,
-                                            boundsTransform = { _, _ ->
-                                                tween(durationMillis = 340, easing = FastOutSlowInEasing)
-                                            }
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                    onOpenFullPlayer = { onShowFullPlayerChange(true) },
-                                    onTogglePlayPause = playerViewModel::togglePlayPause,
-                                    onOpenQueue = { showQueueSheet = true }
-                                )
+                                Box {
+                                    MiniPlayerBar(
+                                        playback = playerState.playback,
+                                        vinylRotationDegrees = vinylRotationDegrees,
+                                        coverModifier = if (coverKey.isNotEmpty()) {
+                                            Modifier.sharedElement(
+                                                state = rememberSharedContentState(key = coverKey),
+                                                animatedVisibilityScope = this@AnimatedContent,
+                                                boundsTransform = { _, _ ->
+                                                    tween(durationMillis = 340, easing = FastOutSlowInEasing)
+                                                }
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                        onOpenFullPlayer = { onShowFullPlayerChange(true) },
+                                        onTogglePlayPause = togglePlayback,
+                                        onOpenQueue = { showQueueSheet = true }
+                                    )
+                                    PlaybackErrorBar(playerState.playbackNotice, Modifier.padding(horizontal = 14.dp))
+                                }
                             }
                         }
                     }
@@ -723,11 +756,27 @@ fun App(
                         playback = playerState.playback,
                         onDismiss = { showQueueSheet = false },
                         onSelectIndex = { index ->
-                            playerViewModel.playQueueIndex(index)
+                            playWithSource { playerViewModel.playQueueIndex(index) }
                             showQueueSheet = false
                         },
                         onRemoveIndex = playerViewModel::removeQueueIndex,
                         onClearQueue = playerViewModel::clearQueue
+                    )
+                }
+
+                if (showPlaybackSourceGuide) {
+                    PlaybackSourceGuideDialog(
+                        onDismiss = { showPlaybackSourceGuide = false },
+                        onOpenSourceManager = {
+                            showPlaybackSourceGuide = false
+                            songListViewModel.clearDetail()
+                            onShowFullPlayerChange(false)
+                            onShowFavoritesChange(false)
+                            onShowHistoryChange(false)
+                            currentTab = MainTab.MINE
+                            onShowSettingsChange(true)
+                            onShowSourceManagerChange(true)
+                        }
                     )
                 }
 

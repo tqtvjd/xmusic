@@ -27,7 +27,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - 完成一个阶段：更新 `docs/STATUS.md`、`docs/ROADMAP.md`，重大决策追加 `docs/DECISIONS.md`。
 
 ## 4. 最近一次交接
-- **日期**：2026-12-10
+- **日期**：2026-12-11
+- **Android 播放引导和错误条**：应用内主动播放且未导入音源时弹出居中引导，可前往自定义音源。迷你播放条和全屏控制器共用错误条，独立定位在控制区域上方。首次向上滑入，重试出现相同错误时左右轻晃两下，从最后一次失败起 4 秒自动收起，开始播放或切换音源时清除。新增相同错误重试、续时和播放成功清除的回归测试，单元测试、Debug 构建和原型同步检查通过。
+  模拟器已验证引导弹窗，以及迷你播放条错误出现、重试续时、收起和控件位置。系统界面反复无响应或断开，未完成全屏错误条和导入跳转的模拟器复核。
+- **播放错误条动效和收起时机（HTML 原型）**：错误条首次出现时从下方 8 px 淡入，显示期间再次触发相同错误会轻微左右晃动两下，并从本次失败重新计时。最后一次失败满 4 秒自动收起，成功尝试播放或切换演示音源状态时立即清除。Edge 已验证迷你播放条、全屏控制器、计时和减少动态效果设置。单元测试、Debug 构建和原型同步检查通过。
+- **播放错误条定位（HTML 原型）**：错误条独立定位在迷你播放条和全屏控制器上方，入场动画仅作用于错误条。播放器已暂停时，播放失败仅更新提示。Edge 逐帧核对了错误条出现时两处控制器的位置和动画，以及全屏错误条消失时的控制器位置。单元测试、Debug 构建和原型同步检查通过。
+- **音源导入页空态（HTML 原型）**：按历史原型恢复「尚未导入任何音源」及上方导入方式说明。Edge 已核对从播放引导跳转后的空态和三种导入入口，单元测试、Debug 构建和原型同步检查通过。
+- **播放引导和错误提示（HTML 原型）**：未导入音源时在尝试播放前弹出居中引导，支持取消和跳转至音源导入区。已导入但初始化失败时，在迷你播放条和全屏播放器的控制区域上方显示带感叹号图标的错误提示，保留歌曲信息。Edge 已核对弹出时机、取消后重试、导入跳转、错误显示与恢复播放。单元测试、Debug 构建和原型同步检查通过，等待确认原型。
 - **许可协议门禁（Compose 同步）**：`App` 启动先从 `UserPreferencesStorage` 读取 `agreement_accepted_version`，未达到 `AgreementDocument.VERSION` 时仅渲染 `AgreementGateScreen`，不初始化业务 ViewModel/数据；同意后写入 SharedPreferences 并进入主界面，拒绝通过 `MainActivity` 的 `finish()` 退出。设置 → 关于新增「用户许可协议」入口与独立 `AgreementDocumentScreen`（`showAgreementDocument` 由 MainActivity 管理，系统返回与页面返回均可关闭）。协议文案集中在 `composeApp/.../agreement/AgreementDocument.kt`，与 COMPLIANCE 第 4 节、HTML 原型一致；24 小时条款保持用户义务措辞，未加入自动清理。`XMusicIcons.Agreement` 为对应入口图标。`testDebugUnitTest` 与 `:composeApp:assembleDebug` 均通过。
 - **合规闭环（原型与协议）**：`docs/ui-prototype/index.html` 新增首启许可协议页（必须同意，拒绝显示退出态）、设置 → 关于「用户许可协议」入口与协议文档页，全部使用 `docs/COMPLIANCE.md` 第 4 节协议草案 v1.0；已在本地 HTTP 预览中验证首启展示、同意进入主界面、关于入口打开与返回。24 小时条款按洛雪 PactModal 口径改为用户义务（“使用者务必在 24 小时内清除版权数据”），未加入强制自动清理逻辑。首启协议与关于入口的 Compose 同步待用户确认原型后进行；`testDebugUnitTest` 与 `:composeApp:assembleDebug` 已通过。
 - **封面渐现**：`XMusicCoverImage` 的 `AsyncImage` 改为通过 `ImageRequest` 指定 `crossfade(300)`，封面加载完成后 300ms 交叉淡入，淡入期间底层音符占位自然透出，全部使用该组件的页面统一生效。`testDebugUnitTest` 与 `:composeApp:assembleDebug` 均通过。
@@ -47,5 +53,5 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **发布验证**：单元测试、Debug 构建、临时密钥签名的 Release 构建和 `apksigner verify` 均在本地通过，已核对 APK 的版本名称和内部版本号。
 - **首次发布**：正式签名密钥库和公钥证书已生成并验证，文件保存在仓库之外。发布所需的四项 GitHub Actions Secrets 已由维护者配置。首发标签为 `v0.1.0-alpha01`，发布产物在对应的 GitHub Release 中核对。
 - **完成**：同步搜索页平台弹窗与 HTML 原型，修复 `AnimatedVisibility` 的重载解析编译错误。单元测试、Debug APK 构建和原型同步检查通过。已在 PLW110 上覆盖安装并核对版本 `0.1.0-alpha01`（版本号 `1`）。中文 README 已加入 6 张应用截图，图片位于 `docs/screenshots/`。
-- **进行中 / 下一步**：ROADMAP P1 —— 首次启动许可协议弹窗与音源引导（先做 HTML 原型）、统一三态页面、系统音频行为实机验证。
+- **下一步建议**：优先领取 ROADMAP P1 的系统音频与权限实机验证，先在真机走通未导入音源引导、导入跳转及全屏错误条，再验证音频焦点、耳机与蓝牙、通知权限和后台保活。统一三态页面反馈可随后推进。
 - **已知问题**：`composeApp/.../App.kt:289` 存在重复 label 编译警告（不影响构建）。

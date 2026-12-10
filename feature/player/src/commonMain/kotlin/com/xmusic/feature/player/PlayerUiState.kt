@@ -13,8 +13,11 @@ data class PlayerUiState(
     val activeLyricIndex: Int = -1,
     val isLyricLoading: Boolean = false,
     val lyricError: String? = null,
-    val showLyrics: Boolean = false
+    val showLyrics: Boolean = false,
+    val playbackNotice: PlaybackNotice? = null
 )
+
+data class PlaybackNotice(val message: String, val revision: Long, val repeatError: Boolean)
 
 /**
  * 根据当前播放时间定位应高亮的歌词行索引（纯函数，便于单测）。
@@ -56,7 +59,7 @@ fun formatFriendlyError(error: AppError): String {
         .firstOrNull { it.isNotEmpty() }
         .orEmpty()
     return when {
-        firstLine.contains("尚未加载并初始化音源脚本") -> "请先在「设置 - 自定义音源」中导入音源"
+        error is AppError.ScriptInitFailed -> "音源初始化失败，请检查脚本后重试。"
         firstLine.startsWith("Error:") -> firstLine.removePrefix("Error:").trim()
         firstLine.isBlank() -> "播放失败，请稍后重试"
         else -> firstLine

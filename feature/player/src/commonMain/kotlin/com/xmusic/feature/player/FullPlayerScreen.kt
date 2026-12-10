@@ -183,16 +183,18 @@ fun FullPlayerScreen(
             }
 
             // 底部 5 键主控栏
-            PlayerControlsSection(
-                playback = playback,
-                onTogglePlayPause = onTogglePlayPause,
-                onSkipToNext = onSkipToNext,
-                onSkipToPrevious = onSkipToPrevious,
-                onSeekTo = onSeekTo,
-                onCyclePlaybackMode = onCyclePlaybackMode,
-                onOpenQueue = onOpenQueue,
-                modifier = controlsModifier.padding(top = 6.dp, bottom = 8.dp)
-            )
+            Box(modifier = controlsModifier.padding(top = 6.dp, bottom = 8.dp)) {
+                PlayerControlsSection(
+                    playback = playback,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipToNext = onSkipToNext,
+                    onSkipToPrevious = onSkipToPrevious,
+                    onSeekTo = onSeekTo,
+                    onCyclePlaybackMode = onCyclePlaybackMode,
+                    onOpenQueue = onOpenQueue
+                )
+                PlaybackErrorBar(state.playbackNotice)
+            }
         }
     }
 

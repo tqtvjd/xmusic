@@ -17,10 +17,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModelTest {
@@ -80,6 +82,44 @@ class PlayerViewModelTest {
         assertEquals(0, findActiveLyricIndex(lines, 4_999L))
         assertEquals(1, findActiveLyricIndex(lines, 5_000L))
         assertEquals(2, findActiveLyricIndex(lines, 25_000L))
+    }
+
+    @Test
+    fun `重复播放错误会续时且成功播放会清除错误条`() = runTest {
+        val controller = FakePlayerController()
+        val viewModel = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+        val failure = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.ERROR,
+            error = AppError.ScriptInitFailed("音源初始化失败"),
+            errorRevision = 1
+        )
+
+        controller.mutableState.value = failure
+        runCurrent()
+        assertEquals(false, viewModel.state.value.playbackNotice?.repeatError)
+        advanceTimeBy(3_500)
+
+        controller.mutableState.value = failure.copy(status = PlaybackStatus.LOADING, error = null)
+        runCurrent()
+        assertEquals(1L, viewModel.state.value.playbackNotice?.revision)
+        controller.mutableState.value = failure.copy(errorRevision = 2)
+        runCurrent()
+        assertEquals(true, viewModel.state.value.playbackNotice?.repeatError)
+
+        advanceTimeBy(3_999)
+        assertEquals(2L, viewModel.state.value.playbackNotice?.revision)
+        advanceTimeBy(1)
+        runCurrent()
+        assertNull(viewModel.state.value.playbackNotice)
+
+        controller.mutableState.value = failure.copy(errorRevision = 3)
+        runCurrent()
+        assertEquals(false, viewModel.state.value.playbackNotice?.repeatError)
+        controller.mutableState.value = failure.copy(status = PlaybackStatus.PLAYING, error = null, errorRevision = 3)
+        runCurrent()
+        assertNull(viewModel.state.value.playbackNotice)
     }
 
     @Test

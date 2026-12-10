@@ -2,11 +2,13 @@ package com.xmusic.feature.player
 
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,10 +28,26 @@ class PlayerViewModel(
 
     private var loadedLyricTrackId: String? = null
     private var lyricJob: Job? = null
+    private var noticeJob: Job? = null
 
     init {
         scope.launch {
             playerController.state.collect { playback ->
+                val error = playback.error
+                if (error != null && _state.value.playback.errorRevision != playback.errorRevision) {
+                    val message = formatFriendlyError(error)
+                    val repeated = _state.value.playbackNotice?.message == message
+                    noticeJob?.cancel()
+                    _state.update {
+                        it.copy(playbackNotice = PlaybackNotice(message, playback.errorRevision, repeated))
+                    }
+                    noticeJob = scope.launch {
+                        delay(4_000)
+                        _state.update { it.copy(playbackNotice = null) }
+                    }
+                } else if (playback.status == PlaybackStatus.PLAYING || playback.currentTrack == null) {
+                    clearPlaybackNotice()
+                }
                 val track = playback.currentTrack
                 if (track?.id != loadedLyricTrackId) {
                     loadedLyricTrackId = track?.id
@@ -64,6 +82,12 @@ class PlayerViewModel(
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
+
+    fun clearPlaybackNotice() {
+        noticeJob?.cancel()
+        noticeJob = null
+        _state.update { it.copy(playbackNotice = null) }
+    }
 
     fun skipToNext() = playerController.skipToNext()
 

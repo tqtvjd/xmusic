@@ -253,6 +253,24 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
+    fun `重试返回相同的解析错误时仍产生新的错误版本`() = runTest {
+        val error = AppError.ScriptInitFailed("音源初始化失败")
+        val controller = createController(FakeAudioPlayerEngine()) { _, _ -> AppResult.Failure(error) }
+
+        controller.playTrack(track("1"))
+        runCurrent()
+        val firstFailure = controller.state.value
+        assertEquals(PlaybackStatus.ERROR, firstFailure.status)
+        assertEquals(error, firstFailure.error)
+
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(error, controller.state.value.error)
+        assertEquals(firstFailure.errorRevision + 1, controller.state.value.errorRevision)
+    }
+
+    @Test
     fun `播放失败自动切下一首且预加载顺延到可用曲目`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val resolvedCalls = mutableListOf<String>()

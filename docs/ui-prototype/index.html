@@ -976,6 +976,42 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
+    /* 播放前的音源导入引导 */
+    .source-guide-dialog { text-align: center; }
+    .source-guide-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+      background: var(--color-primary-container);
+      color: var(--color-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin: 0 auto 12px;
+    }
+    .source-guide-title {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.4;
+      font-weight: 700;
+      color: var(--color-on-surface);
+    }
+    .source-guide-desc {
+      margin: 7px 0 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--color-on-surface-variant);
+    }
+    .source-guide-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
     .settings-row {
       display: flex;
       align-items: center;
@@ -1190,6 +1226,11 @@
     }
 
     .import-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 18px; }
+    .import-actions.attention .import-tile { animation: importTilePulse 0.9s var(--ease-standard) 2; }
+    @keyframes importTilePulse {
+      0%, 100% { border-color: var(--color-outline-variant); box-shadow: 0 0 0 0 transparent; }
+      40% { border-color: var(--color-primary); box-shadow: 0 0 0 4px var(--color-primary-glow); }
+    }
     .import-tile {
       padding: 14px 8px;
       border-radius: var(--radius-md);
@@ -1230,6 +1271,7 @@
     .bottom-dock > * { pointer-events: auto; }
 
     .mini-player-wrap {
+      position: relative;
       padding: 0 14px;
       max-height: 0;
       opacity: 0;
@@ -1245,6 +1287,7 @@
     .mini-visible .mini-player-wrap {
       padding: 0 14px 8px;
       max-height: 76px;
+      overflow: visible;
       opacity: 1;
       transform: translateY(0);
       pointer-events: auto;
@@ -1297,6 +1340,32 @@
       font-weight: 600;
       color: var(--color-on-surface);
     }
+    .playback-notice:not([hidden]) {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid color-mix(in srgb, var(--color-error) 27%, var(--color-surface));
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--color-error) 9%, var(--color-surface));
+      color: var(--color-error);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    #mini-playback-notice { inset-inline: 14px; bottom: calc(100% + 8px); }
+    #full-playback-notice { inset-inline: 0; bottom: calc(100% - 8px); }
+    @media (prefers-reduced-motion: no-preference) {
+      .playback-notice:not([hidden]) { animation: playbackNoticeEnter 0.2s var(--ease-emphasized); }
+    }
+    @keyframes playbackNoticeEnter {
+      from { opacity: 0; translate: 0 8px; }
+      to { opacity: 1; translate: 0 0; }
+    }
+    .playback-notice svg { flex-shrink: 0; }
+    .has-mini.has-playback-error .scroll-bottom-spacer { height: 220px; }
+    .has-mini.has-playback-error .detail-scroll-spacer { height: 160px; }
     .mini-artist {
       font-size: 13px;
       font-weight: 400;
@@ -1551,7 +1620,7 @@
     }
     .lyric-line.active { font-size: 21px; line-height: 29px; font-weight: 700; color: var(--color-on-surface); opacity: 1; }
 
-    .fp-controls { flex-shrink: 0; padding-top: 8px; }
+    .fp-controls { position: relative; flex-shrink: 0; padding-top: 8px; }
     .slider-bar { height: 4px; border-radius: 999px; background: var(--color-surface-container-high); position: relative; margin: 10px 0 8px; }
     .slider-fill { width: 42%; height: 100%; border-radius: 999px; background: var(--color-primary); position: relative; }
     .slider-thumb {
@@ -1971,6 +2040,7 @@
       <!-- 底部悬浮 MiniPlayerBar + 4 Tab 导航 -->
       <div class="bottom-dock">
         <div class="mini-player-wrap">
+          <div id="mini-playback-notice" class="playback-notice" role="status" hidden></div>
           <div class="mini-player" onclick="openFullPlayer(false)">
             <div id="mini-vinyl" class="mini-vinyl spinning">
               <div id="mini-cover" class="cover mini-cover"></div>
@@ -2072,6 +2142,7 @@
         </div>
 
         <div class="fp-controls fp-fade-item">
+          <div id="full-playback-notice" class="playback-notice" role="status" hidden></div>
           <div class="slider-bar"><div class="slider-fill"><div class="slider-thumb"></div></div></div>
           <div class="time-row"><span>01:48</span><span>04:29</span></div>
           <div class="transport-row">
@@ -2172,6 +2243,15 @@
       </div>
 
       <div class="ctrl-group">
+        <span class="ctrl-label">音源引导演示</span>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn active" data-ctrl="source" data-val="none" onclick="setSourceDemo('none', this)">无音源 · 播放时引导</button>
+          <button class="ctrl-btn" data-ctrl="source" data-val="ok" onclick="setSourceDemo('ok', this)">已导入 · 正常</button>
+          <button class="ctrl-btn" data-ctrl="source" data-val="failed" onclick="setSourceDemo('failed', this)">已导入 · 初始化失败</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
         <span class="ctrl-label">页面与弹层快捷入口</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn" onclick="jumpTo('playlist')">歌单广场</button>
@@ -2195,6 +2275,10 @@
 
       <div class="console-tip">
         <strong>动效验证提示：</strong>点击底部悬浮迷你播放条空白区即可触发 <strong>封面共享元素飞升动画</strong>；在全屏播放页左上角点击「▾」收起会反向飞回原位。进入「设置 → 显示设置」可直接调整列数与主题色。
+      </div>
+
+      <div class="console-tip">
+        <strong>音源引导演示：</strong>选择「无音源」后尝试播放，查看居中的导入引导。选择「已导入 · 初始化失败」后尝试播放，查看控制器上方的错误提示。
       </div>
     </aside>
   </div>
@@ -2507,6 +2591,9 @@
       showOriginalPlatformName: false,
       showMiniBar: true,
       viewState: 'normal',
+      sourceImported: false,
+      sourceInitFailed: false,
+      playbackError: null,
       platformPlaylist: '网易云音乐',
       sortPlaylist: 'hot',
       playlistTag: '默认',
@@ -2519,7 +2606,7 @@
       tabIndicatorPrev: {},
       tabLoadingGroup: null,
       currentTrackId: 't1',
-      isPlaying: true,
+      isPlaying: false,
       isFav: false,
       activeLyricIndex: 9,
       quality: 'FLAC',
@@ -2600,6 +2687,8 @@
       playRounded: (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.8v10.4c0 .95 1.05 1.52 1.84 1l7.9-5.2a1.2 1.2 0 0 0 0-2l-7.9-5.2c-.79-.52-1.84.05-1.84 1z"/></svg>`,
       headphonesRounded: (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 13.5v-1.5a7.5 7.5 0 0 1 15 0v1.5"/><rect x="3.5" y="13.5" width="3.5" height="6" rx="1.75" fill="currentColor" stroke="none"/><rect x="17" y="13.5" width="3.5" height="6" rx="1.75" fill="currentColor" stroke="none"/></svg>`,
       plusRounded: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>`,
+      sourceImport: (size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 16.5v2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>`,
+      arrowRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="M13 6l6 6-6 6"/></svg>`,
       backRounded: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>`,
       closeRounded: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
       searchRounded: (size = 18, color = 'currentColor') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>`,
@@ -2732,6 +2821,45 @@
         </div>
       `;
       initUnifiedTabIndicators();
+    }
+
+    function openSourceGuideDialog() {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <section class="source-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="source-guide-title" aria-describedby="source-guide-description" onkeydown="if(event.key === 'Escape') closeDialog()">
+          <div class="source-guide-icon">${ICONS.sourceImport()}</div>
+          <h3 class="source-guide-title" id="source-guide-title">先导入音源，才能开始播放</h3>
+          <p class="source-guide-desc" id="source-guide-description">XMusic 不内置音源。导入兼容 LX 的自定义音源脚本（.js）后，即可尝试播放歌曲。</p>
+          <div class="source-guide-actions">
+            <button type="button" class="settings-dialog-action" onclick="closeDialog()">暂不导入</button>
+            <button type="button" class="btn-primary-pill" onclick="closeDialog(); goImportSource()">去导入音源 ${ICONS.arrowRight}</button>
+          </div>
+        </section>
+      `;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('.btn-primary-pill').focus();
+    }
+
+    function goImportSource() {
+      switchTab('mine');
+      openSettingsOverlay();
+      openSourceOverlay();
+      setTimeout(focusSourceImport, 120);
+    }
+
+    let sourceImportPulseTimer = null;
+    function focusSourceImport() {
+      const overlay = document.getElementById('overlay-source');
+      if (!overlay || !state.showSourceOverlay) return;
+      const scroller = overlay.querySelector('.overlay-scroll');
+      if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      const actions = overlay.querySelector('.import-actions');
+      if (!actions) return;
+      actions.classList.remove('attention');
+      void actions.offsetWidth;
+      actions.classList.add('attention');
+      clearTimeout(sourceImportPulseTimer);
+      sourceImportPulseTimer = setTimeout(() => actions.classList.remove('attention'), 1900);
     }
 
     function renderDetail() {
@@ -3116,7 +3244,7 @@
             </div>
             <div style="flex:1;min-width:0;">
               <div class="track-title">自定义音源管理</div>
-              <div class="track-sub">${state.viewState === 'empty' ? '未导入音源（点击导入 .js 脚本）' : '当前启用：' + activeSrc.name}</div>
+              <div class="track-sub">${state.sourceImported ? '当前启用：' + activeSrc.name : '未导入音源（点击导入 .js 脚本）'}</div>
             </div>
             ${ICONS.chevronRight}
           </div>
@@ -3355,8 +3483,11 @@
       el.classList.toggle('active', state.showSourceOverlay);
       if (!state.showSourceOverlay) return;
 
-      const listHtml = state.viewState === 'empty'
-        ? `<div class="state-box"><p class="state-title">尚未导入任何音源</p><p class="state-desc">请从上方选择本地 .js 文件、URL 或粘贴脚本导入</p></div>`
+      const listHtml = !state.sourceImported
+        ? `<div class="state-box">
+            <p class="state-title">尚未导入任何音源</p>
+            <p class="state-desc">请从上方选择本地 .js 文件、URL 或粘贴脚本导入</p>
+          </div>`
         : SOURCES.map(s => `
           <div class="source-card ${s.active ? 'active-source' : ''}">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -3397,7 +3528,7 @@
               <span>粘贴脚本</span>
             </button>
           </div>
-          <div style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);margin-bottom:10px;">已导入脚本 (${state.viewState === 'empty' ? 0 : SOURCES.length})</div>
+          <div style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);margin-bottom:10px;">已导入脚本 (${state.sourceImported ? SOURCES.length : 0})</div>
           ${listHtml}
           <div class="detail-scroll-spacer"></div>
         </div>
@@ -3413,6 +3544,7 @@
       document.getElementById('mini-cover').innerHTML = noteSvg;
       document.getElementById('mini-title').textContent = maybeLong(t.name);
       document.getElementById('mini-artist').textContent = ` - ${t.artist}`;
+      renderPlaybackNotice();
       document.getElementById('fp-tonearm').classList.toggle('playing', state.isPlaying);
 
       document.getElementById('fp-big-cover').style.background = grad;
@@ -4076,19 +4208,77 @@
         renderLeaderboard();
       }
     }
+    let playbackErrorTimer;
+
+    function setPlaybackError(message) {
+      clearTimeout(playbackErrorTimer);
+      if (!message && !state.playbackError) return;
+
+      const repeated = Boolean(message && message === state.playbackError);
+      state.playbackError = message;
+      renderPlaybackNotice(repeated);
+      if (message) playbackErrorTimer = setTimeout(() => setPlaybackError(null), 4000);
+    }
+
+    function renderPlaybackNotice(repeated = false) {
+      const message = state.playbackError || '';
+      const shake = repeated && matchMedia('(prefers-reduced-motion: no-preference)').matches;
+      document.getElementById('phone').classList.toggle('has-playback-error', Boolean(message));
+      document.querySelectorAll('.playback-notice').forEach(notice => {
+        if (!notice.firstElementChild) {
+          notice.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 3.5h.01"/></svg><span></span>`;
+        }
+        notice.hidden = !message;
+        if (notice.lastElementChild.textContent !== message) notice.lastElementChild.textContent = message;
+        if (shake || !message) {
+          notice.getAnimations().find(animation => animation.id === 'playback-notice-shake')?.cancel();
+        }
+        if (shake) {
+          const animation = notice.animate(
+            [0, -3, 3, 0, -2, 2, 0].map(offset => ({ transform: `translateX(${offset}px)` })),
+            { duration: 300, easing: 'ease-in-out' }
+          );
+          animation.id = 'playback-notice-shake';
+        }
+      });
+    }
+
+    /* 执行播放前检查音源，并区分未导入与初始化失败。 */
+    function guardPlayback() {
+      if (state.sourceImported && !state.sourceInitFailed) {
+        setPlaybackError(null);
+        return true;
+      }
+
+      setPlaybackError(state.sourceImported ? '音源初始化失败，请检查脚本后重试。' : null);
+      if (state.isPlaying) {
+        state.isPlaying = false;
+        renderMiniAndFullPlayer();
+      }
+      if (!state.sourceImported) openSourceGuideDialog();
+      return false;
+    }
+
     function playTrack(id) {
+      if (!guardPlayback()) return;
       state.currentTrackId = id;
       state.isPlaying = true;
       state.historyIds = [id, ...state.historyIds.filter(x => x !== id)];
       renderAll();
     }
-    function togglePlay() { state.isPlaying = !state.isPlaying; renderMiniAndFullPlayer(); }
+    function togglePlay() {
+      if (!state.isPlaying && !guardPlayback()) return;
+      state.isPlaying = !state.isPlaying;
+      renderMiniAndFullPlayer();
+    }
     function nextTrack() {
+      if (!guardPlayback()) return;
       const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
       state.currentTrackId = TRACKS[(idx + 1) % TRACKS.length].id;
       renderAll();
     }
     function prevTrack() {
+      if (!guardPlayback()) return;
       const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
       state.currentTrackId = TRACKS[(idx - 1 + TRACKS.length) % TRACKS.length].id;
       renderAll();
@@ -4111,6 +4301,21 @@
     }
     function activateSource(id) {
       SOURCES.forEach(s => { s.active = (s.id === id); });
+      renderAll();
+    }
+
+    /* 控制台：切换“无音源 / 已导入 / 初始化失败”演示状态 */
+    function setSourceDemo(mode) {
+      if (document.querySelector('#dialog-scrim.active .source-guide-dialog')) closeDialog();
+      state.sourceImported = mode !== 'none';
+      state.sourceInitFailed = mode === 'failed';
+      setPlaybackError(null);
+      state.isPlaying = false;
+      if (!state.sourceImported) {
+        state.firstLaunchVisible = false;
+        state.agreementRejected = false;
+      }
+      document.querySelectorAll('[data-ctrl="source"]').forEach(b => b.classList.toggle('active', b.dataset.val === mode));
       renderAll();
     }
 

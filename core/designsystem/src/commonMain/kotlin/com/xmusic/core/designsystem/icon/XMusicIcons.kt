@@ -13,6 +13,21 @@ import androidx.compose.ui.unit.dp
  * 原型未单独绘制的图标沿用原有 Material Icons 路径（Apache-2.0）。
  */
 object XMusicIcons {
+    val PlaybackWarning: ImageVector by lazy {
+        icon(
+            "PlaybackWarning",
+            Shape("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", fillAlpha = 0f, strokeWidth = 1.8f),
+            Shape("M12 7.5v5m0 3.5h.01", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
+    val SourceImport: ImageVector by lazy {
+        icon(
+            "SourceImport",
+            Shape("M12 4v10M8 10.5l4 4 4-4M5 16.5v2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-2", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
     val Add: ImageVector by lazy {
         icon(
             "Add",

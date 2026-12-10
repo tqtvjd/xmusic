@@ -132,46 +132,36 @@ fun MiniPlayerBar(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // 中间单行：歌名 - 歌手（错误时提示错误）
+            // 中间单行：歌名 - 歌手
             Box(modifier = Modifier.weight(1f)) {
-                if (playback.error != null) {
-                    Text(
-                        text = formatFriendlyError(playback.error!!),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    val primaryColor = MaterialTheme.colorScheme.onSurface
-                    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    Text(
-                        text = buildAnnotatedString {
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = primaryColor
-                                )
-                            ) {
-                                append(track.name)
-                            }
-                            withStyle(
-                                SpanStyle(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = secondaryColor
-                                )
-                            ) {
-                                append(" - ${track.artist}")
-                            }
-                        },
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .basicMarquee(iterations = Int.MAX_VALUE)
-                    )
-                }
+                val primaryColor = MaterialTheme.colorScheme.onSurface
+                val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = primaryColor
+                            )
+                        ) {
+                            append(track.name)
+                        }
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = secondaryColor
+                            )
+                        ) {
+                            append(" - ${track.artist}")
+                        }
+                    },
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(iterations = Int.MAX_VALUE)
+                )
             }
 
             Spacer(modifier = Modifier.width(4.dp))
