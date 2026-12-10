@@ -7,6 +7,32 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+/**
+ * 从最近的 Git 标签解析 versionCode，标签形如 v0.1.0-alpha03。
+ * 预发布标签取末尾序号（alpha03 -> 3），正式标签按主、次、修订号编码。
+ */
+fun versionCodeFromTag(tag: String): Int {
+    val match = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z]+(\d+))?$""").matchEntire(tag)
+        ?: return 1
+    val (major, minor, patch) = match.destructured
+    return match.groupValues[4].toIntOrNull()
+        ?: (major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt())
+}
+
+/**
+ * 最近一次 Git 标签；在无标签、浅克隆或非 Git 环境下返回 null，避免配置阶段构建失败。
+ */
+val gitTag: String? = runCatching {
+    providers.exec {
+        workingDir = rootDir
+        commandLine("git", "describe", "--tags", "--abbrev=0")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+
+val tagVersionName = gitTag?.removePrefix("v")
+val tagVersionCode = gitTag?.let(::versionCodeFromTag)
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -62,8 +88,12 @@ android {
         applicationId = "com.xmusic.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = providers.environmentVariable("XMUSIC_RELEASE_VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull ?: "0.1.0-alpha01"
+        versionCode = providers.environmentVariable("XMUSIC_RELEASE_VERSION_CODE").orNull?.toInt()
+            ?: tagVersionCode
+            ?: 1
+        versionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
+            ?: tagVersionName
+            ?: "0.0.0-dev"
 
         // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
         ndk {
