@@ -53,6 +53,7 @@ fun DisplaySettingsScreen(
     onBack: () -> Unit,
     onSelectColumns: (Int) -> Unit,
     onToggleCompactNav: (Boolean) -> Unit,
+    onToggleShowOriginalPlatformName: (Boolean) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
     modifier: Modifier = Modifier
@@ -203,6 +204,36 @@ fun DisplaySettingsScreen(
                         Switch(
                             checked = preferences.compactNavigationBar,
                             onCheckedChange = onToggleCompactNav
+                        )
+                    }
+                }
+
+                // 2.5 显示平台原名称开关
+                DisplayCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "显示平台原名称",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "默认使用小蜗/小云/小企等自定义名称，开启后显示平台原名",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.showOriginalPlatformName,
+                            onCheckedChange = onToggleShowOriginalPlatformName
                         )
                     }
                 }

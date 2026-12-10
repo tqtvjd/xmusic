@@ -24,6 +24,7 @@ data class DisplayPreferences(
     val themePreset: ThemePreset = ThemePreset.CORAL,
     val dynamicColorEnabled: Boolean = true,
     val compactNavigationBar: Boolean = false,
+    val showOriginalPlatformName: Boolean = false,
     val lastSongListPlatform: MusicPlatform = MusicPlatform.WY,
     val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
     val lastSearchPlatform: MusicPlatform? = null

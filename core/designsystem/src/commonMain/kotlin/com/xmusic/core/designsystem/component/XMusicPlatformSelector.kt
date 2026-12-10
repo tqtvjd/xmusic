@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.xmusic.core.designsystem.theme.localizedName
 import com.xmusic.core.model.MusicPlatform
 
 /**
@@ -93,7 +94,7 @@ fun XMusicPlatformSelector(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = selectedPlatform.displayName,
+                text = selectedPlatform.localizedName(),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -136,7 +137,7 @@ fun XMusicPlatformSelector(
                 ) {
                     XMusicPlatformPopupGrid(
                         title = "选择音乐平台",
-                        items = platforms.map { it to it.displayName },
+                        items = platforms.map { it to it.localizedName() },
                         selectedId = selectedPlatform,
                         caretAlignment = Alignment.End,
                         caretOffset = 18.dp,

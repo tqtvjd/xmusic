@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,6 +71,7 @@ import com.xmusic.app.ui.ListeningHistoryScreen
 import com.xmusic.app.ui.MineScreen
 import com.xmusic.app.ui.SettingsScreen
 import com.xmusic.app.ui.WebDavSettingsScreen
+import com.xmusic.core.designsystem.theme.LocalShowOriginalPlatformName
 import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
@@ -230,6 +232,9 @@ fun App(
         dynamicColor = displayPrefs.dynamicColorEnabled,
         themePreset = displayPrefs.themePreset
     ) {
+        CompositionLocalProvider(
+            LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName
+        ) {
         SharedTransitionLayout {
             Box(
                 modifier = Modifier
@@ -561,6 +566,7 @@ fun App(
                                     onBack = { onShowDisplaySettingsChange(false) },
                                     onSelectColumns = userPrefsViewModel::setPlaylistColumns,
                                     onToggleCompactNav = userPrefsViewModel::setCompactNavigationBar,
+                                    onToggleShowOriginalPlatformName = userPrefsViewModel::setShowOriginalPlatformName,
                                     onToggleDynamicColor = userPrefsViewModel::setDynamicColorEnabled,
                                     onSelectThemePreset = userPrefsViewModel::setThemePreset
                                 )
@@ -694,6 +700,7 @@ fun App(
                     )
                 }
             }
+        }
         }
     }
 }

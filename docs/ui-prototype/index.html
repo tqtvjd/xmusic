@@ -2007,6 +2007,20 @@
 
     const DISCOVER_PLATFORMS = ['网易云音乐', 'QQ音乐', '酷狗音乐', '酷我音乐', '咪咕音乐', '汽水音乐'];
 
+    const PLATFORM_ALIAS_MAP = {
+      '酷我音乐': '小蜗音乐',
+      '网易云音乐': '小云音乐',
+      'QQ音乐': '小企音乐',
+      '酷狗音乐': '小枸音乐',
+      '咪咕音乐': '小咪音乐',
+      '汽水音乐': '小汽音乐'
+    };
+
+    function getPlatformDisplayName(name) {
+      if (state.showOriginalPlatformName) return name;
+      return PLATFORM_ALIAS_MAP[name] || name;
+    }
+
     const PLATFORM_DISCOVER_CONFIG = {
       '网易云音乐': {
         sorts: [{ id: 'hot', name: '最热' }, { id: 'new', name: '最新' }],
@@ -2131,6 +2145,7 @@
       dynamicColor: false,
       playlistCols: 2,
       compactNav: false,
+      showOriginalPlatformName: false,
       showMiniBar: true,
       viewState: 'normal',
       platformPlaylist: '网易云音乐',
@@ -2394,12 +2409,12 @@
     }
 
     const SEARCH_PLATFORMS = [
-      { id: '聚合搜索', short: '聚合' },
-      { id: '酷我音乐', short: '酷我' },
-      { id: '网易云音乐', short: '网易' },
-      { id: 'QQ音乐', short: 'QQ' },
-      { id: '酷狗音乐', short: '酷狗' },
-      { id: '咪咕音乐', short: '咪咕' }
+      { id: '聚合搜索', short: '聚合', aliasShort: '聚合' },
+      { id: '酷我音乐', short: '酷我', aliasShort: '小蜗' },
+      { id: '网易云音乐', short: '网易', aliasShort: '小云' },
+      { id: 'QQ音乐', short: 'QQ', aliasShort: '小企' },
+      { id: '酷狗音乐', short: '酷狗', aliasShort: '小枸' },
+      { id: '咪咕音乐', short: '咪咕', aliasShort: '小咪' }
     ];
 
     function renderSearch() {
@@ -2780,6 +2795,18 @@
                 <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">隐藏底部导航栏图标，仅保留简洁文字标签并收窄底栏高度</div>
               </div>
               <div class="m3-switch ${state.compactNav ? 'on' : ''}" onclick="toggleCompactNav()">
+                <div class="m3-switch-thumb"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="display-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div>
+                <div style="font-size:15px;font-weight:700;">显示平台原名称</div>
+                <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">默认使用小蜗/小云/小企等自定义名称，开启后显示平台原名</div>
+              </div>
+              <div class="m3-switch ${state.showOriginalPlatformName ? 'on' : ''}" onclick="toggleOriginalPlatformName()">
                 <div class="m3-switch-thumb"></div>
               </div>
             </div>
@@ -3403,6 +3430,11 @@
 
     function toggleCompactNav() {
       state.compactNav = !state.compactNav;
+      renderAll();
+    }
+
+    function toggleOriginalPlatformName() {
+      state.showOriginalPlatformName = !state.showOriginalPlatformName;
       renderAll();
     }
 

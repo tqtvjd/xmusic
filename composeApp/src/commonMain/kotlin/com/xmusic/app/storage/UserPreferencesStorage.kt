@@ -96,6 +96,10 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(compactNavigationBar = compact) }
     }
 
+    fun setShowOriginalPlatformName(showOriginal: Boolean) {
+        updateDisplay { it.copy(showOriginalPlatformName = showOriginal) }
+    }
+
     fun setLastSongListPlatform(platform: MusicPlatform) {
         updateDisplay { it.copy(lastSongListPlatform = platform) }
     }
