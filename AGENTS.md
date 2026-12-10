@@ -37,10 +37,12 @@ core:script  /  core:network
 3. **UI 零副作用**：Composable 仅接收不可变 `UiState` 与事件回调 lambda，严禁在 Composable 内直接调用 Ktor、Media3 或 `LxScriptEngine`。
 4. **UI 风格**：遵循 Material 3 设计规范，Android 12+ 启用动态取色（Dynamic Color），低版本平滑回退至标准 M3 配色，开启 Edge-to-Edge。
 5. **版本统一管理**：所有依赖版本统一登记在 `gradle/libs.versions.toml`，子模块禁止写死版本号；新增外部依赖前需先讨论确认。
+6. **UI 原型先行**：所有视觉与交互改动必须先在 `docs/ui-prototype/` 完成 HTML 原型并经确认后再同步到 Compose（详见 `.agents/rules/04-ui-html-first.md`）。
 
 ## 5. 交付与构建门禁
 任何阶段或功能修改完成前，必须执行并全部通过：
 - `.\gradlew.bat testDebugUnitTest`
 - `.\gradlew.bat :composeApp:assembleDebug`
+- UI 改动需通过原型同步检查（`.githooks/commit-msg`）
 
 更多细节规则见 `.agents/rules/`，架构决策见 `docs/DECISIONS.md`，当前进度见 `docs/STATUS.md`。
