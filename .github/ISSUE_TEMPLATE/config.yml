@@ -1,5 +1,5 @@
-blank_issues_enabled: false
+﻿blank_issues_enabled: false
 contact_links:
   - name: 关于音源与免责声明（音源失效请勿提 Issue）
-    url: https://github.com/OWNER/REPO/blob/main/README.md#%E5%85%8D%E8%B4%A3%E5%A3%B0%E6%98%8E
+    url: https://github.com/tqtvjd/xmusic/blob/main/README.md#%E5%85%8D%E8%B4%A3%E5%A3%B0%E6%98%8E
     about: 本项目为空壳播放器，不内置或提供任何音源脚本，第三方脚本相关问题请勿在此提交 Issue。
