@@ -34,3 +34,9 @@
 - 2026-12-11，首启音源引导改版：歌单首页内嵌可关闭引导卡，音源页空态提供「去导入音源」行动点并高亮三个导入入口；删除播放前的阻塞式引导弹窗，未导入音源改由错误条提示导入入口。HTML 原型与 Compose 已同步，门禁通过，未做真机视觉验收。
 - 2026-12-11，`core:script` 补齐引擎侧诊断能力：只读诊断快照（运行代次、初始化与解析耗时、能力列表、失败阶段与首行原因）与独立沙箱 `healthCheck`，新增 6 条回归。`feature:source` 现有诊断界面尚未接入该接口，按 P1-07 继续。
 - 候选包覆盖安装及性能采样按 P1-06 推进。详见 [实施任务与验收契约](IMPLEMENTATION_PLAN.md)。
+
+## P1-05B 与 P2 首批验收（内核 / 持久化层）
+
+- 2026-12-11，`P1-05B` 发现页首屏缓存生命周期落地：新增 `DiscoverCachePolicy`（歌单 30 分钟 / 榜单 60 分钟新鲜期，32 键与 8 MiB 双上限）与 LRU 索引 `DiscoverCacheIndex`；`SongListCacheStorage` / `LeaderboardCacheStorage` 增加带写入时刻的 `loadEntry` / `saveEntry`，Android 实现改为条目 + 索引文件。歌单与榜单 ViewModel 新鲜命中零请求、`refresh()` 强制回源、同条件在途去重、失败只留旧数据，`DiscoverCacheLifecycleTest` 9 条回归。`P1-05A`（`core:source` 元数据缓存）未在本次范围内。
+- 2026-12-11，`P2-01` 搜索历史持久化与去重落地：`SearchHistoryStore` 负责去首尾空格、按「关键词 + 平台」去重置顶、20 条上限与清空；`SearchViewModel` 仅在提交搜索时写入；`AndroidSearchHistoryStorage` 以 SharedPreferences + JSON 持久化；Koin 已注册并在 `commonAppModule` 注入、`androidAppModule` 完成 Android binding。`SearchHistoryStoreTest` 7 条、`SearchViewModelTest` 5 条通过。历史展示与回填 UI 未接入。
+- 2026-12-11，`P2-02` 睡眠定时内核落地：`core:player` 新增 `SleepTimer`，支持 15 / 30 / 60 分钟与「播完当前曲目」，基于单调时钟、到期统一走 `pause()`，`SleepTimerTest` 9 条回归通过。**尚未接入 Koin 与播放页 UI**，进程内状态不持久化。
