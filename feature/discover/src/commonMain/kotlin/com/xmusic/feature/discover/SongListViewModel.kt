@@ -25,7 +25,8 @@ class SongListViewModel(
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope,
     initialPlatform: MusicPlatform? = null,
-    private val cacheStorage: SongListCacheStorage = NoOpSongListCacheStorage
+    private val cacheStorage: SongListCacheStorage = NoOpSongListCacheStorage,
+    private val clock: () -> Long = ::currentEpochMillis
 ) {
     private val _state = MutableStateFlow(
         run {
@@ -54,7 +55,9 @@ class SongListViewModel(
 
     private var listJob: Job? = null
     private var detailJob: Job? = null
-    private val memoryCache = mutableMapOf<String, List<SongListItem>>()
+
+    /** 按缓存键记录在途首屏请求，保证同一条件只刷新一次。 */
+    private val listJobs = mutableMapOf<String, Job>()
 
     fun ensureLoaded() {
         val current = _state.value
@@ -101,7 +104,7 @@ class SongListViewModel(
         loadFirstPage()
     }
 
-    fun refresh() = loadFirstPage()
+    fun refresh() = loadFirstPage(forceRefresh = true)
 
     fun loadMore() {
         val current = _state.value
@@ -113,7 +116,7 @@ class SongListViewModel(
                 platform = current.selectedPlatform,
                 sort = current.sort,
                 page = nextPage,
-                limit = 30,
+                limit = PAGE_SIZE,
                 sortId = current.selectedSortId,
                 tagId = current.selectedTag?.id
             )
@@ -195,44 +198,46 @@ class SongListViewModel(
         playerController.addToQueue(track)
     }
 
-    private fun buildCacheKey(
-        platform: MusicPlatform,
-        sortId: String,
-        tagId: String?
-    ): String = "${platform.id}_${sortId}_${tagId.orEmpty()}"
-
-    private fun loadFirstPage() {
-        listJob?.cancel()
+    private fun loadFirstPage(forceRefresh: Boolean = false) {
         val current = _state.value
-        val cacheKey = buildCacheKey(
+        val cacheKey = DiscoverCachePolicy.songListKey(
             platform = current.selectedPlatform,
             sortId = current.selectedSortId,
             tagId = current.selectedTag?.id
         )
-        val cachedItems = memoryCache[cacheKey] ?: cacheStorage.load(cacheKey).also { loaded ->
-            if (loaded.isNotEmpty()) {
-                memoryCache[cacheKey] = loaded
-            }
-        }
+        val cached = cacheStorage.loadEntry(cacheKey)
+        val useFreshCache = !forceRefresh &&
+            cached != null &&
+            DiscoverCachePolicy.isFresh(
+                entry = cached,
+                nowEpochMs = clock(),
+                freshnessMs = DiscoverCachePolicy.SONG_LIST_FRESHNESS_MS
+            )
 
         _state.update {
             it.copy(
-                items = cachedItems,
-                isLoading = true,
+                items = cached?.items.orEmpty(),
+                isLoading = !useFreshCache,
                 isLoadingMore = false,
-                hasMore = false,
+                hasMore = cached != null && cached.items.size >= PAGE_SIZE,
                 errorMessage = null,
                 loadMoreError = null,
-                currentPage = 1
+                currentPage = 1,
+                hasLoadedOnce = useFreshCache || it.hasLoadedOnce
             )
         }
+        // 新鲜命中直接返回，不发起网络请求。
+        if (useFreshCache) return
+        // 同一条件已有在途刷新时不再重复请求。
+        if (listJobs[cacheKey]?.isActive == true) return
 
-        listJob = scope.launch {
+        listJob?.cancel()
+        val job = scope.launch {
             val res = sourceRepository.getSongLists(
                 platform = current.selectedPlatform,
                 sort = current.sort,
                 page = 1,
-                limit = 30,
+                limit = PAGE_SIZE,
                 sortId = current.selectedSortId,
                 tagId = current.selectedTag?.id
             )
@@ -240,19 +245,20 @@ class SongListViewModel(
             when (res) {
                 is AppResult.Success -> {
                     val freshItems = res.data.items
-                    memoryCache[cacheKey] = freshItems
-                    cacheStorage.save(cacheKey, freshItems)
+                    cacheStorage.saveEntry(cacheKey, freshItems, clock())
                     _state.update {
                         it.copy(
                             items = freshItems,
                             hasMore = res.data.hasMore,
                             currentPage = 1,
                             isLoading = false,
-                            hasLoadedOnce = true
+                            hasLoadedOnce = true,
+                            errorMessage = null
                         )
                     }
                 }
                 is AppResult.Failure -> {
+                    // 刷新失败时仅保留本次条件已展示的旧数据。
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -263,5 +269,14 @@ class SongListViewModel(
                 }
             }
         }
+        listJob = job
+        listJobs[cacheKey] = job
+        job.invokeOnCompletion {
+            if (listJobs[cacheKey] === job) listJobs.remove(cacheKey)
+        }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 30
     }
 }

@@ -22,7 +22,8 @@ class LeaderboardViewModel(
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope,
     initialPlatform: MusicPlatform? = null,
-    private val cacheStorage: LeaderboardCacheStorage = NoOpLeaderboardCacheStorage
+    private val cacheStorage: LeaderboardCacheStorage = NoOpLeaderboardCacheStorage,
+    private val clock: () -> Long = ::currentEpochMillis
 ) {
     private val _state = MutableStateFlow(
         run {
@@ -40,7 +41,9 @@ class LeaderboardViewModel(
     val state: StateFlow<LeaderboardUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
-    private val memoryCache = mutableMapOf<String, List<Track>>()
+
+    /** 按缓存键记录在途首屏请求，保证同一榜单只刷新一次。 */
+    private val loadJobs = mutableMapOf<String, Job>()
 
     fun ensureLoaded() {
         val current = _state.value
@@ -63,7 +66,7 @@ class LeaderboardViewModel(
     fun refresh() {
         val current = _state.value
         val bangId = current.selectedBoardId ?: return
-        loadBoardTracks(current.selectedPlatform, bangId, useCache = current.tracks.isNotEmpty())
+        loadBoardTracks(current.selectedPlatform, bangId, forceRefresh = true)
     }
 
     fun playAll() {
@@ -101,30 +104,41 @@ class LeaderboardViewModel(
         }
     }
 
-    private fun buildCacheKey(platform: MusicPlatform, bangId: String): String =
-        "${platform.id}_$bangId"
-
-    private fun loadBoardTracks(platform: MusicPlatform, bangId: String, useCache: Boolean = true) {
-        loadJob?.cancel()
-        val cacheKey = buildCacheKey(platform, bangId)
-        val cachedTracks = if (useCache) memoryCache[cacheKey] ?: cacheStorage.load(cacheKey) else emptyList()
-        if (cachedTracks.isNotEmpty()) memoryCache[cacheKey] = cachedTracks
+    private fun loadBoardTracks(
+        platform: MusicPlatform,
+        bangId: String,
+        forceRefresh: Boolean = false
+    ) {
+        val cacheKey = DiscoverCachePolicy.leaderboardKey(platform, bangId)
+        val cached = cacheStorage.loadEntry(cacheKey)
+        val useFreshCache = !forceRefresh &&
+            cached != null &&
+            DiscoverCachePolicy.isFresh(
+                entry = cached,
+                nowEpochMs = clock(),
+                freshnessMs = DiscoverCachePolicy.LEADERBOARD_FRESHNESS_MS
+            )
         _state.update {
             it.copy(
-                tracks = cachedTracks,
-                isLoading = true,
+                tracks = cached?.items.orEmpty(),
+                isLoading = !useFreshCache,
+                hasLoadedOnce = useFreshCache || it.hasLoadedOnce,
                 errorMessage = null
             )
         }
+        // 新鲜命中直接返回，不发起网络请求。
+        if (useFreshCache) return
+        // 同一榜单已有在途刷新时不再重复请求。
+        if (loadJobs[cacheKey]?.isActive == true) return
 
-        loadJob = scope.launch {
+        loadJob?.cancel()
+        val job = scope.launch {
             val res = fetchBoardTracks(platform, bangId)
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
                     val freshTracks = res.data
-                    memoryCache[cacheKey] = freshTracks
-                    cacheStorage.save(cacheKey, freshTracks)
+                    cacheStorage.saveEntry(cacheKey, freshTracks, clock())
                     _state.update {
                         it.copy(
                             tracks = freshTracks,
@@ -135,6 +149,7 @@ class LeaderboardViewModel(
                     }
                 }
                 is AppResult.Failure -> {
+                    // 刷新失败时仅保留本次榜单已展示的旧数据。
                     _state.update {
                         it.copy(
                             isLoading = false,
@@ -144,6 +159,11 @@ class LeaderboardViewModel(
                     }
                 }
             }
+        }
+        loadJob = job
+        loadJobs[cacheKey] = job
+        job.invokeOnCompletion {
+            if (loadJobs[cacheKey] === job) loadJobs.remove(cacheKey)
         }
     }
 
