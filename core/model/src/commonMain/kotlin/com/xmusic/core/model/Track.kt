@@ -16,5 +16,6 @@ data class Track(
     val coverUrl: String? = null,
     val platform: MusicPlatform,
     val availableQualities: List<AudioQuality> = emptyList(),
-    val extra: Map<String, String> = emptyMap()
+    val extra: Map<String, String> = emptyMap(),
+    val coverResolvedByRepository: Boolean = false
 )

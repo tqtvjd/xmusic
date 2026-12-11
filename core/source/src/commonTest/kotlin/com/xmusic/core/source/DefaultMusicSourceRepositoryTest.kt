@@ -99,16 +99,18 @@ class DefaultMusicSourceRepositoryTest {
         var lyric: LyricData? = null,
         var cover: String? = null
     ) : TrackMetadataCacheStorage {
-        override fun loadLyric(trackKey: String): LyricData? = lyric
+        override suspend fun loadLyric(trackKey: String, nowEpochMs: Long) =
+            lyric?.let { TrackMetadataCacheEntry(it, nowEpochMs) }
 
-        override fun saveLyric(trackKey: String, lyric: LyricData) {
-            this.lyric = lyric
+        override suspend fun saveLyric(trackKey: String, entry: TrackMetadataCacheEntry<LyricData>) {
+            lyric = entry.value
         }
 
-        override fun loadCover(trackKey: String): String? = cover
+        override suspend fun loadCover(trackKey: String, nowEpochMs: Long) =
+            cover?.let { TrackMetadataCacheEntry(it, nowEpochMs) }
 
-        override fun saveCover(trackKey: String, url: String) {
-            cover = url
+        override suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) {
+            cover = entry.value
         }
     }
 

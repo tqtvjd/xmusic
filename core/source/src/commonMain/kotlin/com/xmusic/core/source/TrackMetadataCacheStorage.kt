@@ -1,23 +1,30 @@
 package com.xmusic.core.source
 
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.Track
+import kotlinx.serialization.Serializable
+
+/** 写入时间缺失的条目来自旧版本，可展示并等待刷新。 */
+@Serializable
+data class TrackMetadataCacheEntry<T>(
+    val value: T,
+    val writtenAtEpochMs: Long? = null,
+    val accessedAtEpochMs: Long? = null
+)
+
+fun Track.metadataCacheKey(): String = "${platform.id}:$id"
 
 /**
  * 歌词与封面的本地缓存持久化接口，供元数据层按「缓存优先」策略复用。
  */
 interface TrackMetadataCacheStorage {
-    fun loadLyric(trackKey: String): LyricData?
-    fun saveLyric(trackKey: String, lyric: LyricData)
-    fun loadCover(trackKey: String): String?
-    fun saveCover(trackKey: String, url: String)
+    suspend fun loadLyric(trackKey: String, nowEpochMs: Long): TrackMetadataCacheEntry<LyricData>? = null
+    suspend fun saveLyric(trackKey: String, entry: TrackMetadataCacheEntry<LyricData>) {}
+    suspend fun loadCover(trackKey: String, nowEpochMs: Long): TrackMetadataCacheEntry<String>? = null
+    suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) {}
 }
 
 /**
  * 默认空实现（用于单元测试或未接入持久化场景）。
  */
-object NoOpTrackMetadataCacheStorage : TrackMetadataCacheStorage {
-    override fun loadLyric(trackKey: String): LyricData? = null
-    override fun saveLyric(trackKey: String, lyric: LyricData) = Unit
-    override fun loadCover(trackKey: String): String? = null
-    override fun saveCover(trackKey: String, url: String) = Unit
-}
+object NoOpTrackMetadataCacheStorage : TrackMetadataCacheStorage

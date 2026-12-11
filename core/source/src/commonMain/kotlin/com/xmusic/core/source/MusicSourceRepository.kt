@@ -47,6 +47,10 @@ interface MusicSourceRepository {
      */
     fun getCachedLyric(track: Track): LyricData? = null
 
+    /** 过期歌词可先交给调用方展示，最终结果在本次刷新后返回。 */
+    suspend fun getLyricWithCache(track: Track, onStale: (LyricData) -> Unit): AppResult<LyricData> =
+        getCachedLyric(track)?.let { AppResult.Success(it) } ?: getLyric(track)
+
     /**
      * 获取歌曲封面地址，默认返回列表阶段已有的封面。
      */
@@ -60,7 +64,11 @@ interface MusicSourceRepository {
      * 同步读取已缓存的封面地址。
      */
     fun getCachedCover(track: Track): String? =
-        track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+        track.coverUrl?.trim()?.takeIf { !track.coverResolvedByRepository && it.isNotEmpty() }
+
+    /** 过期封面可先交给调用方展示，最终结果在本次刷新后返回。 */
+    suspend fun getCoverWithCache(track: Track, onStale: (String) -> Unit): AppResult<String> =
+        getCachedCover(track)?.let { AppResult.Success(it) } ?: getCover(track)
 
     suspend fun resolvePlayUrl(
         track: Track,

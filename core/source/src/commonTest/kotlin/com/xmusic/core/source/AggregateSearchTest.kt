@@ -128,4 +128,44 @@ class AggregateSearchTest {
         assertIs<AppResult.Failure>(result)
         assertEquals("酷我网络错误", result.error.message)
     }
+
+    @Test
+    fun `部分平台返回可信空结果时保留空态`() = runTest {
+        val emptyProvider = StubProvider(MusicPlatform.KW) { _, page, limit ->
+            AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
+        }
+        val malformedProvider = StubProvider(MusicPlatform.WY) { _, _, _ ->
+            AppResult.Failure(AppError.ParseError("网易云响应结构变更"))
+        }
+        val repo = DefaultMusicSourceRepository(listOf(emptyProvider, malformedProvider), NoOpScriptEngine())
+
+        val result = assertIs<AppResult.Success<SearchResult>>(repo.searchAll("无匹配曲目"))
+        assertTrue(result.data.tracks.isEmpty())
+        assertEquals(0, result.data.total)
+        assertEquals(false, result.data.hasMore)
+    }
+
+    @Test
+    fun `单个平台异常退出时保留其他平台的分页结果`() = runTest {
+        val brokenProvider = StubProvider(MusicPlatform.KW) { _, _, _ ->
+            error("模拟平台解析器异常")
+        }
+        val workingProvider = StubProvider(MusicPlatform.WY) { keyword, page, limit ->
+            AppResult.Success(
+                SearchResult(
+                    tracks = listOf(Track("wy_1", "1", keyword, "测试歌手", platform = MusicPlatform.WY)),
+                    total = 32,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = true
+                )
+            )
+        }
+        val repo = DefaultMusicSourceRepository(listOf(brokenProvider, workingProvider), NoOpScriptEngine())
+
+        val result = assertIs<AppResult.Success<SearchResult>>(repo.searchAll("晴天", page = 2))
+        assertEquals(listOf(MusicPlatform.WY), result.data.tracks.map(Track::platform))
+        assertEquals(2, result.data.page)
+        assertTrue(result.data.hasMore)
+    }
 }

@@ -2,17 +2,21 @@ package com.xmusic.feature.player
 
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.metadataCacheKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -26,9 +30,9 @@ class PlayerViewModel(
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
-    private var loadedLyricTrackId: String? = null
+    private var loadedLyricTrackKey: String? = null
     private var lyricJob: Job? = null
-    private var coverTrackId: String? = null
+    private var coverTrackKey: String? = null
     private var resolvedCoverUrl: String? = null
     private var coverJob: Job? = null
     private var noticeJob: Job? = null
@@ -52,11 +56,14 @@ class PlayerViewModel(
                     clearPlaybackNotice()
                 }
                 val track = playback.currentTrack
-                if (track?.id != coverTrackId) {
-                    coverTrackId = track?.id
+                val trackKey = track?.metadataCacheKey()
+                if (trackKey != coverTrackKey) {
+                    coverTrackKey = trackKey
                     resolvedCoverUrl = null
                     coverJob?.cancel()
-                    if (track != null && track.coverUrl.isNullOrBlank()) loadCoverForTrack(track)
+                    if (track != null && (track.coverUrl.isNullOrBlank() || track.coverResolvedByRepository)) {
+                        loadCoverForTrack(track)
+                    }
                 }
                 val cachedCover = resolvedCoverUrl
                 val displayPlayback = if (track != null && track.coverUrl.isNullOrBlank() && cachedCover != null) {
@@ -64,8 +71,8 @@ class PlayerViewModel(
                 } else {
                     playback
                 }
-                if (track?.id != loadedLyricTrackId) {
-                    loadedLyricTrackId = track?.id
+                if (trackKey != loadedLyricTrackKey) {
+                    loadedLyricTrackKey = trackKey
                     if (track == null) {
                         lyricJob?.cancel()
                         _state.update {
@@ -131,20 +138,6 @@ class PlayerViewModel(
 
     private fun loadLyricForTrack(track: Track) {
         lyricJob?.cancel()
-        // 缓存优先：命中即停止，不再发起请求。
-        val cached = sourceRepository.getCachedLyric(track)
-        if (cached != null) {
-            val lines = cached.lines
-            _state.update {
-                it.copy(
-                    lyricLines = lines,
-                    activeLyricIndex = findActiveLyricIndex(lines, it.playback.positionMs),
-                    isLyricLoading = false,
-                    lyricError = null
-                )
-            }
-            return
-        }
         _state.update {
             it.copy(
                 lyricLines = emptyList(),
@@ -154,27 +147,23 @@ class PlayerViewModel(
             )
         }
         lyricJob = scope.launch {
-            when (val res = sourceRepository.getLyric(track)) {
-                is AppResult.Success -> {
-                    if (loadedLyricTrackId != track.id) return@launch
-                    val lines = res.data.lines
-                    _state.update { current ->
-                        current.copy(
-                            lyricLines = lines,
-                            activeLyricIndex = findActiveLyricIndex(lines, current.playback.positionMs),
-                            isLyricLoading = false,
-                            lyricError = if (lines.isEmpty()) "暂无歌词" else null
-                        )
-                    }
+            val trackKey = track.metadataCacheKey()
+            val result = sourceRepository.getLyricWithCache(track) { cached ->
+                if (isActive && loadedLyricTrackKey == trackKey) {
+                    applyLyrics(cached)
                 }
+            }
+            ensureActive()
+            if (loadedLyricTrackKey != trackKey) return@launch
+            when (result) {
+                is AppResult.Success -> applyLyrics(result.data)
                 is AppResult.Failure -> {
-                    if (loadedLyricTrackId != track.id) return@launch
                     _state.update {
                         it.copy(
                             lyricLines = emptyList(),
                             activeLyricIndex = -1,
                             isLyricLoading = false,
-                            lyricError = res.error.message
+                            lyricError = result.error.message
                         )
                     }
                 }
@@ -182,19 +171,29 @@ class PlayerViewModel(
         }
     }
 
-    private fun loadCoverForTrack(track: Track) {
-        // 缓存优先：命中即停止，不再发起请求。
-        val cached = sourceRepository.getCachedCover(track)?.trim()
-        if (!cached.isNullOrEmpty()) {
-            applyCover(track, cached)
-            return
+    private fun applyLyrics(lyric: LyricData) {
+        val lines = lyric.lines
+        _state.update { current ->
+            current.copy(
+                lyricLines = lines,
+                activeLyricIndex = findActiveLyricIndex(lines, current.playback.positionMs),
+                isLyricLoading = false,
+                lyricError = if (lines.isEmpty()) "暂无歌词" else null
+            )
         }
+    }
+
+    private fun loadCoverForTrack(track: Track) {
         coverJob = scope.launch {
-            val result = sourceRepository.getCover(track)
-            if (coverTrackId != track.id) return@launch
+            val trackKey = track.metadataCacheKey()
+            val result = sourceRepository.getCoverWithCache(track) { cached ->
+                if (isActive && coverTrackKey == trackKey) applyCover(track, cached)
+            }
+            ensureActive()
+            if (coverTrackKey != trackKey) return@launch
             if (result !is AppResult.Success) return@launch
             val coverUrl = result.data.trim()
-            if (coverUrl.isEmpty()) return@launch
+            if (coverUrl.isEmpty() || coverUrl == resolvedCoverUrl) return@launch
             applyCover(track, coverUrl)
         }
     }
@@ -204,13 +203,14 @@ class PlayerViewModel(
      */
     private fun applyCover(track: Track, coverUrl: String) {
         resolvedCoverUrl = coverUrl
-        playerController.updateCurrentTrackMetadata(track.copy(coverUrl = coverUrl))
+        val updatedTrack = track.copy(coverUrl = coverUrl, coverResolvedByRepository = true)
+        playerController.updateCurrentTrackMetadata(updatedTrack)
         _state.update { current ->
             val playback = current.playback
             val currentTrack = playback.currentTrack
-            if (currentTrack?.id == track.id) {
+            if (currentTrack?.metadataCacheKey() == track.metadataCacheKey()) {
                 current.copy(
-                    playback = playback.copy(currentTrack = currentTrack.copy(coverUrl = coverUrl))
+                    playback = playback.copy(currentTrack = updatedTrack)
                 )
             } else {
                 current

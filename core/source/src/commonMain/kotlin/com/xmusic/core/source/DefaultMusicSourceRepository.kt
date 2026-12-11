@@ -21,6 +21,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultMusicSourceRepo"
@@ -30,18 +32,36 @@ private const val MAX_LYRIC_FALLBACK_TRIES = 3
 /**
  * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
  */
+@OptIn(ExperimentalTime::class)
 class DefaultMusicSourceRepository(
     providers: List<MusicMetadataProvider>,
     private val scriptEngine: LxScriptEngine,
     private val logger: AppLogger = NoOpAppLogger,
-    private val metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
-    playUrlTimeSource: TimeSource = TimeSource.Monotonic
+    metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
+    playUrlTimeSource: TimeSource = TimeSource.Monotonic,
+    metadataNowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) : MusicSourceRepository {
 
     private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
         providers.associateBy { it.platform }
 
     private val playUrlResolver = ScriptPlayUrlResolver(scriptEngine, logger, playUrlTimeSource)
+    private val lyricCache = TrackMetadataCache(
+        freshMs = 7 * 24 * 60 * 60 * 1000L,
+        maxNegativeEntries = 200,
+        nowEpochMs = metadataNowEpochMs,
+        read = metadataCacheStorage::loadLyric,
+        write = metadataCacheStorage::saveLyric,
+        hasValue = { it.lines.isNotEmpty() }
+    )
+    private val coverCache = TrackMetadataCache(
+        freshMs = 24 * 60 * 60 * 1000L,
+        maxNegativeEntries = 400,
+        nowEpochMs = metadataNowEpochMs,
+        read = metadataCacheStorage::loadCover,
+        write = metadataCacheStorage::saveCover,
+        hasValue = String::isNotBlank
+    )
 
     override fun supportedSearchPlatforms(): List<MusicPlatform> {
         return providerMap.keys.toList()
@@ -147,59 +167,65 @@ class DefaultMusicSourceRepository(
         )
     }
 
-    override fun getCachedLyric(track: Track): LyricData? =
-        metadataCacheStorage.loadLyric(track.id)?.takeIf { it.lines.isNotEmpty() }
+    override suspend fun getLyric(track: Track): AppResult<LyricData> = getLyricWithCache(track) {}
 
-    override suspend fun getLyric(track: Track): AppResult<LyricData> {
-        // 缓存优先：命中即返回，不再发起请求。
-        getCachedLyric(track)?.let { return AppResult.Success(it) }
+    override suspend fun getLyricWithCache(track: Track, onStale: (LyricData) -> Unit): AppResult<LyricData> =
+        lyricCache.resolve(track.metadataCacheKey(), onStale) { fetchLyric(track) }
+
+    private suspend fun fetchLyric(track: Track): MetadataFetch<LyricData> {
         val provider = providerMap[track.platform]
-            ?: return AppResult.Failure(
-                AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}")
+            ?: return MetadataFetch(
+                AppResult.Failure(AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}"))
             )
         val primary = provider.getLyric(track)
-        val result = if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) {
-            primary
-        } else {
-            // 原平台歌词为空或请求失败时，按歌名/歌手到其他平台匹配同名歌曲再取一次。
-            findLyricFromOtherPlatforms(track) ?: primary
-        }
-        if (result is AppResult.Success && result.data.lines.isNotEmpty()) {
-            metadataCacheStorage.saveLyric(track.id, result.data)
-        }
-        return result
+        if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) return MetadataFetch(primary)
+        // 只有原平台与参与兜底的平台均正常返回时，才能把空结果作为短期缓存。
+        val fallback = findLyricFromOtherPlatforms(track)
+        return MetadataFetch(
+            result = fallback.result ?: primary,
+            confirmedMissing = primary is AppResult.Success && fallback.completed && fallback.result == null
+        )
     }
 
-    override fun getCachedCover(track: Track): String? =
-        track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
-            ?: metadataCacheStorage.loadCover(track.id)?.trim()?.takeIf { it.isNotEmpty() }
+    override suspend fun getCover(track: Track): AppResult<String> = getCoverWithCache(track) {}
 
-    override suspend fun getCover(track: Track): AppResult<String> {
-        // 缓存优先：列表已带封面或本地已有缓存时直接返回。
+    override suspend fun getCoverWithCache(track: Track, onStale: (String) -> Unit): AppResult<String> {
         getCachedCover(track)?.let { return AppResult.Success(it) }
-        val provider = providerMap[track.platform]
-            ?: return AppResult.Failure(
-                AppError.UnsupportedAction("暂不支持平台封面：${track.platform.displayName}")
-            )
-        val result = provider.getCover(track)
-        if (result is AppResult.Success) {
-            val cover = result.data.trim()
-            if (cover.isNotEmpty()) metadataCacheStorage.saveCover(track.id, cover)
+        val result = coverCache.resolve(track.metadataCacheKey(), onStale) {
+            val provider = providerMap[track.platform]
+            if (provider == null) {
+                MetadataFetch(AppResult.Failure(AppError.UnsupportedAction("暂不支持平台封面：${track.platform.displayName}")))
+            } else {
+                val result = provider.getCover(track)
+                if (result is AppResult.Success) {
+                    val cover = result.data.trim()
+                    MetadataFetch(AppResult.Success(cover), confirmedMissing = cover.isEmpty())
+                } else {
+                    MetadataFetch(result)
+                }
+            }
         }
-        return result
+        val hasCover = result is AppResult.Success && result.data.isNotBlank()
+        val previousCover = track.coverUrl?.trim()?.takeIf(String::isNotEmpty)
+        return if (!hasCover && previousCover != null) AppResult.Success(previousCover) else result
     }
 
-    private suspend fun findLyricFromOtherPlatforms(track: Track): AppResult<LyricData>? {
+    private data class LyricFallback(
+        val result: AppResult.Success<LyricData>? = null,
+        val completed: Boolean = true
+    )
+
+    private suspend fun findLyricFromOtherPlatforms(track: Track): LyricFallback {
         val otherProviders = providerMap.values.filter { it.platform != track.platform }
-        if (otherProviders.isEmpty()) return null
+        if (otherProviders.isEmpty()) return LyricFallback()
 
         val keyword = listOf(track.name, track.artist)
             .filter { it.isNotBlank() }
             .joinToString(" ")
             .trim()
-        if (keyword.isEmpty()) return null
+        if (keyword.isEmpty()) return LyricFallback()
 
-        val matches = coroutineScope {
+        val searches = coroutineScope {
             otherProviders.map { provider ->
                 async {
                     val result = try {
@@ -209,22 +235,25 @@ class DefaultMusicSourceRepository(
                     } catch (e: Exception) {
                         null
                     }
-                    (result as? AppResult.Success<SearchResult>)?.data?.tracks.orEmpty().mapNotNull { candidate ->
-                        val score = matchScore(track, candidate)
-                        if (score >= MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
-                    }
+                    provider to (result as? AppResult.Success<SearchResult>)?.data
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
-        if (matches.isEmpty()) return null
+        var completed = searches.all { it.second != null }
+        val matches = searches.flatMap { (provider, result) ->
+            result?.tracks.orEmpty().mapNotNull { candidate ->
+                val score = matchScore(track, candidate)
+                if (score >= MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
+            }
+        }
 
         for ((provider, candidate, _) in matches.sortedByDescending { it.third }.take(MAX_LYRIC_FALLBACK_TRIES)) {
             when (val lyric = provider.getLyric(candidate)) {
-                is AppResult.Success -> if (lyric.data.lines.isNotEmpty()) return lyric
-                is AppResult.Failure -> Unit
+                is AppResult.Success -> if (lyric.data.lines.isNotEmpty()) return LyricFallback(result = lyric)
+                is AppResult.Failure -> completed = false
             }
         }
-        return null
+        return LyricFallback(completed = completed && matches.size <= MAX_LYRIC_FALLBACK_TRIES)
     }
 
     private fun matchScore(target: Track, candidate: Track): Int {
