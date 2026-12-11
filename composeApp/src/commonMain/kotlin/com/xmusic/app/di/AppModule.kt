@@ -22,6 +22,7 @@ import com.xmusic.core.source.wy.WyMetadataProvider
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListViewModel
 import com.xmusic.feature.player.PlayerViewModel
+import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceViewModel
 import org.koin.dsl.module
@@ -99,12 +100,16 @@ val commonAppModule = module {
         )
     }
     single {
+        SearchHistoryStore(storage = get())
+    }
+    single {
         val displayPrefs = get<UserPreferencesStorage>().loadDisplayPreferences()
         SearchViewModel(
             sourceRepository = get(),
             playerController = get(),
             scope = get(),
-            initialPlatform = displayPrefs.lastSearchPlatform
+            initialPlatform = displayPrefs.lastSearchPlatform,
+            historyStore = get()
         )
     }
     single {

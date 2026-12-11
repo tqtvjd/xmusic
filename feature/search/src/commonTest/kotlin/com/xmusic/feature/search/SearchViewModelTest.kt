@@ -101,6 +101,14 @@ class SearchViewModelTest {
         override fun release() = Unit
     }
 
+    private class RecordingSearchHistoryStorage : SearchHistoryStorage {
+        var entries: List<SearchHistoryEntry> = emptyList()
+        override fun load(): List<SearchHistoryEntry> = entries
+        override fun save(entries: List<SearchHistoryEntry>) {
+            this.entries = entries
+        }
+    }
+
     @Test
     fun `聚合搜索分页沿用已提交条件且切换平台后可重新提交`() = runTest {
         val repo = FakeRepo()
@@ -184,5 +192,65 @@ class SearchViewModelTest {
         assertNull(vm.state.value.errorMessage)
         assertTrue(vm.state.value.hasSearched)
         assertTrue(vm.state.value.tracks.isEmpty())
+    }
+
+    @Test
+    fun `提交搜索时记录历史并按关键词与平台去重置顶`() = runTest {
+        val storage = RecordingSearchHistoryStorage()
+        val vm = SearchViewModel(
+            sourceRepository = FakeRepo(),
+            playerController = FakePlayerController(),
+            scope = backgroundScope,
+            historyStore = SearchHistoryStore(storage)
+        )
+
+        vm.onKeywordChange("  晴天  ")
+        vm.search()
+        runCurrent()
+        vm.onSelectPlatform(MusicPlatform.WY)
+        vm.onKeywordChange("晴天")
+        vm.search()
+        runCurrent()
+
+        assertEquals(2, storage.entries.size)
+        assertEquals(SearchHistoryEntry("晴天", MusicPlatform.WY), storage.entries.first())
+
+        vm.onSelectPlatform(null)
+        vm.onKeywordChange(" 晴天 ")
+        vm.search()
+        runCurrent()
+
+        // 聚合搜索与指定平台视为两条记录，重复提交仅置顶不新增。
+        assertEquals(2, storage.entries.size)
+        assertEquals(SearchHistoryEntry("晴天", null), storage.entries.first())
+    }
+
+    @Test
+    fun `空输入或清空草稿提交不写入历史`() = runTest {
+        val storage = RecordingSearchHistoryStorage()
+        val vm = SearchViewModel(
+            sourceRepository = FakeRepo(),
+            playerController = FakePlayerController(),
+            scope = backgroundScope,
+            historyStore = SearchHistoryStore(storage)
+        )
+
+        vm.onKeywordChange("   ")
+        vm.search()
+        runCurrent()
+        assertEquals("请输入歌曲、歌手或专辑关键词", vm.state.value.keywordError)
+        assertTrue(storage.entries.isEmpty())
+
+        vm.onKeywordChange("晴天")
+        vm.search()
+        runCurrent()
+        assertEquals(1, storage.entries.size)
+
+        // 清空输入后再次提交属于取消，不写入也不覆盖已有历史。
+        vm.onKeywordChange("")
+        vm.search()
+        runCurrent()
+        assertEquals(1, storage.entries.size)
+        assertEquals("晴天", storage.entries.single().keyword)
     }
 }

@@ -22,7 +22,8 @@ class SearchViewModel(
     private val sourceRepository: MusicSourceRepository,
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope,
-    initialPlatform: MusicPlatform? = null
+    initialPlatform: MusicPlatform? = null,
+    private val historyStore: SearchHistoryStore = SearchHistoryStore(NoOpSearchHistoryStorage)
 ) {
     private val _state = MutableStateFlow(
         run {
@@ -64,6 +65,8 @@ class SearchViewModel(
 
     private fun startSearch(query: SearchQuery) {
         searchJob?.cancel()
+        // 仅在真正提交搜索时写入历史：空关键词已在 search() 拦截，清空输入不会走到这里。
+        historyStore.record(query.keyword, query.platform)
         submittedQuery = query
         _state.update {
             it.copy(
