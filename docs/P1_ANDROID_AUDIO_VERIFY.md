@@ -99,6 +99,83 @@ android.app.ForegroundServiceStartNotAllowedException:
 - `adb reverse tcp:8080` 与本地 HTTP 服务已停止；设备端合成音频 `xmusic_tone.wav`、截图与 UI dump 已删除。
 - 结论：用例 1、2（基本）、3（修复后）、7（允许路径）通过，用例 6 部分通过（持续与反向抢占已验证，短暂抢占与闪避待测）；用例 4/5 与补充项中的弱网回退、歌词封面重看、音源诊断隔离仍待配件或后续轮次。用例 7 拒绝路径的前台服务降级与长时间后台存活需单独立项评估。
 
+## 2026-12-11 15:40–16:20 系统音频与权限实机复验
+
+### 环境
+
+- 设备：PLW110（OPPO，Android 16 / API 36），音频输出为手机扬声器，未连接有线耳机与蓝牙设备（蓝牙开关关闭、无已配对设备）。
+- 应用：`com.xmusic.app`，`0.1.0-alpha03`（versionCode 3），提交 `228906c`，15:12:41 安装，音源为真实脚本（队列曲目：江南 / 夜曲 / 黄昏）。
+- 通知权限：起始 `granted=true`；过程中经系统设置与授权弹窗切换，结束时恢复 `granted=true`。
+- 工具：`cmd media_session dispatch` 注入系统媒体键；自建第二方测试包 `com.xmusic.focusprobe`（申请焦点并播放 440 Hz）用于焦点抢占，验证后已卸载。
+
+### 结果汇总
+
+| 顺序 | 项目 | 结果 | 说明 |
+| --- | --- | --- | --- |
+| 1 | 耳机线控 | 按键通路通过，实物未执行（阻塞） | 无实物线控耳机；用系统媒体键分发验证暂停/恢复/切歌 |
+| 2 | 音频焦点抢占与恢复 | 通过 | 短暂抢占暂停并自动恢复；持续抢占暂停后不自动恢复；允许闪避保持播放 |
+| 3 | 蓝牙断开自动暂停 | 阻塞 | 无蓝牙外设且蓝牙关闭；噪声广播被系统拒绝注入 |
+| 4 | Android 13+ 通知权限 | 允许通过 / 拒绝通过 | 拒绝态前台服务与后台播放均正常，未出现 idle 停服 |
+| 5 | 前台服务保活 | 通过 | 后台 65 秒、灭屏 60 秒播放持续推进，前台标志与唤醒锁保持 |
+| 6 | 最近任务划掉 | 失败（ROM 行为） | ColorOS 以 `o-stop(40)` 强制停止进程，应用侧无法拦截 |
+
+### 用例 1：耳机线控（按键通路）
+
+以 `cmd media_session dispatch` 注入系统媒体键（与线控按键走同一 MediaSessionService 分发路径）：
+
+- `pause` → 会话 `PAUSED(2)`，位置冻结在 185836；`play` → `PLAYING(3)` 并继续推进。
+- `next` → 曲目由「江南」切至「夜曲」，位置归零并继续播放；`previous` → 回到「江南」。
+- `headsethook` 连按两次 → `PAUSED` / `PLAYING` 交替，对应单键线控的播放暂停语义。
+- 日志可见 `Sending KeyEvent ... KEYCODE_HEADSETHOOK ... to com.xmusic.app/...`。
+
+结论：媒体键通路通过。未接入实物线控耳机，硬件按键与插拔检测未执行，记为阻塞。
+
+### 用例 2：音频焦点抢占与恢复
+
+第二方测试包 `com.xmusic.focusprobe` 申请焦点并播放正弦波，观察 XMusic 会话与 AudioService 焦点栈：
+
+- 短暂抢占（`AUDIOFOCUS_GAIN_TRANSIENT`）：焦点栈显示 XMusic `loss: LOSS_TRANSIENT -- notified: true`，会话在 4 秒内变为 `PAUSED(2)`（位置冻结 40299）；测试包释放焦点后自动恢复 `PLAYING(3)`（46355）。
+- 持续抢占（`AUDIOFOCUS_GAIN`）：会话变为 `PAUSED(2)`（68469）；释放后保持 `PAUSED`，不自动恢复，符合永久失去焦点的处理语义。
+- 允许闪避（`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`）：会话保持 `PLAYING(3)`（71636→74641），未暂停。闪避音量比例无法通过 adb 读取，仅确认未暂停。
+
+### 用例 3：蓝牙断开自动暂停（阻塞）
+
+- 蓝牙开关为关闭，`dumpsys bluetooth_manager` 无已配对或连接设备，音频输出仅为 speaker/earpiece，无法制造真实断开事件。
+- 尝试 `am broadcast android.media.AUDIO_BECOMING_NOISY` 注入噪声事件被系统拒绝：`Permission Denial ... from uid=2000`。
+- 代码侧 `ExoPlayer.Builder.setHandleAudioBecomingNoisy(true)` 已启用，但本项未取得真机证据，结论为阻塞，不使用模拟结果代替。
+
+### 用例 4：通知权限（Android 13+ 允许与拒绝）
+
+- 允许：`granted=true`；前台服务通知 id=1001（`category=transport`）；快捷设置面板顶部出现媒体卡片，显示「黄昏 / 周传雄」、封面与上一首/暂停/下一首。
+- 拒绝（系统设置关闭「允许通知」）：`granted=false`，通知记录立即清空；系统以下述原因杀死进程，需重新打开应用：`Killing 11924:com.xmusic.app/u0a386 (adj 50): NotificationService--PermissionHelper`。此为系统在权限变更时的行为，非应用崩溃。
+- 拒绝（授权弹窗）：重新启动弹出「允许"XMusic"向你发送通知?」，点「不允许」后 `granted=false`，flags 含 `USER_FIXED`。此时前台服务通知记录仍存在（前台服务通知不受 `POST_NOTIFICATIONS` 限制），但通知栏与快捷设置不显示媒体卡片；应用在前台播放正常，退到桌面后 70 秒仍为 `PLAYING`、`isForeground=true`，未出现 `Stopping service due to app idle` 或前台服务启动异常。相较上一轮记录的「拒绝后无法转前台被 idle 停止」，本轮在预置队列修复后未复现。
+- 复现限制：`appops set ... POST_NOTIFICATION` 被 ROM 拒绝（`uid 2000 does not have android.permission.MANAGE_APP_OPS_MODES`），全部通过系统设置页和授权弹窗完成。
+
+### 用例 5：前台服务保活
+
+- 播放中：`isForeground=true foregroundId=1001 types=0x00000002`（mediaPlayback），通知为 `category=transport`。
+- 退到桌面 65 秒：进程存活，位置由 8.8 秒推进到 117.5 秒，会话保持 `PLAYING`。
+- 灭屏 60 秒：进程存活，位置推进到 270 秒，`ExoPlayer:WakeLockManager` 持有 `PARTIAL_WAKE_LOCK`。
+- 通知被拒状态下后台 70 秒：进程存活、服务仍为前台、播放推进，无前台服务启动异常。
+
+### 用例 6：最近任务划掉（失败）
+
+在最近任务中对 XMusic 卡片上滑划掉后，进程被杀、媒体会话销毁、播放停止：
+
+```text
+I/Athena: OplusClearSystemService: F [0,com.xmusic.app, reason: 40 o-stop(40) F with swipe up]
+I/ActivityManager: Killing 10206:com.xmusic.app/u0a386 (adj 200): stop com.xmusic.app due to o-stop(40)
+I/MediaSessionStack: removeSession | record: com.xmusic.app/...
+```
+
+划掉前会话为 `PLAYING`、服务为前台，因此不是应用侧暂停或前台服务缺失导致，而是 ColorOS 在划掉卡片时直接强制停止（`o-stop`）。`onTaskRemoved` 中的保留逻辑未获得执行机会，应用代码无法阻止该 ROM 行为；重新打开应用可从播放快照恢复队列（暂停态）。后续如需在 ColorOS 上保活，需要在系统「允许后台运行/锁定后台」中放行，属于系统设置而非代码改动。
+
+### 收尾
+
+- 通知权限已恢复为允许，播放已暂停，屏幕已点亮并回到桌面。
+- 第二方测试包 `com.xmusic.focusprobe` 已卸载，`/data/local/tmp/focus.dex` 与设备端 UI dump、截图已删除。
+- 本轮未修改仓库源码，未涉及 UI 与原型；日志与截图保留在本地 `build/audio-verify/`（不入库）。
+
 ## 记录方式
 
 - 记录设备型号、系统版本、构建提交、通知授权、音频输出路径及触发时间。
