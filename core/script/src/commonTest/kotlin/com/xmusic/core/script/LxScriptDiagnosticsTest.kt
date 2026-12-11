@@ -9,7 +9,12 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -76,6 +81,7 @@ class LxScriptDiagnosticsTest {
             assertIs<AppResult.Success<*>>(engine.loadScript(readyScript, scriptId = "diag"))
 
             val diagnostics = engine.diagnostics
+            assertEquals("diag", diagnostics.scriptId)
             assertEquals(engine.currentSessionGeneration, diagnostics.generation)
             val initElapsedMs = assertNotNull(diagnostics.initElapsedMs)
             assertTrue(initElapsedMs >= 0L, "初始化耗时应为非负值，实际 $initElapsedMs")
@@ -126,6 +132,8 @@ class LxScriptDiagnosticsTest {
                 engine.loadScript("const broken = ;", scriptId = "diag")
             )
             assertIs<AppError.ScriptInitFailed>(syntaxError.error)
+            assertEquals("diag", engine.diagnostics.scriptId)
+            assertNull(engine.currentSessionGeneration)
             val initFailure = assertNotNull(engine.diagnostics.failure)
             assertEquals(LxScriptFailureStage.INITIALIZATION, initFailure.stage)
             assertEquals(LxScriptFailureKind.SCRIPT_EXCEPTION, initFailure.kind)
@@ -180,6 +188,62 @@ class LxScriptDiagnosticsTest {
             engine.close()
         }
         assertNull(engine.diagnostics.failure)
+        assertNull(engine.diagnostics.scriptId)
+    }
+
+    @Test
+    fun `切走再切回时在途解析无法覆盖新实例的快照`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val http = object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val engine = QuickJsLxScriptEngine(http)
+        val waiting = pendingRequestScript.replace(
+            "new Promise(() => {})",
+            "new Promise(resolve => globalThis.lx.request('https://example.invalid/test', {}, resolve))"
+        )
+        try {
+            assertIs<AppResult.Success<*>>(engine.loadScript(waiting, scriptId = "first"))
+            val first = engine.diagnostics
+            val pending = async { engine.resolveMusicUrl(track, AudioQuality.STANDARD_128K) }
+            entered.await()
+            assertIs<AppResult.Success<*>>(engine.loadScript(readyScript, scriptId = "second"))
+            val second = engine.diagnosticsUpdates.first()
+            assertEquals("second", second.scriptId)
+            assertNull(second.failure)
+            assertNull(second.lastResolveElapsedMs)
+
+            assertIs<AppResult.Success<*>>(engine.loadScript(readyScript, scriptId = "first"))
+            assertIs<AppResult.Failure>(pending.await())
+            val reloaded = engine.diagnosticsUpdates.first()
+            assertEquals("first", reloaded.scriptId)
+            assertTrue(reloaded.generation > first.generation)
+            assertNull(reloaded.failure)
+            assertNull(reloaded.lastResolveElapsedMs)
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `调用方初始化超时会清除尚未初始化的诊断和会话`() = runTest {
+        val engine = QuickJsLxScriptEngine(
+            NoOpNetworkHttpClient(), kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        )
+        try {
+            val result = withTimeoutOrNull(100) { engine.loadScript(silentInitScript, scriptId = "cancelled") }
+            assertNull(result)
+            assertNull(engine.diagnostics.scriptId)
+            assertNull(engine.diagnostics.failure)
+            assertNull(engine.currentSessionGeneration)
+            assertIs<AppResult.Success<*>>(engine.loadScript(readyScript, scriptId = "next"))
+            assertEquals("next", engine.diagnostics.scriptId)
+        } finally {
+            engine.close()
+        }
     }
 
     @Test

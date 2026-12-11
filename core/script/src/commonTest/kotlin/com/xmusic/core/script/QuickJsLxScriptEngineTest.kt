@@ -8,11 +8,20 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class QuickJsLxScriptEngineTest {
@@ -128,6 +137,41 @@ class QuickJsLxScriptEngineTest {
         assertEquals("https://mock.local/audio/mid_123_320k.mp3", resolved.url)
         assertEquals(AudioQuality.HIGH_320K, resolved.quality)
         assertEquals("xmusic", fakeHttp.lastRequest?.headers?.get("X-Test"))
+        assertEquals(15_000L, fakeHttp.lastRequest?.timeoutMs)
+    }
+
+    @Test
+    fun `取消初始化时回收挂起网络请求并可重新加载`() = runTest {
+        val entered = CompletableDeferred<Long>()
+        val finished = CompletableDeferred<Unit>()
+        val http = object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                entered.complete(request.timeoutMs)
+                try {
+                    awaitCancellation()
+                } finally {
+                    finished.complete(Unit)
+                }
+            }
+        }
+        val engine = QuickJsLxScriptEngine(http)
+        try {
+            val loading = async {
+                engine.loadScript("""
+                    globalThis.lx.request('https://mock.local/slow', { timeout: 60000 }, () => {});
+                """.trimIndent())
+            }
+            assertEquals(15_000L, entered.await())
+            loading.cancelAndJoin()
+            finished.await()
+            assertEquals(null, engine.currentSessionGeneration)
+
+            assertIs<AppResult.Success<*>>(engine.loadScript("""
+                globalThis.lx.send(globalThis.lx.EVENT_NAMES.inited, {sources:{}});
+            """.trimIndent()))
+        } finally {
+            engine.close()
+        }
     }
 
     @Test
@@ -214,8 +258,15 @@ class QuickJsLxScriptEngineTest {
 
     @Test
     fun `请求超时与不支持的平台返回结构化错误`() = runTest {
-        val slowHttp = FakeNetworkHttpClient(delayMs = 400L) {
-            AppResult.Success(HttpResponseData(200, emptyMap(), """{"url":"https://mock.local/slow.mp3"}"""))
+        val networkCanceled = CompletableDeferred<Unit>()
+        val slowHttp = object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                try {
+                    awaitCancellation()
+                } finally {
+                    networkCanceled.complete(Unit)
+                }
+            }
         }
         val engine = QuickJsLxScriptEngine(slowHttp)
         val script = """
@@ -233,20 +284,98 @@ class QuickJsLxScriptEngineTest {
             });
         """.trimIndent()
 
-        assertIs<AppResult.Success<*>>(engine.loadScript(script))
+        try {
+            assertIs<AppResult.Success<*>>(engine.loadScript(script))
+            val unsupported = engine.resolveMusicUrl(sampleTrack(MusicPlatform.TX), AudioQuality.STANDARD_128K)
+            assertIs<AppResult.Failure>(unsupported)
+            assertIs<AppError.UnsupportedAction>(unsupported.error)
 
-        val unsupported = engine.resolveMusicUrl(sampleTrack(MusicPlatform.TX), AudioQuality.STANDARD_128K)
-        assertIs<AppResult.Failure>(unsupported)
-        assertIs<AppError.UnsupportedAction>(unsupported.error)
+            val timedOut = engine.resolveMusicUrl(
+                sampleTrack(MusicPlatform.KW),
+                AudioQuality.STANDARD_128K,
+                timeoutMs = 1_000L
+            )
+            assertIs<AppResult.Failure>(timedOut)
+            assertIs<AppError.ScriptTimeout>(timedOut.error)
+            withContext(Dispatchers.Default) { withTimeout(2_000) { networkCanceled.await() } }
+        } finally {
+            engine.close()
+        }
+    }
 
-        val timedOut = engine.resolveMusicUrl(
-            sampleTrack(MusicPlatform.KW),
-            AudioQuality.STANDARD_128K,
-            timeoutMs = 150L
-        )
-        engine.close()
-
-        assertIs<AppResult.Failure>(timedOut)
-        assertIs<AppError.ScriptTimeout>(timedOut.error)
+    @Test
+    fun `取消派发回收链式回调发起的网络 并行解析与初始化后台任务继续运行`() = runTest {
+        val slowStarted = CompletableDeferred<Unit>()
+        val slowStopped = CompletableDeferred<Unit>()
+        val healthyStarted = CompletableDeferred<Unit>()
+        val healthyReply = CompletableDeferred<Unit>()
+        val backgroundReply = CompletableDeferred<Unit>()
+        val backgroundCompleted = CompletableDeferred<Unit>()
+        val abortedTimerFired = CompletableDeferred<Unit>()
+        val network = object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                when (request.url.substringAfterLast('/')) {
+                    "slow" -> {
+                        slowStarted.complete(Unit)
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            slowStopped.complete(Unit)
+                        }
+                    }
+                    "healthy" -> {
+                        healthyStarted.complete(Unit)
+                        healthyReply.await()
+                    }
+                    "background" -> backgroundReply.await()
+                    "observed-background" -> backgroundCompleted.complete(Unit)
+                    "observed-aborted-timer" -> abortedTimerFired.complete(Unit)
+                }
+                return AppResult.Success(HttpResponseData(200, emptyMap(), "{}"))
+            }
+        }
+        val script = """
+            const { EVENT_NAMES, on, send, request } = globalThis.lx;
+            const get = (path) => new Promise((resolve, reject) =>
+              request('https://mock.local/' + path, (error) => error ? reject(error) : resolve()));
+            request('https://mock.local/background', () => get('observed-background'));
+            on(EVENT_NAMES.request, async ({ info }) => {
+              if (info.musicInfo.songmid === 'slow') {
+                await get('first-step');
+                await new Promise(resolve => setTimeout(resolve, 5));
+                setTimeout(() => get('observed-aborted-timer'), 800);
+                await get('slow');
+              } else {
+                await get('healthy');
+              }
+              return 'https://mock.local/synthetic.mp3';
+            });
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '离线样本', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+        """.trimIndent()
+        val engine = QuickJsLxScriptEngine(network)
+        try {
+            assertIs<AppResult.Success<*>>(engine.loadScript(script))
+            val slow = async { engine.resolveMusicUrl(sampleTrack().copy(songMid = "slow"), AudioQuality.STANDARD_128K) }
+            val healthy = async { engine.resolveMusicUrl(sampleTrack().copy(songMid = "healthy"), AudioQuality.STANDARD_128K) }
+            withContext(Dispatchers.Default) {
+                withTimeout(3_000) {
+                    slowStarted.await()
+                    healthyStarted.await()
+                }
+            }
+            slow.cancelAndJoin()
+            withContext(Dispatchers.Default) { withTimeout(2_000) { slowStopped.await() } }
+            healthyReply.complete(Unit)
+            backgroundReply.complete(Unit)
+            assertIs<AppResult.Success<*>>(healthy.await())
+            withContext(Dispatchers.Default) {
+                withTimeout(2_000) { backgroundCompleted.await() }
+                assertNull(withTimeoutOrNull(1_000) { abortedTimerFired.await() })
+            }
+        } finally {
+            engine.close()
+        }
     }
 }

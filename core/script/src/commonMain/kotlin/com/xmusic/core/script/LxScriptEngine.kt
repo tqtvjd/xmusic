@@ -6,6 +6,8 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.Track
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 const val DEFAULT_SCRIPT_INIT_TIMEOUT_MS: Long = 5_000L
 const val DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS: Long = 15_000L
@@ -29,6 +31,10 @@ interface LxScriptEngine {
      */
     val diagnostics: LxScriptDiagnostics
         get() = LxScriptDiagnostics()
+
+    /** 当前脚本诊断的变更，包含初始化和播放地址解析结果。 */
+    val diagnosticsUpdates: Flow<LxScriptDiagnostics>
+        get() = emptyFlow()
 
     /**
      * 加载并初始化一段 LX 自定义音源 JS 脚本，等待其触发 EVENT_NAMES.inited 事件。

@@ -37,7 +37,9 @@ data class LxScriptDiagnostics(
     /** 当前已注册的能力列表；未初始化成功时为空。 */
     val capabilities: List<ScriptSourceCapability> = emptyList(),
     /** 最近一次失败的阶段、分类与首行原因；初始化成功后尚未失败时为空。 */
-    val failure: LxScriptDiagnosticFailure? = null
+    val failure: LxScriptDiagnosticFailure? = null,
+    /** 此快照所属脚本，初始化失败时仍保留。 */
+    val scriptId: String? = null
 )
 
 /**

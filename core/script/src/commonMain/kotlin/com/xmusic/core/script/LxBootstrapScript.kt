@@ -299,6 +299,11 @@ internal object LxBootstrapScript {
           let nextHttpId = 1;
           const pendingHttpCallbacks = Object.create(null);
 
+          globalThis.__lxForgetCallbacks = function(httpIds, timerIds) {
+            httpIds.forEach(id => { delete pendingHttpCallbacks[id]; });
+            timerIds.forEach(id => { delete timerCallbacks[id]; });
+          };
+
           function request(url, optionsOrCallback, maybeCallback) {
             let options = {};
             let callback = maybeCallback;
