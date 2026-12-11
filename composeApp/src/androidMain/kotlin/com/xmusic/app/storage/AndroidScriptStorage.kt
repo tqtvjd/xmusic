@@ -1,104 +1,173 @@
 package com.xmusic.app.storage
 
 import android.content.Context
+import android.util.AtomicFile
+import com.xmusic.app.sync.RestorePlan
+import com.xmusic.app.sync.RestoreScriptFile
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ScriptMeta
 import com.xmusic.feature.source.ScriptStorage
+import com.xmusic.feature.source.restoredActiveId
+import com.xmusic.feature.source.restoredScripts
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.io.File
+import java.io.FileNotFoundException
 
 private const val TAG = "AndroidScriptStorage"
 private const val PREFS_NAME = "xmusic_prefs"
 private const val KEY_ACTIVE_SCRIPT_ID = "active_script_id"
 
-/**
- * Android 端基于应用私有目录与 SharedPreferences 的自定义音源脚本持久化实现。
- */
+/** 同一个原子文件保存已导入脚本及启用项，并兼容旧版数组文件。 */
 class AndroidScriptStorage(
     context: Context,
-    private val logger: AppLogger = NoOpAppLogger
+    private val logger: AppLogger = NoOpAppLogger,
+    private val restoreAccess: AndroidRestoreAccess
 ) : ScriptStorage {
+
+    private data class ScriptList(
+        val scripts: List<ScriptMeta> = emptyList(),
+        val activeScriptId: String? = null
+    )
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val scriptsFile = File(File(appContext.filesDir, "xmusic_scripts"), "scripts.json")
-    private val mutex = Mutex()
+    private val scriptFile = AtomicFile(File(File(appContext.filesDir, "xmusic_scripts"), "scripts.json"))
+    private val json = Json { ignoreUnknownKeys = true }
+    private val scriptsSerializer = ListSerializer(ScriptMeta.serializer())
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        isLenient = true
-    }
-
-    override suspend fun loadAll(): List<ScriptMeta> = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            readScriptsLocked()
-        }
-    }
+    override suspend fun loadAll(): List<ScriptMeta> = read { it.scripts }.orEmpty()
 
     override suspend fun save(meta: ScriptMeta) {
-        mutex.withLock {
-            withContext(Dispatchers.IO) {
-                val list = readScriptsLocked().toMutableList()
-                val existingIndex = list.indexOfFirst { it.id == meta.id }
-                if (existingIndex >= 0) {
-                    list[existingIndex] = meta
-                } else {
-                    list.add(meta)
-                }
-                writeScriptsLocked(list)
-            }
+        update { stored ->
+            val scripts = stored.scripts.toMutableList()
+            val index = scripts.indexOfFirst { it.id == meta.id }
+            if (index < 0) scripts.add(meta) else scripts[index] = meta
+            stored.copy(scripts = scripts)
         }
     }
 
     override suspend fun delete(scriptId: String) {
-        mutex.withLock {
-            withContext(Dispatchers.IO) {
-                val filtered = readScriptsLocked().filterNot { it.id == scriptId }
-                writeScriptsLocked(filtered)
-                if (prefs.getString(KEY_ACTIVE_SCRIPT_ID, null) == scriptId) {
-                    prefs.edit().remove(KEY_ACTIVE_SCRIPT_ID).apply()
-                }
+        update { stored ->
+            stored.copy(
+                scripts = stored.scripts.filterNot { it.id == scriptId },
+                activeScriptId = stored.activeScriptId.takeUnless { it == scriptId }
+            )
+        }
+    }
+
+    override suspend fun getActiveScriptId(): String? = read { it.activeScriptId }
+
+    override suspend fun setActiveScriptId(scriptId: String?) {
+        update { it.copy(activeScriptId = scriptId) }
+    }
+
+    override suspend fun applyRestoredScripts(
+        scripts: List<ScriptMeta>,
+        activeScriptId: String?,
+        overwrite: Boolean
+    ): Boolean {
+        if (scripts.isEmpty()) return true
+        return update { stored ->
+            val restored = restoredScripts(stored.scripts, scripts, overwrite)
+            ScriptList(restored, restoredActiveId(restored, stored.activeScriptId, activeScriptId, overwrite))
+        }
+    }
+
+    private suspend fun <T> read(select: (ScriptList) -> T): T? = withContext(Dispatchers.IO) {
+        synchronized(restoreAccess.lock) {
+            runCatching {
+                val file = restoreAccess.old?.previousScriptFile ?: readScriptFile()
+                select(decode(file.content))
+            }.getOrElse {
+                logger.w(TAG, "无法读取已导入音源")
+                null
             }
         }
     }
 
-    override suspend fun getActiveScriptId(): String? = withContext(Dispatchers.IO) {
-        prefs.getString(KEY_ACTIVE_SCRIPT_ID, null)
-    }
-
-    override suspend fun setActiveScriptId(scriptId: String?) {
-        withContext(Dispatchers.IO) {
-            prefs.edit().apply {
-                if (scriptId == null) remove(KEY_ACTIVE_SCRIPT_ID)
-                else putString(KEY_ACTIVE_SCRIPT_ID, scriptId)
-            }.apply()
+    private suspend fun update(transform: (ScriptList) -> ScriptList): Boolean = withContext(Dispatchers.IO) {
+        synchronized(restoreAccess.lock) {
+            if (restoreAccess.blocked) return@synchronized false
+            ensureActive()
+            runCatching {
+                val stored = decode(readScriptFile().content)
+                val next = transform(stored)
+                if (next != stored) writeScriptFile(encode(next))
+            }.onFailure {
+                logger.w(TAG, "无法保存已导入音源")
+            }.isSuccess
         }
     }
 
-    private fun readScriptsLocked(): List<ScriptMeta> {
-        return try {
-            if (!scriptsFile.exists()) return emptyList()
-            val text = scriptsFile.readText(Charsets.UTF_8)
-            if (text.isBlank()) return emptyList()
-            json.decodeFromString<List<ScriptMeta>>(text)
-        } catch (e: Exception) {
-            logger.e(TAG, "读取已保存脚本失败", e)
-            emptyList()
+    internal fun stageRestore(plan: RestorePlan, previous: RestoreScriptFile): RestoreScriptFile {
+        val stored = decode(previous.content)
+        val restored = restoredScripts(stored.scripts, plan.scripts, plan.overwriteScripts)
+        val active = restoredActiveId(restored, stored.activeScriptId, plan.activeScriptId, plan.overwriteScripts)
+        return encode(ScriptList(restored, active))
+    }
+
+    internal fun readScriptFile(): RestoreScriptFile {
+        val raw = try {
+            scriptFile.readFully().decodeToString(throwOnInvalidSequence = true)
+        } catch (error: FileNotFoundException) {
+            if (scriptFile.baseFile.exists()) throw error
+            null
+        }
+        return RestoreScriptFile(raw)
+    }
+
+    private fun decode(raw: String?): ScriptList {
+        if (raw == null) return ScriptList()
+        val tree = json.parseToJsonElement(raw)
+        return if (tree is JsonArray) {
+            ScriptList(
+                scripts = json.decodeFromJsonElement(scriptsSerializer, tree),
+                activeScriptId = prefs.getString(KEY_ACTIVE_SCRIPT_ID, null)
+            )
+        } else {
+            val root = tree as JsonObject
+            ScriptList(
+                scripts = json.decodeFromJsonElement(scriptsSerializer, root.getValue("scripts")),
+                activeScriptId = (root["activeScriptId"] as? JsonPrimitive)?.contentOrNull
+            )
         }
     }
 
-    private fun writeScriptsLocked(scripts: List<ScriptMeta>) {
+    private fun encode(stored: ScriptList): RestoreScriptFile {
+        val payload = buildJsonObject {
+            put("scripts", json.encodeToJsonElement(scriptsSerializer, stored.scripts))
+            put("activeScriptId", stored.activeScriptId)
+        }.toString()
+        check(decode(payload) == stored)
+        return RestoreScriptFile(payload)
+    }
+
+    internal fun writeScriptFile(file: RestoreScriptFile) {
+        val payload = file.content?.encodeToByteArray()
+        if (payload == null) {
+            scriptFile.delete()
+            check(readScriptFile().content == null)
+            return
+        }
+        val output = scriptFile.startWrite()
         try {
-            scriptsFile.parentFile?.mkdirs()
-            scriptsFile.writeText(json.encodeToString(scripts), Charsets.UTF_8)
+            output.write(payload)
+            scriptFile.finishWrite(output)
         } catch (e: Exception) {
-            logger.e(TAG, "写入脚本缓存失败", e)
+            scriptFile.failWrite(output)
+            throw e
         }
+        check(readScriptFile() == file)
     }
 }

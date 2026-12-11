@@ -11,6 +11,9 @@ interface ScriptStorage {
     suspend fun delete(scriptId: String)
     suspend fun getActiveScriptId(): String?
     suspend fun setActiveScriptId(scriptId: String?)
+
+    /** 一次更新恢复后的脚本集合及启用项，失败时保留此前版本。 */
+    suspend fun applyRestoredScripts(scripts: List<ScriptMeta>, activeScriptId: String?, overwrite: Boolean): Boolean
 }
 
 /**
@@ -38,4 +41,30 @@ class InMemoryScriptStorage : ScriptStorage {
     override suspend fun setActiveScriptId(scriptId: String?) {
         activeId = scriptId
     }
+
+    override suspend fun applyRestoredScripts(
+        scripts: List<ScriptMeta>,
+        activeScriptId: String?,
+        overwrite: Boolean
+    ): Boolean {
+        if (scripts.isEmpty()) return true
+        val restored = restoredScripts(this.scripts.values.toList(), scripts, overwrite)
+        val active = restoredActiveId(restored, activeId, activeScriptId, overwrite)
+        this.scripts.clear()
+        restored.associateByTo(this.scripts) { it.id }
+        activeId = active
+        return true
+    }
 }
+
+fun restoredScripts(local: List<ScriptMeta>, remote: List<ScriptMeta>, overwrite: Boolean): List<ScriptMeta> =
+    if (overwrite) remote else (local + remote).distinctBy { it.id }
+
+fun restoredActiveId(
+    scripts: List<ScriptMeta>,
+    localId: String?,
+    remoteId: String?,
+    overwrite: Boolean
+): String? =
+    (if (overwrite) listOf(remoteId, localId) else listOf(localId, remoteId))
+        .firstOrNull { id -> scripts.any { it.id == id } }

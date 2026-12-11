@@ -17,6 +17,9 @@ data class WebDavConfig(
 ) {
     val isConfigured: Boolean
         get() = serverUrl.isNotBlank() && username.isNotBlank()
+
+    val usesInsecureHttp: Boolean
+        get() = serverUrl.trim().startsWith("http://", ignoreCase = true)
 }
 
 /**

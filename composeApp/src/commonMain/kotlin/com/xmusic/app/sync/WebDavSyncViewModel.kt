@@ -12,12 +12,16 @@ import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.source.ScriptStorage
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -26,6 +30,8 @@ import kotlinx.serialization.json.Json
  */
 data class WebDavSyncUiState(
     val config: WebDavConfig = WebDavConfig(),
+    val isConfigLoading: Boolean = true,
+    val credentialsUnavailable: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -34,7 +40,7 @@ data class WebDavSyncUiState(
 /**
  * WebDAV 同步 ViewModel：负责配置保存、连通性测试、数据备份打包上传与云端恢复应用。
  */
-class WebDavSyncViewModel(
+class WebDavSyncViewModel internal constructor(
     private val webDavClient: WebDavClient,
     private val prefsStorage: UserPreferencesStorage,
     private val userPrefsViewModel: UserPreferencesViewModel,
@@ -42,7 +48,8 @@ class WebDavSyncViewModel(
     private val audioCacheManager: AudioCacheManager,
     private val scriptStorage: ScriptStorage,
     private val sourceViewModel: SourceViewModel,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val restoreStore: WebDavRestoreStore
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -50,16 +57,50 @@ class WebDavSyncViewModel(
         prettyPrint = true
     }
 
-    private val _state = MutableStateFlow(
-        WebDavSyncUiState(config = prefsStorage.loadWebDavConfig())
-    )
+    private val _state = MutableStateFlow(WebDavSyncUiState())
     val state: StateFlow<WebDavSyncUiState> = _state.asStateFlow()
+    private var pendingSave: Job? = null
+
+    init {
+        scope.launch {
+            val previous = prefsStorage.loadWebDavConfig()
+            _state.update {
+                it.copy(
+                    config = previous.config,
+                    isConfigLoading = false,
+                    credentialsUnavailable = previous.credentialsUnavailable
+                )
+            }
+        }
+    }
 
     fun updateConfig(transform: (WebDavConfig) -> WebDavConfig) {
-        _state.update { current ->
-            val updated = transform(current.config)
-            prefsStorage.saveWebDavConfig(updated)
-            current.copy(config = updated, errorMessage = null)
+        val current = _state.value
+        if (current.isConfigLoading || current.isBusy) return
+        val updated = transform(current.config)
+        _state.update { it.copy(config = updated, errorMessage = null) }
+        if (current.credentialsUnavailable) return
+        pendingSave?.cancel()
+        pendingSave = scope.launch {
+            if (!prefsStorage.saveWebDavConfig(updated)) {
+                _state.update { it.copy(errorMessage = "无法保存 WebDAV 配置，请重试") }
+            }
+        }
+    }
+
+    fun recoverCredentials() {
+        val current = _state.value
+        if (current.isBusy || !current.credentialsUnavailable || current.config.username.isBlank()) return
+        _state.update { it.copy(isBusy = true, errorMessage = null) }
+        scope.launch {
+            val saved = prefsStorage.saveWebDavConfig(current.config, recoverCredentials = true)
+            _state.update {
+                it.copy(
+                    isBusy = false,
+                    credentialsUnavailable = !saved,
+                    errorMessage = if (saved) null else "无法保存 WebDAV 凭据，请重试"
+                )
+            }
         }
     }
 
@@ -67,12 +108,12 @@ class WebDavSyncViewModel(
         _state.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
-    fun testConnection() {
+    fun testConnection(allowInsecureHttp: Boolean) {
         val config = _state.value.config
-        if (_state.value.isBusy) return
+        if (!canSync()) return
         scope.launch {
             _state.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
-            when (val res = webDavClient.testConnection(config)) {
+            when (val res = webDavClient.testConnection(config, allowInsecureHttp)) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(isBusy = false, statusMessage = "连接成功，WebDAV 服务器可用")
@@ -87,9 +128,9 @@ class WebDavSyncViewModel(
         }
     }
 
-    fun backupNow() {
+    fun backupNow(allowInsecureHttp: Boolean) {
         val config = _state.value.config
-        if (_state.value.isBusy) return
+        if (!canSync()) return
         if (!config.isConfigured) {
             _state.update { it.copy(errorMessage = "请先填写 WebDAV 服务器地址和用户名") }
             return
@@ -125,17 +166,20 @@ class WebDavSyncViewModel(
                 val res = webDavClient.uploadFile(
                     config = config,
                     fileName = XMusicBackupPayload.BACKUP_FILE_NAME,
-                    content = content
+                    content = content,
+                    allowInsecureHttp = allowInsecureHttp
                 )
             ) {
                 is AppResult.Success -> {
                     val updatedConfig = config.copy(lastBackupTimeMs = now)
-                    prefsStorage.saveWebDavConfig(updatedConfig)
+                    pendingSave?.join()
+                    val saved = prefsStorage.saveWebDavConfig(updatedConfig)
                     _state.update {
                         it.copy(
                             config = updatedConfig,
                             isBusy = false,
-                            statusMessage = "备份成功：已同步收藏、偏好与进度到云端"
+                            statusMessage = "备份成功：已同步收藏、偏好与进度到云端",
+                            errorMessage = if (saved) null else "无法保存本次备份时间"
                         )
                     }
                 }
@@ -148,90 +192,98 @@ class WebDavSyncViewModel(
         }
     }
 
-    fun restoreNow(mode: WebDavRestoreMode) {
+    fun restoreNow(mode: WebDavRestoreMode, allowInsecureHttp: Boolean) {
         val config = _state.value.config
-        if (_state.value.isBusy) return
+        if (!canSync()) return
         if (!config.isConfigured) {
             _state.update { it.copy(errorMessage = "请先填写 WebDAV 服务器地址和用户名") }
             return
         }
+        _state.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
         scope.launch {
-            _state.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
-            val raw = when (
-                val res = webDavClient.downloadFile(config, XMusicBackupPayload.BACKUP_FILE_NAME)
-            ) {
-                is AppResult.Failure -> {
-                    _state.update { it.copy(isBusy = false, errorMessage = res.error.message) }
-                    return@launch
-                }
-                is AppResult.Success -> res.data
-            }
-
-            val payload = runCatching {
-                json.decodeFromString<XMusicBackupPayload>(raw)
-            }.getOrElse { error ->
-                _state.update {
-                    it.copy(isBusy = false, errorMessage = "解析云端备份文件失败：${error.message}")
-                }
-                return@launch
-            }
-
-            if (payload.schemaVersion > XMusicBackupPayload.CURRENT_SCHEMA_VERSION) {
-                _state.update {
-                    it.copy(
-                        isBusy = false,
-                        errorMessage = "云端备份版本（v${payload.schemaVersion}）高于当前应用版本，请升级后恢复"
-                    )
-                }
-                return@launch
-            }
-
-            userPrefsViewModel.applyRestoredData(
-                displayPreferences = payload.displayPreferences,
-                playbackPreferences = payload.playbackPreferences,
-                favoriteCategories = payload.favoriteCategories,
-                listeningHistory = payload.listeningHistory,
-                mode = mode,
-                favoriteSongLists = payload.favoriteSongLists
-            )
-            audioCacheManager.updateMaxCacheSizeBytes(payload.playbackPreferences.maxCacheSizeBytes)
-
-            val restoredSnapshot = payload.playbackSnapshot
-            if (restoredSnapshot != null && restoredSnapshot.queue.isNotEmpty()) {
-                val shouldRestoreSnapshot = mode == WebDavRestoreMode.OVERWRITE ||
-                    playerController.state.value.queue.isEmpty()
-                if (shouldRestoreSnapshot) {
-                    prefsStorage.savePlaybackSnapshot(restoredSnapshot)
-                    playerController.restoreSnapshot(restoredSnapshot, autoPlay = false)
-                }
-            }
-
-            if (payload.savedScripts.isNotEmpty()) {
-                if (mode == WebDavRestoreMode.OVERWRITE) {
-                    val existing = scriptStorage.loadAll()
-                    for (old in existing) {
-                        scriptStorage.delete(old.id)
-                    }
-                }
-                for (script in payload.savedScripts) {
-                    scriptStorage.save(script)
-                }
-                if (payload.activeScriptId != null) {
-                    scriptStorage.setActiveScriptId(payload.activeScriptId)
-                }
-                sourceViewModel.reloadFromStorage()
-            }
-
-            val now = currentEpochMillis()
-            val updatedConfig = config.copy(lastRestoreTimeMs = now)
-            prefsStorage.saveWebDavConfig(updatedConfig)
-            _state.update {
-                it.copy(
-                    config = updatedConfig,
-                    isBusy = false,
-                    statusMessage = "恢复成功（${mode.displayName}）"
-                )
+            try {
+                restore(config, mode, allowInsecureHttp)
+            } finally {
+                _state.update { it.copy(isBusy = false) }
             }
         }
+    }
+
+    private suspend fun restore(config: WebDavConfig, mode: WebDavRestoreMode, allowInsecureHttp: Boolean) {
+        val raw = when (
+            val res = webDavClient.downloadFile(config, XMusicBackupPayload.BACKUP_FILE_NAME, allowInsecureHttp)
+        ) {
+            is AppResult.Failure -> {
+                _state.update { it.copy(errorMessage = res.error.message) }
+                return
+            }
+            is AppResult.Success -> res.data
+        }
+
+        val decoded = when (
+            val result = withContext(Dispatchers.Default) {
+                WebDavRestorePayload.decode(
+                    rawBody = raw,
+                    mode = mode,
+                    localDisplay = userPrefsViewModel.displayPreferences.value,
+                    localPlayback = userPrefsViewModel.playbackPreferences.value
+                )
+            }
+        ) {
+            is AppResult.Success -> result.data
+            is AppResult.Failure -> {
+                _state.update { it.copy(errorMessage = result.error.message) }
+                return
+            }
+        }
+        val completedAtEpochMs = currentEpochMillis()
+        val commit: suspend () -> RestoreOutcome = {
+            restoreStore.commit(
+                plan = {
+                    userPrefsViewModel.planRestore(
+                        decoded, mode,
+                        replaceSnapshot = mode == WebDavRestoreMode.OVERWRITE ||
+                            (playerController.state.value.queue.isEmpty() &&
+                                prefsStorage.loadPlaybackSnapshot()?.queue.isNullOrEmpty()),
+                        completedAtEpochMs = completedAtEpochMs
+                    )
+                },
+                publishPreferences = userPrefsViewModel::publishRestore,
+                publishPlayback = { playerController.restoreSnapshot(it, autoPlay = false) }
+            )
+        }
+        val outcome = if (decoded.data.savedScripts.isEmpty()) commit() else {
+            sourceViewModel.reloadAfterRestore(commit) { it == RestoreOutcome.COMMITTED }
+        }
+        if (outcome != RestoreOutcome.COMMITTED) {
+            val message = when (outcome) {
+                RestoreOutcome.RECOVERY_REQUIRED -> "恢复未完成，请重启应用后重试"
+                else -> "恢复失败，已保留原有数据"
+            }
+            _state.update { it.copy(errorMessage = message) }
+            return
+        }
+
+        val cacheUpdated = try {
+            if (mode == WebDavRestoreMode.OVERWRITE && decoded.includes("playbackPreferences")) {
+                audioCacheManager.updateMaxCacheSizeBytes(userPrefsViewModel.playbackPreferences.value.maxCacheSizeBytes)
+            }
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            false
+        }
+        _state.update {
+            it.copy(
+                config = config.copy(lastRestoreTimeMs = completedAtEpochMs),
+                statusMessage = "恢复成功（${mode.displayName}）",
+                errorMessage = if (cacheUpdated) null else "缓存设置将在下次启动后生效"
+            )
+        }
+    }
+
+    private fun canSync(): Boolean = _state.value.let {
+        !it.isBusy && !it.isConfigLoading && !it.credentialsUnavailable
     }
 }

@@ -6,12 +6,17 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.NoOpAppLogger
 import io.ktor.client.HttpClient
 import io.ktor.client.request.headers
-import io.ktor.client.request.request
+import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpMethod
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "KtorNetworkHttpClient"
@@ -21,13 +26,15 @@ private const val TAG = "KtorNetworkHttpClient"
  */
 class KtorNetworkHttpClient(
     private val httpClient: HttpClient = createPlatformHttpClient(),
-    private val logger: AppLogger = NoOpAppLogger
+    private val logger: AppLogger = NoOpAppLogger,
+    private val redactDetails: Boolean = false,
+    private val maxResponseBytes: Int? = null
 ) : NetworkHttpClient {
 
     override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
         return try {
             val responseData = withTimeout(request.timeoutMs) {
-                val response = httpClient.request(request.url) {
+                httpClient.prepareRequest(request.url) {
                     method = HttpMethod.parse(request.method.trim().uppercase())
                     headers {
                         request.headers.forEach { (key, value) ->
@@ -37,24 +44,38 @@ class KtorNetworkHttpClient(
                     if (!request.body.isNullOrEmpty()) {
                         setBody(request.body)
                     }
+                }.execute { response ->
+                    val responseHeaders = response.headers.entries()
+                        .associate { (key, values) -> key to values.joinToString(", ") }
+                    val body = maxResponseBytes?.let { limit ->
+                        val channel = response.bodyAsChannel()
+                        try {
+                            val data = channel.readRemaining(limit.toLong() + 1L).readByteArray()
+                            if (data.size > limit) throw ResponseTooLarge()
+                            data.decodeToString(throwOnInvalidSequence = true)
+                        } finally {
+                            channel.cancel(null)
+                        }
+                    } ?: response.bodyAsText()
+                    HttpResponseData(response.status.value, responseHeaders, body)
                 }
-                val responseHeaders = response.headers.entries()
-                    .associate { (key, values) -> key to values.joinToString(", ") }
-                HttpResponseData(
-                    statusCode = response.status.value,
-                    headers = responseHeaders,
-                    body = response.bodyAsText()
-                )
             }
             AppResult.Success(responseData)
         } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            if (redactDetails) return AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）"))
             logger.w(TAG, "请求超时 (${request.timeoutMs}ms): ${request.url}", e)
             AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）", e))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ResponseTooLarge) {
+            AppResult.Failure(AppError.Network("服务器响应超过允许大小"))
         } catch (e: Exception) {
+            if (redactDetails) return AppResult.Failure(AppError.Network("网络请求失败，请检查服务器地址和连接"))
             logger.e(TAG, "网络请求失败: ${request.url}", e)
             AppResult.Failure(AppError.Network(e.message ?: "网络请求失败", cause = e))
         }
     }
+
+    private class ResponseTooLarge : Exception()
 }

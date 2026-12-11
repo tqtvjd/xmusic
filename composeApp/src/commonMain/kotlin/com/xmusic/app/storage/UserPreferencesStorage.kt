@@ -1,5 +1,7 @@
 package com.xmusic.app.storage
 
+import com.xmusic.app.sync.RestorePlan
+import com.xmusic.app.sync.WebDavRestorePayload
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.MusicPlatform
@@ -15,10 +17,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+data class StoredWebDavConfig(
+    val config: WebDavConfig = WebDavConfig(),
+    val credentialsUnavailable: Boolean = false
+)
+
 /**
  * 用户偏好、播放快照、收藏分组、试听记录与 WebDAV 配置跨平台持久化接口。
  */
 interface UserPreferencesStorage {
+    /** 避免从旧的内存状态开始修改与恢复事务共用的偏好。 */
+    fun <T> withRestoreLock(block: () -> T): T = block()
     fun loadDisplayPreferences(): DisplayPreferences
     fun saveDisplayPreferences(preferences: DisplayPreferences)
     fun loadAcceptedAgreementVersion(): Int = 0
@@ -35,8 +44,8 @@ interface UserPreferencesStorage {
     fun savePlaybackPreferences(preferences: PlaybackPreferences) {}
     fun loadPlaybackSnapshot(): PlaybackSnapshot? = null
     fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) {}
-    fun loadWebDavConfig(): WebDavConfig = WebDavConfig()
-    fun saveWebDavConfig(config: WebDavConfig) {}
+    suspend fun loadWebDavConfig(): StoredWebDavConfig = StoredWebDavConfig()
+    suspend fun saveWebDavConfig(config: WebDavConfig, recoverCredentials: Boolean = false): Boolean = false
 }
 
 /**
@@ -132,7 +141,7 @@ class UserPreferencesViewModel(
         return _favoriteSongLists.value.any { it.platform == item.platform && it.id == item.id }
     }
 
-    fun toggleFavoriteSongList(item: SongListItem) {
+    fun toggleFavoriteSongList(item: SongListItem) = storage.withRestoreLock {
         _favoriteSongLists.update { current ->
             val exists = current.any { it.platform == item.platform && it.id == item.id }
             val updated = if (exists) {
@@ -239,7 +248,7 @@ class UserPreferencesViewModel(
         }
     }
 
-    fun recordListeningHistory(track: Track) {
+    fun recordListeningHistory(track: Track) = storage.withRestoreLock {
         _listeningHistory.update { current ->
             val updated = (listOf(track) + current.filterNot {
                 sameTrack(it, track)
@@ -249,56 +258,53 @@ class UserPreferencesViewModel(
         }
     }
 
-    fun clearListeningHistory() {
+    fun clearListeningHistory() = storage.withRestoreLock {
         _listeningHistory.value = emptyList()
         storage.saveListeningHistory(emptyList())
     }
 
-    /**
-     * 应用 WebDAV 恢复的偏好设置、收藏分组与试听记录。
-     */
-    fun applyRestoredData(
-        displayPreferences: DisplayPreferences,
-        playbackPreferences: PlaybackPreferences,
-        favoriteCategories: List<FavoriteCategory>,
-        listeningHistory: List<Track>,
+    internal fun planRestore(
+        decoded: WebDavRestorePayload,
         mode: WebDavRestoreMode,
-        favoriteSongLists: List<SongListItem> = emptyList()
-    ) {
-        val normalizedDisplay = displayPreferences.normalized()
-        _displayPreferences.value = normalizedDisplay
-        storage.saveDisplayPreferences(normalizedDisplay)
-
-        _playbackPreferences.value = playbackPreferences
-        storage.savePlaybackPreferences(playbackPreferences)
-
-        val mergedCategories = when (mode) {
-            WebDavRestoreMode.OVERWRITE -> ensureDefaultCategory(favoriteCategories)
-            WebDavRestoreMode.MERGE -> mergeFavoriteCategories(_favoriteCategories.value, favoriteCategories)
+        replaceSnapshot: Boolean,
+        completedAtEpochMs: Long
+    ): RestorePlan {
+        val payload = decoded.withLocalPreferences(mode, _displayPreferences.value, _playbackPreferences.value)
+        val overwrite = mode == WebDavRestoreMode.OVERWRITE
+        val categories = payload.favoriteCategories.takeIf { decoded.includes("favoriteCategories") }?.let {
+            if (overwrite) ensureDefaultCategory(it) else mergeFavoriteCategories(_favoriteCategories.value, it)
         }
-        val ensured = ensureDefaultCategory(mergedCategories)
-        _favoriteCategories.value = ensured
-        storage.saveFavoriteCategories(ensured)
-        val flattened = flattenDistinctTracks(ensured)
-        _favoriteTracks.value = flattened
-        storage.saveFavoriteTracks(flattened)
-
-        val mergedHistory = when (mode) {
-            WebDavRestoreMode.OVERWRITE -> listeningHistory.take(MAX_HISTORY_SIZE)
-            WebDavRestoreMode.MERGE -> (_listeningHistory.value + listeningHistory)
-                .distinctBy { "${it.platform.id}_${it.id}" }
+        val history = payload.listeningHistory.takeIf { decoded.includes("listeningHistory") }?.let {
+            (if (overwrite) it else _listeningHistory.value + it)
+                .distinctBy { track -> track.platform to track.id }
                 .take(MAX_HISTORY_SIZE)
         }
-        _listeningHistory.value = mergedHistory
-        storage.saveListeningHistory(mergedHistory)
-
-        val mergedSongLists = when (mode) {
-            WebDavRestoreMode.OVERWRITE -> favoriteSongLists
-            WebDavRestoreMode.MERGE -> (_favoriteSongLists.value + favoriteSongLists)
-                .distinctBy { "${it.platform.id}_${it.id}" }
+        val songLists = payload.favoriteSongLists.takeIf { decoded.includes("favoriteSongLists") }?.let {
+            (if (overwrite) it else _favoriteSongLists.value + it)
+                .distinctBy { item -> item.platform to item.id }
         }
-        _favoriteSongLists.value = mergedSongLists
-        storage.saveFavoriteSongLists(mergedSongLists)
+        return RestorePlan(
+            display = payload.displayPreferences.normalized().takeIf { overwrite && decoded.includes("displayPreferences") },
+            playback = payload.playbackPreferences.takeIf { overwrite && decoded.includes("playbackPreferences") },
+            categories = categories,
+            favoriteTracks = categories?.let(::flattenDistinctTracks),
+            songLists = songLists,
+            history = history,
+            snapshot = payload.playbackSnapshot?.takeIf { replaceSnapshot && it.queue.isNotEmpty() },
+            scripts = payload.savedScripts,
+            activeScriptId = payload.activeScriptId,
+            overwriteScripts = overwrite,
+            completedAtEpochMs = completedAtEpochMs
+        )
+    }
+
+    internal fun publishRestore(plan: RestorePlan) {
+        plan.display?.let { _displayPreferences.value = it }
+        plan.playback?.let { _playbackPreferences.value = it }
+        plan.categories?.let { _favoriteCategories.value = it }
+        plan.favoriteTracks?.let { _favoriteTracks.value = it }
+        plan.songLists?.let { _favoriteSongLists.value = it }
+        plan.history?.let { _listeningHistory.value = it }
     }
 
     private fun mergeFavoriteCategories(
@@ -349,7 +355,7 @@ class UserPreferencesViewModel(
         return a.platform == b.platform && a.id == b.id
     }
 
-    private fun updateCategories(transform: (List<FavoriteCategory>) -> List<FavoriteCategory>) {
+    private fun updateCategories(transform: (List<FavoriteCategory>) -> List<FavoriteCategory>) = storage.withRestoreLock {
         _favoriteCategories.update { current ->
             val updated = ensureDefaultCategory(transform(current))
             storage.saveFavoriteCategories(updated)
@@ -360,7 +366,7 @@ class UserPreferencesViewModel(
         }
     }
 
-    private fun updateDisplay(transform: (DisplayPreferences) -> DisplayPreferences) {
+    private fun updateDisplay(transform: (DisplayPreferences) -> DisplayPreferences) = storage.withRestoreLock {
         _displayPreferences.update { current ->
             val updated = transform(current)
             storage.saveDisplayPreferences(updated)
@@ -368,7 +374,7 @@ class UserPreferencesViewModel(
         }
     }
 
-    private fun updatePlaybackPrefs(transform: (PlaybackPreferences) -> PlaybackPreferences) {
+    private fun updatePlaybackPrefs(transform: (PlaybackPreferences) -> PlaybackPreferences) = storage.withRestoreLock {
         _playbackPreferences.update { current ->
             val updated = transform(current)
             storage.savePlaybackPreferences(updated)

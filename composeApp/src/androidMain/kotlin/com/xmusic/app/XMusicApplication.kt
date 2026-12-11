@@ -4,6 +4,7 @@ import android.app.Application
 import com.xmusic.app.di.androidAppModule
 import com.xmusic.app.di.commonAppModule
 import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.player.PlaybackResumeRequest
 import com.xmusic.core.player.PlaybackResumptionProvider
@@ -24,6 +25,7 @@ class XMusicApplication : Application(), KoinComponent {
             androidContext(this@XMusicApplication)
             modules(androidAppModule, commonAppModule)
         }
+        get<AndroidWebDavRestoreStore>().recoverAtStartup()
         registerPlaybackResumption()
     }
 

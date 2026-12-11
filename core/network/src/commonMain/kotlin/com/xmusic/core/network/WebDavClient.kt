@@ -15,7 +15,8 @@ class WebDavClient(
     /**
      * 测试 WebDAV 服务器连通性与账号鉴权。
      */
-    suspend fun testConnection(config: WebDavConfig): AppResult<Unit> {
+    suspend fun testConnection(config: WebDavConfig, allowInsecureHttp: Boolean = false): AppResult<Unit> {
+        if (requiresHttpConfirmation(config, allowInsecureHttp)) return insecureHttpRejected()
         val baseUrl = normalizeServerUrl(config.serverUrl)
             ?: return AppResult.Failure(AppError.UnsupportedAction("请填写以 http:// 或 https:// 开头的服务器地址"))
 
@@ -33,9 +34,10 @@ class WebDavClient(
     }
 
     /**
-     * 逐级确保远程目录存在（若已存在返回 405/301/200 均视为成功）。
+     * 逐级确保远程目录存在，服务器返回 405 表示目录已存在。
      */
-    suspend fun ensureDirectory(config: WebDavConfig): AppResult<Unit> {
+    suspend fun ensureDirectory(config: WebDavConfig, allowInsecureHttp: Boolean = false): AppResult<Unit> {
+        if (requiresHttpConfirmation(config, allowInsecureHttp)) return insecureHttpRejected()
         val baseUrl = normalizeServerUrl(config.serverUrl)
             ?: return AppResult.Failure(AppError.UnsupportedAction("服务器地址格式无效"))
 
@@ -60,7 +62,7 @@ class WebDavClient(
                 is AppResult.Failure -> return res
                 is AppResult.Success -> {
                     val code = res.data.statusCode
-                    if (code !in setOf(200, 201, 204, 301, 405)) {
+                    if (code !in setOf(200, 201, 204, 405)) {
                         return mapHttpStatus(code, setOf(201, 405))
                     }
                 }
@@ -75,9 +77,10 @@ class WebDavClient(
     suspend fun uploadFile(
         config: WebDavConfig,
         fileName: String,
-        content: String
+        content: String,
+        allowInsecureHttp: Boolean = false
     ): AppResult<Unit> {
-        when (val dirRes = ensureDirectory(config)) {
+        when (val dirRes = ensureDirectory(config, allowInsecureHttp)) {
             is AppResult.Failure -> return dirRes
             is AppResult.Success -> Unit
         }
@@ -103,8 +106,10 @@ class WebDavClient(
      */
     suspend fun downloadFile(
         config: WebDavConfig,
-        fileName: String
+        fileName: String,
+        allowInsecureHttp: Boolean = false
     ): AppResult<String> {
+        if (requiresHttpConfirmation(config, allowInsecureHttp)) return insecureHttpRejected()
         val fileUrl = buildFileUrl(config, fileName)
             ?: return AppResult.Failure(AppError.UnsupportedAction("服务器地址格式无效"))
 
@@ -138,11 +143,17 @@ class WebDavClient(
 
     private fun normalizeServerUrl(raw: String): String? {
         val trimmed = raw.trim()
-        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
             return null
         }
         return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
     }
+
+    private fun requiresHttpConfirmation(config: WebDavConfig, confirmed: Boolean): Boolean =
+        !confirmed && config.usesInsecureHttp
+
+    private fun insecureHttpRejected() =
+        AppResult.Failure(AppError.UnsupportedAction("请先确认使用未加密的 HTTP 连接"))
 
     private fun buildFileUrl(config: WebDavConfig, fileName: String): String? {
         val baseUrl = normalizeServerUrl(config.serverUrl)?.trimEnd('/') ?: return null
@@ -166,6 +177,7 @@ class WebDavClient(
 
     private fun buildHttpError(code: Int): AppError.Network {
         val message = when (code) {
+            in 300..399 -> "WebDAV 服务器要求重定向（HTTP $code），请填写直接访问的服务器地址"
             401, 403 -> "WebDAV 鉴权失败（HTTP $code），请检查用户名或应用专用密码"
             404 -> "WebDAV 目标路径不存在（HTTP 404）"
             405 -> "WebDAV 服务器不支持该请求方法（HTTP 405）"

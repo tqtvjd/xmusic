@@ -9,8 +9,15 @@ import kotlinx.serialization.json.Json
 /**
  * Android 端基于 OkHttp 引擎的 Ktor 客户端实现。
  */
-actual fun createPlatformHttpClient(): HttpClient {
+actual fun createPlatformHttpClient(followRedirects: Boolean): HttpClient {
     return HttpClient(OkHttp) {
+        this.followRedirects = followRedirects
+        engine {
+            config {
+                followRedirects(false)
+                followSslRedirects(false)
+            }
+        }
         install(ContentNegotiation) {
             json(
                 Json {

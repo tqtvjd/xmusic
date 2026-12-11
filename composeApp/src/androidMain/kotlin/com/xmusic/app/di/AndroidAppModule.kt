@@ -3,11 +3,14 @@ package com.xmusic.app.di
 import android.util.Log
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
 import com.xmusic.app.storage.AndroidMediaMetadataCacheStorage
+import com.xmusic.app.storage.AndroidRestoreAccess
 import com.xmusic.app.storage.AndroidScriptStorage
 import com.xmusic.app.storage.AndroidSearchHistoryStorage
 import com.xmusic.app.storage.AndroidSongListCacheStorage
 import com.xmusic.app.storage.AndroidUserPreferencesStorage
+import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.sync.WebDavRestoreStore
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.player.AndroidAudioCacheManager
 import com.xmusic.core.player.AudioCacheManager
@@ -56,18 +59,25 @@ val androidAppModule = module {
             logger = get()
         )
     }
-    single<ScriptStorage> {
+    single { AndroidRestoreAccess() }
+    single {
         AndroidScriptStorage(
             context = androidContext(),
-            logger = get()
+            logger = get(),
+            restoreAccess = get()
         )
     }
-    single<UserPreferencesStorage> {
+    single<ScriptStorage> { get<AndroidScriptStorage>() }
+    single {
         AndroidUserPreferencesStorage(
             context = androidContext(),
-            logger = get()
+            logger = get(),
+            restoreAccess = get()
         )
     }
+    single<UserPreferencesStorage> { get<AndroidUserPreferencesStorage>() }
+    single { AndroidWebDavRestoreStore(androidContext(), get(), get(), get(), get()) }
+    single<WebDavRestoreStore> { get<AndroidWebDavRestoreStore>() }
     single<SongListCacheStorage> {
         AndroidSongListCacheStorage(
             context = androidContext(),

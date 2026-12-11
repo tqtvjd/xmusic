@@ -1,6 +1,7 @@
 package com.xmusic.app.storage
 
 import android.content.Context
+import com.xmusic.app.sync.RestorePlan
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.FavoriteCategory
@@ -17,16 +18,61 @@ import kotlinx.serialization.json.Json
  */
 class AndroidUserPreferencesStorage(
     context: Context,
-    private val logger: AppLogger
+    private val logger: AppLogger,
+    private val restoreAccess: AndroidRestoreAccess
 ) : UserPreferencesStorage {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val webDavStorage = AndroidWebDavConfigStorage(context, prefs, logger)
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
+    override fun <T> withRestoreLock(block: () -> T): T = synchronized(restoreAccess.lock, block)
+
+    private fun readRestorable(key: String): String? = withRestoreLock {
+        val previous = restoreAccess.old?.previousPreferences
+        if (previous != null && previous.containsKey(key)) previous[key] else prefs.getString(key, null)
+    }
+
+    private fun saveRestorable(key: String, data: () -> String) {
+        withRestoreLock {
+            if (restoreAccess.blocked ||
+                (key == KEY_PLAYBACK_SNAPSHOT && restoreAccess.snapshotInFlight)
+            ) return@withRestoreLock
+            runCatching {
+                val editor = prefs.edit().putString(key, data())
+                if (key == KEY_PLAYBACK_SNAPSHOT) check(editor.commit()) else editor.apply()
+            }.onFailure { logger.w(TAG, "保存本地数据失败") }
+        }
+    }
+
+    internal fun encodeRestore(plan: RestorePlan): Map<String, String?> = buildMap {
+        plan.display?.let { put(KEY_DISPLAY_PREFS, json.encodeToString(it)) }
+        plan.playback?.let { put(KEY_PLAYBACK_PREFS, json.encodeToString(it)) }
+        plan.categories?.let { put(KEY_FAVORITE_CATEGORIES, json.encodeToString(it)) }
+        plan.favoriteTracks?.let { put(KEY_FAVORITE_TRACKS, json.encodeToString(it)) }
+        plan.songLists?.let { put(KEY_FAVORITE_SONG_LISTS, json.encodeToString(it)) }
+        plan.history?.let { put(KEY_LISTENING_HISTORY, json.encodeToString(it)) }
+        plan.snapshot?.let { put(KEY_PLAYBACK_SNAPSHOT, json.encodeToString(it)) }
+        put(KEY_RESTORE_TIME, plan.completedAtEpochMs.toString())
+    }
+
+    internal fun previousValues(keys: Set<String>): Map<String, String?> = keys.associateWith {
+        prefs.getString(it, null)
+    }
+
+    internal fun committedRestoreId(): String? = prefs.getString(KEY_RESTORE_ID, null)
+
+    internal fun writeRestore(values: Map<String, String?>, id: String?): Boolean {
+        require(values.keys.all(RESTORABLE_KEYS::contains))
+        val editor = prefs.edit()
+        values.forEach { (key, value) -> editor.putString(key, value) }
+        return editor.putString(KEY_RESTORE_ID, id).commit()
+    }
+
     override fun loadDisplayPreferences(): DisplayPreferences {
-        val raw = prefs.getString(KEY_DISPLAY_PREFS, null) ?: return DisplayPreferences()
+        val raw = readRestorable(KEY_DISPLAY_PREFS) ?: return DisplayPreferences()
         return runCatching {
             json.decodeFromString<DisplayPreferences>(raw).normalized()
         }.getOrElse { error ->
@@ -36,13 +82,7 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun saveDisplayPreferences(preferences: DisplayPreferences) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_DISPLAY_PREFS, json.encodeToString(preferences.normalized()))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存显示偏好失败", error)
-        }
+        saveRestorable(KEY_DISPLAY_PREFS) { json.encodeToString(preferences.normalized()) }
     }
 
     override fun loadAcceptedAgreementVersion(): Int {
@@ -60,7 +100,7 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun loadFavoriteTracks(): List<Track> {
-        val raw = prefs.getString(KEY_FAVORITE_TRACKS, null) ?: return emptyList()
+        val raw = readRestorable(KEY_FAVORITE_TRACKS) ?: return emptyList()
         return runCatching {
             json.decodeFromString<List<Track>>(raw)
         }.getOrElse { error ->
@@ -70,17 +110,11 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun saveFavoriteTracks(tracks: List<Track>) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_FAVORITE_TRACKS, json.encodeToString(tracks))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存收藏歌曲失败", error)
-        }
+        saveRestorable(KEY_FAVORITE_TRACKS) { json.encodeToString(tracks) }
     }
 
     override fun loadFavoriteCategories(): List<FavoriteCategory> {
-        val raw = prefs.getString(KEY_FAVORITE_CATEGORIES, null) ?: return emptyList()
+        val raw = readRestorable(KEY_FAVORITE_CATEGORIES) ?: return emptyList()
         return runCatching {
             json.decodeFromString<List<FavoriteCategory>>(raw)
         }.getOrElse { error ->
@@ -90,17 +124,11 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun saveFavoriteCategories(categories: List<FavoriteCategory>) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_FAVORITE_CATEGORIES, json.encodeToString(categories))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存收藏分组失败", error)
-        }
+        saveRestorable(KEY_FAVORITE_CATEGORIES) { json.encodeToString(categories) }
     }
 
     override fun loadFavoriteSongLists(): List<SongListItem> {
-        val raw = prefs.getString(KEY_FAVORITE_SONG_LISTS, null) ?: return emptyList()
+        val raw = readRestorable(KEY_FAVORITE_SONG_LISTS) ?: return emptyList()
         return runCatching {
             json.decodeFromString<List<SongListItem>>(raw)
         }.getOrElse { error ->
@@ -110,17 +138,11 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun saveFavoriteSongLists(lists: List<SongListItem>) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_FAVORITE_SONG_LISTS, json.encodeToString(lists))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存收藏歌单失败", error)
-        }
+        saveRestorable(KEY_FAVORITE_SONG_LISTS) { json.encodeToString(lists) }
     }
 
     override fun loadListeningHistory(): List<Track> {
-        val raw = prefs.getString(KEY_LISTENING_HISTORY, null) ?: return emptyList()
+        val raw = readRestorable(KEY_LISTENING_HISTORY) ?: return emptyList()
         return runCatching {
             json.decodeFromString<List<Track>>(raw)
         }.getOrElse { error ->
@@ -130,17 +152,11 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun saveListeningHistory(tracks: List<Track>) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_LISTENING_HISTORY, json.encodeToString(tracks))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存试听记录失败", error)
-        }
+        saveRestorable(KEY_LISTENING_HISTORY) { json.encodeToString(tracks) }
     }
 
     override fun loadPlaybackPreferences(): PlaybackPreferences {
-        val raw = prefs.getString(KEY_PLAYBACK_PREFS, null) ?: return PlaybackPreferences()
+        val raw = readRestorable(KEY_PLAYBACK_PREFS) ?: return PlaybackPreferences()
         return runCatching {
             json.decodeFromString<PlaybackPreferences>(raw)
         }.getOrElse { error ->
@@ -150,17 +166,11 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun savePlaybackPreferences(preferences: PlaybackPreferences) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_PLAYBACK_PREFS, json.encodeToString(preferences))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存播放偏好失败", error)
-        }
+        saveRestorable(KEY_PLAYBACK_PREFS) { json.encodeToString(preferences) }
     }
 
     override fun loadPlaybackSnapshot(): PlaybackSnapshot? {
-        val raw = prefs.getString(KEY_PLAYBACK_SNAPSHOT, null) ?: return null
+        val raw = readRestorable(KEY_PLAYBACK_SNAPSHOT) ?: return null
         return runCatching {
             json.decodeFromString<PlaybackSnapshot>(raw)
         }.getOrElse { error ->
@@ -170,34 +180,17 @@ class AndroidUserPreferencesStorage(
     }
 
     override fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_PLAYBACK_SNAPSHOT, json.encodeToString(snapshot))
-                .commit()
-        }.onFailure { error ->
-            logger.e(TAG, "保存播放快照失败", error)
-        }
+        saveRestorable(KEY_PLAYBACK_SNAPSHOT) { json.encodeToString(snapshot) }
     }
 
-    override fun loadWebDavConfig(): WebDavConfig {
-        val raw = prefs.getString(KEY_WEBDAV_CONFIG, null) ?: return WebDavConfig()
-        return runCatching {
-            json.decodeFromString<WebDavConfig>(raw)
-        }.getOrElse { error ->
-            logger.w(TAG, "读取 WebDAV 配置失败，回退默认配置: ${error.message}")
-            WebDavConfig()
-        }
+    override suspend fun loadWebDavConfig(): StoredWebDavConfig {
+        val stored = webDavStorage.load()
+        val committedTime = readRestorable(KEY_RESTORE_TIME)?.toLongOrNull() ?: return stored
+        return stored.copy(config = stored.config.copy(lastRestoreTimeMs = committedTime))
     }
 
-    override fun saveWebDavConfig(config: WebDavConfig) {
-        runCatching {
-            prefs.edit()
-                .putString(KEY_WEBDAV_CONFIG, json.encodeToString(config))
-                .apply()
-        }.onFailure { error ->
-            logger.e(TAG, "保存 WebDAV 配置失败", error)
-        }
-    }
+    override suspend fun saveWebDavConfig(config: WebDavConfig, recoverCredentials: Boolean): Boolean =
+        webDavStorage.save(config, recoverCredentials)
 
     private companion object {
         const val TAG = "AndroidUserPrefs"
@@ -210,6 +203,11 @@ class AndroidUserPreferencesStorage(
         const val KEY_LISTENING_HISTORY = "listening_history"
         const val KEY_PLAYBACK_PREFS = "playback_preferences"
         const val KEY_PLAYBACK_SNAPSHOT = "playback_snapshot"
-        const val KEY_WEBDAV_CONFIG = "webdav_config"
+        const val KEY_RESTORE_ID = "webdav_restore_commit_id"
+        const val KEY_RESTORE_TIME = "webdav_restore_time"
+        val RESTORABLE_KEYS = setOf(
+            KEY_DISPLAY_PREFS, KEY_PLAYBACK_PREFS, KEY_PLAYBACK_SNAPSHOT, KEY_FAVORITE_CATEGORIES,
+            KEY_FAVORITE_TRACKS, KEY_FAVORITE_SONG_LISTS, KEY_LISTENING_HISTORY, KEY_RESTORE_TIME
+        )
     }
 }

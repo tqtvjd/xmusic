@@ -7,9 +7,11 @@ import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.network.WebDavClient
+import com.xmusic.core.network.createPlatformHttpClient
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.DefaultAudioPlayerController
 import com.xmusic.core.player.PlayUrlResolver
+import com.xmusic.core.player.SleepTimer
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.source.DefaultMusicSourceRepository
@@ -71,6 +73,7 @@ val commonAppModule = module {
             }
         )
     }
+    single { SleepTimer(controller = get(), scope = get()) }
     single {
         val displayPrefs = get<UserPreferencesStorage>().loadDisplayPreferences()
         SongListViewModel(
@@ -123,7 +126,13 @@ val commonAppModule = module {
         UserPreferencesViewModel(storage = get())
     }
     single {
-        WebDavClient(httpClient = get())
+        WebDavClient(
+            httpClient = KtorNetworkHttpClient(
+                httpClient = createPlatformHttpClient(followRedirects = false),
+                redactDetails = true,
+                maxResponseBytes = 8 * 1024 * 1024
+            )
+        )
     }
     single {
         WebDavSyncViewModel(
@@ -134,7 +143,8 @@ val commonAppModule = module {
             audioCacheManager = get(),
             scriptStorage = get(),
             sourceViewModel = get(),
-            scope = get()
+            scope = get(),
+            restoreStore = get()
         )
     }
 }

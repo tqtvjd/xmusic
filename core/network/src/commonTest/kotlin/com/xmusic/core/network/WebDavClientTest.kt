@@ -93,4 +93,44 @@ class WebDavClientTest {
         assertIs<AppResult.Failure>(res404)
         assertTrue(res404.error.message.contains("暂无备份文件"))
     }
+
+    @Test
+    fun `未确认的 HTTP 操作不会发送任何请求`() = runTest {
+        val http = FakeHttpClient { error("未确认时不可发送请求") }
+        val webDav = WebDavClient(http)
+        val config = sampleConfig.copy(serverUrl = " HTTP://dav.example.com/dav ")
+
+        assertIs<AppResult.Failure>(webDav.testConnection(config))
+        assertIs<AppResult.Failure>(webDav.ensureDirectory(config))
+        assertIs<AppResult.Failure>(webDav.uploadFile(config, "backup.json", "{}"))
+        assertIs<AppResult.Failure>(webDav.downloadFile(config, "backup.json"))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `确认仅放行本次 HTTP 操作`() = runTest {
+        val http = FakeHttpClient {
+            AppResult.Success(HttpResponseData(statusCode = 207, headers = emptyMap(), body = ""))
+        }
+        val webDav = WebDavClient(http)
+        val config = sampleConfig.copy(serverUrl = "http://dav.example.com/dav")
+
+        assertIs<AppResult.Success<Unit>>(webDav.testConnection(config, allowInsecureHttp = true))
+        assertIs<AppResult.Failure>(webDav.testConnection(config))
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun `创建目录遇到重定向时停止上传且错误不包含重定向地址`() = runTest {
+        val http = FakeHttpClient {
+            AppResult.Success(
+                HttpResponseData(statusCode = 301, headers = mapOf("Location" to "https://redirect.example.com"), body = "")
+            )
+        }
+        val result = assertIs<AppResult.Failure>(WebDavClient(http).uploadFile(sampleConfig, "backup.json", "{}"))
+
+        assertEquals("MKCOL", http.requests.single().method)
+        assertEquals(301, assertIs<AppError.Network>(result.error).statusCode)
+        assertTrue("redirect.example.com" !in result.error.message)
+    }
 }
