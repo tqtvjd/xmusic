@@ -201,4 +201,20 @@ class PlayerViewModelTest {
         assertEquals("https://cached.jpg", vm.state.value.playback.currentTrack?.coverUrl)
         assertEquals(0, repo.coverCalls)
     }
+
+    @Test
+    fun `未导入音源时错误提示指向音源导入`() {
+        val message = formatFriendlyError(
+            AppError.ScriptInitFailed("尚未加载并初始化音源脚本")
+        )
+        assertEquals("请先在「设置 - 自定义音源」中导入音源。", message)
+    }
+
+    @Test
+    fun `已导入但初始化失败时保留初始化失败提示`() {
+        val message = formatFriendlyError(
+            AppError.ScriptInitFailed("音源初始化失败: unexpected token")
+        )
+        assertEquals("音源初始化失败，请检查脚本后重试。", message)
+    }
 }

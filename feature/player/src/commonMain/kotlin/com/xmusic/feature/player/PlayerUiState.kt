@@ -59,9 +59,14 @@ fun formatFriendlyError(error: AppError): String {
         .firstOrNull { it.isNotEmpty() }
         .orEmpty()
     return when {
+        error is AppError.ScriptInitFailed &&
+            error.message.contains(NO_SOURCE_FAILURE_MESSAGE) ->
+            "请先在「设置 - 自定义音源」中导入音源。"
         error is AppError.ScriptInitFailed -> "音源初始化失败，请检查脚本后重试。"
         firstLine.startsWith("Error:") -> firstLine.removePrefix("Error:").trim()
         firstLine.isBlank() -> "播放失败，请稍后重试"
         else -> firstLine
     }
 }
+
+private const val NO_SOURCE_FAILURE_MESSAGE = "尚未加载并初始化音源脚本"

@@ -86,7 +86,6 @@ import com.xmusic.feature.player.FullPlayerScreen
 import com.xmusic.feature.player.MiniPlayerBar
 import com.xmusic.feature.player.PlayQueueSheet
 import com.xmusic.feature.player.PlaybackErrorBar
-import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
@@ -178,7 +177,8 @@ fun App(
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
     var showQueueSheet by remember { mutableStateOf(false) }
-    var showPlaybackSourceGuide by remember { mutableStateOf(false) }
+    var sourceGuideDismissed by remember { mutableStateOf(false) }
+    var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
     var sourcesRestored by remember { mutableStateOf(false) }
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
@@ -189,12 +189,22 @@ fun App(
 
     fun playWithSource(play: () -> Unit) {
         if (!sourcesRestored) return
-        if (sourceViewModel.state.value.scripts.isEmpty()) {
-            playerViewModel.clearPlaybackNotice()
-            showPlaybackSourceGuide = true
-        } else {
-            play()
-        }
+        play()
+    }
+
+    fun openSourceManagerForImport() {
+        sourceImportHighlightToken += 1
+        songListViewModel.clearDetail()
+        onShowFullPlayerChange(false)
+        onShowFavoritesChange(false)
+        onShowHistoryChange(false)
+        currentTab = MainTab.MINE
+        onShowSettingsChange(true)
+        onShowSourceManagerChange(true)
+    }
+
+    LaunchedEffect(showSourceManager) {
+        if (!showSourceManager) sourceImportHighlightToken = 0L
     }
 
     val togglePlayback: () -> Unit = {
@@ -427,7 +437,12 @@ fun App(
                                                         onSelectTag = songListViewModel::selectTag,
                                                         onRefresh = songListViewModel::refresh,
                                                         onLoadMore = songListViewModel::loadMore,
-                                                        onOpenDetail = songListViewModel::openDetail
+                                                        onOpenDetail = songListViewModel::openDetail,
+                                                        showSourceGuide = sourcesRestored &&
+                                                            sourceState.scripts.isEmpty() &&
+                                                            !sourceGuideDismissed,
+                                                        onOpenSourceManager = ::openSourceManagerForImport,
+                                                        onDismissSourceGuide = { sourceGuideDismissed = true }
                                                     )
                                                     MainTab.LEADERBOARD -> LeaderboardScreen(
                                                         state = leaderboardState,
@@ -663,7 +678,8 @@ fun App(
                                             scriptId,
                                             listOfNotNull(currentTrack) + listeningHistory + favoriteTracks
                                         )
-                                    }
+                                    },
+                                    importHighlightToken = sourceImportHighlightToken
                                 )
                             }
 
@@ -772,22 +788,6 @@ fun App(
                         },
                         onRemoveIndex = playerViewModel::removeQueueIndex,
                         onClearQueue = playerViewModel::clearQueue
-                    )
-                }
-
-                if (showPlaybackSourceGuide) {
-                    PlaybackSourceGuideDialog(
-                        onDismiss = { showPlaybackSourceGuide = false },
-                        onOpenSourceManager = {
-                            showPlaybackSourceGuide = false
-                            songListViewModel.clearDetail()
-                            onShowFullPlayerChange(false)
-                            onShowFavoritesChange(false)
-                            onShowHistoryChange(false)
-                            currentTab = MainTab.MINE
-                            onShowSettingsChange(true)
-                            onShowSourceManagerChange(true)
-                        }
                     )
                 }
 
