@@ -42,6 +42,26 @@ interface MusicSourceRepository {
 
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
+    /**
+     * 同步读取已缓存的歌词，供播放页在请求前立即展示。
+     */
+    fun getCachedLyric(track: Track): LyricData? = null
+
+    /**
+     * 获取歌曲封面地址，默认返回列表阶段已有的封面。
+     */
+    suspend fun getCover(track: Track): AppResult<String> {
+        val cover = track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("暂不支持获取封面：${track.platform.displayName}"))
+        return AppResult.Success(cover)
+    }
+
+    /**
+     * 同步读取已缓存的封面地址。
+     */
+    fun getCachedCover(track: Track): String? =
+        track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+
     suspend fun resolvePlayUrl(
         track: Track,
         preferredQuality: AudioQuality = AudioQuality.STANDARD_128K,

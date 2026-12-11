@@ -28,6 +28,9 @@ class PlayerViewModel(
 
     private var loadedLyricTrackId: String? = null
     private var lyricJob: Job? = null
+    private var coverTrackId: String? = null
+    private var resolvedCoverUrl: String? = null
+    private var coverJob: Job? = null
     private var noticeJob: Job? = null
 
     init {
@@ -49,13 +52,25 @@ class PlayerViewModel(
                     clearPlaybackNotice()
                 }
                 val track = playback.currentTrack
+                if (track?.id != coverTrackId) {
+                    coverTrackId = track?.id
+                    resolvedCoverUrl = null
+                    coverJob?.cancel()
+                    if (track != null && track.coverUrl.isNullOrBlank()) loadCoverForTrack(track)
+                }
+                val cachedCover = resolvedCoverUrl
+                val displayPlayback = if (track != null && track.coverUrl.isNullOrBlank() && cachedCover != null) {
+                    playback.copy(currentTrack = track.copy(coverUrl = cachedCover))
+                } else {
+                    playback
+                }
                 if (track?.id != loadedLyricTrackId) {
                     loadedLyricTrackId = track?.id
                     if (track == null) {
                         lyricJob?.cancel()
                         _state.update {
                             it.copy(
-                                playback = playback,
+                                playback = displayPlayback,
                                 lyricLines = emptyList(),
                                 activeLyricIndex = -1,
                                 isLyricLoading = false,
@@ -70,7 +85,7 @@ class PlayerViewModel(
 
                 _state.update { current ->
                     current.copy(
-                        playback = playback,
+                        playback = displayPlayback,
                         activeLyricIndex = findActiveLyricIndex(
                             current.lyricLines,
                             playback.positionMs
@@ -116,6 +131,20 @@ class PlayerViewModel(
 
     private fun loadLyricForTrack(track: Track) {
         lyricJob?.cancel()
+        // 缓存优先：命中即停止，不再发起请求。
+        val cached = sourceRepository.getCachedLyric(track)
+        if (cached != null) {
+            val lines = cached.lines
+            _state.update {
+                it.copy(
+                    lyricLines = lines,
+                    activeLyricIndex = findActiveLyricIndex(lines, it.playback.positionMs),
+                    isLyricLoading = false,
+                    lyricError = null
+                )
+            }
+            return
+        }
         _state.update {
             it.copy(
                 lyricLines = emptyList(),
@@ -127,6 +156,7 @@ class PlayerViewModel(
         lyricJob = scope.launch {
             when (val res = sourceRepository.getLyric(track)) {
                 is AppResult.Success -> {
+                    if (loadedLyricTrackId != track.id) return@launch
                     val lines = res.data.lines
                     _state.update { current ->
                         current.copy(
@@ -138,6 +168,7 @@ class PlayerViewModel(
                     }
                 }
                 is AppResult.Failure -> {
+                    if (loadedLyricTrackId != track.id) return@launch
                     _state.update {
                         it.copy(
                             lyricLines = emptyList(),
@@ -147,6 +178,42 @@ class PlayerViewModel(
                         )
                     }
                 }
+            }
+        }
+    }
+
+    private fun loadCoverForTrack(track: Track) {
+        // 缓存优先：命中即停止，不再发起请求。
+        val cached = sourceRepository.getCachedCover(track)?.trim()
+        if (!cached.isNullOrEmpty()) {
+            applyCover(track, cached)
+            return
+        }
+        coverJob = scope.launch {
+            val result = sourceRepository.getCover(track)
+            if (coverTrackId != track.id) return@launch
+            if (result !is AppResult.Success) return@launch
+            val coverUrl = result.data.trim()
+            if (coverUrl.isEmpty()) return@launch
+            applyCover(track, coverUrl)
+        }
+    }
+
+    /**
+     * 统一写入封面：同时更新播放页状态与播控层元数据（通知栏/锁屏）。
+     */
+    private fun applyCover(track: Track, coverUrl: String) {
+        resolvedCoverUrl = coverUrl
+        playerController.updateCurrentTrackMetadata(track.copy(coverUrl = coverUrl))
+        _state.update { current ->
+            val playback = current.playback
+            val currentTrack = playback.currentTrack
+            if (currentTrack?.id == track.id) {
+                current.copy(
+                    playback = playback.copy(currentTrack = currentTrack.copy(coverUrl = coverUrl))
+                )
+            } else {
+                current
             }
         }
     }

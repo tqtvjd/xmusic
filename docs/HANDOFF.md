@@ -6,10 +6,10 @@
 1. [`AGENTS.md`](../AGENTS.md) — 最高工程约束（全中文、模块依赖、红线、门禁）
 2. [`.agents/rules/`](../.agents/rules/) — 细则：工作流与 Git、KMP 架构、安全合规、UI 原型先行
 3. [`docs/STATUS.md`](STATUS.md) — 当前里程碑与踩坑备忘
-4. [`docs/ROADMAP.md`](ROADMAP.md) — 优先级待办（P0→P3）
+4. [`docs/ROADMAP.md`](ROADMAP.md) — 产品目标、现状、优先级与发布条件。实施前查阅[任务与验收契约](IMPLEMENTATION_PLAN.md)
 5. [`docs/DECISIONS.md`](DECISIONS.md) — 架构决策记录（不要推翻已定决策，变更须追加 ADR）
 6. [`docs/COMPLIANCE.md`](COMPLIANCE.md) — 合规边界
-7. 按需：[`docs/UI_DESIGN_SPEC.md`](UI_DESIGN_SPEC.md)、[`docs/ui-prototype/index.html`](ui-prototype/index.html)、[`docs/LX_SPEC_COMPAT.md`](LX_SPEC_COMPAT.md)、[`docs/LOCAL_VERIFY.md`](LOCAL_VERIFY.md)
+7. 按需：[`docs/UI_DESIGN_SPEC.md`](UI_DESIGN_SPEC.md)、[`docs/ui-prototype/index.html`](ui-prototype/index.html)、[`docs/LX_SPEC_COMPAT.md`](LX_SPEC_COMPAT.md)、[`docs/LOCAL_VERIFY.md`](LOCAL_VERIFY.md)、[TRAE 宝接力说明](EXTERNAL_AI_HANDOFF.md)
 
 ## 2. 环境与首次准备
 ```powershell
@@ -28,6 +28,19 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 - **日期**：2026-12-11
+- **后台切歌前台服务崩溃修复（预置队列）**：`AudioPlayerEngine` 新增 `appendToPlaylist`、`appendCachedToPlaylist`、`playNextInPlaylist` 和 `setOnMediaItemChangedListener`。`Media3AudioPlayerEngine` 在解析成功或命中完整缓存后把下一首追加进播放器队列，`onMediaItemTransition` 上报切歌并回收已播放项；`XMusicPlaybackService` 的 `ForwardingPlayer` 在存在预置项时走播放器内部切换，不再重建媒体项。控制器据此同步队列索引、进度与后续预加载，自动切歌不再经过 IDLE，`stopForeground` / `startForegroundService` 的空档随之消失。新增「预置后自动切歌不重建媒体项」「切下一首优先复用预置项」两条回归，全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。PLW110（Android 16）灭屏复验：缓存命中路径 85 秒、网络解析路径 75 秒连续切歌均无崩溃、无 `ForegroundServiceStartNotAllowedException`、无 idle 停服，后台媒体卡片连点下一首正常。通知权限被拒时服务无法转前台仍属系统限制，待与降级策略一并评估。
+- **P1-03 七项实机验收（PLW110 / Android 16）**：使用本地合成音频与本地验证脚本复跑，结果写入[实机验证记录](P1_ANDROID_AUDIO_VERIFY.md)。用例 1（音源引导跳转）与用例 7 允许通知路径通过；用例 2 错误条基本通过，重试晃动未逐帧确认；用例 4/5/6 因缺实物配件与第二方播放器未能触发音频焦点而记录未执行。用例 3 失败并定位到新缺陷：灭屏连续切歌时应用在 `STATE_ENDED` 后 `setMediaItem + prepare` 造成播放器回到 IDLE，Media3 先 `stopForeground`，恢复时在后台 `startForegroundService` 被拒，封面位图异步回调未捕获 `ForegroundServiceStartNotAllowedException` 导致进程致命崩溃（14:47:36，pid 28338）；同源现象在通知权限被拒时表现为 `Failed to start foreground` 后服务被 `Stopping service due to app idle` 停止。修复方向为预置 `addMediaItem` 并用 `onMediaItemTransition` 推进队列以消除 IDLE 空档，或让前台上限贯穿切歌全过程。验证环境已恢复：真实音源 `hei_music聚合源_2` 与服务端脚本还原，`adb reverse` 与本地 HTTP 服务停止，设备端合成音频与截图清理。
+- **锁屏与后台播放生命周期修复（阶段一）**：ExoPlayer 启用 `WAKE_MODE_NETWORK`，锁屏休眠时可继续解析下一首。`Media3AudioPlayerEngine` 监听 `MediaController.Listener.onDisconnected` 并指数退避重连，重连后重新注册播放器监听与媒体动作桥接，当前曲目由控制器重新解析续播；待发指令上限 16 条。`onTaskRemoved` 不再因暂停而停止服务，仅在没有媒体项时停止；服务销毁时清理桥接回调。实现 `MediaSession.Callback.onPlaybackResumption`，通过 `PlaybackResumptionProvider` 从播放快照恢复曲目、并按需重新解析直链，提供者在 `XMusicApplication` 注册。播放快照改为仅由播控侧写入，移除 `MainActivity.onStop` 的重复保存。新增重连后重新解析的回归测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。真机验证发现 `setWakeMode` 需要 `WAKE_LOCK` 权限，已补入 Manifest；PLW110 实测灭屏播放时 ExoPlayer 持有 `ExoPlayer:WakeLockManager` PARTIAL_WAKE_LOCK，曲目自然结束后自动切到下一首（谢谢一辈子→伞）。强制 `deviceidle force-idle` 会被 ColorOS 以 `am force-stop` 杀掉进程，属 ROM 行为，不作为应用结论；自然 Doze 与长时间锁屏后的控制按钮仍待验。
+- **TRAE 宝接力**：TRAE 宝自动选择模型，按 `P1-07` 脚本部分和 `P1-05A` 元数据缓存分别派工。两项使用同一基线的独立副本，按任务编号回交补丁，Codex 统一审查与集成。基线为 `ac44d73` 加当日工作区，接力说明与本地快照已同步。
+- **P1 首批实现与验收**：P1-01 直链缓存按脚本运行代次、平台、曲目、请求音质和降级策略隔离，支持 15 分钟有效期、256 项 LRU 和失败/重载后的旧结果隔离。P1-02 沿用原音频缓存键，只有已知长度且完整覆盖的文件才走无上游的只读回退。清理、禁用重开、容量调低与快速切歌有回归，服务先启动时待宿主提供保存的档位再应用缓存策略。PLW110（Android 16）用无联网权限的独立测试包和合成音频通过完整性、只读缺失零上游调用、实际播完和并发清理检查。全量单测 109 项及 Debug APK 构建强制重跑通过。零导入页面沿用原型引导，P1-03 系统音频七项验收另行推进。
+- **产品与技术规划**：以 `ac44d73` 及当日工作区评审代码与产品，已更新路线图并新增实施任务与验收契约。首批优先直链缓存的音源会话隔离、音频完整缓存判定，设备就绪后恢复系统音频实机验证。WebDAV 凭据与恢复方案、元数据缓存策略、性能基线、无障碍和日常功能均已拆成编号任务。此轮仅更新规划文档，未派发实施任务。使用 `--rerun-tasks` 重新执行 `testDebugUnitTest` 和 `:composeApp:assembleDebug` 均通过，真机验收与性能采样仍待相应任务。
+- **歌词与封面缓存（缓存优先）**：缓存下沉到 `DefaultMusicSourceRepository`，命中即返回且不再发起网络请求，未命中才请求平台并回写。新增 `TrackMetadataCacheStorage` 抽象，Android 用 SharedPreferences + JSON 持久化，歌词 200 条、封面 400 条按最近使用淘汰。封面补全统一走 `AudioPlayerController.updateCurrentTrackMetadata`，同步播放状态、队列与 Media3 通知栏/锁屏元数据。新增仓储层与播放页缓存命中测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未做真机验收。
+- **封面与歌词兜底（P0）**：对照洛雪移动版补齐 `getCover`：酷我按 `rid` 请求公开封面接口，酷狗按 `hash/albumId/audioId` 换图，QQ 按专辑 mid 拼图并在无专辑时回退歌手图，网易云走 `api/v3/song/detail`，咪咕走 `resourceinfo.do` 并支持 `img3/img2/img1`。播放页在列表未带封面时异步补取并回填 UI。歌词在单平台返回空时，按歌名与歌手并发搜索其他平台，按名称、歌手、专辑、时长 ±5 秒打分匹配后重试取词。酷狗歌词搜索补上歌名关键词并改用洛雪参数。新增跨平台歌词匹配回归测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未做真机验收；通知栏封面仍使用播放准备时的元数据，本轮未刷新。
+- **音源脚本诊断与日志（HTML 与 Android）**：原型已确认。Android 音源卡片分别显示未加载、加载中、加载成功和初始化失败。每个脚本独立记录本次运行中的最近报错，展开可查看可用堆栈。健康检查使用独立沙箱，分别显示初始化和网络结果及实测耗时。初始化失败时跳过网络检查。脚本没有发出请求时，使用兼容的当前曲目、试听记录或收藏尝试解析，仍无请求则显示未检测。PLW110（Android 16）使用独立测试包和三个本地脚本验证了状态隔离、HTTP 200 和实际耗时、未检测分支、初始化失败及堆栈展开，检查未切换当前启用音源。单元测试、常规 Debug 构建和原型同步检查通过。按用户安排暂缓提交。
+- **收藏与试听记录空态（HTML 与 Android）**：默认收藏使用爱心图标并说明从全屏播放页收藏歌曲，试听记录使用时钟图标并说明播放后自动记录。自定义分组显示长按爱心添加到该分组的提示，收藏歌单使用自己的空态。Edge 已核对两页 HTML 空态和清空记录后的状态。单元测试、Debug 构建和原型同步检查通过，本轮未做真机验收。
+- **歌单广场与详情三态（HTML 与 Android）**：广场使用网格骨架，详情使用曲目列表骨架，两页分别提供无结果与请求失败提示。广场重试保留平台、排序和筛选标签，详情重试保留歌单与来源平台。广场刷新失败时仅保留同一筛选条件的缓存，分页失败在列表底部重试。Edge 已核对 HTML 原型，Android 回归测试覆盖重试条件和空结果。单元测试、Debug 构建和原型同步检查通过，本轮未做真机验收。
+- **搜索与排行榜三态（HTML 与 Android）**：已同步加载骨架、无结果与请求失败。搜索平台和关键词可以先编辑后提交，重试与分页沿用上次提交的条件。排行榜重试保留平台和榜单，已有缓存的榜单在刷新失败时继续显示曲目并提示重试。Edge 已核对 HTML 原型，Android 回归测试覆盖原条件重试、空结果和分页。单元测试、Debug 构建及原型同步检查通过。
+- **P1 系统音频与权限实机验证（暂缓）**：已准备独立测试 APK 和本地合成音频，七个用例待设备与配件就绪后继续。单元测试和常规 Debug 构建通过。设备条件、验收顺序与待测状态见 [实机验证记录](P1_ANDROID_AUDIO_VERIFY.md)。
 - **Android 播放引导和错误条**：应用内主动播放且未导入音源时弹出居中引导，可前往自定义音源。迷你播放条和全屏控制器共用错误条，独立定位在控制区域上方。首次向上滑入，重试出现相同错误时左右轻晃两下，从最后一次失败起 4 秒自动收起，开始播放或切换音源时清除。新增相同错误重试、续时和播放成功清除的回归测试，单元测试、Debug 构建和原型同步检查通过。
   模拟器已验证引导弹窗，以及迷你播放条错误出现、重试续时、收起和控件位置。系统界面反复无响应或断开，未完成全屏错误条和导入跳转的模拟器复核。
 - **播放错误条动效和收起时机（HTML 原型）**：错误条首次出现时从下方 8 px 淡入，显示期间再次触发相同错误会轻微左右晃动两下，并从本次失败重新计时。最后一次失败满 4 秒自动收起，成功尝试播放或切换演示音源状态时立即清除。Edge 已验证迷你播放条、全屏控制器、计时和减少动态效果设置。单元测试、Debug 构建和原型同步检查通过。
@@ -53,5 +66,5 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **发布验证**：单元测试、Debug 构建、临时密钥签名的 Release 构建和 `apksigner verify` 均在本地通过，已核对 APK 的版本名称和内部版本号。
 - **首次发布**：正式签名密钥库和公钥证书已生成并验证，文件保存在仓库之外。发布所需的四项 GitHub Actions Secrets 已由维护者配置。首发标签为 `v0.1.0-alpha01`，发布产物在对应的 GitHub Release 中核对。
 - **完成**：同步搜索页平台弹窗与 HTML 原型，修复 `AnimatedVisibility` 的重载解析编译错误。单元测试、Debug APK 构建和原型同步检查通过。已在 PLW110 上覆盖安装并核对版本 `0.1.0-alpha01`（版本号 `1`）。中文 README 已加入 6 张应用截图，图片位于 `docs/screenshots/`。
-- **下一步建议**：优先领取 ROADMAP P1 的系统音频与权限实机验证，先在真机走通未导入音源引导、导入跳转及全屏错误条，再验证音频焦点、耳机与蓝牙、通知权限和后台保活。统一三态页面反馈可随后推进。
+- **P1 待办**：统一三态页面反馈、音源脚本诊断与日志已同步 Android。系统音频与权限实机验证继续暂缓。
 - **已知问题**：`composeApp/.../App.kt:289` 存在重复 label 编译警告（不影响构建）。

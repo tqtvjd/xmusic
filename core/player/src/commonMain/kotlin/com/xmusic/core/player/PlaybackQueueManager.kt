@@ -75,6 +75,15 @@ class PlaybackQueueManager(
         return currentTrack
     }
 
+    /**
+     * 用同一首歌曲的新数据替换队列中的当前项（如补全封面）。
+     */
+    fun updateCurrentTrack(track: Track): Track? {
+        if (currentIndex !in _queue.indices) return null
+        _queue[currentIndex] = track
+        return _queue[currentIndex]
+    }
+
     fun setPlaybackMode(mode: PlaybackMode) {
         playbackMode = mode
     }

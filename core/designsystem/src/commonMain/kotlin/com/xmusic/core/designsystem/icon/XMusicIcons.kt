@@ -533,6 +533,10 @@ object XMusicIcons {
         )
     }
 
+    val TrackList: ImageVector by lazy {
+        icon("TrackList", Shape("M4.5 6h15M4.5 12h15M4.5 18h9", fillAlpha = 0f, strokeWidth = 1.8f))
+    }
+
     val VisibilityOff: ImageVector by lazy {
         icon(
             "VisibilityOff",

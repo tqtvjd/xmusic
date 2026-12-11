@@ -9,6 +9,7 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -67,6 +68,39 @@ internal object TxResponseParser {
             AppResult.Success(LrcParser.parse(rawLrc = rawLrc, rawTranslationLrc = rawTrans))
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐歌词响应解析失败", e))
+        }
+    }
+
+    fun parseCoverResponse(rawJson: String): AppResult<String> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val req = root["req"] as? JsonObject
+            val code = req?.get("code")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            if (code != 0) {
+                return AppResult.Failure(AppError.ParseError("QQ音乐封面响应异常"))
+            }
+            val trackInfo = (req?.get("data") as? JsonObject)?.get("track_info") as? JsonObject
+            val albumMid = (trackInfo?.get("album") as? JsonObject)
+                ?.get("mid")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val cover = if (albumMid.isNotEmpty() && albumMid != "空") {
+                "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg"
+            } else {
+                val singerMid = (trackInfo?.get("singer") as? JsonArray)
+                    ?.firstOrNull()?.jsonObject
+                    ?.get("mid")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (singerMid.isNotEmpty()) {
+                    "https://y.gtimg.cn/music/photo_new/T001R500x500M000$singerMid.jpg"
+                } else {
+                    ""
+                }
+            }
+            if (cover.isEmpty()) {
+                AppResult.Failure(AppError.ParseError("QQ音乐封面响应缺少专辑信息"))
+            } else {
+                AppResult.Success(cover)
+            }
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐封面响应解析失败", e))
         }
     }
 

@@ -59,7 +59,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
-import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicPlatformPopupGrid
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
@@ -79,6 +79,7 @@ fun SearchScreen(
     onKeywordChange: (String) -> Unit,
     onSelectPlatform: (MusicPlatform?) -> Unit,
     onSearch: () -> Unit,
+    onRetrySearch: () -> Unit,
     onLoadMore: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
@@ -246,9 +247,13 @@ fun SearchScreen(
             }
         }
 
-        state.errorMessage?.let { err ->
-            Spacer(modifier = Modifier.height(10.dp))
-            XMusicErrorBanner(message = err)
+        state.keywordError?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -256,6 +261,9 @@ fun SearchScreen(
         when {
             state.isLoading -> {
                 XMusicTrackSkeletonList(count = 6)
+            }
+            state.errorMessage != null -> {
+                XMusicRequestErrorState(title = "搜索请求失败", onRetry = onRetrySearch)
             }
             !state.hasSearched -> {
                 XMusicEmptyState(
@@ -268,7 +276,7 @@ fun SearchScreen(
                 XMusicEmptyState(
                     icon = XMusicIcons.Search,
                     title = "未找到相关结果",
-                    description = "换个关键词或切换平台试试看"
+                    description = "试试其他关键词或切换搜索平台。"
                 )
             }
             else -> {
@@ -305,7 +313,7 @@ fun SearchScreen(
                                         onClick = onLoadMore,
                                         shape = CircleShape
                                     ) {
-                                        Text("加载更多")
+                                        Text(if (state.loadMoreError != null) "重试加载更多" else "加载更多")
                                     }
                                 }
                             }

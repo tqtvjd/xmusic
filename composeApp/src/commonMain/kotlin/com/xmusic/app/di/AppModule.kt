@@ -46,7 +46,8 @@ val commonAppModule = module {
                 MgMetadataProvider(get())
             ),
             scriptEngine = get(),
-            logger = get()
+            logger = get(),
+            metadataCacheStorage = get()
         )
     }
     single<PlayUrlResolver> {

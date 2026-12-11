@@ -27,6 +27,12 @@ interface AudioPlayerController {
     fun addToQueue(track: Track)
     fun removeFromQueue(index: Int)
     fun clearQueue()
+
+    /**
+     * 更新当前曲目的元数据（如封面补全），同步到播控状态、队列与通知栏。
+     */
+    fun updateCurrentTrackMetadata(track: Track) {}
+
     fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {}
     fun captureSnapshot(): PlaybackSnapshot = PlaybackSnapshot()
     fun release()

@@ -25,7 +25,8 @@ sealed class AppError(
 
     data class ScriptExecutionFailed(
         override val message: String,
-        override val cause: Throwable? = null
+        override val cause: Throwable? = null,
+        val scriptStack: String? = null
     ) : AppError(message, cause)
 
     data class ScriptTimeout(

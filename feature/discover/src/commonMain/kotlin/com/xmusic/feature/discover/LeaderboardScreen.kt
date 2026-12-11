@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
@@ -155,28 +156,23 @@ fun LeaderboardScreen(
             }
         }
 
-        state.errorMessage?.let { err ->
-            Spacer(modifier = Modifier.height(8.dp))
-            XMusicErrorBanner(
-                message = err,
-                actionText = "重试",
-                onAction = onRefresh
-            )
-        }
-
         Spacer(modifier = Modifier.height(8.dp))
 
-        if ((state.isLoading || !state.hasLoadedOnce) && state.tracks.isEmpty() && state.errorMessage == null) {
+        if (state.errorMessage != null && state.tracks.isEmpty()) {
+            XMusicRequestErrorState(title = "榜单加载失败", onRetry = onRefresh)
+        } else if ((state.isLoading || !state.hasLoadedOnce) && state.tracks.isEmpty()) {
             XMusicTrackSkeletonList(count = 7)
-        } else if (!state.isLoading && state.hasLoadedOnce && state.tracks.isEmpty() && state.errorMessage == null) {
+        } else if (state.tracks.isEmpty()) {
             XMusicEmptyState(
                 icon = XMusicIcons.Leaderboard,
-                title = "暂无榜单曲目",
-                description = "无法获取当前榜单曲目，请检查网络后重试",
-                actionText = "重新加载",
-                onAction = onRefresh
+                title = "榜单暂无曲目",
+                description = "可以切换到其他榜单看看。"
             )
         } else {
+            if (state.errorMessage != null) {
+                XMusicErrorBanner(message = "榜单刷新失败，当前显示已缓存的曲目。", onAction = onRefresh)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = bottomContentPadding),

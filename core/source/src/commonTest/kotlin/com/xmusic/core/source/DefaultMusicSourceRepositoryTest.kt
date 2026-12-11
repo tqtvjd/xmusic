@@ -4,6 +4,7 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
@@ -43,6 +44,7 @@ class DefaultMusicSourceRepositoryTest {
         override val currentInitResult: ScriptInitResult? = null,
         private val resolver: (Track, AudioQuality) -> AppResult<ResolvedMusicUrl>
     ) : LxScriptEngine {
+        override val currentSessionGeneration = 1L
         val attemptedQualities = mutableListOf<AudioQuality>()
 
         override suspend fun loadScript(rawScript: String, scriptId: String, initTimeoutMs: Long) =
@@ -58,6 +60,56 @@ class DefaultMusicSourceRepositoryTest {
         }
 
         override fun close() = Unit
+    }
+
+    private class LyricProvider(
+        override val platform: MusicPlatform,
+        private val lyricLines: List<LyricLine>,
+        private val searchTracks: List<Track> = emptyList()
+    ) : MusicMetadataProvider {
+        var lyricCalls = 0
+        var coverCalls = 0
+
+        override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+            return AppResult.Success(
+                SearchResult(
+                    tracks = searchTracks,
+                    total = searchTracks.size,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = false
+                )
+            )
+        }
+
+        override suspend fun getCover(track: Track): AppResult<String> {
+            coverCalls++
+            return AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+
+        override suspend fun getLyric(track: Track): AppResult<LyricData> {
+            lyricCalls++
+            return AppResult.Success(
+                LyricData(rawLrc = lyricLines.joinToString("\n"), lines = lyricLines)
+            )
+        }
+    }
+
+    private class FakeMetadataCacheStorage(
+        var lyric: LyricData? = null,
+        var cover: String? = null
+    ) : TrackMetadataCacheStorage {
+        override fun loadLyric(trackKey: String): LyricData? = lyric
+
+        override fun saveLyric(trackKey: String, lyric: LyricData) {
+            this.lyric = lyric
+        }
+
+        override fun loadCover(trackKey: String): String? = cover
+
+        override fun saveCover(trackKey: String, url: String) {
+            cover = url
+        }
     }
 
     private val kwTrack = Track("kw_1", "1", "测试", "歌手", platform = MusicPlatform.KW)
@@ -150,5 +202,135 @@ class DefaultMusicSourceRepositoryTest {
         val third = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.STANDARD_128K)
         assertIs<AppResult.Success<ResolvedMusicUrl>>(third)
         assertEquals(2, callCount)
+    }
+
+    @Test
+    fun `原平台歌词为空时按同名歌曲跨平台补取`() = runTest {
+        val target = Track(
+            id = "kw_1",
+            songMid = "1",
+            name = "夜曲",
+            artist = "周杰伦",
+            album = "十一月的萧邦",
+            durationMs = 227_000L,
+            platform = MusicPlatform.KW
+        )
+        val candidate = Track(
+            id = "tx_2",
+            songMid = "2",
+            name = "夜曲",
+            artist = "周杰伦",
+            album = "十一月的萧邦",
+            durationMs = 228_000L,
+            platform = MusicPlatform.TX
+        )
+        val kwProvider = LyricProvider(MusicPlatform.KW, lyricLines = emptyList())
+        val txProvider = LyricProvider(
+            platform = MusicPlatform.TX,
+            lyricLines = listOf(LyricLine(1_000L, "夜曲")),
+            searchTracks = listOf(candidate)
+        )
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(kwProvider, txProvider),
+            scriptEngine = FakeScriptEngine { _, _ ->
+                AppResult.Failure(AppError.ScriptExecutionFailed("unused"))
+            }
+        )
+
+        val result = repo.getLyric(target)
+
+        assertIs<AppResult.Success<LyricData>>(result)
+        assertEquals(listOf("夜曲"), result.data.lines.map { it.text })
+    }
+
+    @Test
+    fun `跨平台匹配不到同名歌曲时保留原平台空歌词结果`() = runTest {
+        val target = Track(
+            id = "kw_1",
+            songMid = "1",
+            name = "夜曲",
+            artist = "周杰伦",
+            durationMs = 227_000L,
+            platform = MusicPlatform.KW
+        )
+        val unrelated = Track(
+            id = "tx_3",
+            songMid = "3",
+            name = "稻香",
+            artist = "周杰伦",
+            durationMs = 223_000L,
+            platform = MusicPlatform.TX
+        )
+        val kwProvider = LyricProvider(MusicPlatform.KW, lyricLines = emptyList())
+        val txProvider = LyricProvider(
+            platform = MusicPlatform.TX,
+            lyricLines = listOf(LyricLine(1_000L, "稻香")),
+            searchTracks = listOf(unrelated)
+        )
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(kwProvider, txProvider),
+            scriptEngine = FakeScriptEngine { _, _ ->
+                AppResult.Failure(AppError.ScriptExecutionFailed("unused"))
+            }
+        )
+
+        val result = repo.getLyric(target)
+
+        assertIs<AppResult.Success<LyricData>>(result)
+        assertTrue(result.data.lines.isEmpty())
+    }
+
+    @Test
+    fun `歌词命中本地缓存时不再请求平台`() = runTest {
+        val track = Track(
+            id = "kw_1",
+            songMid = "1",
+            name = "夜曲",
+            artist = "周杰伦",
+            platform = MusicPlatform.KW
+        )
+        val provider = LyricProvider(MusicPlatform.KW, lyricLines = emptyList())
+        val storage = FakeMetadataCacheStorage(
+            lyric = LyricData(rawLrc = "cached", lines = listOf(LyricLine(1_000L, "缓存歌词")))
+        )
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(provider),
+            scriptEngine = FakeScriptEngine { _, _ ->
+                AppResult.Failure(AppError.ScriptExecutionFailed("unused"))
+            },
+            metadataCacheStorage = storage
+        )
+
+        val result = repo.getLyric(track)
+
+        assertIs<AppResult.Success<LyricData>>(result)
+        assertEquals("cached", result.data.rawLrc)
+        assertEquals(0, provider.lyricCalls)
+    }
+
+    @Test
+    fun `封面命中本地缓存时不再请求平台`() = runTest {
+        val track = Track(
+            id = "kw_1",
+            songMid = "1",
+            name = "夜曲",
+            artist = "周杰伦",
+            platform = MusicPlatform.KW
+        )
+        val provider = LyricProvider(MusicPlatform.KW, lyricLines = emptyList())
+        val storage = FakeMetadataCacheStorage(cover = "https://cached.jpg")
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(provider),
+            scriptEngine = FakeScriptEngine { _, _ ->
+                AppResult.Failure(AppError.ScriptExecutionFailed("unused"))
+            },
+            metadataCacheStorage = storage
+        )
+
+        val result = repo.getCover(track)
+
+        assertIs<AppResult.Success<String>>(result)
+        assertEquals("https://cached.jpg", result.data)
+        assertEquals(0, provider.coverCalls)
     }
 }

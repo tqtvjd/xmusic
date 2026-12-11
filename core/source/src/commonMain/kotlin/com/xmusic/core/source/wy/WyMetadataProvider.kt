@@ -90,6 +90,30 @@ class WyMetadataProvider(
         }
     }
 
+    override suspend fun getCover(track: Track): AppResult<String> {
+        val ids = UrlEncoder.encodeUrlComponent("""[{"id":${track.songMid}}]""")
+        val request = HttpRequestSpec(
+            url = "https://music.163.com/api/v3/song/detail?c=$ids",
+            method = "GET",
+            headers = mapOf("Referer" to "https://music.163.com/")
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "网易云封面请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    WyResponseParser.parseCoverResponse(response.data.body)
+                }
+            }
+        }
+    }
+
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "hot", name = "最热")
     )

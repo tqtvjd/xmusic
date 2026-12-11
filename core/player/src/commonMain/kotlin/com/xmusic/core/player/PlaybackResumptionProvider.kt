@@ -1,0 +1,22 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+
+/**
+ * 系统恢复媒体会话时需要的最少播放信息。
+ */
+data class PlaybackResumeRequest(
+    val track: Track,
+    val resolvedUrl: ResolvedMusicUrl,
+    val positionMs: Long
+)
+
+/**
+ * 为 MediaSessionService.onPlaybackResumption 提供可恢复的播放内容。
+ *
+ * 当前实现位于应用进程；迁移到独立播放进程后由该进程的依赖图注册同一接口的实现。
+ */
+fun interface PlaybackResumptionProvider {
+    suspend fun createResumeRequest(): PlaybackResumeRequest?
+}

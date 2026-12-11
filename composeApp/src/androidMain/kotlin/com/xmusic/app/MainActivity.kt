@@ -17,16 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import com.xmusic.app.storage.UserPreferencesStorage
-import com.xmusic.app.storage.currentEpochMillis
-import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.discover.SongListViewModel
-import org.koin.android.ext.android.inject
 import org.koin.compose.koinInject
 
 class MainActivity : ComponentActivity() {
-    private val playerController: AudioPlayerController by inject()
-    private val prefsStorage: UserPreferencesStorage by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,15 +134,5 @@ class MainActivity : ComponentActivity() {
         packageInfo.versionName
     } catch (_: PackageManager.NameNotFoundException) {
         null
-    }
-
-    override fun onStop() {
-        super.onStop()
-        val snapshot = playerController.captureSnapshot()
-        if (snapshot.queue.isNotEmpty()) {
-            prefsStorage.savePlaybackSnapshot(
-                snapshot.copy(savedAtEpochMs = currentEpochMillis())
-            )
-        }
     }
 }

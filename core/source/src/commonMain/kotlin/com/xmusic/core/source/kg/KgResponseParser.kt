@@ -9,6 +9,7 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -75,6 +76,27 @@ internal object KgResponseParser {
             AppResult.Success(LrcParser.parse(rawLrc = rawLrc))
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗歌词响应解析失败", e))
+        }
+    }
+
+    fun parseCoverResponse(rawJson: String): AppResult<String> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val errorCode = root["error_code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: -1
+            if (errorCode != 0) {
+                return AppResult.Failure(AppError.ParseError("酷狗封面响应异常"))
+            }
+            val info = (root["data"]?.jsonArray?.firstOrNull() as? JsonObject)
+                ?.get("info") as? JsonObject
+            val image = info?.get("image")?.jsonPrimitive?.contentOrNull?.trim()
+            if (image.isNullOrEmpty()) {
+                return AppResult.Failure(AppError.ParseError("酷狗封面响应缺少图片地址"))
+            }
+            val size = (info?.get("imgsize") as? JsonArray)
+                ?.firstOrNull()?.jsonPrimitive?.contentOrNull?.trim()
+            AppResult.Success(if (size.isNullOrEmpty()) image else image.replace("{size}", size))
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("酷狗封面响应解析失败", e))
         }
     }
 

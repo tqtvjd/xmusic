@@ -7,6 +7,7 @@ import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +44,7 @@ class LeaderboardViewModel(
 
     fun ensureLoaded() {
         val current = _state.value
-        if (current.boards.isEmpty() || (current.tracks.isEmpty() && !current.isLoading)) {
+        if (!current.hasLoadedOnce && !current.isLoading) {
             loadPlatformBoards(current.selectedPlatform)
         }
     }
@@ -62,7 +63,7 @@ class LeaderboardViewModel(
     fun refresh() {
         val current = _state.value
         val bangId = current.selectedBoardId ?: return
-        loadBoardTracks(current.selectedPlatform, bangId)
+        loadBoardTracks(current.selectedPlatform, bangId, useCache = current.tracks.isNotEmpty())
     }
 
     fun playAll() {
@@ -81,6 +82,7 @@ class LeaderboardViewModel(
     }
 
     private fun loadPlatformBoards(platform: MusicPlatform) {
+        loadJob?.cancel()
         val boards = sourceRepository.getLeaderboards(platform)
         val firstBangId = boards.firstOrNull()?.bangId
         _state.update {
@@ -88,27 +90,25 @@ class LeaderboardViewModel(
                 selectedPlatform = platform,
                 boards = boards,
                 selectedBoardId = firstBangId,
+                tracks = emptyList(),
+                isLoading = firstBangId != null,
+                hasLoadedOnce = firstBangId == null,
                 errorMessage = null
             )
         }
         if (firstBangId != null) {
             loadBoardTracks(platform, firstBangId)
-        } else {
-            _state.update { it.copy(tracks = emptyList()) }
         }
     }
 
     private fun buildCacheKey(platform: MusicPlatform, bangId: String): String =
         "${platform.id}_$bangId"
 
-    private fun loadBoardTracks(platform: MusicPlatform, bangId: String) {
+    private fun loadBoardTracks(platform: MusicPlatform, bangId: String, useCache: Boolean = true) {
         loadJob?.cancel()
         val cacheKey = buildCacheKey(platform, bangId)
-        val cachedTracks = memoryCache[cacheKey] ?: cacheStorage.load(cacheKey).also { loaded ->
-            if (loaded.isNotEmpty()) {
-                memoryCache[cacheKey] = loaded
-            }
-        }
+        val cachedTracks = if (useCache) memoryCache[cacheKey] ?: cacheStorage.load(cacheKey) else emptyList()
+        if (cachedTracks.isNotEmpty()) memoryCache[cacheKey] = cachedTracks
         _state.update {
             it.copy(
                 tracks = cachedTracks,
@@ -118,17 +118,16 @@ class LeaderboardViewModel(
         }
 
         loadJob = scope.launch {
-            when (val res = fetchBoardTracks(platform, bangId)) {
+            val res = fetchBoardTracks(platform, bangId)
+            ensureActive()
+            when (res) {
                 is AppResult.Success -> {
                     val freshTracks = res.data
-                    if (freshTracks.isNotEmpty()) {
-                        memoryCache[cacheKey] = freshTracks
-                        cacheStorage.save(cacheKey, freshTracks)
-                    }
+                    memoryCache[cacheKey] = freshTracks
+                    cacheStorage.save(cacheKey, freshTracks)
                     _state.update {
-                        val nextTracks = if (freshTracks != it.tracks) freshTracks else it.tracks
                         it.copy(
-                            tracks = nextTracks,
+                            tracks = freshTracks,
                             isLoading = false,
                             hasLoadedOnce = true,
                             errorMessage = null
@@ -140,7 +139,7 @@ class LeaderboardViewModel(
                         it.copy(
                             isLoading = false,
                             hasLoadedOnce = true,
-                            errorMessage = if (it.tracks.isNotEmpty()) null else res.error.message
+                            errorMessage = res.error.message
                         )
                     }
                 }

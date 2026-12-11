@@ -12,8 +12,11 @@ data class SourceUiState(
     val activeCapabilities: Map<String, ScriptSourceCapability> = emptyMap(),
     val isLoading: Boolean = false,
     val statusMessage: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val diagnostics: Map<String, SourceDiagnostics> = emptyMap()
 ) {
     val activeScript: ScriptMeta?
         get() = scripts.firstOrNull { it.id == activeScriptId }
+
+    fun diagnosticFor(scriptId: String): SourceDiagnostics = diagnostics[scriptId] ?: SourceDiagnostics()
 }

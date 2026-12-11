@@ -48,13 +48,9 @@ class PlayerViewModelTest {
         override fun release() = Unit
     }
 
-    private class FakeSourceRepo : MusicSourceRepository {
-        override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW)
-        override suspend fun search(platform: MusicPlatform, keyword: String, page: Int, limit: Int) =
-            AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
-
-        override suspend fun getLyric(track: Track): AppResult<LyricData> {
-            return AppResult.Success(
+    private class FakeSourceRepo(
+        private val lyricProvider: suspend (Track) -> AppResult<LyricData> = {
+            AppResult.Success(
                 LyricData(
                     rawLrc = "",
                     lines = listOf(
@@ -64,6 +60,32 @@ class PlayerViewModelTest {
                     )
                 )
             )
+        },
+        private val coverProvider: suspend (Track) -> AppResult<String> = {
+            AppResult.Failure(AppError.UnsupportedAction("unused"))
+        },
+        private val cachedLyric: LyricData? = null,
+        private val cachedCover: String? = null
+    ) : MusicSourceRepository {
+        var lyricCalls = 0
+        var coverCalls = 0
+
+        override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW)
+        override suspend fun search(platform: MusicPlatform, keyword: String, page: Int, limit: Int) =
+            AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
+
+        override fun getCachedLyric(track: Track): LyricData? = cachedLyric
+
+        override fun getCachedCover(track: Track): String? = cachedCover
+
+        override suspend fun getLyric(track: Track): AppResult<LyricData> {
+            lyricCalls++
+            return lyricProvider(track)
+        }
+
+        override suspend fun getCover(track: Track): AppResult<String> {
+            coverCalls++
+            return coverProvider(track)
         }
 
         override suspend fun resolvePlayUrl(track: Track, preferredQuality: AudioQuality, allowFallback: Boolean) =
@@ -141,5 +163,42 @@ class PlayerViewModelTest {
         controller.mutableState.value = controller.mutableState.value.copy(positionMs = 11_000L)
         runCurrent()
         assertEquals(2, vm.state.value.activeLyricIndex)
+    }
+
+    @Test
+    fun `歌词命中缓存时直接展示且不再请求平台`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo(
+            cachedLyric = LyricData(rawLrc = "cached", lines = listOf(LyricLine(1_000L, "缓存歌词")))
+        )
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        assertEquals(listOf("缓存歌词"), vm.state.value.lyricLines.map { it.text })
+        assertEquals(false, vm.state.value.isLyricLoading)
+        assertEquals(0, repo.lyricCalls)
+    }
+
+    @Test
+    fun `封面命中缓存时直接回填且不再请求平台`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo(cachedCover = "https://cached.jpg")
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        assertEquals("https://cached.jpg", vm.state.value.playback.currentTrack?.coverUrl)
+        assertEquals(0, repo.coverCalls)
     }
 }

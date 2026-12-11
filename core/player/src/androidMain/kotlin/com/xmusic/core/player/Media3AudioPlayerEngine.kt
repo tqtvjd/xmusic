@@ -14,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
@@ -34,6 +35,7 @@ import kotlin.time.TimeSource
 
 private const val TAG = "Media3AudioEngine"
 private const val PROGRESS_POLL_INTERVAL_MS = 500L
+private const val MAX_PENDING_ACTIONS = 16
 
 /**
  * Android 端基于 Jetpack Media3 MediaController 的音频播放引擎实现。
@@ -51,10 +53,19 @@ class Media3AudioPlayerEngine(
     private val _engineState = MutableStateFlow(PlayerEngineState())
     override val engineState: StateFlow<PlayerEngineState> = _engineState.asStateFlow()
 
-    private val controllerFuture: ListenableFuture<MediaController>
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private val pendingActions = mutableListOf<(MediaController) -> Unit>()
     private var onTrackEndedListener: (() -> Unit)? = null
+    private var onSessionReconnectedListener: (() -> Unit)? = null
+    private var onMediaItemChangedListener: ((String) -> Unit)? = null
+    private var transportOnNext: (() -> Unit)? = null
+    private var transportOnPrevious: (() -> Unit)? = null
+    private var transportOnStop: (() -> Unit)? = null
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt = 0
+    private var hasConnectedOnce = false
+    private var isReleased = false
     private var progressPollingJob: Job? = null
     private var prepareStartMark: TimeMark? = null
 
@@ -81,6 +92,23 @@ class Media3AudioPlayerEngine(
             }
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val mediaId = mediaItem?.mediaId ?: return
+            // 首次设置媒体项由上层主动发起，不视为切歌。
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+            logger.d(TAG, "播放器切换媒体项: $mediaId")
+            syncPlayerState()
+            onMediaItemChangedListener?.invoke(mediaId)
+            // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
+            mainHandler.post {
+                val controller = mediaController ?: return@post
+                val index = controller.currentMediaItemIndex
+                if (index > 0) {
+                    controller.removeMediaItems(0, index.coerceAtMost(controller.mediaItemCount))
+                }
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             logger.e(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
             stopProgressPolling()
@@ -93,34 +121,77 @@ class Media3AudioPlayerEngine(
         }
     }
 
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            logger.w(TAG, "MediaSessionService 连接断开，准备重连")
+            mediaController = null
+            stopProgressPolling()
+            _engineState.update {
+                it.copy(status = PlaybackStatus.IDLE, error = null)
+            }
+            scheduleReconnect()
+        }
+    }
+
     init {
+        connectToSession()
+    }
+
+    /**
+     * 建立或重建与 MediaSessionService 的连接，断线后按退避间隔自动重试。
+     */
+    private fun connectToSession() {
+        if (isReleased) return
         val token = SessionToken(
             appContext,
             ComponentName(appContext, XMusicPlaybackService::class.java)
         )
-        controllerFuture = MediaController.Builder(appContext, token).buildAsync()
-        controllerFuture.addListener(
+        val future = MediaController.Builder(appContext, token)
+            .setListener(controllerListener)
+            .buildAsync()
+        controllerFuture = future
+        future.addListener(
             {
+                if (isReleased) return@addListener
                 try {
-                    val controller = controllerFuture.get()
+                    val controller = future.get()
                     mediaController = controller
                     controller.addListener(playerListener)
+                    reconnectAttempt = 0
+                    val isReconnect = hasConnectedOnce
+                    hasConnectedOnce = true
+                    transportOnNext?.let { onNext ->
+                        transportOnPrevious?.let { onPrevious ->
+                            transportOnStop?.let { onStop ->
+                                applyTransportActions(onNext, onPrevious, onStop)
+                            }
+                        }
+                    }
                     val actions = pendingActions.toList()
                     pendingActions.clear()
                     actions.forEach { it(controller) }
                     syncPlayerState()
+                    if (isReconnect) {
+                        logger.d(TAG, "MediaSessionService 已重连，重建当前播放内容")
+                        onSessionReconnectedListener?.invoke()
+                    }
                 } catch (e: Exception) {
                     logger.e(TAG, "连接 MediaSessionService 失败", e)
-                    _engineState.update {
-                        it.copy(
-                            status = PlaybackStatus.ERROR,
-                            error = AppError.PlaybackError("无法连接到后台播放服务", e)
-                        )
-                    }
+                    scheduleReconnect()
                 }
             },
             mainExecutor
         )
+    }
+
+    private fun scheduleReconnect() {
+        if (isReleased || reconnectJob?.isActive == true) return
+        reconnectAttempt++
+        val delayMs = (1_000L * reconnectAttempt).coerceAtMost(10_000L)
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            if (!isReleased && mediaController == null) connectToSession()
+        }
     }
 
     override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
@@ -133,9 +204,36 @@ class Media3AudioPlayerEngine(
         startPositionMs: Long,
         playWhenReady: Boolean
     ) {
+        val uri = Uri.parse(resolvedUrl.url)
+        if (isCachedAudioUri(uri)) {
+            _engineState.update {
+                it.copy(status = PlaybackStatus.ERROR, error = AppError.PlaybackError("音频播放失败"))
+            }
+            return
+        }
+        prepareTrack(track, uri, resolvedUrl.quality, startPositionMs, playWhenReady)
+    }
+
+    override fun prepareCachedAndPlay(
+        track: Track,
+        quality: AudioQuality,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ): Boolean {
+        val uri = cachedAudioUri(audioCacheKey(track.id, track.platform.id, quality.lxKey))
+        prepareTrack(track, uri, quality, startPositionMs, playWhenReady)
+        return true
+    }
+
+    private fun prepareTrack(
+        track: Track,
+        uri: Uri,
+        quality: AudioQuality,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ) {
         prepareStartMark = TimeSource.Monotonic.markNow()
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
-        val cacheKey = "${track.platform.id}_${track.id}_${resolvedUrl.quality.lxKey}"
         _engineState.update {
             it.copy(
                 status = PlaybackStatus.BUFFERING,
@@ -144,23 +242,9 @@ class Media3AudioPlayerEngine(
             )
         }
         withControllerOnMain { controller ->
-            val metadata = MediaMetadata.Builder()
-                .setTitle(track.name)
-                .setArtist(track.artist)
-                .setAlbumTitle(track.album)
-                .apply {
-                    track.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
-                        setArtworkUri(Uri.parse(cover))
-                    }
-                }
-                .build()
+            val metadata = buildMetadata(track)
 
-            val mediaItem = MediaItem.Builder()
-                .setMediaId(track.id)
-                .setUri(resolvedUrl.url)
-                .setCustomCacheKey(cacheKey)
-                .setMediaMetadata(metadata)
-                .build()
+            val mediaItem = buildMediaItem(track, uri, quality, metadata)
 
             controller.setMediaItem(mediaItem, safeStartMs)
             controller.prepare()
@@ -170,6 +254,81 @@ class Media3AudioPlayerEngine(
                 controller.pause()
             }
         }
+    }
+
+    private fun buildMediaItem(
+        track: Track,
+        uri: Uri,
+        quality: AudioQuality,
+        metadata: MediaMetadata = buildMetadata(track)
+    ): MediaItem {
+        val cacheKey = audioCacheKey(track.id, track.platform.id, quality.lxKey)
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setCustomCacheKey(cacheKey)
+            .setMediaMetadata(metadata)
+            .apply {
+                if (isCachedAudioUri(uri)) {
+                    setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+                }
+            }
+            .build()
+    }
+
+    override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
+        val uri = Uri.parse(resolvedUrl.url)
+        if (isCachedAudioUri(uri)) return false
+        withControllerOnMain { controller ->
+            controller.addMediaItem(buildMediaItem(track, uri, resolvedUrl.quality))
+        }
+        return true
+    }
+
+    override fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean {
+        val uri = cachedAudioUri(audioCacheKey(track.id, track.platform.id, quality.lxKey))
+        withControllerOnMain { controller ->
+            controller.addMediaItem(buildMediaItem(track, uri, quality))
+        }
+        return true
+    }
+
+    override fun playNextInPlaylist(): Boolean {
+        val controller = mediaController ?: return false
+        val currentIndex = controller.currentMediaItemIndex
+        if (currentIndex < 0 || currentIndex >= controller.mediaItemCount - 1) return false
+        mainExecutor.execute { mediaController?.seekToNextMediaItem() }
+        return true
+    }
+
+    override fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {
+        onMediaItemChangedListener = listener
+    }
+
+    override fun updateTrackMetadata(track: Track) {
+        withControllerOnMain { controller ->
+            val currentItem = controller.currentMediaItem ?: return@withControllerOnMain
+            if (currentItem.mediaId != track.id) return@withControllerOnMain
+            controller.replaceMediaItem(
+                controller.currentMediaItemIndex,
+                currentItem.buildUpon()
+                    .setMediaMetadata(buildMetadata(track))
+                    .build()
+            )
+        }
+    }
+
+    private fun buildMetadata(track: Track): MediaMetadata {
+        return MediaMetadata.Builder()
+            .setTitle(track.name)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .apply {
+                track.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
+                    setArtworkUri(Uri.parse(cover))
+                }
+            }
+            .build()
     }
 
     override fun play() {
@@ -198,22 +357,42 @@ class Media3AudioPlayerEngine(
     }
 
     override fun release() {
+        isReleased = true
         prepareStartMark = null
         stopProgressPolling()
+        reconnectJob?.cancel()
+        reconnectJob = null
         pendingActions.clear()
         mediaController?.removeListener(playerListener)
         mediaController = null
-        MediaController.releaseFuture(controllerFuture)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        applyTransportActions(null, null, null)
     }
 
     override fun setOnTrackEndedListener(listener: () -> Unit) {
         onTrackEndedListener = listener
     }
 
+    override fun setOnSessionReconnectedListener(listener: () -> Unit) {
+        onSessionReconnectedListener = listener
+    }
+
     override fun setOnTransportActionsListener(
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onStop: () -> Unit
+    ) {
+        transportOnNext = onNext
+        transportOnPrevious = onPrevious
+        transportOnStop = onStop
+        applyTransportActions(onNext, onPrevious, onStop)
+    }
+
+    private fun applyTransportActions(
+        onNext: (() -> Unit)?,
+        onPrevious: (() -> Unit)?,
+        onStop: (() -> Unit)?
     ) {
         XMusicPlaybackService.MediaActionBridge.onSkipNext = onNext
         XMusicPlaybackService.MediaActionBridge.onSkipPrevious = onPrevious
@@ -226,6 +405,7 @@ class Media3AudioPlayerEngine(
             if (controller != null) {
                 action(controller)
             } else {
+                if (pendingActions.size >= MAX_PENDING_ACTIONS) pendingActions.removeAt(0)
                 pendingActions.add(action)
             }
         }

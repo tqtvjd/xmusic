@@ -8,5 +8,10 @@ interface AudioCacheManager {
     fun getMaxCacheSizeBytes(): Long
     suspend fun updateMaxCacheSizeBytes(maxBytes: Long)
     suspend fun clearCache()
-    fun isTrackCached(trackId: String, platformId: String, qualityKey: String): Boolean
+    /** 检查指定音质是否有从文件开头到末尾的连续缓存。 */
+    suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean
 }
+
+/** 保留既有 Media3 缓存键，允许升级后继续使用完整的旧缓存。 */
+internal fun audioCacheKey(trackId: String, platformId: String, qualityKey: String): String =
+    "${platformId}_${trackId}_${qualityKey}"

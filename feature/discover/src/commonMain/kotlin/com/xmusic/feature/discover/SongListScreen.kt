@@ -59,6 +59,7 @@ import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicGridItemSkeleton
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
+import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.rememberSkeletonAlpha
@@ -123,6 +124,7 @@ fun SongListScreen(
             s.hasMore &&
                 !s.isLoading &&
                 !s.isLoadingMore &&
+                s.loadMoreError == null &&
                 s.items.isNotEmpty() &&
                 totalCount > 0 &&
                 lastVisibleIndex >= totalCount - safeColumns
@@ -182,17 +184,20 @@ fun SongListScreen(
                 )
             }
 
-            state.errorMessage?.let { err ->
-                item(span = { GridItemSpan(safeColumns) }, key = "error") {
+            if (state.errorMessage != null && state.items.isNotEmpty()) {
+                item(span = { GridItemSpan(safeColumns) }, key = "refresh_error") {
                     XMusicErrorBanner(
-                        message = err,
-                        actionText = "重试",
+                        message = "歌单刷新失败，当前显示已缓存的歌单。",
                         onAction = onRefresh
                     )
                 }
             }
 
-            if ((state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty() && state.errorMessage == null) {
+            if (state.errorMessage != null && state.items.isEmpty()) {
+                item(span = { GridItemSpan(safeColumns) }, key = "error") {
+                    XMusicRequestErrorState(title = "歌单广场加载失败", onRetry = onRefresh)
+                }
+            } else if ((state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty()) {
                 val skeletonCount = safeColumns * 3
                 items(skeletonCount) {
                     XMusicGridItemSkeleton(
@@ -200,14 +205,12 @@ fun SongListScreen(
                         alpha = skeletonAlpha
                     )
                 }
-            } else if (!state.isLoading && state.hasLoadedOnce && state.items.isEmpty() && state.errorMessage == null) {
+            } else if (state.items.isEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "empty") {
                     XMusicEmptyState(
-                        icon = XMusicIcons.LibraryMusic,
-                        title = "暂无歌单内容",
-                        description = "网络连接似乎开小差了，点击下方按钮重试加载",
-                        actionText = "重新加载",
-                        onAction = onRefresh
+                        icon = XMusicIcons.GridView,
+                        title = "当前筛选暂无歌单",
+                        description = "试试其他筛选条件或切换平台。"
                     )
                 }
             } else {
@@ -222,7 +225,11 @@ fun SongListScreen(
                 }
             }
 
-            if (state.isLoadingMore) {
+            if (state.loadMoreError != null) {
+                item(span = { GridItemSpan(safeColumns) }, key = "load_more_error") {
+                    XMusicErrorBanner(message = "更多歌单加载失败。", onAction = onLoadMore)
+                }
+            } else if (state.isLoadingMore) {
                 item(span = { GridItemSpan(safeColumns) }, key = "loading_more") {
                     Box(
                         modifier = Modifier

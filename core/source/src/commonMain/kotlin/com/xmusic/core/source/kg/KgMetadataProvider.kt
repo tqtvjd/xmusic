@@ -62,11 +62,17 @@ class KgMetadataProvider(
 
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val hash = UrlEncoder.encodeUrlComponent(track.songMid)
-        val duration = track.durationMs.coerceAtLeast(0L)
+        val keyword = UrlEncoder.encodeUrlComponent(track.name)
+        val timelength = (track.durationMs / 1000L).coerceAtLeast(0L)
         val searchReq = HttpRequestSpec(
-            url = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=&duration=$duration&hash=$hash",
+            url = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=$keyword" +
+                "&hash=$hash&timelength=$timelength&lrctxt=1",
             method = "GET",
-            headers = mapOf("User-Agent" to DEFAULT_UA)
+            headers = mapOf(
+                "KG-RC" to "1",
+                "KG-THash" to "expand_search_manager.cpp:852736169:451",
+                "User-Agent" to LYRIC_UA
+            )
         )
         val searchRes = when (val res = httpClient.execute(searchReq)) {
             is AppResult.Failure -> return res
@@ -89,7 +95,11 @@ class KgMetadataProvider(
         val dlReq = HttpRequestSpec(
             url = "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accesskey&fmt=lrc&charset=utf8",
             method = "GET",
-            headers = mapOf("User-Agent" to DEFAULT_UA)
+            headers = mapOf(
+                "KG-RC" to "1",
+                "KG-THash" to "expand_search_manager.cpp:852736169:451",
+                "User-Agent" to LYRIC_UA
+            )
         )
         return when (val dlRes = httpClient.execute(dlReq)) {
             is AppResult.Failure -> dlRes
@@ -103,6 +113,46 @@ class KgMetadataProvider(
                     )
                 } else {
                     KgResponseParser.parseLyricDownloadResponse(dlRes.data.body)
+                }
+            }
+        }
+    }
+
+    override suspend fun getCover(track: Track): AppResult<String> {
+        val hash = track.songMid
+        val albumId = track.extra["albumId"].orEmpty()
+        val audioId = track.extra["audioId"].orEmpty().substringBefore('_')
+        val resourceName = jsonEscape("${track.artist} - ${track.name}.mp3")
+        val body = "{\"appid\":1001,\"area_code\":\"1\",\"behavior\":\"play\",\"clientver\":\"9020\"," +
+            "\"need_hash_offset\":1,\"relate\":1,\"resource\":[{" +
+            "\"album_audio_id\":\"${jsonEscape(audioId.ifEmpty { hash })}\"," +
+            "\"album_id\":\"${jsonEscape(albumId)}\"," +
+            "\"hash\":\"${jsonEscape(hash)}\"," +
+            "\"id\":0,\"name\":\"$resourceName\",\"type\":\"audio\"}]," +
+            "\"token\":\"\",\"userid\":2626431536,\"vip\":1}"
+        val request = HttpRequestSpec(
+            url = "http://media.store.kugou.com/v1/get_res_privilege",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "KG-RC" to "1",
+                "KG-THash" to "expand_search_manager.cpp:852736169:451",
+                "User-Agent" to "KuGou2012-9020-ExpandSearchManager"
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "酷狗封面请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    KgResponseParser.parseCoverResponse(response.data.body)
                 }
             }
         }
@@ -276,5 +326,9 @@ class KgMetadataProvider(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        const val LYRIC_UA = "KuGou2012-9020-ExpandSearchManager"
+
+        fun jsonEscape(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"")
     }
 }

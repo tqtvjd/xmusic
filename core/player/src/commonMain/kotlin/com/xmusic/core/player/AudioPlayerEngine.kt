@@ -1,6 +1,7 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -29,15 +30,55 @@ interface AudioPlayerEngine {
         startPositionMs: Long,
         playWhenReady: Boolean
     ) = prepareAndPlay(track, resolvedUrl)
+
+    /** 接受只从本地音频缓存读取的播放请求。 */
+    fun prepareCachedAndPlay(
+        track: Track,
+        quality: AudioQuality,
+        startPositionMs: Long,
+        playWhenReady: Boolean
+    ): Boolean = false
+
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
     fun stop()
     fun release()
+
+    /**
+     * 仅更新当前曲目的展示元数据，不打断播放。
+     */
+    fun updateTrackMetadata(track: Track) {}
+
+    /**
+     * 将已解析的下一首追加到播放器队列，切歌时无需重建媒体项，避免进入 IDLE。
+     */
+    fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean = false
+
+    /**
+     * 追加只从本地音频缓存读取的下一首，作用同 [appendToPlaylist]。
+     */
+    fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean = false
+
+    /**
+     * 切换到播放器队列中预置的下一项；没有预置项时返回 false，由调用方回退重建。
+     */
+    fun playNextInPlaylist(): Boolean = false
+
+    /**
+     * 底层播放器切换到另一媒体项后回调媒体 ID；首次设置媒体项不触发。
+     */
+    fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {}
+
     fun setOnTrackEndedListener(listener: () -> Unit)
     fun setOnTransportActionsListener(
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         onStop: () -> Unit
     ) {}
+
+    /**
+     * 与播放服务的连接断开并重新建立后回调，用于重建会话内容。
+     */
+    fun setOnSessionReconnectedListener(listener: () -> Unit) {}
 }

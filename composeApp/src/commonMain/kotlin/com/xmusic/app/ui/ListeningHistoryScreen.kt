@@ -160,7 +160,7 @@ fun ListeningHistoryScreen(
                         XMusicEmptyState(
                             icon = XMusicIcons.History,
                             title = "暂无试听记录",
-                            description = "播放过的歌曲会自动记录在这里"
+                            description = "播放过的歌曲会自动记录在这里。"
                         )
                     }
                 } else {

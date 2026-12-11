@@ -1,17 +1,27 @@
 package com.xmusic.feature.source
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ScriptMeta
+import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.script.DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.LxScriptMetaParser
+import com.xmusic.core.script.QuickJsLxScriptEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 /**
  * 自定义音源管理 ViewModel，负责脚本导入、激活、删除与持久化恢复。
@@ -20,12 +30,14 @@ class SourceViewModel(
     private val scriptEngine: LxScriptEngine,
     private val httpClient: NetworkHttpClient,
     private val storage: ScriptStorage,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val createCheckEngine: (NetworkHttpClient) -> LxScriptEngine = { QuickJsLxScriptEngine(it) }
 ) {
     private val _state = MutableStateFlow(SourceUiState())
     val state: StateFlow<SourceUiState> = _state.asStateFlow()
 
     private var restoredOnce = false
+    private val scriptMutex = Mutex()
 
     fun restoreSavedScripts() {
         if (restoredOnce) return
@@ -46,14 +58,30 @@ class SourceViewModel(
     /**
      * 从存储重新加载脚本列表并激活已选脚本（WebDAV 恢复后调用）。
      */
-    suspend fun reloadFromStorage() {
+    suspend fun reloadFromStorage() = scriptMutex.withLock {
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         val saved = storage.loadAll()
         val savedActiveId = storage.getActiveScriptId()
-        _state.update { it.copy(scripts = saved, isLoading = false) }
+        _state.update { state ->
+            val retainedIds = saved.filter { it in state.scripts }.map { it.id }.toSet()
+            state.copy(scripts = saved, isLoading = false, diagnostics = state.diagnostics.filterKeys { it in retainedIds })
+        }
         val target = saved.firstOrNull { it.id == savedActiveId }
         if (target != null) {
             activateInternal(target)
+        } else {
+            scriptEngine.close()
+            _state.update { state ->
+                state.copy(
+                    activeScriptId = null,
+                    activeCapabilities = emptyMap(),
+                    diagnostics = state.diagnostics.mapValues { (_, diagnostic) ->
+                        if (diagnostic.loadStatus == SourceLoadStatus.READY) {
+                            diagnostic.copy(loadStatus = SourceLoadStatus.NOT_LOADED)
+                        } else diagnostic
+                    }
+                )
+            }
         }
     }
 
@@ -65,13 +93,7 @@ class SourceViewModel(
         }
         scope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
-            val parsed = LxScriptMetaParser.parse(trimmed)
-            val scriptId = buildScriptId(parsed)
-            val meta = parsed.copy(id = scriptId)
-            storage.save(meta)
-            val allScripts = storage.loadAll()
-            _state.update { it.copy(scripts = allScripts) }
-            activateInternal(meta)
+            scriptMutex.withLock { saveAndActivate(trimmed) }
         }
     }
 
@@ -101,11 +123,7 @@ class SourceViewModel(
                             )
                         }
                     } else {
-                        val parsed = LxScriptMetaParser.parse(res.data.body)
-                        val meta = parsed.copy(id = buildScriptId(parsed))
-                        storage.save(meta)
-                        _state.update { it.copy(scripts = storage.loadAll()) }
-                        activateInternal(meta)
+                        scriptMutex.withLock { saveAndActivate(res.data.body) }
                     }
                 }
             }
@@ -113,28 +131,128 @@ class SourceViewModel(
     }
 
     fun activateScript(scriptId: String) {
-        val target = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return
         scope.launch {
-            activateInternal(target)
+            scriptMutex.withLock {
+                val target = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return@withLock
+                activateInternal(target)
+            }
         }
     }
 
     fun deleteScript(scriptId: String) {
         scope.launch {
-            val wasActive = _state.value.activeScriptId == scriptId
-            storage.delete(scriptId)
-            if (wasActive) {
-                storage.setActiveScriptId(null)
-                scriptEngine.close()
+            scriptMutex.withLock {
+                val wasActive = _state.value.activeScriptId == scriptId
+                storage.delete(scriptId)
+                if (storage.getActiveScriptId() == scriptId) storage.setActiveScriptId(null)
+                if (wasActive) scriptEngine.close()
+                val remaining = storage.loadAll()
+                _state.update {
+                    it.copy(
+                        scripts = remaining,
+                        activeScriptId = if (wasActive) null else it.activeScriptId,
+                        activeCapabilities = if (wasActive) emptyMap() else it.activeCapabilities,
+                        statusMessage = "已删除音源脚本",
+                        diagnostics = it.diagnostics - scriptId
+                    )
+                }
             }
-            val remaining = storage.loadAll()
-            _state.update {
-                it.copy(
-                    scripts = remaining,
-                    activeScriptId = if (wasActive) null else it.activeScriptId,
-                    activeCapabilities = if (wasActive) emptyMap() else it.activeCapabilities,
-                    statusMessage = "已删除音源脚本"
+        }
+    }
+
+    fun checkHealth(scriptId: String, sampleTracks: List<Track>) {
+        scope.launch {
+            val meta = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return@launch
+            var pending = SourceHealthCheck()
+            updateDiagnostics(scriptId) { diagnostic ->
+                if (diagnostic.health?.running == true) diagnostic else diagnostic.copy(health = pending)
+            }
+            if (_state.value.diagnostics[scriptId]?.health !== pending) return@launch
+
+            val probe = SourceConnectivityProbe(httpClient)
+            val initStart = TimeSource.Monotonic.markNow()
+            var engine: LxScriptEngine? = null
+            var initialization: SourceCheckResult? = null
+            fun finish(init: SourceCheckResult, network: SourceCheckResult, error: SourceDiagnosticError?) {
+                updateDiagnostics(scriptId) { diagnostic ->
+                    if (diagnostic.health !== pending) diagnostic else diagnostic.copy(
+                        health = SourceHealthCheck(init, network, running = false),
+                        recentError = error ?: diagnostic.recentError
+                    )
+                }
+            }
+
+            try {
+                val sandbox = createCheckEngine(probe).also { engine = it }
+                val init = sandbox.loadScript(meta.rawScript, scriptId = scriptId)
+                val elapsed = initStart.elapsedNow().inWholeMilliseconds
+                if (init is AppResult.Failure) {
+                    finish(
+                        SourceCheckResult(if (init.error is AppError.ScriptTimeout) "初始化超时" else "初始化失败", elapsed, true),
+                        SourceCheckResult("未执行"),
+                        init.error.toDiagnosticError("健康检查 · 初始化")
+                    )
+                    return@launch
+                }
+                val initResult = (init as AppResult.Success).data
+                val initialized = SourceCheckResult("初始化成功", elapsed)
+                initialization = initialized
+                val checking = pending.copy(initialization = initialized, connectivity = SourceCheckResult("检查中"))
+                updateDiagnostics(scriptId) { diagnostic ->
+                    if (diagnostic.health === pending) diagnostic.copy(health = checking) else diagnostic
+                }
+                pending = checking
+                if (_state.value.diagnostics[scriptId]?.health !== pending) return@launch
+
+                val networkStart = TimeSource.Monotonic.markNow()
+                var resolutionError: AppError? = null
+                val completed = withTimeoutOrNull(DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS) {
+                    if (!probe.awaitInitialRequest()) {
+                        val sample = sampleTracks.firstNotNullOfOrNull { track ->
+                            val capability = initResult.sources[track.platform.id]
+                            if (capability == null || (capability.actions.isNotEmpty() && "musicUrl" !in capability.actions)) {
+                                return@firstNotNullOfOrNull null
+                            }
+                            val qualities = track.availableQualities.ifEmpty { AudioQuality.entries }
+                            val quality = qualities.firstOrNull {
+                                capability.qualities.isEmpty() || it.lxKey in capability.qualities
+                            }
+                            quality?.let { track to it }
+                        } ?: return@withTimeoutOrNull SourceConnectivityProbe.Observation(
+                            SourceCheckResult("未检测 · 暂无适配歌曲"), null
+                        )
+                        val resolution = sandbox.resolveMusicUrl(sample.first, sample.second)
+                        resolutionError = (resolution as? AppResult.Failure)?.error
+                    }
+                    if (probe.requested) probe.awaitObservation()
+                    else SourceConnectivityProbe.Observation(SourceCheckResult("未检测 · 脚本未发出请求"), null)
+                }
+                val observation = completed ?: if (probe.requested) {
+                    probe.observationAtDeadline()
+                } else {
+                    resolutionError = AppError.ScriptTimeout("用于连通性检查的歌曲解析超时")
+                    SourceConnectivityProbe.Observation(
+                        SourceCheckResult("未检测 · 歌曲解析超时", networkStart.elapsedNow().inWholeMilliseconds, true),
+                        null
+                    )
+                }
+                val error = observation.error?.toDiagnosticError("健康检查 · 连通性")
+                    ?: resolutionError?.toDiagnosticError("健康检查 · 歌曲解析")
+                finish(initialized, observation.result, error)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val error = AppError.Unknown(e.message ?: "音源健康检查失败", e)
+                finish(
+                    initialization ?: SourceCheckResult("初始化失败", initStart.elapsedNow().inWholeMilliseconds, true),
+                    if (initialization == null) SourceCheckResult("未执行") else SourceCheckResult("检查失败", failed = true),
+                    error.toDiagnosticError("健康检查")
                 )
+            } finally {
+                engine?.close()
+                updateDiagnostics(scriptId) { diagnostic ->
+                    if (diagnostic.health === pending) diagnostic.copy(health = null) else diagnostic
+                }
             }
         }
     }
@@ -143,8 +261,32 @@ class SourceViewModel(
         _state.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    private suspend fun saveAndActivate(rawScript: String) {
+        val parsed = LxScriptMetaParser.parse(rawScript)
+        val meta = parsed.copy(id = buildScriptId(parsed))
+        storage.save(meta)
+        val scripts = storage.loadAll()
+        _state.update { it.copy(scripts = scripts) }
+        activateInternal(meta)
+    }
+
     private suspend fun activateInternal(meta: ScriptMeta) {
-        _state.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+        _state.update { state ->
+            val diagnostic = state.diagnostics[meta.id] ?: SourceDiagnostics()
+            val previous = state.activeScriptId
+            val diagnostics = if (previous != null && previous != meta.id) {
+                val previousDiagnostic = state.diagnostics[previous] ?: SourceDiagnostics()
+                state.diagnostics + (previous to previousDiagnostic.copy(loadStatus = SourceLoadStatus.NOT_LOADED))
+            } else state.diagnostics
+            state.copy(
+                isLoading = true,
+                errorMessage = null,
+                statusMessage = null,
+                activeScriptId = null,
+                activeCapabilities = emptyMap(),
+                diagnostics = diagnostics + (meta.id to diagnostic.copy(loadStatus = SourceLoadStatus.LOADING))
+            )
+        }
         when (val res = scriptEngine.loadScript(meta.rawScript, scriptId = meta.id)) {
             is AppResult.Success -> {
                 storage.setActiveScriptId(meta.id)
@@ -154,7 +296,8 @@ class SourceViewModel(
                         activeCapabilities = res.data.sources,
                         isLoading = false,
                         statusMessage = "已启用音源：${meta.name}",
-                        errorMessage = null
+                        errorMessage = null,
+                        diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id).copy(loadStatus = SourceLoadStatus.READY))
                     )
                 }
             }
@@ -162,20 +305,33 @@ class SourceViewModel(
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "音源初始化失败：${res.error.message}"
+                        errorMessage = "音源初始化失败：${res.error.message}",
+                        diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id).copy(
+                            loadStatus = SourceLoadStatus.FAILED,
+                            recentError = res.error.toDiagnosticError("脚本初始化")
+                        ))
                     )
                 }
             }
         }
     }
 
+    private fun updateDiagnostics(scriptId: String, transform: (SourceDiagnostics) -> SourceDiagnostics) {
+        _state.update { state ->
+            if (state.scripts.none { it.id == scriptId }) state
+            else state.copy(diagnostics = state.diagnostics + (scriptId to transform(state.diagnosticFor(scriptId))))
+        }
+    }
+
     private fun buildScriptId(meta: ScriptMeta): String {
-        val existingCount = _state.value.scripts.size + 1
         val safeName = meta.name
             .lowercase()
             .replace(Regex("[^a-z0-9\\u4e00-\\u9fa5]+"), "_")
             .trim('_')
             .ifBlank { "script" }
-        return "${safeName}_$existingCount"
+        val scripts = _state.value.scripts
+        return generateSequence(scripts.size + 1) { it + 1 }
+            .map { "${safeName}_$it" }
+            .first { id -> scripts.none { it.id == id } }
     }
 }

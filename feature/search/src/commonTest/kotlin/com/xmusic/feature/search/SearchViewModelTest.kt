@@ -28,6 +28,8 @@ class SearchViewModelTest {
 
     private class FakeRepo : MusicSourceRepository {
         var shouldFail = false
+        var returnEmpty = false
+        var lastSingleSearch: Pair<MusicPlatform, String>? = null
         override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW, MusicPlatform.WY)
 
         override suspend fun search(
@@ -36,7 +38,9 @@ class SearchViewModelTest {
             page: Int,
             limit: Int
         ): AppResult<SearchResult> {
+            lastSingleSearch = platform to keyword
             if (shouldFail) return AppResult.Failure(AppError.Network("模拟网络失败"))
+            if (returnEmpty) return AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
             val track = Track("${platform.id}_$page", "$page", "$keyword-$page", "歌手", platform = platform)
             return AppResult.Success(
                 SearchResult(
@@ -98,7 +102,7 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `聚合搜索分页与切换平台自动重搜`() = runTest {
+    fun `聚合搜索分页沿用已提交条件且切换平台后可重新提交`() = runTest {
         val repo = FakeRepo()
         val player = FakePlayerController()
         val vm = SearchViewModel(repo, player, backgroundScope)
@@ -114,25 +118,29 @@ class SearchViewModelTest {
         assertEquals(2, vm.state.value.tracks.size)
         assertTrue(vm.state.value.hasMore)
 
+        vm.onKeywordChange("未提交草稿")
+        vm.onSelectPlatform(MusicPlatform.WY)
         vm.loadMore()
         runCurrent()
         assertEquals(4, vm.state.value.tracks.size)
         assertFalse(vm.state.value.hasMore)
+        assertTrue(vm.state.value.tracks.all { it.name.startsWith("晴天-") })
 
         // 点击歌曲播放
         vm.onTrackClick(vm.state.value.tracks.first())
         assertEquals("kw_1", player.lastPlayed?.id)
 
-        // 切换单平台自动重搜
-        vm.onSelectPlatform(MusicPlatform.WY)
+        // 提交草稿后才接收新平台的结果。
+        vm.search()
         runCurrent()
         assertEquals(MusicPlatform.WY, vm.state.value.selectedPlatform)
         assertFalse(vm.state.value.isAggregateSearch)
         assertEquals(1, vm.state.value.tracks.size)
         assertEquals("wy_1", vm.state.value.tracks.first().id)
 
-        // 切回聚合搜索自动重搜
+        // 切回聚合搜索后显式提交。
         vm.onSelectPlatform(null)
+        vm.search()
         runCurrent()
         assertNull(vm.state.value.selectedPlatform)
         assertEquals(2, vm.state.value.tracks.size)
@@ -148,5 +156,33 @@ class SearchViewModelTest {
         runCurrent()
 
         assertEquals("模拟网络失败", vm.state.value.errorMessage)
+    }
+
+    @Test
+    fun `失败后编辑草稿仍按原条件重试并将空结果与错误区分`() = runTest {
+        val repo = FakeRepo().apply { shouldFail = true }
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope)
+        vm.onKeywordChange("  晴天  ")
+        vm.onSelectPlatform(MusicPlatform.KW)
+        vm.search()
+        assertTrue(vm.state.value.isLoading)
+        runCurrent()
+        assertEquals("模拟网络失败", vm.state.value.errorMessage)
+
+        vm.onKeywordChange("另一个关键词")
+        vm.onSelectPlatform(MusicPlatform.WY)
+        assertEquals("模拟网络失败", vm.state.value.errorMessage)
+        repo.shouldFail = false
+        repo.returnEmpty = true
+        vm.retrySearch()
+        assertTrue(vm.state.value.isLoading)
+        assertEquals("晴天", vm.state.value.keyword)
+        assertEquals(MusicPlatform.KW, vm.state.value.selectedPlatform)
+        runCurrent()
+        assertEquals(MusicPlatform.KW to "晴天", repo.lastSingleSearch)
+        assertFalse(vm.state.value.isLoading)
+        assertNull(vm.state.value.errorMessage)
+        assertTrue(vm.state.value.hasSearched)
+        assertTrue(vm.state.value.tracks.isEmpty())
     }
 }

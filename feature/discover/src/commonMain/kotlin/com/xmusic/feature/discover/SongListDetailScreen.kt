@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
-import com.xmusic.core.designsystem.component.XMusicErrorBanner
+import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -52,6 +52,7 @@ fun SongListDetailScreen(
     isFavoriteSongList: Boolean = false,
     onToggleFavoriteSongList: (SongListItem) -> Unit = {},
     onBack: () -> Unit,
+    onRetry: () -> Unit,
     onPlayAll: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
@@ -179,12 +180,10 @@ fun SongListDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(
+                            if (state.tracks.isNotEmpty()) Button(
                                 onClick = onPlayAll,
-                                enabled = state.tracks.isNotEmpty(),
                                 shape = CircleShape,
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                                 modifier = Modifier.height(40.dp)
@@ -200,6 +199,7 @@ fun SongListDetailScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            Spacer(modifier = Modifier.weight(1f))
                             Text(
                                 text = info.platform.displayName,
                                 style = MaterialTheme.typography.bodySmall,
@@ -209,25 +209,20 @@ fun SongListDetailScreen(
                     }
                 }
 
-                state.errorMessage?.let { err ->
-                    item(key = "error") {
-                        XMusicErrorBanner(
-                            message = err,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                }
-
                 if (state.isLoading) {
                     item(key = "loading") {
                         XMusicTrackSkeletonList(count = 6)
                     }
-                } else if (state.tracks.isEmpty() && state.errorMessage == null) {
+                } else if (state.errorMessage != null) {
+                    item(key = "error") {
+                        XMusicRequestErrorState(title = "歌单曲目加载失败", onRetry = onRetry)
+                    }
+                } else if (state.tracks.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = XMusicIcons.MusicNote,
+                            icon = XMusicIcons.TrackList,
                             title = "歌单暂无曲目",
-                            description = "请稍后重试或返回歌单广场"
+                            description = "可以返回歌单广场查看其他歌单。"
                         )
                     }
                 } else {

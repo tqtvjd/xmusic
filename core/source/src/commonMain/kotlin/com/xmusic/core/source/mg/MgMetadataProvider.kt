@@ -100,6 +100,35 @@ class MgMetadataProvider(
         }
     }
 
+    override suspend fun getCover(track: Track): AppResult<String> {
+        val resourceId = track.extra["songId"]?.takeIf { it.isNotBlank() } ?: track.songMid
+        val request = HttpRequestSpec(
+            url = "https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do?resourceType=2",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/x-www-form-urlencoded",
+                "Referer" to "https://m.music.migu.cn/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = "resourceId=${UrlEncoder.encodeUrlComponent(resourceId)}"
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "咪咕封面请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    MgResponseParser.parseCoverResponse(response.data.body)
+                }
+            }
+        }
+    }
+
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "recommend", name = "推荐")
     )

@@ -2,6 +2,7 @@ package com.xmusic.app.di
 
 import android.util.Log
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
+import com.xmusic.app.storage.AndroidMediaMetadataCacheStorage
 import com.xmusic.app.storage.AndroidScriptStorage
 import com.xmusic.app.storage.AndroidSongListCacheStorage
 import com.xmusic.app.storage.AndroidUserPreferencesStorage
@@ -11,6 +12,7 @@ import com.xmusic.core.player.AndroidAudioCacheManager
 import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.Media3AudioPlayerEngine
+import com.xmusic.core.source.TrackMetadataCacheStorage
 import com.xmusic.feature.discover.LeaderboardCacheStorage
 import com.xmusic.feature.discover.SongListCacheStorage
 import com.xmusic.feature.source.ScriptStorage
@@ -72,6 +74,12 @@ val androidAppModule = module {
     }
     single<LeaderboardCacheStorage> {
         AndroidLeaderboardCacheStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<TrackMetadataCacheStorage> {
+        AndroidMediaMetadataCacheStorage(
             context = androidContext(),
             logger = get()
         )

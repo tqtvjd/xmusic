@@ -12,6 +12,7 @@ import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
+import com.xmusic.core.model.SongListTag
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
@@ -23,12 +24,22 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoverViewModelsTest {
 
     private class FakeRepo : MusicSourceRepository {
+        var boardFailure = false
+        var boardEmpty = false
+        val boardRequests = mutableListOf<Pair<MusicPlatform, String>>()
+        var songListFailure = false
+        var songListEmpty = false
+        var detailFailure = false
+        var detailEmpty = false
+        val songListRequests = mutableListOf<Triple<MusicPlatform, String?, String?>>()
+        val detailRequests = mutableListOf<Pair<MusicPlatform, String>>()
         override fun supportedSearchPlatforms() = listOf(MusicPlatform.WY, MusicPlatform.KW, MusicPlatform.KG)
         override suspend fun search(platform: MusicPlatform, keyword: String, page: Int, limit: Int) =
             AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
@@ -45,6 +56,9 @@ class DiscoverViewModelsTest {
             sortId: String?,
             tagId: String?
         ): AppResult<SongListPage> {
+            songListRequests += Triple(platform, sortId, tagId)
+            if (songListFailure) return AppResult.Failure(AppError.Network("歌单请求失败"))
+            if (songListEmpty) return AppResult.Success(SongListPage(emptyList(), 0, page, limit, false))
             return AppResult.Success(
                 SongListPage(
                     items = listOf(
@@ -68,7 +82,10 @@ class DiscoverViewModelsTest {
             page: Int,
             limit: Int
         ): AppResult<SongListDetail> {
+            detailRequests += platform to listId
+            if (detailFailure) return AppResult.Failure(AppError.Network("歌单曲目请求失败"))
             val info = SongListItem(listId, "测试歌单", platform = platform)
+            if (detailEmpty) return AppResult.Success(SongListDetail(info, emptyList(), 0, page, limit, false))
             val tracks = listOf(Track("${platform.id}_1", "1", "歌1", "歌手", platform = platform))
             return AppResult.Success(SongListDetail(info, tracks, 1, page, limit, false))
         }
@@ -86,6 +103,9 @@ class DiscoverViewModelsTest {
             page: Int,
             limit: Int
         ): AppResult<SearchResult> {
+            boardRequests += platform to bangId
+            if (boardFailure) return AppResult.Failure(AppError.Network("模拟榜单网络失败"))
+            if (boardEmpty) return AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
             if (platform == MusicPlatform.KG) {
                 val track = Track("kg_$page", "$page", "第${page}页", "歌手", platform = platform)
                 return AppResult.Success(SearchResult(listOf(track), 205, page, limit, page < 3))
@@ -159,6 +179,55 @@ class DiscoverViewModelsTest {
     }
 
     @Test
+    fun `广场重试保留平台排序与标签且不展示其他筛选的旧歌单`() = runTest {
+        val repo = FakeRepo()
+        val vm = SongListViewModel(repo, FakePlayerController(), backgroundScope)
+        vm.ensureLoaded()
+        runCurrent()
+        assertTrue(vm.state.value.items.isNotEmpty())
+
+        repo.songListFailure = true
+        vm.selectPlatform(MusicPlatform.KW)
+        vm.selectSort(SongListSort.NEW)
+        vm.selectTag(SongListTag("cantonese", "粤语"))
+        assertTrue(vm.state.value.isLoading)
+        assertTrue(vm.state.value.items.isEmpty())
+        runCurrent()
+        assertEquals("歌单请求失败", vm.state.value.errorMessage)
+        val selection = Triple(MusicPlatform.KW, "new", "cantonese")
+        assertEquals(selection, repo.songListRequests.last())
+
+        repo.songListFailure = false
+        repo.songListEmpty = true
+        vm.refresh()
+        assertTrue(vm.state.value.isLoading)
+        runCurrent()
+        assertEquals(listOf(selection, selection), repo.songListRequests.takeLast(2))
+        assertNull(vm.state.value.errorMessage)
+        assertTrue(vm.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `歌单详情重试沿用当前歌单的标识与来源平台`() = runTest {
+        val repo = FakeRepo().apply { detailFailure = true }
+        val vm = SongListViewModel(repo, FakePlayerController(), backgroundScope)
+        val playlist = SongListItem("my-list", "测试歌单", platform = MusicPlatform.KW)
+        vm.openDetail(playlist)
+        runCurrent()
+        assertEquals("歌单曲目请求失败", vm.detailState.value.errorMessage)
+
+        repo.detailFailure = false
+        repo.detailEmpty = true
+        vm.retryDetail()
+        assertTrue(vm.detailState.value.isLoading)
+        assertEquals(playlist, vm.detailState.value.songList)
+        runCurrent()
+        assertEquals(List(2) { MusicPlatform.KW to "my-list" }, repo.detailRequests)
+        assertNull(vm.detailState.value.errorMessage)
+        assertTrue(vm.detailState.value.tracks.isEmpty())
+    }
+
+    @Test
     fun `排行榜初始化与切榜加载`() = runTest {
         val player = FakePlayerController()
         val vm = LeaderboardViewModel(FakeRepo(), player, backgroundScope)
@@ -174,6 +243,31 @@ class DiscoverViewModelsTest {
 
         vm.playAll()
         assertEquals(1, player.lastQueue.size)
+    }
+
+    @Test
+    fun `榜单失败重试保留已选平台和榜单并正确显示空结果`() = runTest {
+        val repo = FakeRepo()
+        val vm = LeaderboardViewModel(repo, FakePlayerController(), backgroundScope)
+        vm.selectPlatform(MusicPlatform.KW)
+        runCurrent()
+        repo.boardFailure = true
+        vm.selectBoard("new")
+        assertTrue(vm.state.value.isLoading)
+        runCurrent()
+        assertEquals("模拟榜单网络失败", vm.state.value.errorMessage)
+        vm.ensureLoaded()
+        runCurrent()
+        assertEquals("new", vm.state.value.selectedBoardId)
+
+        repo.boardFailure = false
+        repo.boardEmpty = true
+        vm.refresh()
+        assertTrue(vm.state.value.isLoading)
+        runCurrent()
+        assertEquals(listOf(MusicPlatform.KW to "hot", MusicPlatform.KW to "new", MusicPlatform.KW to "new"), repo.boardRequests)
+        assertNull(vm.state.value.errorMessage)
+        assertTrue(vm.state.value.tracks.isEmpty())
     }
 
     @Test

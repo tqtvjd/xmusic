@@ -394,7 +394,7 @@ internal object LxBootstrapScript {
                 }
                 const result = await handlers[0](req);
                 if (result && typeof result === 'object' && 'error' in result && result.error) {
-                  return { ok: false, error: String(result.error) };
+                  return { ok: false, error: String(result.error), stack: result.error.stack ? String(result.error.stack).slice(0, 8000) : null };
                 }
                 const data = (result && typeof result === 'object' && 'body' in result)
                   ? result.body
@@ -403,7 +403,8 @@ internal object LxBootstrapScript {
               } catch (err) {
                 return {
                   ok: false,
-                  error: err && err.message ? String(err.message) : String(err)
+                  error: err && err.message ? String(err.message) : String(err),
+                  stack: err && err.stack ? String(err.stack).slice(0, 8000) : null
                 };
               }
             })().then(function(res) {

@@ -69,10 +69,12 @@ fun SourceScreen(
     onActivateScript: (String) -> Unit,
     onDeleteScript: (String) -> Unit,
     onDismissMessage: () -> Unit,
+    onCheckHealth: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
+    var diagnosticScriptId by remember { mutableStateOf<String?>(null) }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -225,6 +227,7 @@ fun SourceScreen(
                         SourceScriptCard(
                             script = script,
                             isActive = isActive,
+                            loadStatus = state.diagnosticFor(script.id).loadStatus,
                             capabilityLabels = if (isActive) {
                                 state.activeCapabilities.values.map { cap ->
                                     "${cap.name} · ${cap.qualities.lastOrNull() ?: "标准"}"
@@ -233,12 +236,22 @@ fun SourceScreen(
                                 emptyList()
                             },
                             onActivate = { onActivateScript(script.id) },
-                            onDelete = { onDeleteScript(script.id) }
+                            onDelete = { onDeleteScript(script.id) },
+                            onShowDiagnostics = { diagnosticScriptId = script.id }
                         )
                     }
                 }
             }
         }
+    }
+
+    state.scripts.firstOrNull { it.id == diagnosticScriptId }?.let { script ->
+        SourceDiagnosticsDialog(
+            script = script,
+            diagnostic = state.diagnosticFor(script.id),
+            onCheckHealth = { onCheckHealth(script.id) },
+            onDismiss = { diagnosticScriptId = null }
+        )
     }
 
     if (showUrlDialog) {
@@ -303,9 +316,11 @@ private fun ImportTile(
 private fun SourceScriptCard(
     script: ScriptMeta,
     isActive: Boolean,
+    loadStatus: SourceLoadStatus,
     capabilityLabels: List<String>,
     onActivate: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onShowDiagnostics: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -321,7 +336,7 @@ private fun SourceScriptCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(XMusicRadius.md))
-            .clickable(onClick = onActivate)
+            .clickable(enabled = loadStatus != SourceLoadStatus.LOADING, onClick = onActivate)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
@@ -372,7 +387,7 @@ private fun SourceScriptCard(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
-                } else {
+                } else if (loadStatus != SourceLoadStatus.LOADING) {
                     Box(
                         modifier = Modifier
                             .height(28.dp)
@@ -413,6 +428,14 @@ private fun SourceScriptCard(
                         XMusicQualityBadge(label = label, highlighted = false)
                     }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SourceLoadIndicator(loadStatus)
+                TextButton(onClick = onShowDiagnostics) { Text("诊断与日志") }
             }
         }
     }

@@ -8,11 +8,11 @@ import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
-import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,16 +49,32 @@ class DefaultAudioPlayerController(
     private var lastSavedProgressMark: TimeMark? = null
     private var consecutiveErrorCount: Int = 0
     private var hasHandledCurrentError: Boolean = false
+    private var preloadedTrackId: String? = null
+    private var preloadedIndex: Int = -1
+    private var pendingNextIndex: Int? = null
 
     init {
         engine.setOnTrackEndedListener {
             handleTrackEnded()
+        }
+        engine.setOnMediaItemChangedListener { mediaId ->
+            handleEngineMediaItemChanged(mediaId)
         }
         engine.setOnTransportActionsListener(
             onNext = ::skipToNext,
             onPrevious = ::skipToPrevious,
             onStop = ::pause
         )
+        engine.setOnSessionReconnectedListener {
+            val track = queueManager.currentTrack ?: return@setOnSessionReconnectedListener
+            val wasPlaying = _state.value.status == PlaybackStatus.PLAYING ||
+                _state.value.status == PlaybackStatus.BUFFERING
+            logger.d(TAG, "播放服务重连，重建当前曲目: ${track.name}")
+            loadAndPlayCurrentTrack(
+                startPositionMs = _state.value.positionMs,
+                playWhenReady = wasPlaying
+            )
+        }
 
         scope.launch {
             engine.engineState.collect { engineState ->
@@ -171,10 +187,25 @@ class DefaultAudioPlayerController(
     }
 
     override fun skipToNext() {
-        val next = queueManager.nextIndex(fromAutoEnd = false) ?: return
+        val next = nextTargetIndex() ?: return
         consecutiveErrorCount = 0
+        // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
+        if (next == preloadedIndex &&
+            queueManager.queue.getOrNull(next)?.id == preloadedTrackId &&
+            engine.playNextInPlaylist()
+        ) {
+            return
+        }
         queueManager.selectIndex(next)
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
+    }
+
+    private fun nextTargetIndex(): Int? {
+        return when (queueManager.playbackMode) {
+            // 随机模式复用预解析时选定的目标，保证预置项与切歌目标一致。
+            PlaybackMode.SHUFFLE -> pendingNextIndex ?: queueManager.nextIndex(fromAutoEnd = false)
+            else -> queueManager.nextIndex(fromAutoEnd = false)
+        }
     }
 
     override fun skipToPrevious() {
@@ -272,6 +303,7 @@ class DefaultAudioPlayerController(
         isResolving = false
         hasPreparedCurrentTrack = false
         pendingRestorePositionMs = null
+        clearPreloadedState()
         queueManager.clear()
         engine.stop()
         _state.update {
@@ -285,6 +317,15 @@ class DefaultAudioPlayerController(
                 error = null
             )
         }
+        persistSnapshot(force = true)
+    }
+
+    override fun updateCurrentTrackMetadata(track: Track) {
+        val current = queueManager.currentTrack ?: return
+        if (current.id != track.id) return
+        queueManager.updateCurrentTrack(track)
+        syncQueueSnapshot()
+        engine.updateTrackMetadata(track)
         persistSnapshot(force = true)
     }
 
@@ -304,6 +345,7 @@ class DefaultAudioPlayerController(
         hasHandledCurrentError = false
         consecutiveErrorCount = 0
         pendingRestorePositionMs = safePos
+        clearPreloadedState()
 
         _state.update {
             it.copy(
@@ -354,6 +396,45 @@ class DefaultAudioPlayerController(
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
     }
 
+    /**
+     * 底层播放器已切到预置的下一项：同步队列索引、进度与后续预加载，期间不重建媒体项。
+     */
+    private fun handleEngineMediaItemChanged(mediaId: String) {
+        val queue = queueManager.queue
+        val index = preloadedIndex.takeIf { it in queue.indices && queue[it].id == mediaId }
+            ?: queue.indexOfFirst { it.id == mediaId }
+        if (index < 0) return
+        val isSameTrack = index == queueManager.currentIndex
+        clearPreloadedState()
+        isResolving = false
+        hasPreparedCurrentTrack = true
+        hasHandledCurrentError = false
+        pendingRestorePositionMs = null
+        if (!isSameTrack) {
+            consecutiveErrorCount = 0
+            queueManager.selectIndex(index)
+        }
+        _state.update {
+            it.copy(
+                currentTrack = queueManager.currentTrack,
+                queue = queueManager.queue,
+                currentIndex = queueManager.currentIndex,
+                playbackMode = queueManager.playbackMode,
+                positionMs = 0L,
+                durationMs = queueManager.currentTrack?.durationMs ?: 0L,
+                error = null
+            )
+        }
+        persistSnapshot(force = true)
+        prefetchNextTrack(_state.value.currentQuality)
+    }
+
+    private fun clearPreloadedState() {
+        preloadedTrackId = null
+        preloadedIndex = -1
+        pendingNextIndex = null
+    }
+
     private fun loadAndPlayCurrentTrack(
         startPositionMs: Long,
         playWhenReady: Boolean
@@ -361,6 +442,7 @@ class DefaultAudioPlayerController(
         val track = queueManager.currentTrack ?: return
         resolveJob?.cancel()
         prefetchJob?.cancel()
+        clearPreloadedState()
         isResolving = true
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
@@ -384,70 +466,62 @@ class DefaultAudioPlayerController(
 
         resolveJob = scope.launch {
             val resolveStartMark = TimeSource.Monotonic.markNow()
-            try {
-                when (val result = urlResolver.resolve(track, quality)) {
-                    is AppResult.Success -> {
-                        val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
-                        logger.d(TAG, "播放链接解析完成 (${track.name}): ${elapsedMs}ms")
-                        isResolving = false
+            val result = urlResolver.resolve(track, quality)
+            ensureActive()
+            when (result) {
+                is AppResult.Success -> {
+                    val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+                    logger.d(TAG, "播放链接解析完成 (${track.name}): ${elapsedMs}ms")
+                    isResolving = false
+                    hasPreparedCurrentTrack = true
+                    engine.prepareAndPlay(
+                        track = track,
+                        resolvedUrl = result.data,
+                        startPositionMs = safeStartMs,
+                        playWhenReady = playWhenReady
+                    )
+                    prefetchNextTrack(quality)
+                }
+                is AppResult.Failure -> {
+                    val cachedQuality = findFullyCachedQuality(track, quality)
+                    ensureActive()
+                    isResolving = false
+                    if (cachedQuality != null) {
                         hasPreparedCurrentTrack = true
-                        engine.prepareAndPlay(
+                        hasPreparedCurrentTrack = engine.prepareCachedAndPlay(
                             track = track,
-                            resolvedUrl = result.data,
+                            quality = cachedQuality,
                             startPositionMs = safeStartMs,
                             playWhenReady = playWhenReady
                         )
-                        prefetchNextTrack(quality)
+                        if (hasPreparedCurrentTrack) {
+                            logger.d(TAG, "直链解析失败但命中完整缓存，离线播放: ${cachedQuality.lxKey}")
+                            return@launch
+                        }
                     }
-                    is AppResult.Failure -> {
-                        val cachedFallback = findCachedFallbackUrl(track, quality)
-                        if (cachedFallback != null) {
-                            logger.d(TAG, "直链解析失败但命中本地缓存，离线播放: ${track.name} (${cachedFallback.quality.lxKey})")
-                            isResolving = false
-                            hasPreparedCurrentTrack = true
-                            engine.prepareAndPlay(
-                                track = track,
-                                resolvedUrl = cachedFallback,
-                                startPositionMs = safeStartMs,
-                                playWhenReady = playWhenReady
+                    val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+                    logger.w(TAG, "播放链接解析失败 (${track.name}, ${elapsedMs}ms): ${result.error.message}")
+                    if (!tryAutoSkipOnError()) {
+                        engine.stop()
+                        _state.update {
+                            it.copy(
+                                status = PlaybackStatus.ERROR,
+                                error = result.error,
+                                errorRevision = it.errorRevision + 1
                             )
-                        } else {
-                            val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
-                            isResolving = false
-                            logger.w(TAG, "播放链接解析失败 (${track.name}, ${elapsedMs}ms): ${result.error.message}")
-                            if (!tryAutoSkipOnError()) {
-                                engine.stop()
-                                _state.update {
-                                    it.copy(
-                                        status = PlaybackStatus.ERROR,
-                                        error = result.error,
-                                        errorRevision = it.errorRevision + 1
-                                    )
-                                }
-                            }
                         }
                     }
                 }
-            } catch (e: CancellationException) {
-                isResolving = false
-                throw e
             }
         }
     }
 
-    private fun findCachedFallbackUrl(track: Track, preferredQuality: AudioQuality): ResolvedMusicUrl? {
+    private suspend fun findFullyCachedQuality(track: Track, preferredQuality: AudioQuality): AudioQuality? {
         val cacheManager = audioCacheManager ?: return null
         val candidates = listOf(preferredQuality) + AudioQuality.entries.filterNot { it == preferredQuality }
-        for (q in candidates) {
-            if (cacheManager.isTrackCached(track.id, track.platform.id, q.lxKey)) {
-                return ResolvedMusicUrl(
-                    url = "https://xmusic.local/cache/${track.platform.id}/${track.id}/${q.lxKey}",
-                    quality = q,
-                    platform = track.platform
-                )
-            }
+        return candidates.firstOrNull { quality ->
+            cacheManager.isTrackFullyCached(track.id, track.platform.id, quality.lxKey)
         }
-        return null
     }
 
     private fun tryAutoSkipOnError(): Boolean {
@@ -465,40 +539,57 @@ class DefaultAudioPlayerController(
         return true
     }
 
+    /**
+     * 预解析并按播放模式把下一首预置到播放器队列，使自动切歌不经过 IDLE。
+     */
     private fun prefetchNextTrack(quality: AudioQuality) {
         val queue = queueManager.queue
-        if (queue.size <= 1) return
-        val currentIdx = queueManager.currentIndex.coerceIn(0, queue.lastIndex)
-        val candidates = buildList {
-            when (queueManager.playbackMode) {
-                PlaybackMode.ORDER -> {
-                    for (idx in (currentIdx + 1) until queue.size) {
-                        add(queue[idx])
-                    }
-                }
-                PlaybackMode.REPEAT_ALL,
-                PlaybackMode.REPEAT_ONE,
-                PlaybackMode.SHUFFLE -> {
-                    for (offset in 1 until queue.size) {
-                        add(queue[(currentIdx + offset) % queue.size])
-                    }
-                }
-            }
+        if (queue.size <= 1) {
+            pendingNextIndex = null
+            return
         }
-        if (candidates.isEmpty()) return
+        val firstIndex = queueManager.nextIndex(fromAutoEnd = true) ?: run {
+            pendingNextIndex = null
+            return
+        }
+        pendingNextIndex = firstIndex
+        val candidates = buildList {
+            add(firstIndex)
+            // 顺序与列表循环保留顺延能力；随机与单曲循环不做顺延，保持切歌目标可预期。
+            when (queueManager.playbackMode) {
+                PlaybackMode.ORDER, PlaybackMode.REPEAT_ALL -> {
+                    var idx = firstIndex
+                    repeat(queue.size - 1) {
+                        idx = (idx + 1) % queue.size
+                        add(idx)
+                    }
+                }
+                PlaybackMode.REPEAT_ONE, PlaybackMode.SHUFFLE -> Unit
+            }
+        }.distinct()
 
         prefetchJob = scope.launch {
-            for (candidate in candidates) {
-                if (findCachedFallbackUrl(candidate, quality) != null) {
-                    logger.d(TAG, "下一首已存在本地缓存，无需预解析: ${candidate.name}")
+            for (index in candidates) {
+                val candidate = queue.getOrNull(index) ?: continue
+                val cachedQuality = findFullyCachedQuality(candidate, quality)
+                if (cachedQuality != null &&
+                    engine.appendCachedToPlaylist(candidate, cachedQuality)
+                ) {
+                    preloadedTrackId = candidate.id
+                    preloadedIndex = index
+                    logger.d(TAG, "下一首已预置本地缓存: ${candidate.name} (${cachedQuality.lxKey})")
                     return@launch
                 }
                 try {
-                    logger.d(TAG, "后台预解析下一首: ${candidate.name} (${quality.lxKey})")
+                    logger.d(TAG, "后台预解析并预置下一首: ${candidate.name} (${quality.lxKey})")
                     when (val res = urlResolver.resolve(candidate, quality)) {
                         is AppResult.Success -> {
-                            logger.d(TAG, "预解析成功: ${candidate.name}")
-                            return@launch
+                            if (engine.appendToPlaylist(candidate, res.data)) {
+                                preloadedTrackId = candidate.id
+                                preloadedIndex = index
+                                logger.d(TAG, "预解析并预置成功: ${candidate.name}")
+                                return@launch
+                            }
                         }
                         is AppResult.Failure -> {
                             logger.w(TAG, "预解析失败，顺延尝试下一首 (${candidate.name}): ${res.error.message}")

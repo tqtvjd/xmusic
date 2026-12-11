@@ -10,6 +10,7 @@ import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,11 +36,13 @@ class SongListViewModel(
                 ?: platforms.first()
             val sorts = sourceRepository.getSongListSorts(defaultPlatform)
             val tags = sourceRepository.getSongListTags(defaultPlatform)
+            val firstSortId = sorts.firstOrNull()?.id ?: "hot"
             SongListUiState(
                 selectedPlatform = defaultPlatform,
                 availablePlatforms = platforms,
                 availableSorts = sorts,
-                selectedSortId = sorts.firstOrNull()?.id ?: "hot",
+                selectedSortId = firstSortId,
+                sort = if (firstSortId == "new") SongListSort.NEW else SongListSort.HOT,
                 tags = tags
             )
         }
@@ -55,7 +58,7 @@ class SongListViewModel(
 
     fun ensureLoaded() {
         val current = _state.value
-        if (current.items.isEmpty() && !current.isLoading) {
+        if (!current.hasLoadedOnce && !current.isLoading) {
             loadFirstPage()
         }
     }
@@ -104,18 +107,18 @@ class SongListViewModel(
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || !current.hasMore) return
         val nextPage = current.currentPage + 1
+        _state.update { it.copy(isLoadingMore = true, loadMoreError = null) }
         listJob = scope.launch {
-            _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
-            when (
-                val res = sourceRepository.getSongLists(
-                    platform = current.selectedPlatform,
-                    sort = current.sort,
-                    page = nextPage,
-                    limit = 30,
-                    sortId = current.selectedSortId,
-                    tagId = current.selectedTag?.id
-                )
-            ) {
+            val res = sourceRepository.getSongLists(
+                platform = current.selectedPlatform,
+                sort = current.sort,
+                page = nextPage,
+                limit = 30,
+                sortId = current.selectedSortId,
+                tagId = current.selectedTag?.id
+            )
+            ensureActive()
+            when (res) {
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(
@@ -127,7 +130,7 @@ class SongListViewModel(
                     }
                 }
                 is AppResult.Failure -> {
-                    _state.update { it.copy(isLoadingMore = false, errorMessage = res.error.message) }
+                    _state.update { it.copy(isLoadingMore = false, loadMoreError = res.error.message) }
                 }
             }
         }
@@ -137,10 +140,13 @@ class SongListViewModel(
         detailJob?.cancel()
         _detailState.value = SongListDetailUiState(songList = item, isLoading = true)
         detailJob = scope.launch {
-            when (val res = sourceRepository.getSongListDetail(item.platform, item.id, page = 1, limit = 100)) {
+            val res = sourceRepository.getSongListDetail(item.platform, item.id, page = 1, limit = 100)
+            ensureActive()
+            when (res) {
                 is AppResult.Success -> {
                     val mergedInfo = res.data.info.copy(
                         id = item.id,
+                        platform = item.platform,
                         name = res.data.info.name.ifBlank { item.name },
                         coverUrl = item.coverUrl?.takeIf { it.isNotBlank() } ?: res.data.info.coverUrl,
                         author = res.data.info.author?.takeIf { it.isNotBlank() } ?: item.author,
@@ -162,6 +168,10 @@ class SongListViewModel(
                 }
             }
         }
+    }
+
+    fun retryDetail() {
+        _detailState.value.songList?.let(::openDetail)
     }
 
     fun clearDetail() {
@@ -207,35 +217,34 @@ class SongListViewModel(
 
         _state.update {
             it.copy(
-                items = if (cachedItems.isNotEmpty()) cachedItems else it.items,
+                items = cachedItems,
                 isLoading = true,
                 isLoadingMore = false,
+                hasMore = false,
                 errorMessage = null,
+                loadMoreError = null,
                 currentPage = 1
             )
         }
 
         listJob = scope.launch {
-            when (
-                val res = sourceRepository.getSongLists(
-                    platform = current.selectedPlatform,
-                    sort = current.sort,
-                    page = 1,
-                    limit = 30,
-                    sortId = current.selectedSortId,
-                    tagId = current.selectedTag?.id
-                )
-            ) {
+            val res = sourceRepository.getSongLists(
+                platform = current.selectedPlatform,
+                sort = current.sort,
+                page = 1,
+                limit = 30,
+                sortId = current.selectedSortId,
+                tagId = current.selectedTag?.id
+            )
+            ensureActive()
+            when (res) {
                 is AppResult.Success -> {
                     val freshItems = res.data.items
-                    if (freshItems.isNotEmpty()) {
-                        memoryCache[cacheKey] = freshItems
-                        cacheStorage.save(cacheKey, freshItems)
-                    }
+                    memoryCache[cacheKey] = freshItems
+                    cacheStorage.save(cacheKey, freshItems)
                     _state.update {
-                        val nextItems = if (freshItems != it.items) freshItems else it.items
                         it.copy(
-                            items = nextItems,
+                            items = freshItems,
                             hasMore = res.data.hasMore,
                             currentPage = 1,
                             isLoading = false,
@@ -248,7 +257,7 @@ class SongListViewModel(
                         it.copy(
                             isLoading = false,
                             hasLoadedOnce = true,
-                            errorMessage = if (it.items.isNotEmpty()) null else res.error.message
+                            errorMessage = res.error.message
                         )
                     }
                 }

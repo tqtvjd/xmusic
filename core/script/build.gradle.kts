@@ -40,6 +40,10 @@ android {
     namespace = "com.xmusic.core.script"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
+    sourceSets.named("test") {
+        resources.srcDir("src/commonTest/resources")
+    }
+
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
         consumerProguardFiles("consumer-rules.pro")

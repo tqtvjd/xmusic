@@ -16,6 +16,13 @@ interface LxScriptEngine {
     val currentInitResult: ScriptInitResult?
 
     /**
+     * 当前已就绪运行实例的进程内代次。加载中、初始化失败或关闭时为空；
+     * 重新加载同一脚本时也分配新的代次。未提供代次的实现可解析播放地址，但不参与缓存。
+     */
+    val currentSessionGeneration: Long?
+        get() = null
+
+    /**
      * 加载并初始化一段 LX 自定义音源 JS 脚本，等待其触发 EVENT_NAMES.inited 事件。
      */
     suspend fun loadScript(

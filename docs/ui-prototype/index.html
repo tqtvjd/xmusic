@@ -1256,6 +1256,26 @@
       border-color: var(--color-primary);
       box-shadow: 0 0 0 1px var(--color-primary);
     }
+    .source-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .source-load-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-on-surface-variant); }
+    .source-load-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .source-load-status.ready { color: var(--color-primary); }
+    .source-load-status.failed { color: var(--color-error); }
+    .source-diagnostics { max-height: min(72dvh, 590px); overflow-y: auto; }
+    .source-diagnostics-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .source-diagnostics-header h3 { margin: 0; font-size: 18px; }
+    .source-diagnostics-header .icon-btn { width: 32px; height: 32px; }
+    .source-diagnostics-section { margin-top: 14px; padding: 12px; border: 1px solid var(--color-outline-variant); border-radius: 14px; }
+    .source-diagnostics-section h4 { margin: 0 0 6px; font-size: 14px; }
+    .source-diagnostics-results { font-size: 13px; line-height: 1.5; }
+    .source-check-list { margin: 8px 0 0; padding: 0; list-style: none; }
+    .source-check-list li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; }
+    .source-check-list li + li { border-top: 1px solid var(--color-outline-variant); }
+    .source-check-failed { color: var(--color-error); }
+    .source-check-button { margin-top: 10px; min-height: 40px; }
+    .source-check-button:disabled { opacity: 0.55; cursor: default; }
+    .source-error-log summary { cursor: pointer; font-size: 13px; color: var(--color-error); overflow-wrap: anywhere; }
+    .source-error-log pre { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--color-surface-container); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
     /* ============================================================
        悬浮胶囊 MiniPlayerBar + 底部 4 Tab 导航栏
@@ -2000,6 +2020,11 @@
     }
     .state-title { font-size: 16px; font-weight: 600; margin: 0; }
     .state-desc { font-size: 13px; color: var(--color-on-surface-variant); line-height: 1.5; margin: 0; max-width: 260px; }
+    .result-error .state-icon {
+      background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface));
+      color: var(--color-error);
+    }
+    .result-error .btn-tonal-pill { margin-top: 4px; }
 
     .skeleton {
       background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-shine) 50%, var(--skeleton-base) 75%);
@@ -2236,8 +2261,9 @@
         <span class="ctrl-label">页面状态矩阵</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn active" data-ctrl="state" data-val="normal" onclick="setViewState('normal', this)">正常态</button>
-          <button class="ctrl-btn" data-ctrl="state" data-val="loading" onclick="setViewState('loading', this)">骨架屏</button>
-          <button class="ctrl-btn" data-ctrl="state" data-val="empty" onclick="setViewState('empty', this)">空态/错误</button>
+          <button class="ctrl-btn" data-ctrl="state" data-val="loading" onclick="setViewState('loading', this)">加载中</button>
+          <button class="ctrl-btn" data-ctrl="state" data-val="empty" onclick="setViewState('empty', this)">无结果</button>
+          <button class="ctrl-btn" data-ctrl="state" data-val="error" onclick="setViewState('error', this)">请求失败</button>
           <button class="ctrl-btn" data-ctrl="state" data-val="long" onclick="setViewState('long', this)">超长截断</button>
         </div>
       </div>
@@ -2247,6 +2273,7 @@
         <div class="ctrl-pills">
           <button class="ctrl-btn active" data-ctrl="source" data-val="none" onclick="setSourceDemo('none', this)">无音源 · 播放时引导</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="ok" onclick="setSourceDemo('ok', this)">已导入 · 正常</button>
+          <button class="ctrl-btn" data-ctrl="source" data-val="loading" onclick="setSourceDemo('loading', this)">已导入 · 加载中</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="failed" onclick="setSourceDemo('failed', this)">已导入 · 初始化失败</button>
         </div>
       </div>
@@ -2592,6 +2619,7 @@
       showMiniBar: true,
       viewState: 'normal',
       sourceImported: false,
+      sourceLoading: false,
       sourceInitFailed: false,
       playbackError: null,
       platformPlaylist: '网易云音乐',
@@ -2603,6 +2631,7 @@
       platformPopupTarget: null,
       searchPlatformDropdownOpen: false,
       searchKeyword: '周杰伦',
+      submittedSearch: { keyword: '周杰伦', platform: '聚合搜索' },
       tabIndicatorPrev: {},
       tabLoadingGroup: null,
       currentTrackId: 't1',
@@ -2759,6 +2788,20 @@
     /* ============================================================
        各页面渲染
        ============================================================ */
+    function renderPlaylistSkeleton() {
+      const count = state.playlistCols * 3;
+      const radius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
+      return `<div class="playlist-grid cols-${state.playlistCols}">${Array.from({ length: count }, () => `
+        <div>
+          <div class="skeleton" style="width:100%;aspect-ratio:1/1;border-radius:${radius}px;"></div>
+          <div class="skeleton" style="height:13px;width:85%;margin-top:7px;"></div>
+        </div>`).join('')}</div>`;
+    }
+
+    function requestPlaylist(retry = false) {
+      requestResult('playlist', renderPlaylist, retry);
+    }
+
     function renderPlaylist() {
       const el = document.getElementById('screen-playlist');
       const colsCls = `cols-${state.playlistCols}`;
@@ -2767,22 +2810,9 @@
       const sortObj = cfg.sorts.find(s => s.id === activeSort) || cfg.sorts[0];
       const tagActive = state.playlistTag && state.playlistTag !== '默认';
 
-      let body = '';
-      if (state.viewState === 'loading') {
-        const skCount = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 9 : 6;
-        body = `<div class="playlist-grid ${colsCls}">${Array.from({ length: skCount }).map(() => `
-          <div>
-            <div class="skeleton" style="width:100%;aspect-ratio:1/1;border-radius:${state.playlistCols===4?12:state.playlistCols===3?14:18}px;"></div>
-            <div class="skeleton" style="height:13px;width:85%;margin-top:7px;"></div>
-          </div>`).join('')}</div>`;
-      } else if (state.viewState === 'empty') {
-        body = `
-          <div class="state-box">
-            <div class="state-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg></div>
-            <p class="state-title">暂无歌单内容</p>
-            <p class="state-desc">网络连接似乎开小差了，点击下方按钮重试加载</p>
-            <button class="btn-tonal-pill" onclick="setViewState('normal', document.querySelector('[data-val=normal]'))">重新加载</button>
-          </div>`;
+      let body;
+      if (resultFeedback.playlist.status !== 'normal') {
+        body = renderResultFeedback('playlist');
       } else {
         const iconSize = state.playlistCols === 4 ? 10 : state.playlistCols === 3 ? 11 : 12;
         body = `<div class="playlist-grid ${colsCls}">${PLAYLISTS.map(p => `
@@ -2798,7 +2828,7 @@
         ? `<div class="unified-tab-scroll" style="flex:1;min-width:0;">
             <div class="unified-tab-track" data-tab-group="playlistSort">
               <div class="unified-tab-indicator ${state.tabLoadingGroup === 'playlistSort' ? 'loading' : ''}"></div>
-              ${cfg.sorts.map(s => `<button class="unified-tab-item ${activeSort === s.id ? 'active' : ''}" onclick="switchUnifiedTab('playlistSort', '${s.id}', 'sortPlaylist', renderPlaylist)">${s.name}</button>`).join('')}
+              ${cfg.sorts.map(s => `<button class="unified-tab-item ${activeSort === s.id ? 'active' : ''}" onclick="switchUnifiedTab('playlistSort', '${s.id}', 'sortPlaylist', requestPlaylist)">${s.name}</button>`).join('')}
             </div>
           </div>`
         : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);flex:1;">${sortObj.name}歌单</span>`;
@@ -2862,15 +2892,19 @@
       sourceImportPulseTimer = setTimeout(() => actions.classList.remove('attention'), 1900);
     }
 
+    function requestPlaylistDetail(retry = false) {
+      if (state.selectedDetailPlaylist) requestResult('detail', renderDetail, retry);
+    }
+
     function renderDetail() {
       const el = document.getElementById('overlay-detail');
       const p = state.selectedDetailPlaylist;
       el.classList.toggle('active', Boolean(p));
       if (!p) return;
 
-      const body = state.viewState === 'loading' ? renderSkeletonRows(6)
-        : state.viewState === 'empty' ? `<div class="state-box"><p class="state-title">歌单暂无曲目</p><p class="state-desc">请稍后重试或返回歌单广场</p></div>`
-        : TRACKS.map((t, i) => trackRowHtml(t, i, false, false)).join('');
+      const hasTracks = resultFeedback.detail.status === 'normal';
+      const body = hasTracks ? TRACKS.map((t, i) => trackRowHtml(t, i, false, false)).join('')
+        : renderResultFeedback('detail');
 
       el.innerHTML = `
         <div class="top-nav-bar">
@@ -2887,13 +2921,66 @@
             </div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-            <button class="btn-primary-pill" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(14)} 播放全部 (${TRACKS.length})</button>
-            <span style="font-size:12px;color:var(--color-on-surface-variant);">${state.platformPlaylist}</span>
+            ${hasTracks ? `<button class="btn-primary-pill" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(14)} 播放全部 (${TRACKS.length})</button>` : ''}
+            <span style="margin-left:auto;font-size:12px;color:var(--color-on-surface-variant);">${p.platform}</span>
           </div>
           ${body}
           <div class="detail-scroll-spacer"></div>
         </div>
       `;
+    }
+
+    const resultFeedback = {
+      playlist: { status: 'normal', timer: null, skeleton: renderPlaylistSkeleton, loading: '正在加载歌单', empty: '当前筛选暂无歌单',
+        icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>',
+        emptyHint: '试试其他筛选条件或切换平台。', error: '歌单广场加载失败', retry: 'requestPlaylist(true)' },
+      detail: { status: 'normal', timer: null, skeletons: 6, loading: '正在加载歌单曲目', empty: '歌单暂无曲目',
+        icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6h15M4.5 12h15M4.5 18h9"/></svg>',
+        emptyHint: '可以返回歌单广场查看其他歌单。', error: '歌单曲目加载失败', retry: 'requestPlaylistDetail(true)' },
+      search: { status: 'normal', timer: null, skeletons: 6, loading: '正在搜索', empty: '未找到相关结果',
+        icon: ICONS.searchRounded(24, 'currentColor'),
+        emptyHint: '试试其他关键词或切换搜索平台。', error: '搜索请求失败', retry: 'triggerHtmlSearch(true)' },
+      leaderboard: { status: 'normal', timer: null, skeletons: 7, loading: '正在加载榜单曲目', empty: '榜单暂无曲目',
+        icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="12" width="4" height="8" rx="1.5"/><rect x="10" y="4" width="4" height="16" rx="1.5"/><rect x="17" y="9" width="4" height="11" rx="1.5"/></svg>',
+        emptyHint: '可以切换到其他榜单看看。', error: '榜单加载失败', retry: 'requestLeaderboard(true)' }
+    };
+
+    function renderResultFeedback(page) {
+      const result = resultFeedback[page];
+      if (result.status === 'loading') {
+        const skeleton = result.skeleton?.() ?? renderSkeletonRows(result.skeletons);
+        return `<div role="status" aria-label="${result.loading}" aria-busy="true">${skeleton}</div>`;
+      }
+      if (result.status === 'empty') {
+        return `<div class="state-box" role="status">
+          <div class="state-icon" aria-hidden="true">${result.icon}</div>
+          <p class="state-title">${result.empty}</p>
+          <p class="state-desc">${result.emptyHint}</p>
+        </div>`;
+      }
+      if (result.status === 'error') {
+        return `<div class="state-box result-error">
+          <div class="state-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 3.5h.01"/></svg></div>
+          <p class="state-title" role="status">${result.error}</p>
+          <p class="state-desc">请检查网络连接后重试。</p>
+          <button type="button" class="btn-tonal-pill" onclick="${result.retry}">重试</button>
+        </div>`;
+      }
+      return '';
+    }
+
+    function requestResult(page, render, retry) {
+      const result = resultFeedback[page];
+      clearTimeout(result.timer);
+      // 原型按控制台状态模拟响应，重试用于预览恢复流程。
+      const next = !retry && ['empty', 'error'].includes(state.viewState) ? state.viewState : 'normal';
+      result.status = 'loading';
+      render();
+      result.timer = setTimeout(() => { result.status = next; render(); }, 650);
+    }
+
+    function requestLeaderboard(retry = false) {
+      requestResult('leaderboard', renderLeaderboard, retry);
     }
 
     function renderLeaderboard() {
@@ -2903,9 +2990,9 @@
       const board = boards.find(b => b.id === state.selectedBoard) || boards[0];
       state.selectedBoard = board.id;
 
-      const body = state.viewState === 'loading' ? renderSkeletonRows(7)
-        : state.viewState === 'empty' ? `<div class="state-box"><p class="state-title">榜单加载失败</p><p class="state-desc">无法获取当前榜单曲目，请检查网络</p></div>`
-        : TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('');
+      const hasTracks = resultFeedback.leaderboard.status === 'normal';
+      const body = hasTracks ? TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
+        : renderResultFeedback('leaderboard');
 
       el.innerHTML = `
         <div class="page-header">
@@ -2915,7 +3002,7 @@
         <div class="unified-tab-scroll" style="margin-bottom:4px;">
           <div class="unified-tab-track" data-tab-group="boardTab">
             <div class="unified-tab-indicator ${state.tabLoadingGroup === 'boardTab' ? 'loading' : ''}"></div>
-            ${boards.map(b => `<button class="unified-tab-item ${b.id === board.id ? 'active' : ''}" onclick="switchUnifiedTab('boardTab', '${b.id}', 'selectedBoard', renderLeaderboard)">${b.name}</button>`).join('')}
+            ${boards.map(b => `<button class="unified-tab-item ${b.id === board.id ? 'active' : ''}" onclick="switchUnifiedTab('boardTab', '${b.id}', 'selectedBoard', requestLeaderboard)">${b.name}</button>`).join('')}
           </div>
         </div>
         <div class="tab-content-anim">
@@ -2924,7 +3011,7 @@
               <div style="font-size:16px;font-weight:700;">${board.name}</div>
               <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">${board.updated}</div>
             </div>
-            <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>
+            ${hasTracks ? `<button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>` : ''}
           </div>
           ${body}
         </div>
@@ -2945,19 +3032,9 @@
 
     function renderSearch() {
       const el = document.getElementById('screen-search');
-      let body = '';
-      if (state.viewState === 'loading') {
-        body = renderSkeletonRows(6);
-      } else if (state.viewState === 'empty') {
-        body = `
-          <div class="state-box">
-            <div class="state-icon">${ICONS.searchRounded(24, 'currentColor')}</div>
-            <p class="state-title">未找到相关结果</p>
-            <p class="state-desc">换个关键词或点击左侧分类切换平台试试看</p>
-          </div>`;
-      } else {
-        body = TRACKS.map((t, i) => trackRowHtml(t, i, true, false)).join('');
-      }
+      const body = resultFeedback.search.status === 'normal'
+        ? TRACKS.map((t, i) => trackRowHtml(t, i, true, false)).join('')
+        : renderResultFeedback('search');
 
       const activePlatform = SEARCH_PLATFORMS.find(p => p.id === state.platformSearch) || SEARCH_PLATFORMS[0];
       const shortLabel = state.showOriginalPlatformName ? activePlatform.short : (activePlatform.aliasShort || activePlatform.short);
@@ -2976,7 +3053,7 @@
               class="search-input"
               type="search"
               enterkeyhint="search"
-              value="${state.searchKeyword}"
+              aria-label="搜索关键词"
               placeholder="搜索歌曲、歌手或专辑（回车搜索）"
               oninput="state.searchKeyword=this.value"
               onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
@@ -3012,6 +3089,7 @@
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
+      el.querySelector('.search-input').value = state.searchKeyword;
     }
 
     function toggleSearchSourceDropdown(forceState) {
@@ -3030,9 +3108,18 @@
       renderSearch();
     }
 
-    function triggerHtmlSearch() {
+    function triggerHtmlSearch(retry = false) {
+      if (retry) {
+        state.searchKeyword = state.submittedSearch.keyword;
+        state.platformSearch = state.submittedSearch.platform;
+      } else {
+        const keyword = state.searchKeyword.trim();
+        if (!keyword) return;
+        state.searchKeyword = keyword;
+        state.submittedSearch = { keyword, platform: state.platformSearch };
+      }
       state.searchPlatformDropdownOpen = false;
-      renderSearch();
+      requestResult('search', renderSearch, retry);
     }
 
     let tabLoadingTimer = null;
@@ -3150,7 +3237,13 @@
       const favTracks = state.viewState === 'empty' ? [] : TRACKS.filter(t => state.favoriteIds.includes(t.id));
       const body = state.viewState === 'loading' ? renderSkeletonRows(5)
         : favTracks.length === 0
-          ? `<div class="state-box"><p class="state-title">暂无收藏歌曲</p><p class="state-desc">在全屏播放页点击爱心即可收藏喜欢的歌曲</p></div>`
+          ? `<div class="state-box" role="status">
+              <div class="state-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.2c-.3 0-.6-.1-.8-.3l-6.3-5.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.5 0l.6.6.6-.6a4.6 4.6 0 0 1 6.5 0 4.7 4.7 0 0 1 0 6.8l-6.3 5.9c-.2.2-.5.3-.8.3z"/></svg>
+              </div>
+              <p class="state-title">暂无收藏</p>
+              <p class="state-desc">在全屏播放页点亮爱心，收藏的歌曲会出现在这里。</p>
+            </div>`
           : favTracks.map((t, i) => trackRowHtml(t, i, true, false)).join('');
 
       el.innerHTML = `
@@ -3179,7 +3272,13 @@
         : state.historyIds.map(id => TRACKS.find(t => t.id === id)).filter(Boolean);
       const body = state.viewState === 'loading' ? renderSkeletonRows(5)
         : historyTracks.length === 0
-          ? `<div class="state-box"><p class="state-title">暂无试听记录</p><p class="state-desc">播放过的歌曲会自动记录在这里</p></div>`
+          ? `<div class="state-box" role="status">
+              <div class="state-icon" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14"/><path d="M12 8v4.2l2.8 1.8"/></svg>
+              </div>
+              <p class="state-title">暂无试听记录</p>
+              <p class="state-desc">播放过的歌曲会自动记录在这里。</p>
+            </div>`
           : historyTracks.map((t, i) => trackRowHtml(t, i, true, false)).join('');
 
       el.innerHTML = `
@@ -3244,7 +3343,7 @@
             </div>
             <div style="flex:1;min-width:0;">
               <div class="track-title">自定义音源管理</div>
-              <div class="track-sub">${state.sourceImported ? '当前启用：' + activeSrc.name : '未导入音源（点击导入 .js 脚本）'}</div>
+              <div class="track-sub">${state.sourceImported ? (state.sourceInitFailed || state.sourceLoading ? '当前选用：' : '当前启用：') + activeSrc.name : '未导入音源（点击导入 .js 脚本）'}</div>
             </div>
             ${ICONS.chevronRight}
           </div>
@@ -3496,12 +3595,16 @@
                 <div class="track-sub">${s.version} · ${s.author}</div>
               </div>
               ${s.active
-                ? `<span class="status-pill">已启用</span>`
+                ? `<span class="status-pill">${state.sourceInitFailed || state.sourceLoading ? '已选用' : '已启用'}</span>`
                 : `<button class="btn-tonal-pill" style="height:28px;padding:0 12px;font-size:12px;" onclick="activateSource('${s.id}')">启用</button>`
               }
             </div>
             <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
               ${s.caps.map(c => `<span class="quality-badge neutral">${c}</span>`).join('')}
+            </div>
+            <div class="source-card-footer">
+              ${sourceLoadStatusHtml(s)}
+              <button type="button" class="btn-tonal-pill" onclick="openSourceDiagnostics('${s.id}')" aria-label="诊断与日志 · ${s.name}">诊断与日志</button>
             </div>
           </div>
         `).join('');
@@ -3533,6 +3636,91 @@
           <div class="detail-scroll-spacer"></div>
         </div>
       `;
+    }
+
+    const sourceHealthChecks = new Map();
+
+    function sourceLoadStatusHtml(source) {
+      if (!source.active) return '<span class="source-load-status">未加载</span>';
+      if (state.sourceLoading) return '<span class="source-load-status">加载中</span>';
+      if (state.sourceInitFailed) return '<span class="source-load-status failed">初始化失败</span>';
+      return '<span class="source-load-status ready">加载成功</span>';
+    }
+
+    function openSourceDiagnostics(id) {
+      const source = SOURCES.find(item => item.id === id);
+      if (!source || !state.sourceImported) return;
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <section class="source-diagnostics" data-source-id="${id}" role="dialog" aria-modal="true" aria-labelledby="source-diagnostics-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+          <div class="source-diagnostics-header">
+            <h3 id="source-diagnostics-title">诊断与日志</h3>
+            <button class="icon-btn" type="button" onclick="closeDialog()" aria-label="关闭诊断">${ICONS.closeRounded}</button>
+          </div>
+          <p class="settings-caption">${source.name} · ${source.version}</p>
+          <div class="source-card-footer">${sourceLoadStatusHtml(source)}</div>
+          <section class="source-diagnostics-section">
+            <h4>健康检查</h4>
+            <p class="settings-caption">模拟检查此脚本的初始化和网络连通性。</p>
+            <div class="source-diagnostics-results" role="status" aria-live="polite"></div>
+            <button class="btn-primary-pill source-check-button" type="button" onclick="runSourceHealthCheck('${id}')">开始检查</button>
+          </section>
+          <section class="source-diagnostics-section">
+            <h4>最近报错</h4>
+            <div class="source-error-log"></div>
+          </section>
+        </section>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+      renderSourceDiagnostics(source);
+      card.querySelector('.source-diagnostics-header button').focus();
+    }
+
+    function renderSourceDiagnostics(source) {
+      const panel = document.querySelector(`#dialog-scrim.active .source-diagnostics[data-source-id="${source.id}"]`);
+      if (!panel) return;
+      const check = sourceHealthChecks.get(source.id);
+      const initFailed = source.active && state.sourceInitFailed;
+      const result = panel.querySelector('.source-diagnostics-results');
+      if (check?.status === 'running') {
+        result.textContent = '检查中…';
+      } else if (check) {
+        const failed = check.status === 'failed';
+        const timedOut = check.status === 'timeout';
+        result.innerHTML = `<ul class="source-check-list">
+          <li><span>脚本初始化</span><strong class="${failed ? 'source-check-failed' : ''}">${failed ? '失败' : '通过'}</strong></li>
+          <li><span>网络连通性</span><strong class="${timedOut ? 'source-check-failed' : ''}">${failed ? '未执行' : timedOut ? '超时 · 15 秒' : '可用 · 186 毫秒'}</strong></li>
+        </ul>`;
+      } else {
+        result.innerHTML = '<p class="settings-caption" style="margin-top:6px;">尚未检查</p>';
+      }
+      const button = panel.querySelector('.source-check-button');
+      button.disabled = check?.status === 'running' || (source.active && state.sourceLoading);
+      button.textContent = check?.status === 'running' ? '检查中…' : check ? '重新检查' : '开始检查';
+
+      const log = panel.querySelector('.source-error-log');
+      const failure = initFailed || check?.lastError === 'failed' ? '初始化失败 · 脚本解析异常'
+        : check?.lastError === 'timeout' ? '健康检查失败 · 网络请求超时' : '';
+      if (log.dataset.failure === failure) return;
+      log.dataset.failure = failure;
+      const stack = failure.startsWith('初始化失败') ? 'ScriptInitError: 示例脚本解析失败\n    at init (source-demo.js:12:5)' : 'TimeoutError: 示例请求超过 15 秒\n    at checkConnection (source-demo.js:24:9)';
+      log.innerHTML = failure ? `<details><summary>${failure}</summary><pre>${stack}</pre></details>` : '<p class="settings-caption">暂无报错。</p>';
+    }
+
+    function runSourceHealthCheck(id) {
+      const source = SOURCES.find(item => item.id === id);
+      const previous = sourceHealthChecks.get(id);
+      if (!source || !state.sourceImported || previous?.status === 'running' || (source.active && state.sourceLoading)) return;
+      const expectedStatus = source.active && state.sourceInitFailed ? 'failed' : id === 's2' ? 'timeout' : 'passed';
+      const check = { status: 'running', lastError: previous?.lastError };
+      sourceHealthChecks.set(id, check);
+      renderSourceDiagnostics(source);
+      // HTML 只演示检查过程，使用本地样例结果。
+      setTimeout(() => {
+        if (sourceHealthChecks.get(id) !== check) return;
+        check.status = expectedStatus;
+        if (expectedStatus !== 'passed') check.lastError = expectedStatus;
+        renderSourceDiagnostics(source);
+      }, 700);
     }
 
     function renderMiniAndFullPlayer() {
@@ -3792,9 +3980,9 @@
       const playlist = PLAYLISTS.find(p => p.id === id) || PLAYLISTS[0];
       const sourceCover = document.querySelector(`[data-playlist-cover="${playlist.id}"]`);
       const cardRadius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
-      state.selectedDetailPlaylist = playlist;
+      state.selectedDetailPlaylist = { ...playlist, platform: state.platformPlaylist };
       syncChromeVisibility();
-      renderDetail();
+      requestPlaylistDetail();
       const targetCover = document.getElementById('detail-hero-cover');
       if (sourceCover && targetCover) {
         runSharedRectFlip(sourceCover, targetCover, cardRadius, 16, playlist.grad, 360, () => {});
@@ -4148,7 +4336,7 @@
     function selectPlaylistTag(tag) {
       state.playlistTag = tag;
       closeTagSheet();
-      renderPlaylist();
+      requestPlaylist();
     }
 
     function platformPopupHtml(target, currentName) {
@@ -4201,11 +4389,11 @@
         state.platformPlaylist = name;
         state.sortPlaylist = cfg.sorts[0].id;
         state.playlistTag = '默认';
-        renderPlaylist();
+        requestPlaylist();
       } else {
         state.platformBoard = name;
         state.selectedBoard = cfg.boards[0].id;
-        renderLeaderboard();
+        requestLeaderboard();
       }
     }
     let playbackErrorTimer;
@@ -4245,6 +4433,7 @@
 
     /* 执行播放前检查音源，并区分未导入与初始化失败。 */
     function guardPlayback() {
+      if (state.sourceLoading) return false;
       if (state.sourceImported && !state.sourceInitFailed) {
         setPlaybackError(null);
         return true;
@@ -4306,8 +4495,10 @@
 
     /* 控制台：切换“无音源 / 已导入 / 初始化失败”演示状态 */
     function setSourceDemo(mode) {
-      if (document.querySelector('#dialog-scrim.active .source-guide-dialog')) closeDialog();
+      if (document.querySelector('#dialog-scrim.active :is(.source-guide-dialog, .source-diagnostics)')) closeDialog();
+      sourceHealthChecks.clear();
       state.sourceImported = mode !== 'none';
+      state.sourceLoading = mode === 'loading';
       state.sourceInitFailed = mode === 'failed';
       setPlaybackError(null);
       state.isPlaying = false;
@@ -4381,6 +4572,10 @@
     }
     function setViewState(vs, btn) {
       state.viewState = vs;
+      Object.values(resultFeedback).forEach(result => {
+        clearTimeout(result.timer);
+        result.status = vs === 'long' ? 'normal' : vs;
+      });
       document.querySelectorAll('[data-ctrl="state"]').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       renderAll();

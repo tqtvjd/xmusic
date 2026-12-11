@@ -95,6 +95,32 @@ class KwMetadataProvider(
         }
     }
 
+    override suspend fun getCover(track: Track): AppResult<String> {
+        val mid = UrlEncoder.encodeUrlComponent(track.songMid)
+        val url = "http://artistpicserver.kuwo.cn/pic.web" +
+            "?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=$mid"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "酷我封面请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    val cover = response.data.body.trim()
+                    if (cover.startsWith("http")) {
+                        AppResult.Success(cover)
+                    } else {
+                        AppResult.Failure(AppError.ParseError("酷我封面响应无效"))
+                    }
+                }
+            }
+        }
+    }
+
     override fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "new", name = "最新"),
         SongListSortOption(id = "hot", name = "最热")

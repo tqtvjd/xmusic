@@ -9,6 +9,7 @@ import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultAudioPlayerControllerTest {
@@ -30,8 +32,15 @@ class DefaultAudioPlayerControllerTest {
         override val engineState: StateFlow<PlayerEngineState> = _engineState.asStateFlow()
 
         private var onEnded: (() -> Unit)? = null
+        private var onReconnected: (() -> Unit)? = null
+        private var onMediaItemChanged: ((String) -> Unit)? = null
         val preparedTracks = mutableListOf<Pair<Track, ResolvedMusicUrl>>()
+        val preparedCachedTracks = mutableListOf<Pair<Track, AudioQuality>>()
         val preparedStartPositions = mutableListOf<Long>()
+        val appendedTracks = mutableListOf<Pair<Track, ResolvedMusicUrl>>()
+        val appendedCachedTracks = mutableListOf<Pair<Track, AudioQuality>>()
+        private val playlist = mutableListOf<Track>()
+        var playNextInPlaylistCalls = 0
 
         override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
             prepareAndPlay(track, resolvedUrl, 0L, true)
@@ -44,6 +53,21 @@ class DefaultAudioPlayerControllerTest {
             playWhenReady: Boolean
         ) {
             preparedTracks.add(track to resolvedUrl)
+            reportPrepared(track, startPositionMs, playWhenReady)
+        }
+
+        override fun prepareCachedAndPlay(
+            track: Track,
+            quality: AudioQuality,
+            startPositionMs: Long,
+            playWhenReady: Boolean
+        ): Boolean {
+            preparedCachedTracks.add(track to quality)
+            reportPrepared(track, startPositionMs, playWhenReady)
+            return true
+        }
+
+        private fun reportPrepared(track: Track, startPositionMs: Long, playWhenReady: Boolean) {
             preparedStartPositions.add(startPositionMs)
             _engineState.value = PlayerEngineState(
                 status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
@@ -70,14 +94,66 @@ class DefaultAudioPlayerControllerTest {
 
         override fun release() = Unit
 
+        override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
+            appendedTracks.add(track to resolvedUrl)
+            playlist.add(track)
+            return true
+        }
+
+        override fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean {
+            appendedCachedTracks.add(track to quality)
+            playlist.add(track)
+            return true
+        }
+
+        override fun playNextInPlaylist(): Boolean {
+            playNextInPlaylistCalls++
+            val next = playlist.removeFirstOrNull() ?: return false
+            reportPrepared(next, 0L, true)
+            onMediaItemChanged?.invoke(next.id)
+            return true
+        }
+
+        override fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {
+            onMediaItemChanged = listener
+        }
+
+        /** 模拟播放器自动播完当前项并切到预置项。 */
+        fun simulateMediaItemChanged(mediaId: String) {
+            playlist.removeAll { it.id == mediaId }
+            onMediaItemChanged?.invoke(mediaId)
+        }
+
         override fun setOnTrackEndedListener(listener: () -> Unit) {
             onEnded = listener
         }
+
+        override fun setOnSessionReconnectedListener(listener: () -> Unit) {
+            onReconnected = listener
+        }
+
+        val hasSessionReconnectedListener: Boolean
+            get() = onReconnected != null
 
         fun simulateTrackEnded() {
             _engineState.value = _engineState.value.copy(status = PlaybackStatus.ENDED)
             onEnded?.invoke()
         }
+
+        fun simulateSessionReconnected() {
+            onReconnected?.invoke()
+        }
+    }
+
+    private class FakeAudioCacheManager(
+        private val hasCompleteAudio: suspend (String, String, String) -> Boolean
+    ) : AudioCacheManager {
+        override suspend fun getCacheSizeBytes() = 0L
+        override fun getMaxCacheSizeBytes() = 0L
+        override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+        override suspend fun clearCache() = Unit
+        override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String) =
+            hasCompleteAudio(trackId, platformId, qualityKey)
     }
 
     private fun track(id: String) = Track(
@@ -92,12 +168,14 @@ class DefaultAudioPlayerControllerTest {
     private fun TestScope.createController(
         engine: FakeAudioPlayerEngine,
         onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null,
+        audioCacheManager: AudioCacheManager? = null,
         resolver: PlayUrlResolver
     ): DefaultAudioPlayerController {
         return DefaultAudioPlayerController(
             urlResolver = resolver,
             engine = engine,
             scope = backgroundScope,
+            audioCacheManager = audioCacheManager,
             onSaveSnapshot = onSaveSnapshot
         )
     }
@@ -131,6 +209,28 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
+    fun `播放服务重连后重新解析并恢复当前曲目`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var resolveCount = 0
+        val controller = createController(engine) { t, q ->
+            resolveCount++
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val t1 = track("1")
+
+        controller.playTrack(t1)
+        runCurrent()
+        assertEquals(1, resolveCount)
+        assertTrue(engine.hasSessionReconnectedListener)
+
+        engine.simulateSessionReconnected()
+        runCurrent()
+
+        assertEquals(2, resolveCount)
+        assertEquals(t1, controller.state.value.currentTrack)
+    }
+
+    @Test
     fun `直链解析失败时进入 ERROR 状态并携带错误信息`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val controller = createController(engine) { _, _ ->
@@ -143,6 +243,91 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         assertIs<AppError.ScriptExecutionFailed>(controller.state.value.error)
         assertEquals(0, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `无可用音源时仅用指定曲目与平台的完整音质缓存续播`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val song = track("1")
+        val cache = FakeAudioCacheManager { id, platform, quality ->
+            id == song.id && platform == song.platform.id && quality == AudioQuality.FLAC.lxKey
+        }
+        val controller = createController(engine, audioCacheManager = cache) { _, _ ->
+            AppResult.Failure(AppError.ScriptInitFailed("无可用音源"))
+        }
+        controller.restoreSnapshot(
+            PlaybackSnapshot(
+                queue = listOf(song),
+                currentIndex = 0,
+                positionMs = 32_000L,
+                playbackMode = PlaybackMode.ORDER
+            ),
+            autoPlay = true
+        )
+        runCurrent()
+
+        assertEquals(listOf(song to AudioQuality.FLAC), engine.preparedCachedTracks)
+        assertEquals(emptyList(), engine.preparedTracks)
+        assertEquals(32_000L, controller.state.value.positionMs)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+
+        engine.simulateTrackEnded()
+        runCurrent()
+        assertEquals(PlaybackStatus.ENDED, controller.state.value.status)
+    }
+
+    @Test
+    fun `解析失败且所有音质均无完整缓存时保留原错误`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val cache = FakeAudioCacheManager { _, _, _ -> false }
+        val error = AppError.Network("本地测试网络不可用")
+        val controller = createController(engine, audioCacheManager = cache) { _, _ ->
+            AppResult.Failure(error)
+        }
+
+        controller.playTrack(track("1"))
+        runCurrent()
+
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(error, controller.state.value.error)
+        assertEquals(emptyList(), engine.preparedTracks)
+        assertEquals(emptyList(), engine.preparedCachedTracks)
+    }
+
+    @Test
+    fun `查询缓存期间切歌不会播放旧曲或结束新曲的解析状态`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val first = track("1")
+        val second = track("2")
+        val pendingCacheQuery = CompletableDeferred<Boolean>()
+        val pendingSecondResolve = CompletableDeferred<Unit>()
+        val cache = FakeAudioCacheManager { id, _, _ ->
+            id == first.id && pendingCacheQuery.await()
+        }
+        val controller = createController(engine, audioCacheManager = cache) { song, quality ->
+            if (song.id == first.id) {
+                AppResult.Failure(AppError.Network("本地测试网络不可用"))
+            } else {
+                pendingSecondResolve.await()
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/2.mp3", quality, song.platform))
+            }
+        }
+
+        controller.playTrack(first)
+        runCurrent()
+        controller.playTrack(second)
+        pendingCacheQuery.complete(true)
+        runCurrent()
+        engine.pause()
+        runCurrent()
+
+        assertEquals(PlaybackStatus.LOADING, controller.state.value.status)
+        assertEquals(emptyList(), engine.preparedCachedTracks)
+
+        pendingSecondResolve.complete(Unit)
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(second, engine.preparedTracks.single().first)
     }
 
     @Test
@@ -268,6 +453,51 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         assertEquals(error, controller.state.value.error)
         assertEquals(firstFailure.errorRevision + 1, controller.state.value.errorRevision)
+    }
+
+    @Test
+    fun `预置下一首后自动切歌不重建媒体项`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val t1 = track("1")
+        val t2 = track("2")
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+        assertEquals(listOf(t2), engine.appendedTracks.map { it.first })
+        assertEquals(1, engine.preparedTracks.size)
+
+        // 播放器自动播完第 1 首并切到已预置的第 2 首
+        engine.simulateMediaItemChanged(t2.id)
+        runCurrent()
+
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertEquals(1, controller.state.value.currentIndex)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(1, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `切换到下一首时优先复用预置项而不重建媒体项`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val t1 = track("1")
+        val t2 = track("2")
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+
+        controller.skipToNext()
+        runCurrent()
+
+        assertEquals(1, engine.playNextInPlaylistCalls)
+        assertEquals(1, engine.preparedTracks.size)
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertEquals(1, controller.state.value.currentIndex)
     }
 
     @Test

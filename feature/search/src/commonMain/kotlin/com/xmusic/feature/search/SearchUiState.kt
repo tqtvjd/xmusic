@@ -17,7 +17,9 @@ data class SearchUiState(
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
     val errorMessage: String? = null,
-    val hasSearched: Boolean = false
+    val hasSearched: Boolean = false,
+    val keywordError: String? = null,
+    val loadMoreError: String? = null
 ) {
     /** 当前是否处于聚合搜索模式。 */
     val isAggregateSearch: Boolean get() = selectedPlatform == null

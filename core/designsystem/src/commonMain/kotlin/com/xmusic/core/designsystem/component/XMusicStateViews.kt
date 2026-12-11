@@ -34,12 +34,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.icon.XMusicIcons
 
 /**
  * 统一空态 / 引导态视图。
@@ -51,7 +54,9 @@ fun XMusicEmptyState(
     description: String,
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    iconBackground: Color = MaterialTheme.colorScheme.surfaceContainer
 ) {
     Column(
         modifier = modifier
@@ -64,13 +69,13 @@ fun XMusicEmptyState(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                    .background(iconBackground),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = iconTint,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -100,6 +105,21 @@ fun XMusicEmptyState(
             }
         }
     }
+}
+
+/** 请求失败时使用居中反馈，并提供重试入口。 */
+@Composable
+fun XMusicRequestErrorState(title: String, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    XMusicEmptyState(
+        icon = XMusicIcons.PlaybackWarning,
+        title = title,
+        description = "请检查网络连接后重试。",
+        actionText = "重试",
+        onAction = onRetry,
+        iconTint = colors.error,
+        iconBackground = lerp(colors.surface, colors.error, 0.1f)
+    )
 }
 
 /**

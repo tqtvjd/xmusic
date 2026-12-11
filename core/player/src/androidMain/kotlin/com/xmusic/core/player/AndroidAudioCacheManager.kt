@@ -13,11 +13,13 @@ import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import com.xmusic.core.model.PlaybackPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.TreeSet
 import java.util.concurrent.atomic.AtomicLong
 
@@ -28,59 +30,89 @@ import java.util.concurrent.atomic.AtomicLong
 @OptIn(UnstableApi::class)
 class AndroidAudioCacheManager private constructor(
     context: Context,
-    initialMaxBytes: Long
+    initialMaxBytes: Long?
 ) : AudioCacheManager {
 
     private val appContext = context.applicationContext
-    private val maxBytesRef = AtomicLong(initialMaxBytes)
+    // 服务可能先启动。宿主提供保存的档位前，初始化缓存时暂不淘汰旧文件。
+    private val maxBytesRef = AtomicLong(initialMaxBytes ?: PlaybackPreferences.CACHE_UNLIMITED)
     private val evictor = DynamicLruCacheEvictor(maxBytesRef)
     private val cacheDir = File(appContext.cacheDir, "audio_cache")
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     private val simpleCache: SimpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
+    private val cacheWrites = AudioCacheWritePolicy(simpleCache, maxBytesRef)
+    @Volatile
+    private var limitConfigured = initialMaxBytes != null
 
     fun createDataSourceFactory(upstreamFactory: DataSource.Factory): DataSource.Factory {
-        val cacheWriteSinkFactory = DynamicCacheDataSinkFactory(simpleCache, maxBytesRef)
-        return CacheDataSource.Factory()
+        val streamingFactory = CacheDataSource.Factory()
             .setCache(simpleCache)
             .setUpstreamDataSourceFactory(upstreamFactory)
-            .setCacheWriteDataSinkFactory(cacheWriteSinkFactory)
+            .setCacheWriteDataSinkFactory { DynamicCacheDataSink(cacheWrites) }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val cacheOnlyFactory = CacheDataSource.Factory()
+            .setCache(simpleCache)
+            .setCacheWriteDataSinkFactory(null)
+        val onlineFactory = DataSource.Factory {
+            if (isCacheEnabled()) streamingFactory.createDataSource() else upstreamFactory.createDataSource()
+        }
+        return DataSource.Factory {
+            AudioPlaybackDataSource(onlineFactory, cacheOnlyFactory, ::isFullyCached)
+        }
     }
 
     override suspend fun getCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
         runCatching { simpleCache.cacheSpace }.getOrDefault(0L)
     }
 
-    override fun getMaxCacheSizeBytes(): Long = maxBytesRef.get()
+    override fun getMaxCacheSizeBytes(): Long =
+        if (limitConfigured) maxBytesRef.get() else PlaybackPreferences.DEFAULT_MAX_CACHE_BYTES
 
     override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = withContext(Dispatchers.IO) {
+        synchronized(simpleCache) {
+            applyLimit(maxBytes)
+            limitConfigured = true
+        }
+    }
+
+    private fun applyLimit(maxBytes: Long) {
         maxBytesRef.set(maxBytes)
         if (maxBytes == PlaybackPreferences.CACHE_DISABLED) {
-            clearAllSpans()
+            cacheWrites.clear()
         } else if (maxBytes > 0L) {
             evictor.evictToLimit(simpleCache, 0L)
         }
     }
 
-    override suspend fun clearCache() = withContext(Dispatchers.IO) {
-        clearAllSpans()
-    }
-
-    override fun isTrackCached(trackId: String, platformId: String, qualityKey: String): Boolean {
-        val key = "${platformId}_${trackId}_${qualityKey}"
-        return runCatching {
-            simpleCache.getCachedBytes(key, 0L, Long.MAX_VALUE) > 0L
-        }.getOrDefault(false)
-    }
-
-    private fun clearAllSpans() {
-        runCatching {
-            val keys = simpleCache.keys.toList()
-            for (key in keys) {
-                simpleCache.removeResource(key)
+    /** 媒体服务可能先以默认容量创建缓存，宿主装配后应用已保存的容量。 */
+    private fun applyInitialLimit(maxBytes: Long) {
+        if (limitConfigured) return
+        synchronized(simpleCache) {
+            if (!limitConfigured) {
+                applyLimit(maxBytes)
+                limitConfigured = true
             }
         }
     }
+
+    override suspend fun clearCache() = withContext(Dispatchers.IO) {
+        cacheWrites.clear()
+    }
+
+    override suspend fun isTrackFullyCached(
+        trackId: String,
+        platformId: String,
+        qualityKey: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        isFullyCached(audioCacheKey(trackId, platformId, qualityKey))
+    }
+
+    private fun isFullyCached(key: String): Boolean = synchronized(simpleCache) {
+        isCacheEnabled() && simpleCache.coversAudioFile(key)
+    }
+
+    private fun isCacheEnabled(): Boolean =
+        limitConfigured && maxBytesRef.get() != PlaybackPreferences.CACHE_DISABLED
 
     companion object {
         @Volatile
@@ -88,13 +120,15 @@ class AndroidAudioCacheManager private constructor(
 
         fun getOrCreate(
             context: Context,
-            initialMaxBytes: Long = PlaybackPreferences.DEFAULT_MAX_CACHE_BYTES
+            initialMaxBytes: Long? = null
         ): AndroidAudioCacheManager {
-            return instance ?: synchronized(this) {
+            val manager = instance ?: synchronized(this) {
                 instance ?: AndroidAudioCacheManager(context, initialMaxBytes).also {
                     instance = it
                 }
             }
+            initialMaxBytes?.let(manager::applyInitialLimit)
+            return manager
         }
     }
 }
@@ -167,28 +201,59 @@ private class DynamicLruCacheEvictor(
     }
 }
 
-/**
- * 动态缓存写入 DataSink 工厂：当容量上限设为 0（关闭缓存）时跳过写入，否则正常写入 SimpleCache。
- */
 @OptIn(UnstableApi::class)
-private class DynamicCacheDataSinkFactory(
-    cache: Cache,
+internal fun Cache.coversAudioFile(key: String): Boolean {
+    val length = ContentMetadata.getContentLength(getContentMetadata(key))
+    return length > 0 && isCached(key, 0, length)
+}
+
+/** 与 SimpleCache 使用同一把锁，清理前开始的写入无法在清理后提交。 */
+@OptIn(UnstableApi::class)
+internal class AudioCacheWritePolicy(
+    private val cache: Cache,
     private val maxBytesRef: AtomicLong
-) : DataSink.Factory {
+) {
+    private var generation = 0L
 
-    private val delegate = CacheDataSink.Factory().setCache(cache)
-
-    override fun createDataSink(): DataSink {
-        return if (maxBytesRef.get() == PlaybackPreferences.CACHE_DISABLED) {
-            NoOpDataSink
-        } else {
-            delegate.createDataSink()
-        }
+    fun clear() = synchronized(cache) {
+        generation++
+        cache.keys.toList().forEach(cache::removeResource)
     }
 
-    private object NoOpDataSink : DataSink {
-        override fun open(dataSpec: DataSpec) = Unit
-        override fun write(buffer: ByteArray, offset: Int, length: Int) = Unit
-        override fun close() = Unit
+    fun cacheForWrite(): Cache? = synchronized(cache) {
+        if (maxBytesRef.get() == PlaybackPreferences.CACHE_DISABLED) return@synchronized null
+        val openedGeneration = generation
+        object : Cache by cache {
+            override fun commitFile(file: File, length: Long) {
+                synchronized(cache) {
+                    if (openedGeneration == generation && maxBytesRef.get() != PlaybackPreferences.CACHE_DISABLED) {
+                        cache.commitFile(file, length)
+                    } else if (!file.delete() && file.exists()) {
+                        throw IOException("无法删除已失效的缓存片段")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 每次开启写入时观察最新策略，关闭缓存后仍可继续流式播放。 */
+@OptIn(UnstableApi::class)
+private class DynamicCacheDataSink(private val cacheWrites: AudioCacheWritePolicy) : DataSink {
+    private var current: DataSink? = null
+
+    override fun open(dataSpec: DataSpec) {
+        current = cacheWrites.cacheForWrite()?.let { CacheDataSink.Factory().setCache(it).createDataSink() }
+        current?.open(dataSpec)
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        current?.write(buffer, offset, length)
+    }
+
+    override fun close() {
+        val sink = current
+        current = null
+        sink?.close()
     }
 }

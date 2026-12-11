@@ -21,3 +21,6 @@ Thumbs.db
 
 # 本地只读参考目录
 _reference/
+
+# AI 工具临时附件
+.trae/

@@ -29,7 +29,8 @@ data class SongListUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val loadMoreError: String? = null
 )
 
 /**

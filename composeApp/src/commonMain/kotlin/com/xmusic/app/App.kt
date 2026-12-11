@@ -376,6 +376,7 @@ fun App(
                                         isFavoriteSongList = isFavList,
                                         onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
                                         onBack = songListViewModel::clearDetail,
+                                        onRetry = songListViewModel::retryDetail,
                                         onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
                                         onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
                                         onAddToQueue = songListViewModel::addToQueue
@@ -452,6 +453,10 @@ fun App(
                                                             searchViewModel.onSelectPlatform(platform)
                                                         },
                                                         onSearch = searchViewModel::search,
+                                                        onRetrySearch = {
+                                                            searchViewModel.retrySearch()
+                                                            userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
+                                                        },
                                                         onLoadMore = searchViewModel::loadMore,
                                                         onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
                                                         onAddToQueue = searchViewModel::onAddToQueue
@@ -652,7 +657,13 @@ fun App(
                                     onImportFromContent = sourceViewModel::importFromContent,
                                     onActivateScript = sourceViewModel::activateScript,
                                     onDeleteScript = sourceViewModel::deleteScript,
-                                    onDismissMessage = sourceViewModel::clearMessage
+                                    onDismissMessage = sourceViewModel::clearMessage,
+                                    onCheckHealth = { scriptId ->
+                                        sourceViewModel.checkHealth(
+                                            scriptId,
+                                            listOfNotNull(currentTrack) + listeningHistory + favoriteTracks
+                                        )
+                                    }
                                 )
                             }
 

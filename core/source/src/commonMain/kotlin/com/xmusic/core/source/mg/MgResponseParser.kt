@@ -20,6 +20,8 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 internal object MgResponseParser {
 
+    private const val MIGU_IMAGE_HOST = "https://d.musicapp.migu.cn"
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -57,6 +59,22 @@ internal object MgResponseParser {
         }
     }
 
+    fun parseCoverResponse(rawJson: String): AppResult<String> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val resource = root["resource"]?.jsonArray?.firstOrNull() as? JsonObject
+            val raw = (resource?.get("img3") ?: resource?.get("img2") ?: resource?.get("img1"))
+                ?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (raw.isEmpty()) {
+                AppResult.Failure(AppError.ParseError("咪咕封面响应缺少图片地址"))
+            } else {
+                AppResult.Success(if (raw.startsWith("http")) raw else "$MIGU_IMAGE_HOST$raw")
+            }
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("咪咕封面响应解析失败", e))
+        }
+    }
+
     private fun parseSearchTrack(obj: JsonObject): Track? {
         val copyrightId = obj["copyrightId"]?.jsonPrimitive?.contentOrNull?.trim()
             ?: obj["id"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -68,7 +86,10 @@ internal object MgResponseParser {
             ?.replace(",", " / ")
             .orEmpty()
         val albumName = obj["albumName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val coverUrl = obj["cover"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+        val coverUrl = (obj["cover"] ?: obj["img3"] ?: obj["img2"] ?: obj["img1"])
+            ?.jsonPrimitive?.contentOrNull?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { if (it.startsWith("http")) it else "$MIGU_IMAGE_HOST$it" }
 
         val qualities = buildList {
             add(AudioQuality.STANDARD_128K)

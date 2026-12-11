@@ -26,6 +26,15 @@ interface MusicMetadataProvider {
 
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
+    /**
+     * 获取歌曲封面地址，默认回退到列表阶段已带上的封面。
+     */
+    suspend fun getCover(track: Track): AppResult<String> {
+        val cover = track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持获取封面"))
+        return AppResult.Success(cover)
+    }
+
     fun getSongListSorts(): List<SongListSortOption> = listOf(
         SongListSortOption(id = "hot", name = "最热"),
         SongListSortOption(id = "new", name = "最新")

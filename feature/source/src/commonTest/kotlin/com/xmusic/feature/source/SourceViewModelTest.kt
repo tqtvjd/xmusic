@@ -13,6 +13,9 @@ import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -25,7 +28,8 @@ import kotlin.test.assertTrue
 class SourceViewModelTest {
 
     private class FakeEngine(
-        private val shouldFail: Boolean = false
+        private val shouldFail: Boolean = false,
+        private val onLoad: suspend () -> Unit = {}
     ) : LxScriptEngine {
         var closedCount = 0
         override var currentInitResult: ScriptInitResult? = null
@@ -35,8 +39,9 @@ class SourceViewModelTest {
             scriptId: String,
             initTimeoutMs: Long
         ): AppResult<ScriptInitResult> {
+            onLoad()
             if (shouldFail) {
-                return AppResult.Failure(AppError.ScriptInitFailed("模拟初始化失败"))
+                return AppResult.Failure(AppError.ScriptInitFailed("模拟初始化失败", IllegalStateException("模拟堆栈")))
             }
             val result = ScriptInitResult(
                 meta = ScriptMeta(id = scriptId, name = "测试源"),
@@ -108,5 +113,65 @@ class SourceViewModelTest {
 
         assertNull(vm.state.value.activeScriptId)
         assertTrue(vm.state.value.errorMessage.orEmpty().contains("模拟初始化失败"))
+        val id = vm.state.value.scripts.single().id
+        val diagnostic = vm.state.value.diagnosticFor(id)
+        assertEquals(SourceLoadStatus.FAILED, diagnostic.loadStatus)
+        assertTrue(diagnostic.recentError?.stack.orEmpty().contains("模拟堆栈"))
+    }
+
+    @Test
+    fun `健康检查结果按音源隔离且不重载播放沙箱`() = runTest {
+        val storage = InMemoryScriptStorage()
+        val first = ScriptMeta(id = "first", name = "已启用音源")
+        val second = ScriptMeta(id = "second", name = "待检查音源")
+        storage.save(first)
+        storage.save(second)
+        storage.setActiveScriptId(first.id)
+        val activeEngine = FakeEngine()
+        var checkEngine: FakeEngine? = null
+        val vm = SourceViewModel(activeEngine, FakeHttpClient(""), storage, backgroundScope) { probe ->
+            FakeEngine(onLoad = {
+                backgroundScope.launch {
+                    delay(100)
+                    probe.execute(HttpRequestSpec("https://example.invalid"))
+                }
+            }).also { checkEngine = it }
+        }
+        vm.restoreSavedScriptsSuspend()
+        vm.checkHealth(second.id, emptyList())
+        runCurrent()
+        assertTrue(vm.state.value.diagnosticFor(second.id).health?.running == true)
+        assertNull(vm.state.value.diagnosticFor(first.id).health)
+        advanceTimeBy(100)
+        runCurrent()
+        val diagnostic = vm.state.value.diagnosticFor(second.id)
+        val health = assertNotNull(diagnostic.health)
+        assertEquals(SourceLoadStatus.NOT_LOADED, diagnostic.loadStatus)
+        assertEquals(false, health.running)
+        assertEquals("初始化成功", health.initialization.label)
+        assertEquals("连通 · HTTP 200", health.connectivity.label)
+        assertNotNull(health.connectivity.elapsedMs)
+        assertEquals(first.id, vm.state.value.activeScriptId)
+        assertEquals(0, activeEngine.closedCount)
+        assertEquals(1, checkEngine?.closedCount)
+    }
+
+    @Test
+    fun `初始化失败时跳过连通性检查并保留报错堆栈`() = runTest {
+        val vm = SourceViewModel(FakeEngine(), FakeHttpClient(""), InMemoryScriptStorage(), backgroundScope) {
+            FakeEngine(shouldFail = true)
+        }
+        vm.importFromContent("/* @name 待检查源 */")
+        runCurrent()
+        val id = vm.state.value.scripts.single().id
+        vm.checkHealth(id, emptyList())
+        runCurrent()
+        val diagnostic = vm.state.value.diagnosticFor(id)
+        val health = assertNotNull(diagnostic.health)
+        assertEquals(SourceLoadStatus.READY, diagnostic.loadStatus)
+        assertEquals("初始化失败", health.initialization.label)
+        assertEquals("未执行", health.connectivity.label)
+        assertTrue(diagnostic.recentError?.stack.orEmpty().contains("模拟堆栈"))
+        assertEquals(id, vm.state.value.activeScriptId)
     }
 }

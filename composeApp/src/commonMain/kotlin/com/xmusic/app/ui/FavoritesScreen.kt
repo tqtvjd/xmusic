@@ -282,10 +282,15 @@ fun FavoritesScreen(
 
                 if (activeTracks.isEmpty()) {
                     item(key = "empty") {
+                        val isDefaultGroup = activeCategory?.isDefault != false
                         XMusicEmptyState(
-                            icon = XMusicIcons.FavoriteBorder,
-                            title = "该分组暂无歌曲",
-                            description = "在全屏播放页单击爱心加入默认收藏，长按爱心可选择任意分组"
+                            icon = XMusicIcons.FavoritesShortcut,
+                            title = if (isDefaultGroup) "暂无收藏" else "该分组暂无歌曲",
+                            description = if (isDefaultGroup) {
+                                "在全屏播放页点亮爱心，收藏的歌曲会出现在这里。"
+                            } else {
+                                "在全屏播放页长按爱心，即可将歌曲加入这个分组。"
+                            }
                         )
                     }
                 } else {

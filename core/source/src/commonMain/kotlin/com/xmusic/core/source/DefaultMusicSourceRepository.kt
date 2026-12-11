@@ -20,12 +20,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.TimeMark
+import kotlin.math.abs
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultMusicSourceRepo"
-private val URL_CACHE_TTL = 15.minutes
+private const val MIN_LYRIC_MATCH_SCORE = 4
+private const val MAX_LYRIC_FALLBACK_TRIES = 3
 
 /**
  * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
@@ -33,25 +33,15 @@ private val URL_CACHE_TTL = 15.minutes
 class DefaultMusicSourceRepository(
     providers: List<MusicMetadataProvider>,
     private val scriptEngine: LxScriptEngine,
-    private val logger: AppLogger = NoOpAppLogger
+    private val logger: AppLogger = NoOpAppLogger,
+    private val metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
+    playUrlTimeSource: TimeSource = TimeSource.Monotonic
 ) : MusicSourceRepository {
 
     private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
         providers.associateBy { it.platform }
 
-    private data class CachedMusicUrl(
-        val data: ResolvedMusicUrl,
-        val mark: TimeMark
-    )
-
-    private val urlCache = mutableMapOf<Pair<String, AudioQuality>, CachedMusicUrl>()
-
-    private val qualityFallbackOrder = listOf(
-        AudioQuality.FLAC_24BIT,
-        AudioQuality.FLAC,
-        AudioQuality.HIGH_320K,
-        AudioQuality.STANDARD_128K
-    )
+    private val playUrlResolver = ScriptPlayUrlResolver(scriptEngine, logger, playUrlTimeSource)
 
     override fun supportedSearchPlatforms(): List<MusicPlatform> {
         return providerMap.keys.toList()
@@ -157,13 +147,121 @@ class DefaultMusicSourceRepository(
         )
     }
 
+    override fun getCachedLyric(track: Track): LyricData? =
+        metadataCacheStorage.loadLyric(track.id)?.takeIf { it.lines.isNotEmpty() }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
+        // 缓存优先：命中即返回，不再发起请求。
+        getCachedLyric(track)?.let { return AppResult.Success(it) }
         val provider = providerMap[track.platform]
             ?: return AppResult.Failure(
                 AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}")
             )
-        return provider.getLyric(track)
+        val primary = provider.getLyric(track)
+        val result = if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) {
+            primary
+        } else {
+            // 原平台歌词为空或请求失败时，按歌名/歌手到其他平台匹配同名歌曲再取一次。
+            findLyricFromOtherPlatforms(track) ?: primary
+        }
+        if (result is AppResult.Success && result.data.lines.isNotEmpty()) {
+            metadataCacheStorage.saveLyric(track.id, result.data)
+        }
+        return result
     }
+
+    override fun getCachedCover(track: Track): String? =
+        track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+            ?: metadataCacheStorage.loadCover(track.id)?.trim()?.takeIf { it.isNotEmpty() }
+
+    override suspend fun getCover(track: Track): AppResult<String> {
+        // 缓存优先：列表已带封面或本地已有缓存时直接返回。
+        getCachedCover(track)?.let { return AppResult.Success(it) }
+        val provider = providerMap[track.platform]
+            ?: return AppResult.Failure(
+                AppError.UnsupportedAction("暂不支持平台封面：${track.platform.displayName}")
+            )
+        val result = provider.getCover(track)
+        if (result is AppResult.Success) {
+            val cover = result.data.trim()
+            if (cover.isNotEmpty()) metadataCacheStorage.saveCover(track.id, cover)
+        }
+        return result
+    }
+
+    private suspend fun findLyricFromOtherPlatforms(track: Track): AppResult<LyricData>? {
+        val otherProviders = providerMap.values.filter { it.platform != track.platform }
+        if (otherProviders.isEmpty()) return null
+
+        val keyword = listOf(track.name, track.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (keyword.isEmpty()) return null
+
+        val matches = coroutineScope {
+            otherProviders.map { provider ->
+                async {
+                    val result = try {
+                        provider.search(keyword, page = 1, limit = 10)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                    (result as? AppResult.Success<SearchResult>)?.data?.tracks.orEmpty().mapNotNull { candidate ->
+                        val score = matchScore(track, candidate)
+                        if (score >= MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+        if (matches.isEmpty()) return null
+
+        for ((provider, candidate, _) in matches.sortedByDescending { it.third }.take(MAX_LYRIC_FALLBACK_TRIES)) {
+            when (val lyric = provider.getLyric(candidate)) {
+                is AppResult.Success -> if (lyric.data.lines.isNotEmpty()) return lyric
+                is AppResult.Failure -> Unit
+            }
+        }
+        return null
+    }
+
+    private fun matchScore(target: Track, candidate: Track): Int {
+        val targetName = normalizeForMatch(target.name)
+        val candidateName = normalizeForMatch(candidate.name)
+        if (targetName.isEmpty() || candidateName.isEmpty()) return -1
+        val nameScore = when {
+            targetName == candidateName -> 3
+            targetName.contains(candidateName) || candidateName.contains(targetName) -> 1
+            else -> return -1
+        }
+
+        val targetSingers = splitSingers(target.artist)
+        val candidateSingers = splitSingers(candidate.artist)
+        val singerScore = when {
+            targetSingers.isEmpty() || candidateSingers.isEmpty() -> 1
+            targetSingers.any { t -> candidateSingers.any { c -> c == t || c.contains(t) || t.contains(c) } } -> 2
+            else -> 0
+        }
+        if (nameScore == 1 && singerScore == 0) return -1
+
+        val albumScore = if (target.album.isNotBlank() &&
+            normalizeForMatch(target.album) == normalizeForMatch(candidate.album)
+        ) 1 else 0
+        val durationScore = if (target.durationMs > 0 && candidate.durationMs > 0 &&
+            abs(target.durationMs - candidate.durationMs) <= 5_000L
+        ) 2 else 0
+        return nameScore + singerScore + albumScore + durationScore
+    }
+
+    private fun normalizeForMatch(text: String): String =
+        text.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun splitSingers(artist: String): List<String> =
+        artist.split('/', '、', '&', ',', '，', ';', '；', '|')
+            .map { normalizeForMatch(it) }
+            .filter { it.isNotEmpty() }
 
     override fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> {
         return providerMap[platform]?.getSongListSorts() ?: super.getSongListSorts(platform)
@@ -222,84 +320,9 @@ class DefaultMusicSourceRepository(
         track: Track,
         preferredQuality: AudioQuality,
         allowFallback: Boolean
-    ): AppResult<ResolvedMusicUrl> {
-        val cacheKey = track.id to preferredQuality
-        val cached = urlCache[cacheKey]
-        if (cached != null) {
-            if (cached.mark.elapsedNow() < URL_CACHE_TTL) {
-                logger.d(TAG, "命中直链缓存: ${track.name} (${preferredQuality.lxKey})")
-                return AppResult.Success(cached.data)
-            } else {
-                urlCache.remove(cacheKey)
-            }
-        }
-
-        val candidates = buildQualityCandidates(track, preferredQuality, allowFallback)
-        var lastError: AppError = AppError.ScriptExecutionFailed("无法解析播放链接")
-        val totalStartMark = TimeSource.Monotonic.markNow()
-
-        for (quality in candidates) {
-            val stepStartMark = TimeSource.Monotonic.markNow()
-            when (val result = scriptEngine.resolveMusicUrl(track, quality)) {
-                is AppResult.Success -> {
-                    val stepMs = stepStartMark.elapsedNow().inWholeMilliseconds
-                    val totalMs = totalStartMark.elapsedNow().inWholeMilliseconds
-                    logger.d(
-                        TAG,
-                        "解析成功: ${track.name} (${quality.lxKey}), 本次耗时 ${stepMs}ms, 总耗时 ${totalMs}ms"
-                    )
-                    val nowMark = TimeSource.Monotonic.markNow()
-                    urlCache[track.id to quality] = CachedMusicUrl(result.data, nowMark)
-                    urlCache[cacheKey] = CachedMusicUrl(result.data, nowMark)
-                    return result
-                }
-                is AppResult.Failure -> {
-                    val stepMs = stepStartMark.elapsedNow().inWholeMilliseconds
-                    lastError = result.error
-                    logger.w(TAG, "解析音质 ${quality.lxKey} 失败 (${stepMs}ms): ${result.error.message}")
-                    if (result.error is AppError.ScriptInitFailed ||
-                        result.error is AppError.UnsupportedAction
-                    ) {
-                        return result
-                    }
-                }
-            }
-        }
-
-        val totalMs = totalStartMark.elapsedNow().inWholeMilliseconds
-        logger.w(TAG, "全部音质解析失败 (${track.name}), 总耗时 ${totalMs}ms")
-        return AppResult.Failure(lastError)
-    }
+    ): AppResult<ResolvedMusicUrl> = playUrlResolver.resolve(track, preferredQuality, allowFallback)
 
     override fun invalidatePlayUrlCache(track: Track, quality: AudioQuality?) {
-        if (quality == null) {
-            urlCache.keys.removeAll { it.first == track.id }
-        } else {
-            urlCache.remove(track.id to quality)
-        }
-    }
-
-    private fun buildQualityCandidates(
-        track: Track,
-        preferredQuality: AudioQuality,
-        allowFallback: Boolean
-    ): List<AudioQuality> {
-        if (!allowFallback) return listOf(preferredQuality)
-
-        val startIndex = qualityFallbackOrder.indexOf(preferredQuality).coerceAtLeast(0)
-        val fallbackChain = qualityFallbackOrder.subList(startIndex, qualityFallbackOrder.size)
-
-        val declaredQualities = scriptEngine.currentInitResult
-            ?.sources
-            ?.get(track.platform.id)
-            ?.qualities
-            ?.mapNotNull { AudioQuality.fromLxKey(it) }
-            ?.toSet()
-            .orEmpty()
-
-        if (declaredQualities.isEmpty()) return fallbackChain
-
-        val filtered = fallbackChain.filter { it in declaredQualities }
-        return filtered.ifEmpty { fallbackChain }
+        playUrlResolver.invalidate(track, quality)
     }
 }

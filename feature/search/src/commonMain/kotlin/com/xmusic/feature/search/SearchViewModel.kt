@@ -5,8 +5,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.SearchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,41 +37,51 @@ class SearchViewModel(
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private data class SearchQuery(val keyword: String, val platform: MusicPlatform?)
+    private var submittedQuery: SearchQuery? = null
 
     fun onKeywordChange(keyword: String) {
-        _state.update { it.copy(keyword = keyword, errorMessage = null) }
+        _state.update { it.copy(keyword = keyword, keywordError = null) }
     }
 
     fun onSelectPlatform(platform: MusicPlatform?) {
-        if (_state.value.selectedPlatform == platform) return
         _state.update { it.copy(selectedPlatform = platform) }
-        if (_state.value.keyword.isNotBlank()) {
-            search()
-        }
     }
 
     fun search() {
-        val keyword = _state.value.keyword.trim()
+        val current = _state.value
+        val keyword = current.keyword.trim()
         if (keyword.isEmpty()) {
-            _state.update { it.copy(errorMessage = "请输入歌曲、歌手或专辑关键词") }
+            _state.update { it.copy(keywordError = "请输入歌曲、歌手或专辑关键词") }
             return
         }
+        startSearch(SearchQuery(keyword, current.selectedPlatform))
+    }
+
+    fun retrySearch() {
+        submittedQuery?.let(::startSearch)
+    }
+
+    private fun startSearch(query: SearchQuery) {
         searchJob?.cancel()
-        val platform = _state.value.selectedPlatform
+        submittedQuery = query
+        _state.update {
+            it.copy(
+                keyword = query.keyword,
+                selectedPlatform = query.platform,
+                tracks = emptyList(),
+                isLoading = true,
+                isLoadingMore = false,
+                hasMore = false,
+                errorMessage = null,
+                keywordError = null,
+                loadMoreError = null,
+                currentPage = 1
+            )
+        }
         searchJob = scope.launch {
-            _state.update {
-                it.copy(
-                    isLoading = true,
-                    isLoadingMore = false,
-                    errorMessage = null,
-                    currentPage = 1
-                )
-            }
-            val result = if (platform == null) {
-                sourceRepository.searchAll(keyword, page = 1, limit = 20)
-            } else {
-                sourceRepository.search(platform, keyword, page = 1, limit = 20)
-            }
+            val result = fetch(query, page = 1)
+            ensureActive()
             when (result) {
                 is AppResult.Success -> {
                     _state.update {
@@ -99,18 +111,13 @@ class SearchViewModel(
     fun loadMore() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || !current.hasMore) return
-        val keyword = current.keyword.trim()
-        if (keyword.isEmpty()) return
+        val query = submittedQuery ?: return
 
         val nextPage = current.currentPage + 1
-        val platform = current.selectedPlatform
+        _state.update { it.copy(isLoadingMore = true, loadMoreError = null) }
         searchJob = scope.launch {
-            _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
-            val result = if (platform == null) {
-                sourceRepository.searchAll(keyword, page = nextPage, limit = 20)
-            } else {
-                sourceRepository.search(platform, keyword, page = nextPage, limit = 20)
-            }
+            val result = fetch(query, page = nextPage)
+            ensureActive()
             when (result) {
                 is AppResult.Success -> {
                     _state.update {
@@ -128,13 +135,20 @@ class SearchViewModel(
                     _state.update {
                         it.copy(
                             isLoadingMore = false,
-                            errorMessage = result.error.message
+                            loadMoreError = result.error.message
                         )
                     }
                 }
             }
         }
     }
+
+    private suspend fun fetch(query: SearchQuery, page: Int): AppResult<SearchResult> =
+        if (query.platform == null) {
+            sourceRepository.searchAll(query.keyword, page = page, limit = 20)
+        } else {
+            sourceRepository.search(query.platform, query.keyword, page = page, limit = 20)
+        }
 
     fun onTrackClick(track: Track) {
         playerController.playTrack(track, _state.value.tracks)

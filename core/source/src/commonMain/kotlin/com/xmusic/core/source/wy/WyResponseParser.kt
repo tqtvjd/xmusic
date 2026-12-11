@@ -69,6 +69,22 @@ internal object WyResponseParser {
         }
     }
 
+    fun parseCoverResponse(rawJson: String): AppResult<String> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val song = root["songs"]?.jsonArray?.firstOrNull() as? JsonObject
+            val cover = (song?.get("al") as? JsonObject)
+                ?.get("picUrl")?.jsonPrimitive?.contentOrNull?.trim()
+            if (cover.isNullOrEmpty()) {
+                AppResult.Failure(AppError.ParseError("网易云封面响应缺少封面地址"))
+            } else {
+                AppResult.Success(cover)
+            }
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("网易云封面响应解析失败", e))
+        }
+    }
+
     private fun parseTrack(obj: JsonObject): Track? {
         val songMid = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
         if (songMid.isEmpty()) return null
