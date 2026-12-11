@@ -977,17 +977,12 @@
       text-overflow: ellipsis;
     }
 
-    /* 首启 / 无音源引导：歌单首页内嵌可关闭卡片 */
-    .source-guide-card {
-      position: relative;
+    /* 播放前音源引导弹窗：与 Android 一致，点击播放且未导入音源时居中弹出 */
+    .source-guide-dialog {
       display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      margin: 0 0 14px;
-      padding: 14px;
-      border-radius: var(--radius-lg);
-      background: var(--color-surface);
-      border: 1px solid var(--color-outline-variant);
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
     }
     .source-guide-icon {
       width: 40px;
@@ -1000,16 +995,15 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    .source-guide-body { flex: 1; min-width: 0; padding-right: 24px; }
     .source-guide-title {
-      margin: 0;
-      font-size: 15px;
-      line-height: 20px;
+      margin: 12px 0 0;
+      font-size: 16px;
+      line-height: 22px;
       font-weight: 700;
       color: var(--color-on-surface);
     }
     .source-guide-desc {
-      margin: 5px 0 0;
+      margin: 7px 0 0;
       font-size: 12.5px;
       line-height: 1.6;
       color: var(--color-on-surface-variant);
@@ -1017,25 +1011,14 @@
     .source-guide-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      gap: 8px;
       flex-wrap: wrap;
-      margin-top: 11px;
-    }
-    .source-guide-cta {
-      height: 36px;
-      padding: 0 14px;
-      font-size: 13px;
+      margin-top: 18px;
     }
     .source-guide-path {
       font-size: 11px;
       color: var(--color-on-surface-variant);
-    }
-    .source-guide-close {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      width: 30px;
-      height: 30px;
     }
     .settings-row {
       display: flex;
@@ -2335,7 +2318,7 @@
       </div>
 
       <div class="console-tip">
-        <strong>音源引导演示：</strong>「无音源」时歌单首页顶部出现可关闭的导入引导卡，音源页空态带「去导入音源」按钮；点击后滚回顶部并高亮三个导入入口。切到「已导入 · 初始化失败」后引导卡消失，尝试播放只会在控制器上方显示既有错误提示。
+        <strong>音源引导演示：</strong>「无音源」时点击播放（迷你条播放键、曲目或切歌）会居中弹出「先导入音源，才能开始播放」弹窗，可选择「暂不导入」或跳转到音源页并高亮三个导入入口；进入音源页不再受拦截。切到「已导入 · 初始化失败」后弹窗不再出现，尝试播放只会在控制器上方显示既有错误提示。
       </div>
     </aside>
   </div>
@@ -2649,7 +2632,6 @@
       showMiniBar: true,
       viewState: 'normal',
       sourceImported: false,
-      sourceGuideDismissed: false,
       sourceLoading: false,
       sourceInitFailed: false,
       playbackError: null,
@@ -2869,7 +2851,6 @@
           <h2 class="page-title">歌单</h2>
           ${platformPopupHtml('playlist', state.platformPlaylist)}
         </div>
-        ${renderSourceGuideCard()}
         <div class="filter-toolbar" style="gap:8px;">
           ${sortHtml}
           <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
@@ -2885,31 +2866,24 @@
       initUnifiedTabIndicators();
     }
 
-    /* 首启 / 无音源引导：只在未导入脚本时出现，可关闭且不阻断浏览 */
-    function renderSourceGuideCard() {
-      if (state.sourceImported || state.sourceGuideDismissed) return '';
-      return `
-        <section class="source-guide-card" aria-labelledby="source-guide-title">
+    /* 播放前音源引导：与 Android 一致，点击播放且未导入音源时居中弹出 */
+    function openSourceGuideDialog() {
+      document.getElementById('dialog-card').innerHTML = `
+        <div class="source-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="source-guide-title">
           <div class="source-guide-icon">${ICONS.sourceImport()}</div>
-          <div class="source-guide-body">
-            <h3 class="source-guide-title" id="source-guide-title">先导入音源，才能开始播放</h3>
-            <p class="source-guide-desc">XMusic 是空壳播放器，不内置任何音源。请自行导入兼容 LX 的自定义源脚本（.js），导入后即可解析歌曲并播放。</p>
-            <div class="source-guide-actions">
-              <button type="button" class="btn-primary-pill source-guide-cta" onclick="goImportSource()">去导入音源 ${ICONS.arrowRight}</button>
-              <span class="source-guide-path">入口：我的 → 设置 → 自定义音源</span>
-            </div>
+          <h3 class="source-guide-title" id="source-guide-title">先导入音源，才能开始播放</h3>
+          <p class="source-guide-desc">XMusic 是空壳播放器，不内置任何音源。请自行导入兼容 LX 的自定义源脚本（.js），导入后即可解析歌曲并播放。</p>
+          <div class="source-guide-actions">
+            <button type="button" class="btn-tonal-pill" onclick="closeDialog()">暂不导入</button>
+            <button type="button" class="btn-primary-pill" style="height:36px;" onclick="goImportSource()">去导入音源 ${ICONS.arrowRight}</button>
           </div>
-          <button type="button" class="icon-btn source-guide-close" onclick="dismissSourceGuide()" aria-label="暂时隐藏音源导入引导">${ICONS.closeRounded}</button>
-        </section>
+        </div>
       `;
-    }
-
-    function dismissSourceGuide() {
-      state.sourceGuideDismissed = true;
-      renderPlaylist();
+      document.getElementById('dialog-scrim').classList.add('active');
     }
 
     function goImportSource() {
+      closeDialog();
       switchTab('mine');
       openSettingsOverlay();
       openSourceOverlay();
@@ -4473,19 +4447,20 @@
       });
     }
 
-    /* 执行播放前检查音源，并区分未导入与初始化失败。 */
+    /* 执行播放前检查音源：未导入时弹出引导弹窗，已导入但初始化失败时保留错误条。 */
     function guardPlayback() {
       if (state.sourceLoading) return false;
       if (state.sourceImported && !state.sourceInitFailed) {
         setPlaybackError(null);
         return true;
       }
+      if (!state.sourceImported) {
+        setPlaybackError(null);
+        openSourceGuideDialog();
+        return false;
+      }
 
-      setPlaybackError(
-        state.sourceImported
-          ? '音源初始化失败，请检查脚本后重试。'
-          : '请先在「设置 - 自定义音源」中导入音源。'
-      );
+      setPlaybackError('音源初始化失败，请检查脚本后重试。');
       if (state.isPlaying) {
         state.isPlaying = false;
         renderMiniAndFullPlayer();
@@ -4543,7 +4518,6 @@
       if (document.querySelector('#dialog-scrim.active .source-diagnostics')) closeDialog();
       sourceHealthChecks.clear();
       state.sourceImported = mode !== 'none';
-      state.sourceGuideDismissed = false;
       state.sourceLoading = mode === 'loading';
       state.sourceInitFailed = mode === 'failed';
       setPlaybackError(null);

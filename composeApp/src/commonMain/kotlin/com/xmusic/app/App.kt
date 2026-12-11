@@ -86,6 +86,7 @@ import com.xmusic.feature.player.FullPlayerScreen
 import com.xmusic.feature.player.MiniPlayerBar
 import com.xmusic.feature.player.PlayQueueSheet
 import com.xmusic.feature.player.PlaybackErrorBar
+import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
@@ -177,7 +178,7 @@ fun App(
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
     var showQueueSheet by remember { mutableStateOf(false) }
-    var sourceGuideDismissed by remember { mutableStateOf(false) }
+    var showPlaybackSourceGuide by remember { mutableStateOf(false) }
     var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
     var sourcesRestored by remember { mutableStateOf(false) }
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
@@ -189,7 +190,12 @@ fun App(
 
     fun playWithSource(play: () -> Unit) {
         if (!sourcesRestored) return
-        play()
+        if (sourceViewModel.state.value.scripts.isEmpty()) {
+            playerViewModel.clearPlaybackNotice()
+            showPlaybackSourceGuide = true
+        } else {
+            play()
+        }
     }
 
     fun openSourceManagerForImport() {
@@ -437,12 +443,7 @@ fun App(
                                                         onSelectTag = songListViewModel::selectTag,
                                                         onRefresh = songListViewModel::refresh,
                                                         onLoadMore = songListViewModel::loadMore,
-                                                        onOpenDetail = songListViewModel::openDetail,
-                                                        showSourceGuide = sourcesRestored &&
-                                                            sourceState.scripts.isEmpty() &&
-                                                            !sourceGuideDismissed,
-                                                        onOpenSourceManager = ::openSourceManagerForImport,
-                                                        onDismissSourceGuide = { sourceGuideDismissed = true }
+                                                        onOpenDetail = songListViewModel::openDetail
                                                     )
                                                     MainTab.LEADERBOARD -> LeaderboardScreen(
                                                         state = leaderboardState,
@@ -788,6 +789,16 @@ fun App(
                         },
                         onRemoveIndex = playerViewModel::removeQueueIndex,
                         onClearQueue = playerViewModel::clearQueue
+                    )
+                }
+
+                if (showPlaybackSourceGuide) {
+                    PlaybackSourceGuideDialog(
+                        onDismiss = { showPlaybackSourceGuide = false },
+                        onOpenSourceManager = {
+                            showPlaybackSourceGuide = false
+                            openSourceManagerForImport()
+                        }
                     )
                 }
 

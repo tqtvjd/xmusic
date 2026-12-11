@@ -1,6 +1,5 @@
 package com.xmusic.feature.discover
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,11 +27,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +62,6 @@ import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.rememberSkeletonAlpha
-import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
@@ -95,9 +90,6 @@ fun SongListScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenDetail: (SongListItem) -> Unit,
-    showSourceGuide: Boolean = false,
-    onOpenSourceManager: () -> Unit = {},
-    onDismissSourceGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showTagSheet by remember { mutableStateOf(false) }
@@ -175,15 +167,6 @@ fun SongListScreen(
                         selectedPlatform = state.selectedPlatform,
                         platforms = state.availablePlatforms,
                         onSelectPlatform = onSelectPlatform
-                    )
-                }
-            }
-
-            if (showSourceGuide) {
-                item(span = { GridItemSpan(safeColumns) }, key = "source_guide") {
-                    SourceGuideCard(
-                        onOpenSourceManager = onOpenSourceManager,
-                        onDismiss = onDismissSourceGuide
                     )
                 }
             }
@@ -306,94 +289,6 @@ fun SongListScreen(
             onSelectTag = onSelectTag,
             onDismiss = { showTagSheet = false }
         )
-    }
-}
-
-@Composable
-private fun SourceGuideCard(
-    onOpenSourceManager: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        color = colors.surface,
-        shape = RoundedCornerShape(XMusicRadius.lg),
-        border = BorderStroke(1.dp, colors.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, top = 14.dp, end = 6.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                color = colors.primaryContainer,
-                contentColor = colors.primary,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = XMusicIcons.SourceImport,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "先导入音源，才能开始播放",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
-                )
-                Spacer(modifier = Modifier.height(5.dp))
-                Text(
-                    text = "XMusic 是空壳播放器，不内置任何音源。请自行导入兼容 LX 的自定义源脚本（.js），导入后即可解析歌曲并播放。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(11.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onOpenSourceManager,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Text(
-                            text = "去导入音源",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = XMusicIcons.KeyboardArrowRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    Text(
-                        text = "入口：我的 → 设置 → 自定义音源",
-                        fontSize = 11.sp,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.size(30.dp)
-            ) {
-                Icon(
-                    imageVector = XMusicIcons.Close,
-                    contentDescription = "暂时隐藏音源导入引导",
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
     }
 }
 
