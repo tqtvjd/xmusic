@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,9 +40,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.model.ScriptMeta
+import com.xmusic.core.script.LxScriptFailureKind
+import com.xmusic.core.script.LxScriptFailureStage
 
 @Composable
 internal fun SourceLoadIndicator(status: SourceLoadStatus) {
@@ -66,11 +70,12 @@ internal fun SourceDiagnosticsDialog(
     onCheckHealth: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints {
             SourceDiagnosticsContent(
                 script, diagnostic, onCheckHealth, onDismiss,
-                modifier = Modifier.heightIn(max = minOf(maxHeight * 0.72f, 590.dp))
+                modifier = Modifier.widthIn(max = 410.dp).fillMaxWidth(0.88f)
+                    .heightIn(max = minOf(maxHeight * 0.72f, 590.dp))
             )
         }
     }
@@ -89,14 +94,14 @@ private fun SourceDiagnosticsContent(
         shape = RoundedCornerShape(XMusicRadius.lg),
         color = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("诊断与日志", style = MaterialTheme.typography.titleLarge)
+                    Text("诊断与日志", style = MaterialTheme.typography.titleMedium)
                     Text(
                         listOf(script.name, script.version.takeIf { it.isNotBlank() }?.let { "v$it" })
                             .filterNotNull().joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -105,25 +110,19 @@ private fun SourceDiagnosticsContent(
                 }
             }
             Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("当前加载状态", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    SourceLoadIndicator(diagnostic.loadStatus)
-                }
+                SourceLoadIndicator(diagnostic.loadStatus)
+                SourceRuntimeSection(diagnostic)
                 Column(
                     Modifier.diagnosticsSection().semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("健康检查", style = MaterialTheme.typography.titleMedium)
+                    Text("健康检查", style = MaterialTheme.typography.titleSmall)
                     val health = diagnostic.health
                     if (health == null) {
-                        Text("尚未检查", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("尚未检查", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         SourceCheckRow("脚本初始化", health.initialization)
                         SourceCheckRow("网络连通性", health.connectivity)
@@ -139,9 +138,13 @@ private fun SourceDiagnosticsContent(
                         })
                     }
                 }
-                Column(Modifier.diagnosticsSection(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("最近报错", style = MaterialTheme.typography.titleMedium)
-                    SourceRecentError(diagnostic.recentError)
+                Column(Modifier.diagnosticsSection(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("最近报错", style = MaterialTheme.typography.titleSmall)
+                    val errors = listOfNotNull(diagnostic.recentError, diagnostic.health?.error)
+                    if (errors.isEmpty()) {
+                        Text("暂无报错", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    errors.forEach { error -> SourceRecentError(error) }
                 }
             }
         }
@@ -149,9 +152,42 @@ private fun SourceDiagnosticsContent(
 }
 
 @Composable
+private fun SourceRuntimeSection(diagnostic: SourceDiagnostics) {
+    val runtime = diagnostic.runtime
+    Column(
+        Modifier.diagnosticsSection().semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("最近一次运行", style = MaterialTheme.typography.titleSmall)
+        if (runtime == null && diagnostic.loadStatus == SourceLoadStatus.NOT_LOADED) {
+            Text("尚未运行", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        val initFailure = runtime?.failure?.takeIf { it.stage == LxScriptFailureStage.INITIALIZATION }
+        val initialization = when {
+            initFailure?.kind == LxScriptFailureKind.TIMEOUT -> "初始化超时"
+            initFailure != null -> "初始化失败"
+            runtime?.initElapsedMs != null -> "加载成功"
+            else -> diagnostic.loadStatus.label
+        }
+        SourceCheckRow("脚本初始化", SourceCheckResult(
+            initialization, runtime?.initElapsedMs, initFailure != null || diagnostic.loadStatus == SourceLoadStatus.FAILED
+        ))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        val requestFailure = runtime?.failure?.takeIf { it.stage == LxScriptFailureStage.REQUEST }
+        val resolution = when {
+            requestFailure != null -> requestFailure.kind.label
+            runtime?.lastResolveElapsedMs != null -> "已解析"
+            else -> "未执行"
+        }
+        SourceCheckRow("播放地址解析", SourceCheckResult(resolution, runtime?.lastResolveElapsedMs, requestFailure != null))
+    }
+}
+
+@Composable
 private fun Modifier.diagnosticsSection(): Modifier = fillMaxWidth()
     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(XMusicRadius.md))
-    .padding(12.dp)
+    .padding(horizontal = 12.dp, vertical = 10.dp)
 
 @Composable
 private fun SourceCheckRow(title: String, result: SourceCheckResult) {
@@ -159,11 +195,11 @@ private fun SourceCheckRow(title: String, result: SourceCheckResult) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
         Text(
             text = result.elapsedMs?.let { "${result.label} · $it\u00A0毫\u2060秒" } ?: result.label,
             modifier = Modifier.weight(1.9f),
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             textAlign = TextAlign.End,
             color = if (result.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -171,29 +207,27 @@ private fun SourceCheckRow(title: String, result: SourceCheckResult) {
 }
 
 @Composable
-private fun SourceRecentError(error: SourceDiagnosticError?) {
-    if (error == null) {
-        Text("暂无报错", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
+private fun SourceRecentError(error: SourceDiagnosticError) {
     var expanded by remember(error) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(XMusicRadius.sm), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = RoundedCornerShape(XMusicRadius.sm), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .clickable(role = Role.Button, onClickLabel = if (expanded) "收起堆栈" else "展开堆栈") {
                         expanded = !expanded
                     }
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Icon(XMusicIcons.PlaybackWarning, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                Icon(
+                    if (expanded) XMusicIcons.KeyboardArrowDown else XMusicIcons.KeyboardArrowRight,
+                    null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error
+                )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(error.stage, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                    Text(error.stage, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                     Text(error.message, style = MaterialTheme.typography.bodySmall)
                 }
-                Icon(if (expanded) XMusicIcons.KeyboardArrowDown else XMusicIcons.KeyboardArrowRight, null)
             }
             if (expanded) {
                 HorizontalDivider()

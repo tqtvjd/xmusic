@@ -1,6 +1,8 @@
 package com.xmusic.feature.source
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.script.LxScriptDiagnostics
+import com.xmusic.core.script.LxScriptFailureStage
 
 enum class SourceLoadStatus(val label: String) {
     NOT_LOADED("未加载"),
@@ -24,14 +26,24 @@ data class SourceCheckResult(
 data class SourceHealthCheck(
     val initialization: SourceCheckResult = SourceCheckResult("检查中"),
     val connectivity: SourceCheckResult = SourceCheckResult("等待初始化"),
-    val running: Boolean = true
+    val running: Boolean = true,
+    val error: SourceDiagnosticError? = null
 )
 
 data class SourceDiagnostics(
     val loadStatus: SourceLoadStatus = SourceLoadStatus.NOT_LOADED,
     val recentError: SourceDiagnosticError? = null,
-    val health: SourceHealthCheck? = null
+    val health: SourceHealthCheck? = null,
+    val runtime: LxScriptDiagnostics? = null
 )
+
+internal fun SourceDiagnostics.withReadyRuntime(snapshot: LxScriptDiagnostics?): SourceDiagnostics =
+    copy(
+        runtime = snapshot,
+        recentError = snapshot?.failure?.takeIf { it.stage == LxScriptFailureStage.REQUEST }?.let {
+            SourceDiagnosticError("运行 · 播放地址解析", it.reason, null)
+        }
+    )
 
 internal fun AppError.toDiagnosticError(stage: String): SourceDiagnosticError {
     val summary = message.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()

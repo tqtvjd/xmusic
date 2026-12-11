@@ -39,6 +39,23 @@ class SourceViewModel(
     private var restoredOnce = false
     private val scriptMutex = Mutex()
 
+    init {
+        scope.launch {
+            scriptEngine.diagnosticsUpdates.collect {
+                scriptMutex.withLock {
+                    // 等切源提交后读取最新快照，避免消费切源前排队的事件。
+                    val runtime = scriptEngine.diagnostics
+                    val id = runtime.scriptId ?: return@withLock
+                    if (_state.value.activeScriptId != id) return@withLock
+                    updateDiagnostics(id) { diagnostic ->
+                        if (diagnostic.runtime?.generation != runtime.generation) return@updateDiagnostics diagnostic
+                        diagnostic.withReadyRuntime(runtime)
+                    }
+                }
+            }
+        }
+    }
+
     fun restoreSavedScripts() {
         if (restoredOnce) return
         restoredOnce = true
@@ -58,7 +75,17 @@ class SourceViewModel(
     /**
      * 从存储重新加载脚本列表并激活已选脚本（WebDAV 恢复后调用）。
      */
-    suspend fun reloadFromStorage() = scriptMutex.withLock {
+    suspend fun reloadFromStorage() = scriptMutex.withLock { reloadFromStorageLocked() }
+
+    /** 等待现有音源操作结束，恢复提交与运行态刷新期间阻止新的脚本修改。 */
+    suspend fun <T> reloadAfterRestore(restore: suspend () -> T, committed: (T) -> Boolean): T =
+        scriptMutex.withLock {
+            val result = restore()
+            if (committed(result)) reloadFromStorageLocked()
+            result
+        }
+
+    private suspend fun reloadFromStorageLocked() {
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         val saved = storage.loadAll()
         val savedActiveId = storage.getActiveScriptId()
@@ -176,8 +203,7 @@ class SourceViewModel(
             fun finish(init: SourceCheckResult, network: SourceCheckResult, error: SourceDiagnosticError?) {
                 updateDiagnostics(scriptId) { diagnostic ->
                     if (diagnostic.health !== pending) diagnostic else diagnostic.copy(
-                        health = SourceHealthCheck(init, network, running = false),
-                        recentError = error ?: diagnostic.recentError
+                        health = SourceHealthCheck(init, network, running = false, error = error)
                     )
                 }
             }
@@ -185,7 +211,8 @@ class SourceViewModel(
             try {
                 val sandbox = createCheckEngine(probe).also { engine = it }
                 val init = sandbox.loadScript(meta.rawScript, scriptId = scriptId)
-                val elapsed = initStart.elapsedNow().inWholeMilliseconds
+                val elapsed = sandbox.diagnostics.takeIf { it.scriptId == scriptId }?.initElapsedMs
+                    ?: initStart.elapsedNow().inWholeMilliseconds
                 if (init is AppResult.Failure) {
                     finish(
                         SourceCheckResult(if (init.error is AppError.ScriptTimeout) "初始化超时" else "初始化失败", elapsed, true),
@@ -284,7 +311,11 @@ class SourceViewModel(
                 statusMessage = null,
                 activeScriptId = null,
                 activeCapabilities = emptyMap(),
-                diagnostics = diagnostics + (meta.id to diagnostic.copy(loadStatus = SourceLoadStatus.LOADING))
+                diagnostics = diagnostics + (meta.id to diagnostic.copy(
+                    loadStatus = SourceLoadStatus.LOADING,
+                    runtime = null,
+                    recentError = null
+                ))
             )
         }
         when (val res = scriptEngine.loadScript(meta.rawScript, scriptId = meta.id)) {
@@ -297,7 +328,9 @@ class SourceViewModel(
                         isLoading = false,
                         statusMessage = "已启用音源：${meta.name}",
                         errorMessage = null,
-                        diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id).copy(loadStatus = SourceLoadStatus.READY))
+                        diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id)
+                            .copy(loadStatus = SourceLoadStatus.READY)
+                            .withReadyRuntime(scriptEngine.diagnostics.takeIf { runtime -> runtime.scriptId == meta.id }))
                     )
                 }
             }
@@ -308,7 +341,8 @@ class SourceViewModel(
                         errorMessage = "音源初始化失败：${res.error.message}",
                         diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id).copy(
                             loadStatus = SourceLoadStatus.FAILED,
-                            recentError = res.error.toDiagnosticError("脚本初始化")
+                            runtime = scriptEngine.diagnostics.takeIf { runtime -> runtime.scriptId == meta.id },
+                            recentError = res.error.toDiagnosticError("运行 · 脚本初始化")
                         ))
                     )
                 }

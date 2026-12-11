@@ -12,8 +12,13 @@ import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.script.LxScriptEngine
+import com.xmusic.core.script.LxScriptDiagnosticFailure
+import com.xmusic.core.script.LxScriptDiagnostics
+import com.xmusic.core.script.LxScriptFailureKind
+import com.xmusic.core.script.LxScriptFailureStage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -33,6 +38,14 @@ class SourceViewModelTest {
     ) : LxScriptEngine {
         var closedCount = 0
         override var currentInitResult: ScriptInitResult? = null
+        override var diagnostics = LxScriptDiagnostics()
+            private set
+        override val diagnosticsUpdates = MutableSharedFlow<LxScriptDiagnostics>(replay = 1)
+
+        fun report(snapshot: LxScriptDiagnostics, current: Boolean = true) {
+            if (current) diagnostics = snapshot
+            check(diagnosticsUpdates.tryEmit(snapshot))
+        }
 
         override suspend fun loadScript(
             rawScript: String,
@@ -40,7 +53,13 @@ class SourceViewModelTest {
             initTimeoutMs: Long
         ): AppResult<ScriptInitResult> {
             onLoad()
+            val initialized = LxScriptDiagnostics(
+                generation = diagnostics.generation + 1, scriptId = scriptId, initElapsedMs = 24
+            )
             if (shouldFail) {
+                report(initialized.copy(failure = LxScriptDiagnosticFailure(
+                    LxScriptFailureStage.INITIALIZATION, LxScriptFailureKind.SCRIPT_EXCEPTION, "模拟初始化失败"
+                )))
                 return AppResult.Failure(AppError.ScriptInitFailed("模拟初始化失败", IllegalStateException("模拟堆栈")))
             }
             val result = ScriptInitResult(
@@ -50,6 +69,7 @@ class SourceViewModelTest {
                 )
             )
             currentInitResult = result
+            report(initialized)
             return AppResult.Success(result)
         }
 
@@ -116,6 +136,12 @@ class SourceViewModelTest {
         val id = vm.state.value.scripts.single().id
         val diagnostic = vm.state.value.diagnosticFor(id)
         assertEquals(SourceLoadStatus.FAILED, diagnostic.loadStatus)
+        val snapshot = assertNotNull(diagnostic.runtime)
+        assertEquals(id, snapshot.scriptId)
+        assertEquals(24L, snapshot.initElapsedMs)
+        assertNull(snapshot.lastResolveElapsedMs)
+        assertEquals(LxScriptFailureStage.INITIALIZATION, snapshot.failure?.stage)
+        assertEquals(LxScriptFailureKind.SCRIPT_EXCEPTION, snapshot.failure?.kind)
         assertTrue(diagnostic.recentError?.stack.orEmpty().contains("模拟堆栈"))
     }
 
@@ -171,7 +197,57 @@ class SourceViewModelTest {
         assertEquals(SourceLoadStatus.READY, diagnostic.loadStatus)
         assertEquals("初始化失败", health.initialization.label)
         assertEquals("未执行", health.connectivity.label)
-        assertTrue(diagnostic.recentError?.stack.orEmpty().contains("模拟堆栈"))
+        assertTrue(health.error?.stack.orEmpty().contains("模拟堆栈"))
+        assertNull(diagnostic.recentError)
         assertEquals(id, vm.state.value.activeScriptId)
+    }
+
+    @Test
+    fun `解析超时独立于健康检查且切走再切回后旧派发无法污染新代次`() = runTest {
+        val engine = FakeEngine()
+        val storage = InMemoryScriptStorage()
+        val first = ScriptMeta(id = "first", name = "慢音源")
+        val second = ScriptMeta(id = "second", name = "备用音源")
+        storage.save(first)
+        storage.save(second)
+        storage.setActiveScriptId(first.id)
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope) { FakeEngine(shouldFail = true) }
+        vm.restoreSavedScriptsSuspend()
+        val timeout = engine.diagnostics.copy(
+            lastResolveElapsedMs = 15_000,
+            failure = LxScriptDiagnosticFailure(LxScriptFailureStage.REQUEST, LxScriptFailureKind.TIMEOUT, "模拟解析超时")
+        )
+        engine.report(timeout)
+        runCurrent()
+        val timedOut = vm.state.value.diagnosticFor(first.id)
+        assertEquals(timeout, timedOut.runtime)
+        assertEquals("运行 · 播放地址解析", timedOut.recentError?.stage)
+
+        vm.checkHealth(first.id, emptyList())
+        runCurrent()
+        assertEquals(timedOut.recentError, vm.state.value.diagnosticFor(first.id).recentError)
+        assertEquals("健康检查 · 初始化", vm.state.value.diagnosticFor(first.id).health?.error?.stage)
+
+        vm.activateScript(second.id)
+        runCurrent()
+        engine.report(timeout, current = false)
+        runCurrent()
+        val switched = vm.state.value.diagnosticFor(second.id)
+        assertEquals(second.id, vm.state.value.activeScriptId)
+        assertEquals(second.id, switched.runtime?.scriptId)
+        assertNull(switched.runtime?.lastResolveElapsedMs)
+        assertNull(switched.recentError)
+        assertNull(switched.health)
+
+        vm.activateScript(first.id)
+        runCurrent()
+        engine.report(timeout, current = false)
+        runCurrent()
+        val reloaded = vm.state.value.diagnosticFor(first.id)
+        assertEquals(first.id, vm.state.value.activeScriptId)
+        assertTrue(assertNotNull(reloaded.runtime).generation > timeout.generation)
+        assertNull(reloaded.runtime.lastResolveElapsedMs)
+        assertNull(reloaded.recentError)
+        assertEquals("健康检查 · 初始化", reloaded.health?.error?.stage)
     }
 }
