@@ -3,18 +3,21 @@ package com.xmusic.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -38,10 +41,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.app.sync.WebDavSyncUiState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
@@ -61,14 +69,25 @@ fun WebDavSettingsScreen(
     onPasswordChange: (String) -> Unit,
     onRemoteDirChange: (String) -> Unit,
     onIncludeScriptsChange: (Boolean) -> Unit,
-    onTestConnection: () -> Unit,
-    onBackupNow: () -> Unit,
-    onRestoreNow: (WebDavRestoreMode) -> Unit,
+    onTestConnection: (Boolean) -> Unit,
+    onBackupNow: (Boolean) -> Unit,
+    onRestoreNow: (WebDavRestoreMode, Boolean) -> Unit,
+    onRecoverCredentials: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var selectedRestoreMode by remember { mutableStateOf(WebDavRestoreMode.MERGE) }
+    var httpAction by remember(state.config) { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    val canEdit = !state.isBusy && !state.isConfigLoading
+    val canSync = canEdit && !state.credentialsUnavailable
+    val runOperation: ((Boolean) -> Unit) -> Unit = { action ->
+        if (state.config.usesInsecureHttp && state.config.isConfigured) {
+            httpAction = action
+        } else {
+            action(false)
+        }
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -123,6 +142,13 @@ fun WebDavSettingsScreen(
                     )
                 }
 
+                if (state.credentialsUnavailable) {
+                    WebDavCredentialRecovery(
+                        canSave = canEdit && state.config.username.isNotBlank(),
+                        onSave = onRecoverCredentials
+                    )
+                }
+
                 state.statusMessage?.let { msg ->
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -156,7 +182,7 @@ fun WebDavSettingsScreen(
                             label = { Text("服务器地址") },
                             placeholder = { Text("如 https://dav.jianguoyun.com/dav/") },
                             singleLine = true,
-                            enabled = !state.isBusy,
+                            enabled = canEdit,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -164,7 +190,7 @@ fun WebDavSettingsScreen(
                             onValueChange = onUsernameChange,
                             label = { Text("用户名") },
                             singleLine = true,
-                            enabled = !state.isBusy,
+                            enabled = canEdit,
                             modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
@@ -172,7 +198,7 @@ fun WebDavSettingsScreen(
                             onValueChange = onPasswordChange,
                             label = { Text("密码 / 应用专用密码") },
                             singleLine = true,
-                            enabled = !state.isBusy,
+                            enabled = canEdit,
                             visualTransformation = if (passwordVisible) {
                                 VisualTransformation.None
                             } else {
@@ -200,7 +226,7 @@ fun WebDavSettingsScreen(
                             label = { Text("远程备份目录") },
                             placeholder = { Text("/XMusic") },
                             singleLine = true,
-                            enabled = !state.isBusy,
+                            enabled = canEdit,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -225,7 +251,7 @@ fun WebDavSettingsScreen(
                             Switch(
                                 checked = state.config.includeScripts,
                                 onCheckedChange = onIncludeScriptsChange,
-                                enabled = !state.isBusy
+                                enabled = canEdit
                             )
                         }
                     }
@@ -234,8 +260,8 @@ fun WebDavSettingsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 OutlinedButton(
-                    onClick = onTestConnection,
-                    enabled = !state.isBusy,
+                    onClick = { runOperation(onTestConnection) },
+                    enabled = canSync,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (state.isBusy) {
@@ -255,8 +281,8 @@ fun WebDavSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = onBackupNow,
-                        enabled = !state.isBusy,
+                        onClick = { runOperation(onBackupNow) },
+                        enabled = canSync,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
@@ -269,7 +295,7 @@ fun WebDavSettingsScreen(
                     }
                     OutlinedButton(
                         onClick = { showRestoreDialog = true },
-                        enabled = !state.isBusy,
+                        enabled = canSync,
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
@@ -335,7 +361,8 @@ fun WebDavSettingsScreen(
                 TextButton(
                     onClick = {
                         showRestoreDialog = false
-                        onRestoreNow(selectedRestoreMode)
+                        val mode = selectedRestoreMode
+                        runOperation { allowHttp -> onRestoreNow(mode, allowHttp) }
                     }
                 ) {
                     Text("开始恢复")
@@ -347,5 +374,68 @@ fun WebDavSettingsScreen(
                 }
             }
         )
+    }
+
+    httpAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { httpAction = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("使用 HTTP 连接？", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text("HTTP 不加密。继续后，WebDAV 用户名、密码和备份数据可能在传输途中被读取。服务器支持 HTTPS 时，请先修改地址。")
+            },
+            dismissButton = { TextButton(onClick = { httpAction = null }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    httpAction = null
+                    action(true)
+                }) { Text("继续连接") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun WebDavCredentialRecovery(canSave: Boolean, onSave: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(XMusicRadius.md),
+        border = BorderStroke(1.dp, colors.error),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(
+                text = "WebDAV 凭据无法读取，请重新输入用户名与密码。服务器地址和远程备份目录已保留。",
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
+                color = colors.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            Box(
+                modifier = Modifier.heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = canSave, role = Role.Button, onClick = onSave),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = colors.surfaceContainerHigh.copy(alpha = if (canSave) 1f else 0.5f),
+                    shape = CircleShape
+                ) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 28.dp).padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "保存凭据",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onSurface.copy(alpha = if (canSave) 1f else 0.5f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }

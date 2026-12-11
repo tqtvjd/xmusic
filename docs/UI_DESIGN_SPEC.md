@@ -59,6 +59,13 @@
 - **音质徽标 (`XMusicQualityBadge`)**：**无实心底色**，统一采用透明背景 + 与字体同色的 `1.dp` 外边框线，圆角 `5.dp`，高度 `17.dp`，水平内边距 `5.dp`；`SQ` / `24bit` 使用 `primary`，`HQ` 与次级能力标签使用 `onSurfaceVariant`。
 - **进度条两端全圆角与环形进度规范**：`MiniPlayerBar` 采用 **34.dp 环形进度包裹播放/暂停键**（`2.2.dp` 描边、`StrokeCap.Round`，底轨 `onSurface.copy(alpha = 0.14f)`，进度弧 `onSurface`），`FullPlayerScreen` 进度条保持全圆角细轨（`CircleShape`）。
 
+### 2.4 卡片式选择项
+
+- 弹窗或设置页展示少量离散选项时，优先使用可整卡点击的选择卡片。参考平台选择弹窗。短标签可排成两列，长标签可换行，卡片随文字增高。
+- 默认卡片采用 `12.dp` 圆角、`8.dp` 间距、`12.dp` 水平内边距。用于定时档位等独立选项时，最小触控高度为 `48.dp`。
+- 未选中卡片用 `surfaceContainerLow` 底色和 `onSurface` 文字。选中卡片用 `primaryContainer` 底色、`onPrimaryContainer` 文字、`1.dp` 主色描边和右侧 `16.dp` 圆形勾选标记，辅助技术应能读出选中状态。
+- 睡眠定时按两列展示「15 分钟」、「30 分钟」、「60 分钟」和「播完当前曲目」。点选立即生效，剩余时间与选中档位在弹窗内同步更新。
+
 ---
 
 ## 3. 动效与共享元素转场契约（Motion Spec）

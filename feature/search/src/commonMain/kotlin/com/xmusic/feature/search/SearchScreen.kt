@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -77,6 +82,9 @@ fun SearchScreen(
     currentPlayingTrackId: String?,
     bottomContentPadding: Dp = 84.dp,
     onKeywordChange: (String) -> Unit,
+    onSearchFocused: () -> Unit,
+    onClearHistory: () -> Unit,
+    onSearchHistoryEntry: (SearchHistoryEntry) -> Unit,
     onSelectPlatform: (MusicPlatform?) -> Unit,
     onSearch: () -> Unit,
     onRetrySearch: () -> Unit,
@@ -85,6 +93,11 @@ fun SearchScreen(
     onAddToQueue: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
+    val submit = {
+        if (state.keyword.isNotBlank()) focusManager.clearFocus()
+        onSearch()
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -217,8 +230,10 @@ fun SearchScreen(
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        if (it.isFocused) onSearchFocused()
+                    }
                 )
             }
             if (state.keyword.isNotEmpty()) {
@@ -228,14 +243,14 @@ fun SearchScreen(
                 ) {
                     Icon(
                         imageVector = XMusicIcons.Close,
-                        contentDescription = "清空",
+                        contentDescription = "清空关键词",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
             IconButton(
-                onClick = onSearch,
+                onClick = submit,
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
@@ -259,18 +274,55 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         when {
-            state.isLoading -> {
-                XMusicTrackSkeletonList(count = 6)
+            state.showHistory && state.history.isNotEmpty() -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = bottomContentPadding)
+                ) {
+                    item(key = "history_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("搜索历史", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            FilledTonalButton(onClick = onClearHistory) { Text("清除") }
+                        }
+                    }
+                    itemsIndexed(state.history) { _, entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) {
+                                    focusManager.clearFocus()
+                                    onSearchHistoryEntry(entry)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(XMusicIcons.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(entry.keyword, modifier = Modifier.weight(1f))
+                            Text(
+                                entry.platform?.localizedName() ?: "聚合搜索",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
-            state.errorMessage != null -> {
-                XMusicRequestErrorState(title = "搜索请求失败", onRetry = onRetrySearch)
-            }
-            !state.hasSearched -> {
+            state.showHistory -> {
                 XMusicEmptyState(
                     icon = XMusicIcons.Search,
                     title = "探索想听的音乐",
                     description = "输入歌名、歌手或专辑名，选择平台后点击搜索"
                 )
+            }
+            state.isLoading -> {
+                XMusicTrackSkeletonList(count = 6)
+            }
+            state.errorMessage != null -> {
+                XMusicRequestErrorState(title = "搜索请求失败", onRetry = onRetrySearch)
             }
             state.tracks.isEmpty() -> {
                 XMusicEmptyState(

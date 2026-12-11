@@ -77,6 +77,7 @@ import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.SleepTimer
 import com.xmusic.feature.discover.LeaderboardScreen
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListDetailScreen
@@ -159,6 +160,7 @@ fun App(
     val searchViewModel: SearchViewModel = koinInject()
     val playerViewModel: PlayerViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
+    val sleepTimer: SleepTimer = koinInject()
     val audioCacheManager: AudioCacheManager = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
     val appScope = rememberCoroutineScope()
@@ -324,9 +326,13 @@ fun App(
                     label = "rootPlayerTransition"
                 ) { isFullPlayer ->
                     if (isFullPlayer && currentTrack != null) {
+                        val sleepTimerState by sleepTimer.state.collectAsState()
                         val coverKey = "album_cover_${currentTrack.id}"
                         FullPlayerScreen(
                             state = playerState,
+                            sleepTimerState = sleepTimerState,
+                            onSleepTimerPreset = sleepTimer::setPreset,
+                            onCancelSleepTimer = sleepTimer::cancel,
                             vinylRotationDegrees = vinylRotationDegrees,
                             isFavorite = favoriteTracks.any { it.id == currentTrack.id },
                             coverModifier = Modifier.sharedElement(
@@ -464,6 +470,12 @@ fun App(
                                                         currentPlayingTrackId = currentTrack?.id,
                                                         bottomContentPadding = tabBottomPadding,
                                                         onKeywordChange = searchViewModel::onKeywordChange,
+                                                        onSearchFocused = searchViewModel::showHistory,
+                                                        onClearHistory = searchViewModel::clearHistory,
+                                                        onSearchHistoryEntry = { entry ->
+                                                            searchViewModel.searchHistoryEntry(entry)
+                                                            userPrefsViewModel.setLastSearchPlatform(entry.platform)
+                                                        },
                                                         onSelectPlatform = { platform ->
                                                             userPrefsViewModel.setLastSearchPlatform(platform)
                                                             searchViewModel.onSelectPlatform(platform)
@@ -712,7 +724,8 @@ fun App(
                                     },
                                     onTestConnection = webDavSyncViewModel::testConnection,
                                     onBackupNow = webDavSyncViewModel::backupNow,
-                                    onRestoreNow = webDavSyncViewModel::restoreNow
+                                    onRestoreNow = webDavSyncViewModel::restoreNow,
+                                    onRecoverCredentials = webDavSyncViewModel::recoverCredentials
                                 )
                             }
 

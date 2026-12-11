@@ -928,6 +928,18 @@
       font-family: inherit;
     }
     .search-input::placeholder { color: var(--color-on-surface-variant); }
+    .search-input::-webkit-search-cancel-button { appearance: none; }
+    .search-box .icon-btn[hidden] { display: none; }
+    .search-history { margin: 8px 16px; }
+    .search-history-header { display: flex; align-items: center; justify-content: space-between; }
+    .search-history-header h3 { margin: 0; font-size: 16px; }
+    .search-history-row {
+      display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
+      border: 0; padding: 8px 12px; background: transparent; color: var(--color-on-surface);
+      text-align: left; font: inherit; cursor: pointer;
+    }
+    .search-history-keyword { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .search-history-platform { font-size: 12px; color: var(--color-on-surface-variant); }
 
     .group-label {
       font-size: 12px;
@@ -1118,6 +1130,12 @@
       font-size: 14px;
     }
     .webdav-notice.error { background: var(--color-surface); color: var(--color-error); border: 1px solid currentColor; }
+    #webdav-credential-recovery p { margin: 0; font-size: 12px; line-height: 1.45; }
+    #webdav-save-credentials {
+      display: inline-flex; align-items: center; min-height: 44px;
+      border: 0; padding: 0; background: transparent; cursor: pointer;
+    }
+    #webdav-save-credentials .btn-tonal-pill { height: 28px; padding: 0 10px; font-size: 12px; }
 
     /* 显示设置专属控件 */
     .display-card {
@@ -1283,6 +1301,8 @@
     .source-check-button { margin-top: 10px; min-height: 40px; }
     .source-check-button:disabled { opacity: 0.55; cursor: default; }
     .source-error-log summary { cursor: pointer; font-size: 13px; color: var(--color-error); overflow-wrap: anywhere; }
+    .source-error-log summary small { display: block; margin: 3px 0 0 14px; color: var(--color-on-surface); font-size: 12px; }
+    .source-error-log details + details { margin-top: 8px; }
     .source-error-log pre { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--color-surface-container); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
     /* ============================================================
@@ -1532,7 +1552,12 @@
     }
 
     .fp-topbar { height: 44px; display: flex; align-items: center; justify-content: space-between; }
-    .fp-source-label { font-size: 12px; font-weight: 600; color: var(--color-on-surface-variant); }
+    .fp-top-actions { display: flex; align-items: center; gap: 4px; }
+    #fp-sleep-timer[aria-pressed="true"] { color: var(--color-primary); }
+    .sleep-timer-options { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 0; }
+    .sleep-timer-options .search-source-option { height: auto; min-height: 48px; gap: 6px; text-align: left; }
+    .sleep-timer-options .search-source-check { flex-shrink: 0; }
+    .fp-source-label { min-width: 0; font-size: 12px; font-weight: 600; color: var(--color-on-surface-variant); text-align: center; }
     .fp-quality-btn {
       height: 28px;
       padding: 0 10px;
@@ -2133,7 +2158,10 @@
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></svg>
           </button>
           <span id="fp-source-label" class="fp-source-label">网易云音乐 · 无损 FLAC</span>
-          <button id="fp-quality-btn" class="fp-quality-btn" onclick="openQualityDialog()">SQ ▾</button>
+          <div class="fp-top-actions">
+            <button id="fp-sleep-timer" class="icon-btn" onclick="openSleepTimerDialog()" aria-label="睡眠定时" aria-pressed="false"></button>
+            <button id="fp-quality-btn" class="fp-quality-btn" onclick="openQualityDialog()">SQ ▾</button>
+          </div>
         </div>
 
         <div id="fp-cover-stage" class="fp-cover-stage">
@@ -2288,6 +2316,7 @@
           <button class="ctrl-btn" data-ctrl="source" data-val="ok" onclick="setSourceDemo('ok', this)">已导入 · 正常</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="loading" onclick="setSourceDemo('loading', this)">已导入 · 加载中</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="failed" onclick="setSourceDemo('failed', this)">已导入 · 初始化失败</button>
+          <button class="ctrl-btn" data-ctrl="source" data-val="resolve-timeout" onclick="setSourceDemo('resolve-timeout', this)">已导入 · 解析超时</button>
         </div>
       </div>
 
@@ -2305,6 +2334,7 @@
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
           <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
+          <button class="ctrl-btn" onclick="previewWebDavCredentialRecovery()">WebDAV 凭据失效</button>
           <button class="ctrl-btn" onclick="jumpTo('agreement')">首启协议页</button>
           <button class="ctrl-btn" onclick="jumpTo('agreement-doc')">关于页协议</button>
           <button class="ctrl-btn" onclick="jumpTo('player-cover')">全屏播放(封面)</button>
@@ -2643,8 +2673,9 @@
       platformSearch: '聚合搜索',
       platformPopupTarget: null,
       searchPlatformDropdownOpen: false,
-      searchKeyword: '周杰伦',
-      submittedSearch: { keyword: '周杰伦', platform: '聚合搜索' },
+      searchKeyword: '',
+      submittedSearch: null,
+      showSearchHistory: true,
       tabIndicatorPrev: {},
       tabLoadingGroup: null,
       currentTrackId: 't1',
@@ -2659,6 +2690,7 @@
       webDavBusy: false,
       webDavNotice: '',
       webDavError: false,
+      webDavCredentialsUnavailable: false,
       webDavPasswordVisible: false,
       favoriteIds: ['t1', 't2', 't3'],
       historyIds: ['t1', 't4', 't5', 't2'],
@@ -2733,6 +2765,7 @@
       arrowRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="M13 6l6 6-6 6"/></svg>`,
       backRounded: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>`,
       closeRounded: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
+      clock: (size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`,
       searchRounded: (size = 18, color = 'currentColor') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>`,
       trashRounded: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15"/><path d="M9.5 4.2h5"/><path d="M6.8 7l.9 11.4a2 2 0 0 0 2 1.8h4.6a2 2 0 0 0 2-1.8L17.2 7"/><path d="M10.2 11.2v4.8M13.8 11.2v4.8"/></svg>`,
       chevronRight: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-on-surface-variant)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>`,
@@ -3043,6 +3076,60 @@
       { id: '咪咕音乐', short: '咪咕', aliasShort: '小咪' }
     ];
 
+    const searchHistoryKey = 'xmusic-prototype-search-history';
+    let searchHistory = readSearchHistory();
+
+    function readSearchHistory() {
+      try {
+        const entries = JSON.parse(localStorage.getItem(searchHistoryKey) || '[]');
+        return entries.filter(entry => typeof entry?.keyword === 'string' && entry.keyword.trim()
+          && SEARCH_PLATFORMS.some(platform => platform.id === entry.platform)).slice(0, 20);
+      } catch {
+        return [];
+      }
+    }
+
+    function saveSearchHistory(entries) {
+      searchHistory = entries;
+      try { localStorage.setItem(searchHistoryKey, JSON.stringify(entries)); } catch {}
+    }
+
+    function renderSearchHistory(container) {
+      container.replaceChildren();
+      if (!searchHistory.length) {
+        container.innerHTML = `
+          <div class="state-box">
+            <div class="state-icon" aria-hidden="true">${ICONS.searchRounded(24)}</div>
+            <p class="state-title">探索想听的音乐</p>
+            <p class="state-desc">输入歌名、歌手或专辑名，选择平台后点击搜索</p>
+          </div>`;
+        return;
+      }
+      container.innerHTML = `
+        <section class="search-history" aria-labelledby="search-history-title">
+          <div class="search-history-header">
+            <h3 id="search-history-title">搜索历史</h3>
+            <button class="btn-tonal-pill" onclick="saveSearchHistory([]);renderSearch()">清除</button>
+          </div>
+          <div class="search-history-entries"></div>
+        </section>`;
+      const list = container.querySelector('.search-history-entries');
+      for (const entry of searchHistory) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'search-history-row';
+        row.innerHTML = `${ICONS.clock(18)}<span class="search-history-keyword"></span><span class="search-history-platform"></span>`;
+        row.querySelector('.search-history-keyword').textContent = entry.keyword;
+        row.querySelector('.search-history-platform').textContent = getPlatformDisplayName(entry.platform);
+        row.onclick = () => {
+          state.searchKeyword = entry.keyword;
+          state.platformSearch = entry.platform;
+          triggerHtmlSearch();
+        };
+        list.append(row);
+      }
+    }
+
     function renderSearch() {
       const el = document.getElementById('screen-search');
       const body = resultFeedback.search.status === 'normal'
@@ -3068,14 +3155,13 @@
               enterkeyhint="search"
               aria-label="搜索关键词"
               placeholder="搜索歌曲、歌手或专辑（回车搜索）"
-              oninput="state.searchKeyword=this.value"
+              onfocus="showSearchHistory()"
+              oninput="state.searchKeyword=this.value;this.nextElementSibling.hidden=!this.value"
               onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
             />
-            ${state.searchKeyword ? `
-              <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" onclick="state.searchKeyword='';renderSearch()" aria-label="清空">
-                ${ICONS.closeRounded}
-              </button>
-            ` : ''}
+            <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" ${state.searchKeyword ? '' : 'hidden'} onclick="state.searchKeyword='';state.showSearchHistory=true;renderSearch()" aria-label="清空关键词">
+              ${ICONS.closeRounded}
+            </button>
             <button class="icon-btn" style="width:32px;height:32px;flex-shrink:0;color:var(--color-primary);" onclick="triggerHtmlSearch()" aria-label="搜索">
               ${ICONS.searchRounded(18, 'currentColor')}
             </button>
@@ -3098,11 +3184,18 @@
             </div>
           </div>
         </div>
-        <div class="tab-content-anim">${body}</div>
+        <div id="search-content" class="tab-content-anim">${state.showSearchHistory ? '' : body}</div>
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
       el.querySelector('.search-input').value = state.searchKeyword;
+      if (state.showSearchHistory) renderSearchHistory(el.querySelector('#search-content'));
+    }
+
+    function showSearchHistory() {
+      if (state.showSearchHistory) return;
+      state.showSearchHistory = true;
+      renderSearchHistory(document.getElementById('search-content'));
     }
 
     function toggleSearchSourceDropdown(forceState) {
@@ -3123,6 +3216,7 @@
 
     function triggerHtmlSearch(retry = false) {
       if (retry) {
+        if (!state.submittedSearch) return;
         state.searchKeyword = state.submittedSearch.keyword;
         state.platformSearch = state.submittedSearch.platform;
       } else {
@@ -3130,7 +3224,10 @@
         if (!keyword) return;
         state.searchKeyword = keyword;
         state.submittedSearch = { keyword, platform: state.platformSearch };
+        saveSearchHistory([state.submittedSearch, ...searchHistory.filter(entry =>
+          entry.keyword !== keyword || entry.platform !== state.platformSearch)].slice(0, 20));
       }
+      state.showSearchHistory = false;
       state.searchPlatformDropdownOpen = false;
       requestResult('search', renderSearch, retry);
     }
@@ -3450,6 +3547,10 @@
         <div class="overlay-scroll">
           <h2 class="page-title" style="margin:4px 0 12px;">WebDAV 同步</h2>
           <p class="webdav-notice" role="status" hidden></p>
+          <div class="webdav-notice error" id="webdav-credential-recovery" ${state.webDavCredentialsUnavailable ? '' : 'hidden'}>
+            <p role="status">WebDAV 凭据无法读取，请重新输入用户名与密码。服务器地址和远程备份目录已保留。</p>
+            <button id="webdav-save-credentials" onclick="restoreWebDavCredentials()"><span class="btn-tonal-pill">保存凭据</span></button>
+          </div>
           <div class="settings-card">
             <fieldset class="webdav-form" aria-label="WebDAV 服务器配置" ${state.webDavBusy ? 'disabled' : ''}>
               <div class="webdav-field">
@@ -3495,8 +3596,8 @@
           if (state.webDavError) {
             state.webDavNotice = '';
             state.webDavError = false;
-            updateWebDavFeedback();
           }
+          updateWebDavFeedback();
         });
       });
       setWebDavPasswordVisibility(el.querySelector('.webdav-field .icon-btn'));
@@ -3655,6 +3756,18 @@
     }
 
     const sourceHealthChecks = new Map();
+    const sourceRuntimeReports = new Map();
+
+    function sampleSourceRuntime(mode) {
+      if (mode === 'failed') {
+        return { initialization: '初始化失败 · 24 毫秒', parse: '未执行', failed: 'initialization' };
+      }
+      if (mode === 'resolve-timeout') {
+        return { initialization: '加载成功 · 32 毫秒', parse: '超时 · 15000 毫秒', failed: 'parse' };
+      }
+      if (mode === 'loading') return { initialization: '加载中', parse: '未执行' };
+      return { initialization: '加载成功 · 32 毫秒', parse: '未执行' };
+    }
 
     function sourceLoadStatusHtml(source) {
       if (!source.active) return '<span class="source-load-status">未加载</span>';
@@ -3675,9 +3788,12 @@
           </div>
           <p class="settings-caption">${source.name} · ${source.version}</p>
           <div class="source-card-footer">${sourceLoadStatusHtml(source)}</div>
+          <section class="source-diagnostics-section" aria-live="polite">
+            <h4>最近一次运行</h4>
+            <div class="source-runtime-results"></div>
+          </section>
           <section class="source-diagnostics-section">
             <h4>健康检查</h4>
-            <p class="settings-caption">模拟检查此脚本的初始化和网络连通性。</p>
             <div class="source-diagnostics-results" role="status" aria-live="polite"></div>
             <button class="btn-primary-pill source-check-button" type="button" onclick="runSourceHealthCheck('${id}')">开始检查</button>
           </section>
@@ -3695,7 +3811,13 @@
       const panel = document.querySelector(`#dialog-scrim.active .source-diagnostics[data-source-id="${source.id}"]`);
       if (!panel) return;
       const check = sourceHealthChecks.get(source.id);
-      const initFailed = source.active && state.sourceInitFailed;
+      const runtime = sourceRuntimeReports.get(source.id);
+      panel.querySelector('.source-runtime-results').innerHTML = runtime
+        ? `<ul class="source-check-list">
+            <li><span>脚本初始化</span><strong class="${runtime.failed === 'initialization' ? 'source-check-failed' : ''}">${runtime.initialization}</strong></li>
+            <li><span>播放地址解析</span><strong class="${runtime.failed === 'parse' ? 'source-check-failed' : ''}">${runtime.parse}</strong></li>
+          </ul>`
+        : '<p class="settings-caption">尚未运行</p>';
       const result = panel.querySelector('.source-diagnostics-results');
       if (check?.status === 'running') {
         result.textContent = '检查中…';
@@ -3714,12 +3836,19 @@
       button.textContent = check?.status === 'running' ? '检查中…' : check ? '重新检查' : '开始检查';
 
       const log = panel.querySelector('.source-error-log');
-      const failure = initFailed || check?.lastError === 'failed' ? '初始化失败 · 脚本解析异常'
-        : check?.lastError === 'timeout' ? '健康检查失败 · 网络请求超时' : '';
-      if (log.dataset.failure === failure) return;
-      log.dataset.failure = failure;
-      const stack = failure.startsWith('初始化失败') ? 'ScriptInitError: 示例脚本解析失败\n    at init (source-demo.js:12:5)' : 'TimeoutError: 示例请求超过 15 秒\n    at checkConnection (source-demo.js:24:9)';
-      log.innerHTML = failure ? `<details><summary>${failure}</summary><pre>${stack}</pre></details>` : '<p class="settings-caption">暂无报错。</p>';
+      const runtimeError = runtime?.failed === 'initialization'
+        ? ['运行 · 脚本初始化', '示例脚本语法错误', 'ScriptInitError: 示例脚本语法错误\n    at init (source-demo.js:12:5)']
+        : runtime?.failed === 'parse' ? ['运行 · 播放地址解析', '解析播放地址超时（15000ms）', '暂无堆栈信息'] : null;
+      const checkError = check?.lastError === 'failed'
+        ? ['健康检查 · 初始化', '示例脚本语法错误', '暂无堆栈信息']
+        : check?.lastError === 'timeout' ? ['健康检查 · 连通性', '网络请求超时', '暂无堆栈信息'] : null;
+      const errors = [runtimeError, checkError].filter(Boolean);
+      const signature = JSON.stringify(errors);
+      if (log.dataset.failure === signature) return;
+      log.dataset.failure = signature;
+      log.innerHTML = errors.length ? errors.map(([stage, message, stack]) =>
+        `<details><summary><span>${stage}</span><small>${message}</small></summary><pre>${stack}</pre></details>`
+      ).join('') : '<p class="settings-caption">暂无报错</p>';
     }
 
     function runSourceHealthCheck(id) {
@@ -3734,7 +3863,7 @@
       setTimeout(() => {
         if (sourceHealthChecks.get(id) !== check) return;
         check.status = expectedStatus;
-        if (expectedStatus !== 'passed') check.lastError = expectedStatus;
+        check.lastError = expectedStatus === 'passed' ? undefined : expectedStatus;
         renderSourceDiagnostics(source);
       }, 700);
     }
@@ -3895,6 +4024,7 @@
       const bigCover = document.getElementById('fp-big-cover');
 
       toggleLyricsView(lyricsMode);
+      updateSleepTimer();
       state.isFullPlayerOpen = true;
 
       if (instant || lyricsMode || !state.showMiniBar) {
@@ -4133,7 +4263,27 @@
     }
 
     function isWebDavConfigured() {
-      return Boolean(state.webDav.serverUrl.trim() && state.webDav.username.trim());
+      return Boolean(!state.webDavCredentialsUnavailable && state.webDav.serverUrl.trim() && state.webDav.username.trim());
+    }
+
+    function previewWebDavCredentialRecovery() {
+      Object.assign(state.webDav, {
+        serverUrl: 'https://example.invalid/dav/',
+        remoteDir: '/XMusic',
+        username: '',
+        password: ''
+      });
+      state.webDavCredentialsUnavailable = true;
+      state.webDavNotice = '';
+      state.webDavError = false;
+      jumpTo('webdav');
+    }
+
+    function restoreWebDavCredentials() {
+      if (!state.webDav.username.trim()) return;
+      state.webDavCredentialsUnavailable = false;
+      document.getElementById('webdav-credential-recovery').hidden = true;
+      updateWebDavFeedback();
     }
 
     function toggleSettingsSwitch(button, preferences, key) {
@@ -4162,11 +4312,18 @@
       notice.hidden = !state.webDavNotice;
       notice.classList.toggle('error', state.webDavError);
       el.querySelector('.webdav-form').disabled = state.webDavBusy;
-      el.querySelectorAll('.webdav-actions button').forEach(button => { button.disabled = state.webDavBusy; });
+      el.querySelector('#webdav-save-credentials').disabled = !state.webDav.username.trim();
+      el.querySelectorAll('.webdav-actions button').forEach(button => {
+        button.disabled = state.webDavBusy || state.webDavCredentialsUnavailable;
+      });
     }
 
-    function simulateWebDav(successMessage) {
+    function simulateWebDav(successMessage, confirmed = false) {
       if (state.webDavBusy) return;
+      if (!confirmed && isWebDavConfigured() && /^http:\/\//i.test(state.webDav.serverUrl.trim())) {
+        openWebDavHttpDialog(successMessage);
+        return;
+      }
       state.webDavError = !isWebDavConfigured();
       state.webDavNotice = state.webDavError ? '请先填写 WebDAV 服务器地址和用户名' : '正在处理…';
       state.webDavBusy = !state.webDavError;
@@ -4180,6 +4337,25 @@
         state.webDavNotice = `模拟结果 · ${successMessage}`;
         if (state.showWebDavOverlay) updateWebDavFeedback();
       }, 450);
+    }
+
+    function openWebDavHttpDialog(successMessage) {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="webdav-http-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+          <h3 id="webdav-http-title" class="settings-dialog-title">使用 HTTP 连接？</h3>
+          <p class="settings-caption">HTTP 不加密。继续后，WebDAV 用户名、密码和备份数据可能在传输途中被读取。服务器支持 HTTPS 时，请先修改地址。</p>
+          <div class="settings-dialog-actions">
+            <button class="settings-dialog-action" onclick="closeDialog()">取消</button>
+            <button class="settings-dialog-action" id="webdav-http-confirm">继续连接</button>
+          </div>
+        </div>`;
+      card.querySelector('#webdav-http-confirm').onclick = () => {
+        closeDialog();
+        simulateWebDav(successMessage, true);
+      };
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('button').focus();
     }
 
     function toggleLyricsView(force) {
@@ -4255,6 +4431,68 @@
           </div>
         </form>
       `);
+    }
+
+    const sleepTimerOptions = [[15, '15 分钟'], [30, '30 分钟'], [60, '60 分钟'], [0, '播完当前曲目']];
+    let sleepTimer = null;
+    let sleepTimerTick = null;
+
+    function updateSleepTimer() {
+      if (sleepTimer?.deadline && sleepTimer.deadline <= performance.now()) {
+        setSleepTimer(null);
+        state.isPlaying = false;
+        renderMiniAndFullPlayer();
+        return;
+      }
+      let status = '未设置';
+      if (sleepTimer?.deadline) {
+        const seconds = Math.ceil((sleepTimer.deadline - performance.now()) / 1000);
+        status = `剩余 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      } else if (sleepTimer) {
+        status = '当前曲目播完后暂停';
+      }
+      const button = document.getElementById('fp-sleep-timer');
+      button.setAttribute('aria-pressed', String(sleepTimer !== null));
+      button.setAttribute('aria-label', `睡眠定时，${status}`);
+      const statusText = document.getElementById('sleep-timer-status');
+      if (statusText) statusText.textContent = status;
+    }
+
+    function setSleepTimer(minutes) {
+      clearInterval(sleepTimerTick);
+      sleepTimer = minutes === null ? null : {
+        minutes,
+        deadline: minutes ? performance.now() + minutes * 60000 : null
+      };
+      if (sleepTimer?.deadline) sleepTimerTick = setInterval(updateSleepTimer, 1000);
+      updateSleepTimer();
+    }
+
+    function openSleepTimerDialog() {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="sleep-timer-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+          <h3 id="sleep-timer-title" class="settings-dialog-title">睡眠定时</h3>
+          <p id="sleep-timer-status" class="settings-caption"></p>
+          <div class="search-source-grid sleep-timer-options" role="group" aria-label="定时选项">
+            ${sleepTimerOptions.map(([minutes, label]) => {
+              const selected = sleepTimer?.minutes === minutes;
+              return `
+                <button class="search-source-option ${selected ? 'active' : ''}" aria-pressed="${selected}"
+                  onclick="setSleepTimer(${minutes});openSleepTimerDialog()">
+                  <span>${label}</span>
+                  ${selected ? '<span class="search-source-check" aria-hidden="true">✓</span>' : ''}
+                </button>`;
+            }).join('')}
+          </div>
+          <div class="settings-dialog-actions">
+            ${sleepTimer ? '<button class="settings-dialog-action" onclick="setSleepTimer(null);openSleepTimerDialog()">取消定时</button>' : ''}
+            <button class="settings-dialog-action" onclick="closeDialog()">完成</button>
+          </div>
+        </div>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+      updateSleepTimer();
+      (card.querySelector('[aria-pressed="true"]') || card.querySelector('button')).focus();
     }
 
     function openQualityDialog() {
@@ -4510,6 +4748,9 @@
     }
     function activateSource(id) {
       SOURCES.forEach(s => { s.active = (s.id === id); });
+      sourceRuntimeReports.set(id, sampleSourceRuntime('ok'));
+      state.sourceLoading = false;
+      state.sourceInitFailed = false;
       renderAll();
     }
 
@@ -4517,9 +4758,13 @@
     function setSourceDemo(mode) {
       if (document.querySelector('#dialog-scrim.active .source-diagnostics')) closeDialog();
       sourceHealthChecks.clear();
+      sourceRuntimeReports.clear();
       state.sourceImported = mode !== 'none';
       state.sourceLoading = mode === 'loading';
       state.sourceInitFailed = mode === 'failed';
+      SOURCES.forEach((source, index) => { source.active = index === 0; });
+      const activeSource = SOURCES.find(source => source.active);
+      if (activeSource && state.sourceImported) sourceRuntimeReports.set(activeSource.id, sampleSourceRuntime(mode));
       setPlaybackError(null);
       state.isPlaying = false;
       if (!state.sourceImported) {
@@ -4752,6 +4997,7 @@
       renderPlaylist();
       renderLeaderboard();
       renderSearch();
+      document.getElementById('fp-sleep-timer').innerHTML = ICONS.clock();
       renderMine();
       renderFavoritesOverlay();
       renderHistoryOverlay();
