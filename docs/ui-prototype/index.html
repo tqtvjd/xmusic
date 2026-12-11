@@ -977,8 +977,18 @@
       text-overflow: ellipsis;
     }
 
-    /* 播放前的音源导入引导 */
-    .source-guide-dialog { text-align: center; }
+    /* 首启 / 无音源引导：歌单首页内嵌可关闭卡片 */
+    .source-guide-card {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin: 0 0 14px;
+      padding: 14px;
+      border-radius: var(--radius-lg);
+      background: var(--color-surface);
+      border: 1px solid var(--color-outline-variant);
+    }
     .source-guide-icon {
       width: 40px;
       height: 40px;
@@ -989,28 +999,43 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      margin: 0 auto 12px;
     }
+    .source-guide-body { flex: 1; min-width: 0; padding-right: 24px; }
     .source-guide-title {
       margin: 0;
-      font-size: 18px;
-      line-height: 1.4;
+      font-size: 15px;
+      line-height: 20px;
       font-weight: 700;
       color: var(--color-on-surface);
     }
     .source-guide-desc {
-      margin: 7px 0 0;
-      font-size: 13px;
+      margin: 5px 0 0;
+      font-size: 12.5px;
       line-height: 1.6;
       color: var(--color-on-surface-variant);
     }
     .source-guide-actions {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
-      margin-top: 18px;
+      margin-top: 11px;
+    }
+    .source-guide-cta {
+      height: 36px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+    .source-guide-path {
+      font-size: 11px;
+      color: var(--color-on-surface-variant);
+    }
+    .source-guide-close {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 30px;
+      height: 30px;
     }
     .settings-row {
       display: flex;
@@ -2020,6 +2045,11 @@
     }
     .state-title { font-size: 16px; font-weight: 600; margin: 0; }
     .state-desc { font-size: 13px; color: var(--color-on-surface-variant); line-height: 1.5; margin: 0; max-width: 260px; }
+    .source-empty-state .state-icon {
+      background: var(--color-primary-container);
+      color: var(--color-primary);
+    }
+    .source-empty-state .btn-primary-pill { margin-top: 4px; }
     .result-error .state-icon {
       background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface));
       color: var(--color-error);
@@ -2271,7 +2301,7 @@
       <div class="ctrl-group">
         <span class="ctrl-label">音源引导演示</span>
         <div class="ctrl-pills">
-          <button class="ctrl-btn active" data-ctrl="source" data-val="none" onclick="setSourceDemo('none', this)">无音源 · 播放时引导</button>
+          <button class="ctrl-btn active" data-ctrl="source" data-val="none" onclick="setSourceDemo('none', this)">无音源 · 首启引导</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="ok" onclick="setSourceDemo('ok', this)">已导入 · 正常</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="loading" onclick="setSourceDemo('loading', this)">已导入 · 加载中</button>
           <button class="ctrl-btn" data-ctrl="source" data-val="failed" onclick="setSourceDemo('failed', this)">已导入 · 初始化失败</button>
@@ -2305,7 +2335,7 @@
       </div>
 
       <div class="console-tip">
-        <strong>音源引导演示：</strong>选择「无音源」后尝试播放，查看居中的导入引导。选择「已导入 · 初始化失败」后尝试播放，查看控制器上方的错误提示。
+        <strong>音源引导演示：</strong>「无音源」时歌单首页顶部出现可关闭的导入引导卡，音源页空态带「去导入音源」按钮；点击后滚回顶部并高亮三个导入入口。切到「已导入 · 初始化失败」后引导卡消失，尝试播放只会在控制器上方显示既有错误提示。
       </div>
     </aside>
   </div>
@@ -2619,6 +2649,7 @@
       showMiniBar: true,
       viewState: 'normal',
       sourceImported: false,
+      sourceGuideDismissed: false,
       sourceLoading: false,
       sourceInitFailed: false,
       playbackError: null,
@@ -2838,6 +2869,7 @@
           <h2 class="page-title">歌单</h2>
           ${platformPopupHtml('playlist', state.platformPlaylist)}
         </div>
+        ${renderSourceGuideCard()}
         <div class="filter-toolbar" style="gap:8px;">
           ${sortHtml}
           <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
@@ -2853,21 +2885,28 @@
       initUnifiedTabIndicators();
     }
 
-    function openSourceGuideDialog() {
-      const card = document.getElementById('dialog-card');
-      card.innerHTML = `
-        <section class="source-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="source-guide-title" aria-describedby="source-guide-description" onkeydown="if(event.key === 'Escape') closeDialog()">
+    /* 首启 / 无音源引导：只在未导入脚本时出现，可关闭且不阻断浏览 */
+    function renderSourceGuideCard() {
+      if (state.sourceImported || state.sourceGuideDismissed) return '';
+      return `
+        <section class="source-guide-card" aria-labelledby="source-guide-title">
           <div class="source-guide-icon">${ICONS.sourceImport()}</div>
-          <h3 class="source-guide-title" id="source-guide-title">先导入音源，才能开始播放</h3>
-          <p class="source-guide-desc" id="source-guide-description">XMusic 不内置音源。导入兼容 LX 的自定义音源脚本（.js）后，即可尝试播放歌曲。</p>
-          <div class="source-guide-actions">
-            <button type="button" class="settings-dialog-action" onclick="closeDialog()">暂不导入</button>
-            <button type="button" class="btn-primary-pill" onclick="closeDialog(); goImportSource()">去导入音源 ${ICONS.arrowRight}</button>
+          <div class="source-guide-body">
+            <h3 class="source-guide-title" id="source-guide-title">先导入音源，才能开始播放</h3>
+            <p class="source-guide-desc">XMusic 是空壳播放器，不内置任何音源。请自行导入兼容 LX 的自定义源脚本（.js），导入后即可解析歌曲并播放。</p>
+            <div class="source-guide-actions">
+              <button type="button" class="btn-primary-pill source-guide-cta" onclick="goImportSource()">去导入音源 ${ICONS.arrowRight}</button>
+              <span class="source-guide-path">入口：我的 → 设置 → 自定义音源</span>
+            </div>
           </div>
+          <button type="button" class="icon-btn source-guide-close" onclick="dismissSourceGuide()" aria-label="暂时隐藏音源导入引导">${ICONS.closeRounded}</button>
         </section>
       `;
-      document.getElementById('dialog-scrim').classList.add('active');
-      card.querySelector('.btn-primary-pill').focus();
+    }
+
+    function dismissSourceGuide() {
+      state.sourceGuideDismissed = true;
+      renderPlaylist();
     }
 
     function goImportSource() {
@@ -3583,9 +3622,12 @@
       if (!state.showSourceOverlay) return;
 
       const listHtml = !state.sourceImported
-        ? `<div class="state-box">
-            <p class="state-title">尚未导入任何音源</p>
-            <p class="state-desc">请从上方选择本地 .js 文件、URL 或粘贴脚本导入</p>
+        ? `<div class="state-box source-empty-state">
+            <div class="state-icon">${ICONS.sourceImport(26)}</div>
+            <p class="state-title">还没有可用的音源脚本</p>
+            <p class="state-desc">XMusic 不内置音源。导入兼容 LX 的自定义源脚本（.js）后，才能搜索、解析并播放歌曲。</p>
+            <button type="button" class="btn-primary-pill" style="height:38px;padding:0 18px;font-size:13px;" onclick="focusSourceImport()">去导入音源</button>
+            <p class="source-guide-path">支持本地文件、URL 导入或粘贴脚本</p>
           </div>`
         : SOURCES.map(s => `
           <div class="source-card ${s.active ? 'active-source' : ''}">
@@ -4439,12 +4481,15 @@
         return true;
       }
 
-      setPlaybackError(state.sourceImported ? '音源初始化失败，请检查脚本后重试。' : null);
+      setPlaybackError(
+        state.sourceImported
+          ? '音源初始化失败，请检查脚本后重试。'
+          : '请先在「设置 - 自定义音源」中导入音源。'
+      );
       if (state.isPlaying) {
         state.isPlaying = false;
         renderMiniAndFullPlayer();
       }
-      if (!state.sourceImported) openSourceGuideDialog();
       return false;
     }
 
@@ -4495,9 +4540,10 @@
 
     /* 控制台：切换“无音源 / 已导入 / 初始化失败”演示状态 */
     function setSourceDemo(mode) {
-      if (document.querySelector('#dialog-scrim.active :is(.source-guide-dialog, .source-diagnostics)')) closeDialog();
+      if (document.querySelector('#dialog-scrim.active .source-diagnostics')) closeDialog();
       sourceHealthChecks.clear();
       state.sourceImported = mode !== 'none';
+      state.sourceGuideDismissed = false;
       state.sourceLoading = mode === 'loading';
       state.sourceInitFailed = mode === 'failed';
       setPlaybackError(null);

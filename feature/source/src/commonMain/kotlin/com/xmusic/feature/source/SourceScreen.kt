@@ -1,5 +1,6 @@
 package com.xmusic.feature.source
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -35,7 +37,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +58,7 @@ import com.xmusic.core.designsystem.component.XMusicQualityBadge
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.ScriptMeta
+import kotlinx.coroutines.delay
 
 /**
  * 自定义音源管理全屏三级页面（返回设置栏 + 3 列导入操作卡片 + 激活态高亮脚本列表）。
@@ -70,11 +75,26 @@ fun SourceScreen(
     onDeleteScript: (String) -> Unit,
     onDismissMessage: () -> Unit,
     onCheckHealth: (String) -> Unit,
+    importHighlightToken: Long = 0L,
     modifier: Modifier = Modifier
 ) {
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var diagnosticScriptId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    var highlightImports by remember { mutableStateOf(false) }
+    var highlightRequest by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(importHighlightToken) {
+        if (importHighlightToken > 0L) highlightRequest++
+    }
+    LaunchedEffect(highlightRequest) {
+        if (highlightRequest == 0) return@LaunchedEffect
+        listState.animateScrollToItem(0)
+        highlightImports = true
+        delay(1_800)
+        highlightImports = false
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -110,6 +130,7 @@ fun SourceScreen(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = XMusicSpacing.lg,
@@ -186,18 +207,21 @@ fun SourceScreen(
                         ImportTile(
                             icon = XMusicIcons.FolderOpen,
                             label = "本地文件",
+                            highlighted = highlightImports,
                             onClick = onPickLocalFile,
                             modifier = Modifier.weight(1f)
                         )
                         ImportTile(
                             icon = XMusicIcons.Link,
                             label = "URL 导入",
+                            highlighted = highlightImports,
                             onClick = { showUrlDialog = true },
                             modifier = Modifier.weight(1f)
                         )
                         ImportTile(
                             icon = XMusicIcons.Code,
                             label = "粘贴脚本",
+                            highlighted = highlightImports,
                             onClick = { showPasteDialog = true },
                             modifier = Modifier.weight(1f)
                         )
@@ -216,9 +240,13 @@ fun SourceScreen(
                 if (state.scripts.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
-                            icon = null,
-                            title = "尚未导入任何音源",
-                            description = "请从上方选择本地 .js 文件、URL 或粘贴脚本导入"
+                            icon = XMusicIcons.SourceImport,
+                            title = "还没有可用的音源脚本",
+                            description = "XMusic 不内置音源。导入兼容 LX 的自定义源脚本（.js）后，才能搜索、解析并播放歌曲。支持本地文件、URL 或粘贴脚本。",
+                            actionText = "去导入音源",
+                            onAction = { highlightRequest++ },
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconBackground = MaterialTheme.colorScheme.primaryContainer
                         )
                     }
                 } else {
@@ -279,13 +307,23 @@ fun SourceScreen(
 private fun ImportTile(
     icon: ImageVector,
     label: String,
+    highlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
+    val borderColor by animateColorAsState(
+        targetValue = if (highlighted) colors.primary else colors.outlineVariant,
+        label = "importTileBorder"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (highlighted) colors.primaryContainer.copy(alpha = 0.35f) else colors.surface,
+        label = "importTileContainer"
+    )
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = containerColor,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(if (highlighted) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
             .clip(RoundedCornerShape(XMusicRadius.md))
             .clickable(onClick = onClick)
