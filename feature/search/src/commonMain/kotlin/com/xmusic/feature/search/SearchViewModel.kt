@@ -31,7 +31,8 @@ class SearchViewModel(
                 .ifEmpty { listOf(MusicPlatform.KW, MusicPlatform.WY) }
             SearchUiState(
                 selectedPlatform = initialPlatform?.takeIf { it in platforms },
-                availablePlatforms = platforms
+                availablePlatforms = platforms,
+                history = historyStore.load()
             )
         }
     )
@@ -42,7 +43,20 @@ class SearchViewModel(
     private var submittedQuery: SearchQuery? = null
 
     fun onKeywordChange(keyword: String) {
-        _state.update { it.copy(keyword = keyword, keywordError = null) }
+        _state.update { it.copy(keyword = keyword, keywordError = null, showHistory = it.showHistory || keyword.isEmpty()) }
+    }
+
+    fun showHistory() {
+        _state.update { it.copy(showHistory = true) }
+    }
+
+    fun clearHistory() {
+        historyStore.clear()
+        _state.update { it.copy(history = emptyList()) }
+    }
+
+    fun searchHistoryEntry(entry: SearchHistoryEntry) {
+        startSearch(SearchQuery(entry.keyword, entry.platform))
     }
 
     fun onSelectPlatform(platform: MusicPlatform?) {
@@ -60,13 +74,12 @@ class SearchViewModel(
     }
 
     fun retrySearch() {
-        submittedQuery?.let(::startSearch)
+        submittedQuery?.let { startSearch(it, recordHistory = false) }
     }
 
-    private fun startSearch(query: SearchQuery) {
+    private fun startSearch(query: SearchQuery, recordHistory: Boolean = true) {
         searchJob?.cancel()
-        // 仅在真正提交搜索时写入历史：空关键词已在 search() 拦截，清空输入不会走到这里。
-        historyStore.record(query.keyword, query.platform)
+        val history = if (recordHistory) historyStore.record(query.keyword, query.platform) else _state.value.history
         submittedQuery = query
         _state.update {
             it.copy(
@@ -79,7 +92,9 @@ class SearchViewModel(
                 errorMessage = null,
                 keywordError = null,
                 loadMoreError = null,
-                currentPage = 1
+                currentPage = 1,
+                history = history,
+                showHistory = false
             )
         }
         searchJob = scope.launch {
