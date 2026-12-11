@@ -58,7 +58,7 @@ class Media3AudioPlayerEngine(
     private val pendingActions = mutableListOf<(MediaController) -> Unit>()
     private var onTrackEndedListener: (() -> Unit)? = null
     private var onSessionReconnectedListener: (() -> Unit)? = null
-    private var onMediaItemChangedListener: ((String) -> Unit)? = null
+    private var onMediaItemChangedListener: ((String, Boolean) -> Unit)? = null
     private var transportOnNext: (() -> Unit)? = null
     private var transportOnPrevious: (() -> Unit)? = null
     private var transportOnStop: (() -> Unit)? = null
@@ -98,7 +98,11 @@ class Media3AudioPlayerEngine(
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
             logger.d(TAG, "播放器切换媒体项: $mediaId")
             syncPlayerState()
-            onMediaItemChangedListener?.invoke(mediaId)
+            onMediaItemChangedListener?.invoke(
+                mediaId,
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            )
             // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
             mainHandler.post {
                 val controller = mediaController ?: return@post
@@ -301,7 +305,7 @@ class Media3AudioPlayerEngine(
         return true
     }
 
-    override fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {
+    override fun setOnMediaItemChangedListener(listener: (mediaId: String, naturallyEnded: Boolean) -> Unit) {
         onMediaItemChangedListener = listener
     }
 

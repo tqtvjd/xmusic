@@ -31,6 +31,7 @@ class SleepTimerTest {
     private class FakeAudioPlayerController : AudioPlayerController {
         private val _state = MutableStateFlow(PlaybackState())
         override val state: StateFlow<PlaybackState> = _state.asStateFlow()
+        private var onNaturalTrackEnded: (() -> Boolean)? = null
 
         var pauseCalls: Int = 0
             private set
@@ -42,6 +43,14 @@ class SleepTimerTest {
 
         fun emit(playback: PlaybackState) {
             _state.value = playback
+        }
+
+        override fun setOnNaturalTrackEndedListener(listener: () -> Boolean) {
+            onNaturalTrackEnded = listener
+        }
+
+        fun emitNaturalEnd() {
+            onNaturalTrackEnded?.invoke()
         }
 
         override fun playTrack(track: Track, queue: List<Track>) = Unit
@@ -231,13 +240,13 @@ class SleepTimerTest {
         val controller = FakeAudioPlayerController()
         val first = track("1")
         val second = track("2")
-        controller.emit(playing(first, positionMs = 30_000L))
+        controller.emit(playing(first, positionMs = 199_750L))
         val timer = createTimer(controller, timeSource)
 
         timer.setPreset(SleepTimerPreset.END_OF_CURRENT_TRACK)
         runCurrent()
         assertTrue(timer.state.value.isActive)
-        assertEquals(170_000L, timer.state.value.remainingMs)
+        assertEquals(250L, timer.state.value.remainingMs)
 
         // 用户手动切到第二首：不暂停，继续等待第二首播完。
         controller.emit(playing(second, positionMs = 0L))
@@ -251,6 +260,7 @@ class SleepTimerTest {
         runCurrent()
         assertEquals(0, controller.pauseCalls)
         controller.emit(playing(track("3"), positionMs = 0L))
+        controller.emitNaturalEnd()
         runCurrent()
 
         assertEquals(1, controller.pauseCalls)
@@ -258,7 +268,7 @@ class SleepTimerTest {
     }
 
     @Test
-    fun `当前曲目播完上报 ENDED 时立即暂停`() = runTest {
+    fun `当前曲目上报自然结束时立即暂停`() = runTest {
         val timeSource = TestTimeSource()
         val controller = FakeAudioPlayerController()
         val only = track("1")
@@ -273,6 +283,7 @@ class SleepTimerTest {
         assertEquals(0, controller.pauseCalls)
 
         controller.emit(playing(only, positionMs = 200_000L, status = PlaybackStatus.ENDED))
+        controller.emitNaturalEnd()
         runCurrent()
 
         assertEquals(1, controller.pauseCalls)
@@ -299,10 +310,14 @@ class SleepTimerTest {
         runCurrent()
         assertEquals(0, controller.pauseCalls)
 
-        // 单曲循环：同一首歌从头重播。
+        // 手动拖回开头后仍继续等待自然结束。
         controller.emit(playing(only, positionMs = 0L))
         runCurrent()
+        assertEquals(0, controller.pauseCalls)
+        assertTrue(timer.state.value.isActive)
 
+        controller.emitNaturalEnd()
+        runCurrent()
         assertEquals(1, controller.pauseCalls)
         assertFalse(timer.state.value.isActive)
     }

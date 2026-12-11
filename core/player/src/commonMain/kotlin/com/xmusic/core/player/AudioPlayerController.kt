@@ -28,6 +28,9 @@ interface AudioPlayerController {
     fun removeFromQueue(index: Int)
     fun clearQueue()
 
+    /** 自然结束时调用，返回 true 表示应用已处理暂停，跳过控制器的自动续播。 */
+    fun setOnNaturalTrackEndedListener(listener: () -> Boolean) {}
+
     /**
      * 更新当前曲目的元数据（如封面补全），同步到播控状态、队列与通知栏。
      */

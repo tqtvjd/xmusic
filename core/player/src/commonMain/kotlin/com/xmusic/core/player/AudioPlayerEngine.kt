@@ -66,9 +66,9 @@ interface AudioPlayerEngine {
     fun playNextInPlaylist(): Boolean = false
 
     /**
-     * 底层播放器切换到另一媒体项后回调媒体 ID；首次设置媒体项不触发。
+     * 底层播放器切换媒体项时回调媒体 ID，并区分曲目自然结束和主动切换。
      */
-    fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {}
+    fun setOnMediaItemChangedListener(listener: (mediaId: String, naturallyEnded: Boolean) -> Unit) {}
 
     fun setOnTrackEndedListener(listener: () -> Unit)
     fun setOnTransportActionsListener(

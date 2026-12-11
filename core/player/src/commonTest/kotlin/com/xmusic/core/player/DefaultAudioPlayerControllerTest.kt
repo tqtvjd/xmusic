@@ -33,7 +33,7 @@ class DefaultAudioPlayerControllerTest {
 
         private var onEnded: (() -> Unit)? = null
         private var onReconnected: (() -> Unit)? = null
-        private var onMediaItemChanged: ((String) -> Unit)? = null
+        private var onMediaItemChanged: ((String, Boolean) -> Unit)? = null
         val preparedTracks = mutableListOf<Pair<Track, ResolvedMusicUrl>>()
         val preparedCachedTracks = mutableListOf<Pair<Track, AudioQuality>>()
         val preparedStartPositions = mutableListOf<Long>()
@@ -110,18 +110,18 @@ class DefaultAudioPlayerControllerTest {
             playNextInPlaylistCalls++
             val next = playlist.removeFirstOrNull() ?: return false
             reportPrepared(next, 0L, true)
-            onMediaItemChanged?.invoke(next.id)
+            onMediaItemChanged?.invoke(next.id, false)
             return true
         }
 
-        override fun setOnMediaItemChangedListener(listener: (mediaId: String) -> Unit) {
+        override fun setOnMediaItemChangedListener(listener: (mediaId: String, naturallyEnded: Boolean) -> Unit) {
             onMediaItemChanged = listener
         }
 
         /** 模拟播放器自动播完当前项并切到预置项。 */
         fun simulateMediaItemChanged(mediaId: String) {
             playlist.removeAll { it.id == mediaId }
-            onMediaItemChanged?.invoke(mediaId)
+            onMediaItemChanged?.invoke(mediaId, true)
         }
 
         override fun setOnTrackEndedListener(listener: () -> Unit) {
@@ -477,6 +477,70 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(1, controller.state.value.currentIndex)
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
         assertEquals(1, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `睡眠定时只在自然结束时暂停预置切歌`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val timer = SleepTimer(controller, backgroundScope)
+        val first = track("1")
+        val second = track("2")
+        val third = track("3")
+        controller.playQueue(listOf(first, second, third))
+        runCurrent()
+        timer.setPreset(SleepTimerPreset.END_OF_CURRENT_TRACK)
+
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertTrue(timer.state.value.isActive)
+
+        engine.simulateMediaItemChanged(third.id)
+        runCurrent()
+        assertEquals(third, controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        assertEquals(null, timer.state.value.preset)
+        assertEquals(1, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `自然结束触发睡眠暂停后不重新解析续播曲目`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { t, q ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val timer = SleepTimer(controller, backgroundScope)
+        val song = track("1")
+        controller.playQueue(listOf(song))
+        runCurrent()
+        timer.setPreset(SleepTimerPreset.END_OF_CURRENT_TRACK)
+        engine.simulateTrackEnded()
+        runCurrent()
+
+        assertEquals(listOf(song), engine.preparedTracks.map { it.first })
+        assertEquals(null, timer.state.value.preset)
+    }
+
+    @Test
+    fun `直链在暂停之后返回时仅准备歌曲`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val unblock = CompletableDeferred<Unit>()
+        val controller = createController(engine) { t, q ->
+            unblock.await()
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+        }
+        val song = track("1")
+        controller.playQueue(listOf(song))
+        runCurrent()
+        controller.pause()
+        unblock.complete(Unit)
+        runCurrent()
+
+        assertEquals(song, controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
     }
 
     @Test

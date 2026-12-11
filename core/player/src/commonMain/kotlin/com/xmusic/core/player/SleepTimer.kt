@@ -1,7 +1,6 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.PlaybackState
-import com.xmusic.core.model.PlaybackStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,12 +16,6 @@ import kotlin.time.TimeSource
 
 /** 倒计时期间的剩余时间刷新间隔。 */
 private val REMAINING_REFRESH_INTERVAL = 1.seconds
-
-/** 判定「已播到结尾」的进度容差，需大于底层进度轮询间隔。 */
-private const val TRACK_END_TOLERANCE_MS = 2_000L
-
-/** 判定播放位置回跳（单曲循环重播）的容差。 */
-private const val POSITION_WRAP_TOLERANCE_MS = 3_000L
 
 /**
  * 睡眠定时预设：固定时长或「播完当前曲目」。
@@ -57,7 +50,7 @@ data class SleepTimerState(
  * 说明：
  * - 仅维护进程内状态，不持久化，进程重建后自然清空。
  * - 计时与播放状态解耦：暂停播放不会中断倒计时。
- * - 「播完当前曲目」模式通过观测 [AudioPlayerController.state] 判定曲目自然结束；
+ * - 「播完当前曲目」模式使用 [AudioPlayerController] 的自然结束事件；
  *   用户手动切歌时改为跟随新曲目继续等待。
  */
 class SleepTimer(
@@ -75,11 +68,8 @@ class SleepTimer(
     private var startedAt: TimeMark? = null
     private var totalDuration: Duration? = null
 
-    private var observedTrackId: String? = null
-    private var observedPositionMs: Long = 0L
-    private var observedAtEnd: Boolean = false
-
     init {
+        controller.setOnNaturalTrackEndedListener(::onNaturalTrackEnded)
         scope.launch {
             controller.state.collect(::onPlaybackStateChanged)
         }
@@ -91,7 +81,6 @@ class SleepTimer(
     fun setPreset(preset: SleepTimerPreset) {
         stopCountdown()
         if (preset.isEndOfCurrentTrack) {
-            armEndOfCurrentTrack(controller.state.value)
             _state.value = SleepTimerState(
                 preset = preset,
                 remainingMs = remainingOfTrack(controller.state.value)
@@ -112,7 +101,6 @@ class SleepTimer(
      */
     fun cancel() {
         stopCountdown()
-        clearObservation()
         _state.value = SleepTimerState()
     }
 
@@ -153,7 +141,6 @@ class SleepTimer(
         countdownJob = null
         startedAt = null
         totalDuration = null
-        clearObservation()
         _state.value = SleepTimerState()
         if (preset != null) {
             controller.pause()
@@ -167,65 +154,18 @@ class SleepTimer(
         totalDuration = null
     }
 
-    private fun clearObservation() {
-        observedTrackId = null
-        observedPositionMs = 0L
-        observedAtEnd = false
-    }
-
-    /**
-     * 「播完当前曲目」模式下观测播放状态：自然结束即暂停，手动切歌则重新等待。
-     */
     private fun onPlaybackStateChanged(playback: PlaybackState) {
         if (_state.value.preset != SleepTimerPreset.END_OF_CURRENT_TRACK) return
-
-        val trackId = playback.currentTrack?.id
-        if (trackId == null) {
-            clearObservation()
-            return
-        }
-
-        // 队列播完（如顺序播放到最后一首）由播放器直接上报 ENDED。
-        if (playback.status == PlaybackStatus.ENDED) {
-            expire()
-            return
-        }
-
-        val previousPositionMs = observedPositionMs
-        val trackChanged = trackId != observedTrackId
-        val positionWrapped = !trackChanged &&
-            playback.positionMs + POSITION_WRAP_TOLERANCE_MS < previousPositionMs
-
-        val finishedNaturally = observedAtEnd && (trackChanged || positionWrapped)
-        if (finishedNaturally) {
-            expire()
-            return
-        }
-
-        if (trackChanged) {
-            // 手动切歌：跟随新曲目继续等待。
-            observedTrackId = trackId
-            observedAtEnd = false
-        }
-        observedPositionMs = playback.positionMs
-        if (reachedEnd(playback)) {
-            observedAtEnd = true
-        }
         _state.value = SleepTimerState(
             preset = SleepTimerPreset.END_OF_CURRENT_TRACK,
             remainingMs = remainingOfTrack(playback)
         )
     }
 
-    private fun armEndOfCurrentTrack(playback: PlaybackState) {
-        observedTrackId = playback.currentTrack?.id
-        observedPositionMs = playback.positionMs
-        observedAtEnd = reachedEnd(playback)
-    }
-
-    private fun reachedEnd(playback: PlaybackState): Boolean {
-        return playback.durationMs > 0L &&
-            playback.positionMs >= playback.durationMs - TRACK_END_TOLERANCE_MS
+    private fun onNaturalTrackEnded(): Boolean {
+        if (_state.value.preset != SleepTimerPreset.END_OF_CURRENT_TRACK) return false
+        expire()
+        return true
     }
 
     private fun remainingOfTrack(playback: PlaybackState): Long? {
