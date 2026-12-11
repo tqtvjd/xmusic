@@ -1,5 +1,6 @@
 package com.xmusic.core.script
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ResolvedMusicUrl
@@ -23,6 +24,13 @@ interface LxScriptEngine {
         get() = null
 
     /**
+     * 当前引擎的只读诊断快照：初始化耗时、失败阶段与首行原因、
+     * 最近一次播放地址解析耗时以及已注册能力列表。未提供诊断能力的实现返回空快照。
+     */
+    val diagnostics: LxScriptDiagnostics
+        get() = LxScriptDiagnostics()
+
+    /**
      * 加载并初始化一段 LX 自定义音源 JS 脚本，等待其触发 EVENT_NAMES.inited 事件。
      */
     suspend fun loadScript(
@@ -39,6 +47,19 @@ interface LxScriptEngine {
         quality: AudioQuality,
         timeoutMs: Long = DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
     ): AppResult<ResolvedMusicUrl>
+
+    /**
+     * 在独立沙箱中对单个音源脚本做健康检查：先初始化，再按需解析一首样例歌曲。
+     * 检查过程不影响当前已加载的脚本实例。未提供检查能力的实现返回不支持错误。
+     */
+    suspend fun healthCheck(
+        rawScript: String,
+        scriptId: String = "default",
+        sampleTracks: List<Track> = emptyList(),
+        initTimeoutMs: Long = DEFAULT_SCRIPT_INIT_TIMEOUT_MS,
+        requestTimeoutMs: Long = DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
+    ): AppResult<LxScriptHealthReport> =
+        AppResult.Failure(AppError.UnsupportedAction("当前脚本引擎不支持健康检查"))
 
     /**
      * 释放底层 JS 引擎资源。

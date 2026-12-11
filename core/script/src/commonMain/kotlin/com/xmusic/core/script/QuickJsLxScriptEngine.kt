@@ -22,9 +22,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -55,13 +57,26 @@ class QuickJsLxScriptEngine(
     private data class RuntimeState(
         val generation: Long = 0,
         val session: LxScriptSession? = null,
-        val initResult: ScriptInitResult? = null
+        val initResult: ScriptInitResult? = null,
+        val initElapsedMs: Long? = null,
+        val lastResolveElapsedMs: Long? = null,
+        val failure: LxScriptDiagnosticFailure? = null
     )
 
     private val runtime = MutableStateFlow(RuntimeState())
     override val currentInitResult: ScriptInitResult? get() = runtime.value.initResult
     override val currentSessionGeneration: Long?
         get() = runtime.value.let { state -> state.generation.takeIf { state.initResult != null } }
+    override val diagnostics: LxScriptDiagnostics
+        get() = runtime.value.let { state ->
+            LxScriptDiagnostics(
+                generation = state.generation,
+                initElapsedMs = state.initElapsedMs,
+                lastResolveElapsedMs = state.lastResolveElapsedMs,
+                capabilities = state.initResult?.sources?.values?.toList().orEmpty(),
+                failure = state.failure
+            )
+        }
 
     override suspend fun loadScript(
         rawScript: String,
@@ -69,6 +84,7 @@ class QuickJsLxScriptEngine(
         initTimeoutMs: Long
     ): AppResult<ScriptInitResult> {
         val starting = retireRuntime()
+        val startMark = TimeSource.Monotonic.markNow()
         val meta = LxScriptMetaParser.parse(rawScript, scriptId = scriptId)
         return try {
             val session = LxScriptSession(dispatcher, logger)
@@ -90,15 +106,22 @@ class QuickJsLxScriptEngine(
                     session.inited.await()
                 }
             }
-            if (runtime.compareAndSet(loading, loading.copy(initResult = initResult))) {
+            val ready = loading.copy(
+                initResult = initResult,
+                initElapsedMs = startMark.elapsedNow().inWholeMilliseconds,
+                failure = null
+            )
+            if (runtime.compareAndSet(loading, ready)) {
                 AppResult.Success(initResult)
             } else changedSession()
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (runtime.value.generation != starting.generation) return changedSession()
             logger.w(TAG, "脚本初始化超时 (${initTimeoutMs}ms): ${meta.name}", e)
+            val error = AppError.ScriptTimeout("音源脚本初始化超时（${initTimeoutMs}ms）", e)
             retireRuntime(starting.generation)
-            AppResult.Failure(AppError.ScriptTimeout("音源脚本初始化超时（${initTimeoutMs}ms）", e))
+            recordInitFailure(starting.generation + 1, startMark, error)
+            AppResult.Failure(error)
         } catch (e: CancellationException) {
             val changed = runtime.value.generation != starting.generation
             retireRuntime(starting.generation)
@@ -108,8 +131,10 @@ class QuickJsLxScriptEngine(
         } catch (e: Exception) {
             if (runtime.value.generation != starting.generation) return changedSession()
             logger.e(TAG, "脚本初始化失败: ${meta.name}", e)
+            val error = AppError.ScriptInitFailed(e.message ?: "音源脚本初始化失败", e)
             retireRuntime(starting.generation)
-            AppResult.Failure(AppError.ScriptInitFailed(e.message ?: "音源脚本初始化失败", e))
+            recordInitFailure(starting.generation + 1, startMark, error)
+            AppResult.Failure(error)
         }
     }
 
@@ -161,6 +186,7 @@ class QuickJsLxScriptEngine(
         )
 
         val (reqId, deferred) = session.createDispatch()
+        val startMark = TimeSource.Monotonic.markNow()
         return try {
             val rawResponse = withContext(dispatcher) {
                 withTimeout(timeoutMs) {
@@ -176,19 +202,24 @@ class QuickJsLxScriptEngine(
             val resolved = parseDispatchResponse(rawResponse, track, quality)
             currentCoroutineContext().ensureActive()
             requireCurrent(session)
+            recordResolveResult(state.generation, startMark, resolved)
             resolved
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             if (runtime.value.session !== session) return changedSession()
             logger.w(TAG, "解析播放链接超时 (${timeoutMs}ms): ${track.name}", e)
-            AppResult.Failure(AppError.ScriptTimeout("解析播放链接超时（${timeoutMs}ms）", e))
+            val error = AppError.ScriptTimeout("解析播放链接超时（${timeoutMs}ms）", e)
+            recordResolveFailure(state.generation, startMark, error)
+            AppResult.Failure(error)
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
             if (e is SessionChanged || runtime.value.session !== session) return changedSession()
             throw e
         } catch (e: Exception) {
             logger.e(TAG, "脚本执行失败: ${track.name}", e)
-            AppResult.Failure(AppError.ScriptExecutionFailed(e.message ?: "脚本执行异常", e))
+            val error = AppError.ScriptExecutionFailed(e.message ?: "脚本执行异常", e)
+            recordResolveFailure(state.generation, startMark, error)
+            AppResult.Failure(error)
         } finally {
             // 调用被取消时，清理仍挂起的派发，避免其继续留在会话的父任务中。
             session.removeDispatch(reqId)?.cancel()
@@ -197,6 +228,103 @@ class QuickJsLxScriptEngine(
 
     override fun close() {
         retireRuntime()
+    }
+
+    override suspend fun healthCheck(
+        rawScript: String,
+        scriptId: String,
+        sampleTracks: List<Track>,
+        initTimeoutMs: Long,
+        requestTimeoutMs: Long
+    ): AppResult<LxScriptHealthReport> {
+        // 健康检查使用独立沙箱，避免影响当前播放中的脚本实例。
+        val probe = QuickJsLxScriptEngine(networkClient, dispatcher, logger)
+        return try {
+            val init = probe.loadScript(rawScript, scriptId = scriptId, initTimeoutMs = initTimeoutMs)
+            val initDiagnostics = probe.diagnostics
+            val initialization = LxScriptCheckStep(
+                elapsedMs = initDiagnostics.initElapsedMs ?: 0L,
+                failure = initDiagnostics.failure
+            )
+            if (init is AppResult.Failure) return AppResult.Failure(init.error)
+
+            val capabilities = initDiagnostics.capabilities
+            val sample = sampleTracks.firstNotNullOfOrNull { track ->
+                val capability = capabilities.firstOrNull { it.platformId == track.platform.id }
+                    ?: return@firstNotNullOfOrNull null
+                if (capability.actions.isNotEmpty() && "musicUrl" !in capability.actions) {
+                    return@firstNotNullOfOrNull null
+                }
+                val qualities = track.availableQualities.ifEmpty { AudioQuality.entries }
+                val quality = qualities.firstOrNull {
+                    capability.qualities.isEmpty() || it.lxKey in capability.qualities
+                } ?: return@firstNotNullOfOrNull null
+                track to quality
+            }
+            if (sample == null) {
+                return AppResult.Success(
+                    LxScriptHealthReport(initialization = initialization, capabilities = capabilities)
+                )
+            }
+
+            probe.resolveMusicUrl(sample.first, sample.second, timeoutMs = requestTimeoutMs)
+            val resolveDiagnostics = probe.diagnostics
+            AppResult.Success(
+                LxScriptHealthReport(
+                    initialization = initialization,
+                    resolution = LxScriptCheckStep(
+                        elapsedMs = resolveDiagnostics.lastResolveElapsedMs ?: 0L,
+                        failure = resolveDiagnostics.failure
+                            ?.takeIf { it.stage == LxScriptFailureStage.REQUEST }
+                    ),
+                    capabilities = capabilities
+                )
+            )
+        } finally {
+            probe.close()
+        }
+    }
+
+    private fun recordInitFailure(expectedGeneration: Long, startMark: TimeMark, error: AppError) {
+        val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
+        updateRuntime(expectedGeneration) { state ->
+            state.copy(
+                initElapsedMs = elapsedMs,
+                failure = error.toDiagnosticFailure(LxScriptFailureStage.INITIALIZATION)
+            )
+        }
+    }
+
+    private fun recordResolveFailure(expectedGeneration: Long, startMark: TimeMark, error: AppError) {
+        val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
+        updateRuntime(expectedGeneration) { state ->
+            state.copy(
+                lastResolveElapsedMs = elapsedMs,
+                failure = error.toDiagnosticFailure(LxScriptFailureStage.REQUEST)
+            )
+        }
+    }
+
+    private fun recordResolveResult(
+        expectedGeneration: Long,
+        startMark: TimeMark,
+        result: AppResult<ResolvedMusicUrl>
+    ) {
+        when (result) {
+            is AppResult.Success ->
+                updateRuntime(expectedGeneration) { state ->
+                    state.copy(
+                        lastResolveElapsedMs = startMark.elapsedNow().inWholeMilliseconds,
+                        failure = null
+                    )
+                }
+            is AppResult.Failure -> recordResolveFailure(expectedGeneration, startMark, result.error)
+        }
+    }
+
+    /** 只在代次未被其他加载或关闭替换时写入诊断，避免迟到的结果污染新实例。 */
+    private inline fun updateRuntime(expectedGeneration: Long, transform: (RuntimeState) -> RuntimeState) {
+        runtime.update { state -> if (state.generation == expectedGeneration) transform(state) else state }
     }
 
     private fun retireRuntime(expectedGeneration: Long? = null): RuntimeState {
