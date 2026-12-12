@@ -2,6 +2,7 @@ package com.xmusic.app.di
 
 import android.util.Log
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
+import com.xmusic.app.storage.AndroidLyricOffsetStorage
 import com.xmusic.app.storage.AndroidMediaMetadataCacheStorage
 import com.xmusic.app.storage.AndroidRestoreAccess
 import com.xmusic.app.storage.AndroidScriptStorage
@@ -19,6 +20,7 @@ import com.xmusic.core.player.Media3AudioPlayerEngine
 import com.xmusic.core.source.TrackMetadataCacheStorage
 import com.xmusic.feature.discover.LeaderboardCacheStorage
 import com.xmusic.feature.discover.SongListCacheStorage
+import com.xmusic.feature.player.LyricOffsetStorage
 import com.xmusic.feature.search.SearchHistoryStorage
 import com.xmusic.feature.source.ScriptStorage
 import kotlinx.coroutines.CoroutineScope
@@ -86,6 +88,12 @@ val androidAppModule = module {
     }
     single<SearchHistoryStorage> {
         AndroidSearchHistoryStorage(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<LyricOffsetStorage> {
+        AndroidLyricOffsetStorage(
             context = androidContext(),
             logger = get()
         )

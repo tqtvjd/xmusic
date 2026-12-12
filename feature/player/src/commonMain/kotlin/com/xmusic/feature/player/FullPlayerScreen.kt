@@ -80,6 +80,9 @@ fun FullPlayerScreen(
     onSkipToNext: () -> Unit,
     onSkipToPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onSeekToLyricLine: (Int) -> Unit,
+    onNudgeLyricOffset: (Long) -> Unit,
+    onResetLyricOffset: () -> Unit,
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleLyricsView: () -> Unit,
@@ -187,9 +190,12 @@ fun FullPlayerScreen(
                             track = track,
                             lyricLines = state.lyricLines,
                             activeLyricIndex = state.activeLyricIndex,
+                            lyricOffsetMs = state.lyricOffsetMs,
                             isLyricLoading = state.isLyricLoading,
                             lyricError = state.lyricError,
-                            onSeekToLine = onSeekTo,
+                            onSeekToLyricLine = onSeekToLyricLine,
+                            onNudgeLyricOffset = onNudgeLyricOffset,
+                            onResetLyricOffset = onResetLyricOffset,
                             onSwitchToVinyl = onToggleLyricsView
                         )
                     } else {

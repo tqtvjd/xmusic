@@ -546,6 +546,16 @@ object XMusicIcons {
         )
     }
 
+    /** 歌词偏移入口：滑杆调节图标。 */
+    val Tune: ImageVector by lazy {
+        icon(
+            "Tune",
+            Shape("M4 8h8M18 8h2M4 16h2M10 16h10", fillAlpha = 0f, strokeWidth = 2f),
+            Shape("M15 5.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4Z", fillAlpha = 0f, strokeWidth = 2f),
+            Shape("M7 13.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4Z", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
     private data class Shape(
         val data: String,
         val fillAlpha: Float = 1f,

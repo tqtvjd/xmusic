@@ -201,6 +201,12 @@
       line-height: 1.55;
       color: #AEB3C0;
     }
+    .console-caption {
+      margin: 8px 0;
+      font-size: 11px;
+      line-height: 1.5;
+      color: #8E93A0;
+    }
 
     /* ============================================================
        412x915 手机视口
@@ -1087,6 +1093,7 @@
       cursor: pointer;
     }
     .settings-dialog-action:hover { background: var(--color-surface-container); }
+    .settings-dialog-action:disabled { opacity: 0.35; cursor: default; }
 
     .webdav-form { display: grid; gap: 12px; margin: 0; padding: 16px; min-width: 0; border: 0; }
     .webdav-field { position: relative; display: block; margin-top: 4px; }
@@ -1347,6 +1354,7 @@
     .mini-player {
       height: 48px;
       border-radius: 999px;
+      /* 对应 Material 3 的 surface，随浅色与深色主题切换。 */
       background: var(--color-surface);
       box-shadow: var(--shadow-mini);
       position: relative;
@@ -1645,7 +1653,7 @@
     .fp-lyric-curr { font-size: 15px; font-weight: 600; color: var(--color-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fp-lyric-next { font-size: 13px; color: var(--color-on-surface-variant); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    .fp-lyrics-stage { flex: 1; display: none; flex-direction: column; min-height: 0; }
+    .fp-lyrics-stage { position: relative; flex: 1; display: none; flex-direction: column; min-height: 0; }
     .fp-lyrics-stage.active { display: flex; animation: fadeInSoft 0.24s var(--ease-standard); }
     @keyframes fadeInSoft {
       from { opacity: 0; transform: scale(0.98); }
@@ -1670,8 +1678,133 @@
       border-radius: 10px;
       cursor: pointer;
       transition: all 0.2s ease;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: pan-y;
     }
     .lyric-line.active { font-size: 21px; line-height: 29px; font-weight: 700; color: var(--color-on-surface); opacity: 1; }
+
+    /* ============================================================
+       歌词偏移：标题行图标入口 + Popup 浮层（三种形态可切换）
+       ============================================================ */
+    #lyric-offset-entry { width: 34px; height: 34px; margin-right: 2px; color: var(--color-on-surface-variant); }
+    #lyric-offset-entry.active { color: var(--color-primary); }
+    .lyric-offset-popup {
+      background: var(--color-surface);
+      color: var(--color-on-surface);
+      border: 1px solid var(--color-outline-variant);
+      box-shadow: 0 18px 44px rgba(18, 19, 22, 0.24);
+    }
+    .offset-popup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .offset-popup-title { display: block; font-size: 13px; font-weight: 700; }
+    .offset-popup-sub { display: block; margin-top: 2px; font-size: 11px; color: var(--color-on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .offset-popup-close { width: 28px; height: 28px; margin: -4px -4px 0 0; flex-shrink: 0; }
+    .offset-value-row { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 10px 0 4px; }
+    .offset-step-lg {
+      width: 48px;
+      height: 48px;
+      border: none;
+      border-radius: 50%;
+      background: var(--color-surface-container-high);
+      color: var(--color-on-surface);
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .offset-step-lg:hover:not(:disabled) { background: var(--color-surface-container); }
+    .offset-step-lg:disabled { opacity: 0.3; cursor: default; }
+    .offset-readout { min-width: 92px; text-align: center; }
+    .offset-readout-value { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+    .offset-readout-value.active { color: var(--color-primary); }
+    .offset-readout-sub { margin-top: 1px; font-size: 10px; color: var(--color-on-surface-variant); }
+    .offset-popup-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .offset-popup-tip { font-size: 10px; color: var(--color-on-surface-variant); }
+    .offset-reset-btn {
+      height: 28px;
+      padding: 0 12px;
+      border: none;
+      border-radius: 999px;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .offset-reset-btn:hover:not(:disabled) { background: var(--color-surface-container-high); }
+    .offset-reset-btn:disabled { opacity: 0.35; cursor: default; }
+
+    /* 形态①：贴边小卡片（锚定在图标下方） */
+    .lyric-offset-popup.mode-popover {
+      position: absolute;
+      width: 232px;
+      padding: 12px;
+      border-radius: 18px;
+      transform-origin: top right;
+      opacity: 0;
+      transform: scale(0.94) translateY(-6px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .scrim.active .lyric-offset-popup.mode-popover { opacity: 1; transform: scale(1) translateY(0); }
+    .lyric-offset-popup.mode-popover::before {
+      content: '';
+      position: absolute;
+      top: -5px;
+      right: 20px;
+      width: 9px;
+      height: 9px;
+      background: var(--color-surface);
+      border-left: 1px solid var(--color-outline-variant);
+      border-top: 1px solid var(--color-outline-variant);
+      transform: rotate(45deg);
+    }
+    .mode-popover .offset-popup-sub { display: none; }
+    .mode-popover .offset-step-lg { width: 32px; height: 32px; font-size: 17px; }
+    .mode-popover .offset-value-row { gap: 10px; padding: 16px 0 2px; justify-content: center; }
+    .mode-popover .offset-readout { min-width: 70px; }
+    .mode-popover .offset-readout-value { font-size: 19px; }
+    .mode-popover .offset-readout-sub { font-size: 9px; }
+    .mode-popover .offset-popup-tip { display: none; }
+    .mode-popover .offset-popup-foot { justify-content: center; margin-top: 12px; }
+    .mode-popover .offset-reset-btn { height: 24px; padding: 0 10px; font-size: 10px; }
+
+    /* 形态②：居中紧凑面板 */
+    .lyric-offset-popup.mode-dialog {
+      width: 300px;
+      margin: auto;
+      padding: 18px;
+      border-radius: 24px;
+      opacity: 0;
+      transform: scale(0.94);
+      transition: opacity 0.2s ease, transform 0.24s var(--ease-emphasized);
+    }
+    .scrim.active .lyric-offset-popup.mode-dialog { opacity: 1; transform: scale(1); }
+    .mode-dialog .offset-popup-title { font-size: 15px; }
+
+    /* 形态③：底部迷你浮层 */
+    .lyric-offset-popup.mode-sheet {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      padding: 10px 20px 24px;
+      border-radius: 26px 26px 0 0;
+      border-bottom: none;
+      transform: translateY(100%);
+      transition: transform 0.3s var(--ease-emphasized);
+    }
+    .scrim.active .lyric-offset-popup.mode-sheet { transform: translateY(0); }
+    .mode-sheet .offset-popup-title { font-size: 15px; }
+
+    .scrim.popover-mode {
+      background: transparent;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      align-items: flex-start;
+    }
 
     .fp-controls { position: relative; flex-shrink: 0; padding-top: 8px; }
     .slider-bar { height: 4px; border-radius: 999px; background: var(--color-surface-container-high); position: relative; margin: 10px 0 8px; }
@@ -2202,6 +2335,9 @@
               <div id="fp-mini-title" class="track-title" style="font-weight:700;">晴天 (Live)</div>
               <div id="fp-mini-artist" class="track-sub">周杰伦</div>
             </div>
+            <button id="lyric-offset-entry" class="icon-btn" onclick="toggleLyricOffsetPopup()" aria-label="歌词偏移：未调整" aria-haspopup="dialog" aria-expanded="false" title="歌词偏移">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8M18 8h2M4 16h2M10 16h10"/><circle cx="15" cy="8" r="2.2"/><circle cx="7" cy="16" r="2.2"/></svg>
+            </button>
             <button class="btn-tonal-pill" onclick="toggleLyricsView(false)">封面</button>
           </div>
           <div id="lyrics-scroll" class="lyrics-scroll"></div>
@@ -2209,8 +2345,8 @@
 
         <div class="fp-controls fp-fade-item">
           <div id="full-playback-notice" class="playback-notice" role="status" hidden></div>
-          <div class="slider-bar"><div class="slider-fill"><div class="slider-thumb"></div></div></div>
-          <div class="time-row"><span>01:48</span><span>04:29</span></div>
+          <div class="slider-bar"><div id="fp-progress-fill" class="slider-fill"><div class="slider-thumb"></div></div></div>
+          <div class="time-row"><span id="fp-time-current">01:48</span><span id="fp-time-total">04:29</span></div>
           <div class="transport-row">
             <button class="icon-btn" onclick="cyclePlayMode()" title="循环模式">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg>
@@ -2250,6 +2386,11 @@
       <!-- 平台选择抽屉 -->
       <div id="platform-sheet-scrim" class="scrim" onclick="if(event.target===this) closePlatformSheet()">
         <div id="platform-sheet" class="sheet"></div>
+      </div>
+
+      <!-- 歌词偏移 Popup 浮层（形态在右侧控制台切换） -->
+      <div id="lyric-offset-scrim" class="scrim" onclick="if(event.target===this) closeLyricOffsetPopup()">
+        <div id="lyric-offset-popup" class="lyric-offset-popup mode-popover" role="dialog" aria-modal="true" aria-labelledby="lyric-offset-title" onkeydown="if(event.key === 'Escape') closeLyricOffsetPopup()"></div>
       </div>
 
       <!-- 通用弹窗 -->
@@ -2321,6 +2462,21 @@
       </div>
 
       <div class="ctrl-group">
+        <span class="ctrl-label">歌词偏移浮层形态（P2-03）</span>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn active" data-ctrl="offset-variant" data-val="popover" onclick="setLyricOffsetVariant('popover')">① 贴边小卡片</button>
+          <button class="ctrl-btn" data-ctrl="offset-variant" data-val="dialog" onclick="setLyricOffsetVariant('dialog')">② 居中紧凑面板</button>
+          <button class="ctrl-btn" data-ctrl="offset-variant" data-val="sheet" onclick="setLyricOffsetVariant('sheet')">③ 底部迷你浮层</button>
+        </div>
+        <p id="lyric-offset-store-status" class="console-caption">本机暂无偏移记录</p>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn" onclick="openLyricOffsetDemo()">打开歌词页浮层</button>
+          <button class="ctrl-btn" onclick="simulateLyricOffsetRestart()">模拟重启</button>
+          <button class="ctrl-btn" onclick="clearAllLyricOffsets()">清除全部记录</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
         <span class="ctrl-label">页面与弹层快捷入口</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn" onclick="jumpTo('playlist')">歌单广场</button>
@@ -2349,6 +2505,10 @@
 
       <div class="console-tip">
         <strong>音源引导演示：</strong>「无音源」时点击播放（迷你条播放键、曲目或切歌）会居中弹出「先导入音源，才能开始播放」弹窗，可选择「暂不导入」或跳转到音源页并高亮三个导入入口；进入音源页不再受拦截。切到「已导入 · 初始化失败」后弹窗不再出现，尝试播放只会在控制器上方显示既有错误提示。
+      </div>
+
+      <div class="console-tip">
+        <strong>歌词偏移（P2-03）：</strong>入口是歌词全屏页标题行右侧的「调节」图标（在「封面」按钮左边），点击后在图标下方弹出浮层，不再有常驻控制条。「+」表示歌词整体延后，总偏移 = LRC <code>[offset]</code> + 用户偏移；按「平台 + 曲目标识」写入 localStorage，切歌、刷新、「模拟重启」后恢复。可调范围：正向 +10s、负向 −10s 自由可调，首行落在 0 秒的曲目同样可以提前，旋转到两端时「−」「+」置灰。点击某行歌词会把它接管为当前高亮行：跳转位置 = 行时间戳 + 总偏移（钳到 0 以上），即使该行显示时刻为负也照样高亮刚点的那一行；播放位置走到下一行之后、或再调整偏移、切歌时，接管结束、高亮交回按播放位置推导。形态取舍：① 贴边小卡片离图标最近、不遮歌词主体、点外部即关，适合快速 ±0.5s 微调，缺点是浮层偏右、左手略远；② 居中紧凑面板带遮罩、视线集中、可放说明与更大的步进按钮，适合首次使用或需要确认，代价是打断歌词浏览、挡住当前行；③ 底部迷你浮层拇指最好够、与既有点按习惯一致，但离入口远、和队列等底部弹层同构易混淆。图标不放全局顶栏的原因：偏移只作用于歌词，靠近歌词上下文更合理，也不会与睡眠定时、队列图标混淆；封面态不显示，需先进入歌词页。
       </div>
     </aside>
   </div>
@@ -2422,12 +2582,12 @@
     ];
 
     const TRACKS = [
-      { id: 't1', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: 'SQ', grad: 0 },
-      { id: 't2', name: '兰亭序', artist: '周杰伦', album: '魔杰座', quality: '24bit', grad: 2 },
-      { id: 't3', name: '红豆', artist: '王菲', album: '唱游', quality: 'SQ', grad: 4 },
-      { id: 't4', name: '富士山下', artist: '陈奕迅', album: 'What\'s Going On...?', quality: 'HQ', grad: 5 },
-      { id: 't5', name: '起风了', artist: '买辣椒也用券', album: '起风了', quality: 'SQ', grad: 1 },
-      { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', grad: 3 }
+      { id: 't1', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: 'SQ', grad: 0, platform: '网易云音乐' },
+      { id: 't2', name: '兰亭序', artist: '周杰伦', album: '魔杰座', quality: '24bit', grad: 2, platform: 'QQ音乐' },
+      { id: 't3', name: '红豆', artist: '王菲', album: '唱游', quality: 'SQ', grad: 4, platform: '酷我音乐' },
+      { id: 't4', name: '富士山下', artist: '陈奕迅', album: 'What\'s Going On...?', quality: 'HQ', grad: 5, platform: '酷狗音乐' },
+      { id: 't5', name: '起风了', artist: '买辣椒也用券', album: '起风了', quality: 'SQ', grad: 1, platform: '网易云音乐' },
+      { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', grad: 3, platform: 'QQ音乐' }
     ];
 
     const DISCOVER_PLATFORMS = ['网易云音乐', 'QQ音乐', '酷狗音乐', '酷我音乐', '咪咕音乐', '汽水音乐'];
@@ -2558,6 +2718,39 @@
       '等到放晴的那天 也许我会比较好一点'
     ];
 
+    /* P2-03 歌词偏移：与 LYRICS 一一对应的模拟 LRC 时间戳（毫秒） */
+    const LYRIC_TIMES = [0, 12000, 26000, 40000, 54000, 68000, 80000, 88000, 94000, 106000, 121000, 136000, 151000];
+    const TRACK_DURATION_MS = 269000;
+
+    /* 偏移按「平台 + 曲目标识」持久化；正值表示歌词整体延后（歌词比声音慢） */
+    const LYRIC_OFFSET_STORAGE_KEY = 'xmusic-prototype-lyric-offsets';
+    const LYRIC_OFFSET_STEP_MS = 500;
+    const LYRIC_OFFSET_LIMIT_MS = 10000;
+    let lyricOffsets = readLyricOffsets();
+
+    function readLyricOffsets() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LYRIC_OFFSET_STORAGE_KEY) || '{}');
+        const result = {};
+        Object.entries(raw || {}).forEach(([key, value]) => {
+          if (typeof value !== 'number' || !Number.isFinite(value)) return;
+          if (value % LYRIC_OFFSET_STEP_MS !== 0) return;
+          if (value < -LYRIC_OFFSET_LIMIT_MS || value > LYRIC_OFFSET_LIMIT_MS) return;
+          if (value === 0) return;
+          result[key] = value;
+        });
+        return result;
+      } catch {
+        return {};
+      }
+    }
+
+    function saveLyricOffsets() {
+      try {
+        localStorage.setItem(LYRIC_OFFSET_STORAGE_KEY, JSON.stringify(lyricOffsets));
+      } catch {}
+    }
+
     const SOURCES = [
       { id: 's1', name: 'LX 社区聚合音源 v2.4', version: 'v2.4.0', author: 'Community', active: true, caps: ['WY · 24bit', 'KW · SQ'] },
       { id: 's2', name: '备用无损测试脚本', version: 'v1.1.2', author: 'LocalTest', active: false, caps: ['KW · HQ'] }
@@ -2681,7 +2874,8 @@
       currentTrackId: 't1',
       isPlaying: false,
       isFav: false,
-      activeLyricIndex: 9,
+      playbackMs: 108000, // 模拟播放进度（毫秒），用于演示歌词定位与点击跳转
+      offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
       quality: 'FLAC',
       autoPlayOnLaunch: false,
       cacheLimit: '512 MB',
@@ -3892,11 +4086,8 @@
       document.getElementById('fp-mini-artist').textContent = t.artist;
       document.getElementById('fp-quality-btn').textContent = `${t.quality} ▾`;
 
-      document.getElementById('lyrics-scroll').innerHTML = LYRICS.map((line, i) => `
-        <div class="lyric-line ${i === state.activeLyricIndex ? 'active' : ''}" onclick="state.activeLyricIndex=${i};renderMiniAndFullPlayer()">${line}</div>
-      `).join('');
-      document.getElementById('fp-lyric-curr').textContent = LYRICS[state.activeLyricIndex] || '';
-      document.getElementById('fp-lyric-next').textContent = LYRICS[state.activeLyricIndex + 1] || '';
+      renderLyricLines();
+      updatePlaybackUi();
 
       const pausePath = '<rect x="6" y="5" width="4.2" height="14" rx="2.1"/><rect x="13.8" y="5" width="4.2" height="14" rx="2.1"/>';
       const playPath = '<path d="M8.5 6.8v10.4c0 .95 1.05 1.52 1.84 1l7.9-5.2a1.2 1.2 0 0 0 0-2l-7.9-5.2c-.79-.52-1.84.05-1.84 1z"/>';
@@ -4364,6 +4555,329 @@
       const showLyrics = typeof force === 'boolean' ? force : !lyricsEl.classList.contains('active');
       lyricsEl.classList.toggle('active', showLyrics);
       coverEl.classList.toggle('hidden', showLyrics);
+      if (showLyrics) {
+        lastHighlightedLyricIndex = null;
+        updatePlaybackUi();
+      }
+    }
+
+    /* ============================================================
+       P2-03 歌词偏移：数据、换算、图标入口与 Popup 浮层
+       ============================================================ */
+    let lastHighlightedLyricIndex = null;
+    let playbackTicker = null;
+    let lastPlaybackTick = 0;
+    let lyricOffsetPopupOpen = false;
+    /* 点击接管：被点的行保持高亮，直到播放位置走出 [start, end]，或调偏移 / 切歌 */
+    let pinnedLyricIndex = null;
+    let lyricPinStartMs = 0;
+    let lyricPinEndMs = 0;
+
+    function currentTrack() {
+      return TRACKS.find(x => x.id === state.currentTrackId) || TRACKS[0];
+    }
+
+    /* 偏移的持久化键：平台 + 曲目标识 */
+    function lyricOffsetKey(track = currentTrack()) {
+      return `${track.platform || '未知平台'}|${track.id}`;
+    }
+
+    function currentLyricOffsetMs() {
+      return lyricOffsets[lyricOffsetKey()] || 0;
+    }
+
+    function formatLyricOffset(ms, spaced = false) {
+      if (ms === 0) return spaced ? '0.0 s' : '0.0s';
+      return `${ms > 0 ? '+' : '−'}${(Math.abs(ms) / 1000).toFixed(1)}${spaced ? ' s' : 's'}`;
+    }
+
+    function formatLyricClock(ms) {
+      const total = Math.max(0, Math.round(ms));
+      const minutes = Math.floor(total / 60000);
+      const seconds = Math.floor((total % 60000) / 1000);
+      const tenths = Math.floor((total % 1000) / 100);
+      return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
+    }
+
+    function clampMs(value) {
+      return Math.max(0, Math.min(TRACK_DURATION_MS, value));
+    }
+
+    /* 显示定位：播放进度减去偏移，得到用于查找歌词的时间轴位置 */
+    function lyricIndexAt(playbackMs) {
+      const lookup = playbackMs - currentLyricOffsetMs();
+      let index = -1;
+      LYRIC_TIMES.forEach((time, i) => { if (time <= lookup) index = i; });
+      return index;
+    }
+
+    /* 当前高亮行：点击接管仍在区间内时保持被点的行，否则按播放位置推导 */
+    function activeLyricIndexAt(playbackMs) {
+      if (pinnedLyricIndex !== null) {
+        if (playbackMs >= lyricPinStartMs && playbackMs <= lyricPinEndMs) return pinnedLyricIndex;
+        pinnedLyricIndex = null;
+      }
+      return lyricIndexAt(playbackMs);
+    }
+
+    function renderLyricLines() {
+      const container = document.getElementById('lyrics-scroll');
+      if (!container) return;
+      const index = activeLyricIndexAt(state.playbackMs);
+      container.innerHTML = LYRICS.map((line, i) => `
+        <div class="lyric-line ${i === index ? 'active' : ''}" data-lyric-index="${i}"
+          onclick="seekToLyricLine(${i})">${line}</div>
+      `).join('');
+      lastHighlightedLyricIndex = index;
+      renderLyricPreview(index);
+      scrollActiveLyricIntoView(index);
+    }
+
+    function renderLyricPreview(index) {
+      const current = document.getElementById('fp-lyric-curr');
+      const next = document.getElementById('fp-lyric-next');
+      if (!current) return;
+      current.textContent = index >= 0 ? LYRICS[index] : '♪ 前奏';
+      next.textContent = index + 1 < LYRICS.length ? LYRICS[index + 1] : '';
+    }
+
+    function scrollActiveLyricIntoView(index) {
+      const stage = document.getElementById('fp-lyrics-stage');
+      const container = document.getElementById('lyrics-scroll');
+      if (!stage || !container || !stage.classList.contains('active') || index < 0) return;
+      const line = container.querySelector(`.lyric-line[data-lyric-index="${index}"]`);
+      if (!line) return;
+      const top = line.offsetTop - container.clientHeight / 2 + line.offsetHeight / 2;
+      container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+
+    function updateLyricHighlight(index) {
+      const container = document.getElementById('lyrics-scroll');
+      if (!container) return;
+      container.querySelectorAll('.lyric-line').forEach(line => {
+        line.classList.toggle('active', Number(line.dataset.lyricIndex) === index);
+      });
+      if (index !== lastHighlightedLyricIndex) {
+        lastHighlightedLyricIndex = index;
+        scrollActiveLyricIntoView(index);
+      }
+    }
+
+    /* 点击歌词：跳转位置 = 该行时间戳 + 偏移（钳到 0 以上），并让该行接管高亮直到下一行 */
+    function seekToLyricLine(index) {
+      const startMs = Math.max(0, LYRIC_TIMES[index] + currentLyricOffsetMs());
+      const spanMs = index + 1 < LYRIC_TIMES.length ? LYRIC_TIMES[index + 1] - LYRIC_TIMES[index] : null;
+      pinnedLyricIndex = index;
+      lyricPinStartMs = startMs;
+      lyricPinEndMs = spanMs === null ? Number.MAX_SAFE_INTEGER : startMs + Math.max(0, spanMs);
+      state.playbackMs = clampMs(startMs);
+      updatePlaybackUi();
+    }
+
+    function updatePlaybackUi() {
+      const position = clampMs(state.playbackMs);
+      const fill = document.getElementById('fp-progress-fill');
+      if (fill) fill.style.width = `${(position / TRACK_DURATION_MS) * 100}%`;
+      const currentTime = document.getElementById('fp-time-current');
+      if (currentTime) currentTime.textContent = formatLyricClock(position).slice(0, 5);
+      const totalTime = document.getElementById('fp-time-total');
+      if (totalTime) totalTime.textContent = formatLyricClock(TRACK_DURATION_MS).slice(0, 5);
+
+      const index = activeLyricIndexAt(position);
+      updateLyricHighlight(index);
+      renderLyricPreview(index);
+      updateLyricOffsetDisplays();
+    }
+
+    function updateLyricOffsetDisplays() {
+      const offset = currentLyricOffsetMs();
+      const entry = document.getElementById('lyric-offset-entry');
+      if (entry) {
+        entry.classList.toggle('active', offset !== 0);
+        entry.setAttribute('aria-label', offset === 0 ? '歌词偏移：未调整' : `歌词偏移 ${formatLyricOffset(offset, true)}`);
+      }
+      if (lyricOffsetPopupOpen) renderLyricOffsetPopupValues();
+    }
+
+    function setLyricOffset(ms) {
+      const stepped = Math.round(ms / LYRIC_OFFSET_STEP_MS) * LYRIC_OFFSET_STEP_MS;
+      const clamped = Math.max(-LYRIC_OFFSET_LIMIT_MS, Math.min(LYRIC_OFFSET_LIMIT_MS, stepped));
+      const key = lyricOffsetKey();
+      if (clamped === 0) delete lyricOffsets[key];
+      else lyricOffsets[key] = clamped;
+      /* 时间轴整体平移，点击接管随之结束，高亮交回按播放位置推导 */
+      pinnedLyricIndex = null;
+      saveLyricOffsets();
+      updatePlaybackUi();
+      renderLyricOffsetConsole();
+    }
+
+    function nudgeLyricOffset(deltaMs) {
+      setLyricOffset(currentLyricOffsetMs() + deltaMs);
+    }
+
+    function resetLyricOffset() {
+      setLyricOffset(0);
+    }
+
+    /* 播放进度模拟：用于演示歌词随进度高亮，以及偏移对定位与跳转的共同作用 */
+    function startPlaybackTicker() {
+      if (playbackTicker) return;
+      lastPlaybackTick = performance.now();
+      playbackTicker = setInterval(() => {
+        const now = performance.now();
+        const delta = now - lastPlaybackTick;
+        lastPlaybackTick = now;
+        if (!state.isPlaying) return;
+        state.playbackMs = clampMs(state.playbackMs + delta);
+        if (state.playbackMs >= TRACK_DURATION_MS) {
+          state.isPlaying = false;
+          renderMiniAndFullPlayer();
+          return;
+        }
+        updatePlaybackUi();
+      }, 200);
+    }
+
+    function openLyricOffsetPopup() {
+      const popup = document.getElementById('lyric-offset-popup');
+      const scrim = document.getElementById('lyric-offset-scrim');
+      if (!popup || !scrim) return;
+      popup.className = `lyric-offset-popup mode-${state.offsetPopupVariant}`;
+      popup.innerHTML = `
+        ${state.offsetPopupVariant === 'sheet' ? '<div class="sheet-handle"></div>' : ''}
+        <div class="offset-popup-head">
+          <div style="min-width:0;">
+            <span id="lyric-offset-title" class="offset-popup-title">歌词偏移</span>
+            <span id="offset-track-caption" class="offset-popup-sub"></span>
+          </div>
+          <button type="button" class="icon-btn offset-popup-close" onclick="closeLyricOffsetPopup()" aria-label="关闭">${ICONS.closeRounded}</button>
+        </div>
+        <div class="offset-value-row">
+          <button type="button" class="offset-step-lg" onclick="nudgeLyricOffset(-500)" aria-label="歌词提前 0.5 秒">−</button>
+          <div class="offset-readout">
+            <div id="offset-value-lg" class="offset-readout-value">0.0 s</div>
+            <div id="offset-range-hint" class="offset-readout-sub">±0.5s 步进 · 范围 ±10s</div>
+          </div>
+          <button type="button" class="offset-step-lg" onclick="nudgeLyricOffset(500)" aria-label="歌词延后 0.5 秒">+</button>
+        </div>
+        <div class="offset-popup-foot">
+          <span class="offset-popup-tip">正值 = 歌词延后</span>
+          <button id="offset-reset-btn" type="button" class="offset-reset-btn" onclick="resetLyricOffset()">归零</button>
+        </div>`;
+      scrim.className = `scrim active${state.offsetPopupVariant === 'popover' ? ' popover-mode' : ''}`;
+      lyricOffsetPopupOpen = true;
+      renderLyricOffsetPopupValues();
+      if (state.offsetPopupVariant === 'popover') positionLyricOffsetPopover();
+      const entry = document.getElementById('lyric-offset-entry');
+      if (entry) entry.setAttribute('aria-expanded', 'true');
+      popup.querySelector('button')?.focus();
+    }
+
+    function closeLyricOffsetPopup() {
+      if (!lyricOffsetPopupOpen) return;
+      const scrim = document.getElementById('lyric-offset-scrim');
+      // 只移除 active，保留 popover-mode：贴边卡片形态的遮罩本身是透明的，
+      // 若在此处还原 .scrim 基础样式，关闭瞬间会立刻铺上深色背景 + 模糊再淡出，表现为背景闪一下。
+      if (scrim) scrim.classList.remove('active');
+      lyricOffsetPopupOpen = false;
+      const entry = document.getElementById('lyric-offset-entry');
+      if (entry) {
+        entry.setAttribute('aria-expanded', 'false');
+        entry.focus();
+      }
+    }
+
+    function toggleLyricOffsetPopup() {
+      if (lyricOffsetPopupOpen) closeLyricOffsetPopup();
+      else openLyricOffsetPopup();
+    }
+
+    /* 贴边卡片形态：锚定在图标右下方 */
+    function positionLyricOffsetPopover() {
+      const phone = document.getElementById('phone');
+      const entry = document.getElementById('lyric-offset-entry');
+      const popup = document.getElementById('lyric-offset-popup');
+      if (!phone || !entry || !popup) return;
+      const phoneRect = phone.getBoundingClientRect();
+      const entryRect = entry.getBoundingClientRect();
+      popup.style.top = `${entryRect.bottom - phoneRect.top + 10}px`;
+      popup.style.right = `${Math.max(14, phoneRect.right - entryRect.right + 6)}px`;
+    }
+
+    function renderLyricOffsetPopupValues() {
+      if (!lyricOffsetPopupOpen) return;
+      const offset = currentLyricOffsetMs();
+      const track = currentTrack();
+
+      const caption = document.getElementById('offset-track-caption');
+      if (caption) caption.textContent = `${track.platform} · ${track.name}`;
+
+      const value = document.getElementById('offset-value-lg');
+      if (value) {
+        value.textContent = formatLyricOffset(offset, true);
+        value.classList.toggle('active', offset !== 0);
+      }
+      const stepButtons = document.querySelectorAll('#lyric-offset-popup .offset-step-lg');
+      if (stepButtons[0]) {
+        stepButtons[0].disabled = offset <= -LYRIC_OFFSET_LIMIT_MS;
+        stepButtons[0].setAttribute('aria-label', '歌词提前 0.5 秒');
+      }
+      if (stepButtons[1]) stepButtons[1].disabled = offset >= LYRIC_OFFSET_LIMIT_MS;
+      const rangeHint = document.getElementById('offset-range-hint');
+      if (rangeHint) rangeHint.textContent = '±0.5s 步进 · 范围 ±10s';
+      const reset = document.getElementById('offset-reset-btn');
+      if (reset) reset.disabled = offset === 0;
+    }
+
+    function setLyricOffsetVariant(variant) {
+      state.offsetPopupVariant = variant;
+      applyLyricOffsetVariant();
+      if (lyricOffsetPopupOpen) openLyricOffsetPopup();
+    }
+
+    function applyLyricOffsetVariant() {
+      document.querySelectorAll('[data-ctrl="offset-variant"]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.val === state.offsetPopupVariant);
+      });
+    }
+
+    function renderLyricOffsetConsole(message = '') {
+      const el = document.getElementById('lyric-offset-store-status');
+      if (!el) return;
+      const entries = Object.entries(lyricOffsets);
+      const detail = entries.map(([key, ms]) => {
+        const [platform, trackId] = key.split('|');
+        const track = TRACKS.find(item => item.id === trackId);
+        return `${platform}·${track ? track.name : trackId} ${formatLyricOffset(ms)}`;
+      }).join('；');
+      if (message) {
+        el.textContent = entries.length ? `${message}（${entries.length} 条：${detail}）` : message;
+      } else {
+        el.textContent = entries.length ? `已保存 ${entries.length} 条：${detail}` : '本机暂无偏移记录';
+      }
+    }
+
+    function simulateLyricOffsetRestart() {
+      state.isPlaying = false;
+      closeLyricOffsetPopup();
+      lyricOffsets = readLyricOffsets();
+      state.playbackMs = 0;
+      renderAll();
+      renderLyricOffsetConsole(`已模拟冷启动，从本地存储读回 ${Object.keys(lyricOffsets).length} 条偏移`);
+    }
+
+    function clearAllLyricOffsets() {
+      lyricOffsets = {};
+      saveLyricOffsets();
+      updatePlaybackUi();
+      renderLyricOffsetConsole('已清除全部本机偏移记录');
+    }
+
+    function openLyricOffsetDemo() {
+      closeQueueSheet();
+      openFullPlayer(true, true);
+      setTimeout(() => openLyricOffsetPopup(), 260);
     }
 
     function openQueueSheet() { renderQueueSheet(); document.getElementById('queue-scrim').classList.add('active'); }
@@ -4710,6 +5224,8 @@
       if (!guardPlayback()) return;
       state.currentTrackId = id;
       state.isPlaying = true;
+      state.playbackMs = 0;
+      pinnedLyricIndex = null;
       state.historyIds = [id, ...state.historyIds.filter(x => x !== id)];
       renderAll();
     }
@@ -4722,12 +5238,16 @@
       if (!guardPlayback()) return;
       const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
       state.currentTrackId = TRACKS[(idx + 1) % TRACKS.length].id;
+      state.playbackMs = 0;
+      pinnedLyricIndex = null;
       renderAll();
     }
     function prevTrack() {
       if (!guardPlayback()) return;
       const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
       state.currentTrackId = TRACKS[(idx - 1 + TRACKS.length) % TRACKS.length].id;
+      state.playbackMs = 0;
+      pinnedLyricIndex = null;
       renderAll();
     }
     function toggleFav() {
@@ -5009,10 +5529,13 @@
       renderAgreementOverlay();
       renderFirstLaunch();
       renderMiniAndFullPlayer();
+      renderLyricOffsetConsole();
     }
 
     applyThemeTokens();
     renderAll();
+    applyLyricOffsetVariant();
+    startPlaybackTicker();
   </script>
 </body>
 </html>

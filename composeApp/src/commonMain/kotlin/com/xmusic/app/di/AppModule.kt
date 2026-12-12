@@ -23,10 +23,14 @@ import com.xmusic.core.source.tx.TxMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListViewModel
+import com.xmusic.feature.player.LyricOffsetStore
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.koin.dsl.module
 
 /**
@@ -116,10 +120,18 @@ val commonAppModule = module {
         )
     }
     single {
+        // 写盘放到应用级后台作用域，避免每次步进都在主线程整表序列化
+        LyricOffsetStore(
+            storage = get(),
+            persistScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        )
+    }
+    single {
         PlayerViewModel(
             playerController = get(),
             sourceRepository = get(),
-            scope = get()
+            scope = get(),
+            lyricOffsetStore = get()
         )
     }
     single {

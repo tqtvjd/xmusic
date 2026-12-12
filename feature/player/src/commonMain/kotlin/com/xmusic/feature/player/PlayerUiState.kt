@@ -11,6 +11,8 @@ data class PlayerUiState(
     val playback: PlaybackState = PlaybackState(),
     val lyricLines: List<LyricLine> = emptyList(),
     val activeLyricIndex: Int = -1,
+    /** 当前曲目的用户级歌词偏移（毫秒），正值表示歌词整体延后，负方向同为 ±10 秒可调。 */
+    val lyricOffsetMs: Long = 0L,
     val isLyricLoading: Boolean = false,
     val lyricError: String? = null,
     val showLyrics: Boolean = false,
@@ -21,15 +23,23 @@ data class PlaybackNotice(val message: String, val revision: Long, val repeatErr
 
 /**
  * 根据当前播放时间定位应高亮的歌词行索引（纯函数，便于单测）。
+ *
+ * 显示定位统一使用 `播放进度 − 总偏移`，与点击歌词跳转共用 [LyricTimeline]。
  */
-fun findActiveLyricIndex(lines: List<LyricLine>, positionMs: Long): Int {
-    if (lines.isEmpty() || positionMs < lines.first().timeMs) return -1
+fun findActiveLyricIndex(
+    lines: List<LyricLine>,
+    positionMs: Long,
+    offsetMs: Long = 0L
+): Int {
+    if (lines.isEmpty()) return -1
+    val lookupPositionMs = LyricTimeline(offsetMs).lookupPositionMs(positionMs)
+    if (lookupPositionMs < lines.first().timeMs) return -1
     var low = 0
     var high = lines.lastIndex
     var result = -1
     while (low <= high) {
         val mid = (low + high) ushr 1
-        if (lines[mid].timeMs <= positionMs) {
+        if (lines[mid].timeMs <= lookupPositionMs) {
             result = mid
             low = mid + 1
         } else {

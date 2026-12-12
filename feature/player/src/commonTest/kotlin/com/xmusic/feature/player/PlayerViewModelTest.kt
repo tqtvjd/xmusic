@@ -23,12 +23,14 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModelTest {
 
     private class FakePlayerController : AudioPlayerController {
         val mutableState = MutableStateFlow(PlaybackState())
+        var lastSeekMs: Long? = null
         override val state: StateFlow<PlaybackState> = mutableState.asStateFlow()
 
         override fun playTrack(track: Track, queue: List<Track>) = Unit
@@ -38,7 +40,10 @@ class PlayerViewModelTest {
         override fun pause() = Unit
         override fun skipToNext() = Unit
         override fun skipToPrevious() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        override fun seekTo(positionMs: Long) {
+            lastSeekMs = positionMs
+        }
+
         override fun setPlaybackMode(mode: PlaybackMode) = Unit
         override fun cyclePlaybackMode() = Unit
         override fun setPreferredQuality(quality: AudioQuality) = Unit
@@ -46,6 +51,15 @@ class PlayerViewModelTest {
         override fun removeFromQueue(index: Int) = Unit
         override fun clearQueue() = Unit
         override fun release() = Unit
+    }
+
+    private class InMemoryLyricOffsetStorage(
+        var saved: Map<String, Long> = emptyMap()
+    ) : LyricOffsetStorage {
+        override fun load(): Map<String, Long> = saved
+        override fun save(offsets: Map<String, Long>) {
+            saved = offsets
+        }
     }
 
     private class FakeSourceRepo(
@@ -200,6 +214,284 @@ class PlayerViewModelTest {
 
         assertEquals("https://cached.jpg", vm.state.value.playback.currentTrack?.coverUrl)
         assertEquals(0, repo.coverCalls)
+    }
+
+    @Test
+    fun `切歌后按平台与曲目恢复各自偏移`() = runTest {
+        val controller = FakePlayerController()
+        val storage = InMemoryLyricOffsetStorage()
+        val vm = PlayerViewModel(
+            controller,
+            FakeSourceRepo(),
+            backgroundScope,
+            LyricOffsetStore(storage)
+        )
+        val trackA = Track("kw_1", "1", "第一首", "歌手", platform = MusicPlatform.KW)
+        val trackB = Track("kw_2", "2", "第二首", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = trackA,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 5_500L
+        )
+        runCurrent()
+        vm.nudgeLyricOffset(1_000L)
+        runCurrent()
+        assertEquals(1_000L, vm.state.value.lyricOffsetMs)
+        assertEquals(0, vm.state.value.activeLyricIndex)
+        assertEquals(mapOf("kw:kw_1" to 1_000L), storage.saved)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = trackB,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 5_500L
+        )
+        runCurrent()
+        assertEquals(0L, vm.state.value.lyricOffsetMs)
+        assertEquals(1, vm.state.value.activeLyricIndex)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = trackA,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 5_500L
+        )
+        runCurrent()
+        assertEquals(1_000L, vm.state.value.lyricOffsetMs)
+        assertEquals(0, vm.state.value.activeLyricIndex)
+    }
+
+    @Test
+    fun `点击歌词按正负偏移跳转`() = runTest {
+        val controller = FakePlayerController()
+        val vm = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 6_000L
+        )
+        runCurrent()
+
+        vm.seekToLyricLine(1)
+        assertEquals(5_000L, controller.lastSeekMs)
+
+        vm.nudgeLyricOffset(2_000L)
+        runCurrent()
+        vm.seekToLyricLine(1)
+        assertEquals(7_000L, controller.lastSeekMs)
+
+        vm.nudgeLyricOffset(-2_500L)
+        runCurrent()
+        assertEquals(-500L, vm.state.value.lyricOffsetMs)
+        vm.seekToLyricLine(1)
+        assertEquals(4_500L, controller.lastSeekMs)
+
+        controller.lastSeekMs = null
+        vm.seekToLyricLine(99)
+        assertNull(controller.lastSeekMs)
+    }
+
+    @Test
+    fun `偏移重启后恢复且边界钳制与归零生效`() = runTest {
+        val controller = FakePlayerController()
+        val storage = InMemoryLyricOffsetStorage()
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        val first = PlayerViewModel(
+            controller,
+            FakeSourceRepo(),
+            backgroundScope,
+            LyricOffsetStore(storage)
+        )
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        repeat(30) { first.nudgeLyricOffset(LYRIC_OFFSET_STEP_MS) }
+        runCurrent()
+        assertEquals(LYRIC_OFFSET_LIMIT_MS, first.state.value.lyricOffsetMs)
+        assertEquals(LYRIC_OFFSET_LIMIT_MS, storage.saved["kw:kw_1"])
+
+        // 模拟重启：新的 ViewModel 从同一份存储读回偏移
+        val restarted = PlayerViewModel(
+            controller,
+            FakeSourceRepo(),
+            backgroundScope,
+            LyricOffsetStore(storage)
+        )
+        runCurrent()
+        assertEquals(LYRIC_OFFSET_LIMIT_MS, restarted.state.value.lyricOffsetMs)
+
+        // 负方向与正方向同为 ±10 秒，不再受首行时间限制
+        restarted.nudgeLyricOffset(-1_000_000L)
+        runCurrent()
+        assertEquals(-LYRIC_OFFSET_LIMIT_MS, restarted.state.value.lyricOffsetMs)
+
+        restarted.resetLyricOffset()
+        runCurrent()
+        assertEquals(0L, restarted.state.value.lyricOffsetMs)
+        assertTrue(storage.saved.isEmpty())
+    }
+
+    @Test
+    fun `首行为0秒时仍可负向提前到10秒`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo(
+            lyricProvider = {
+                AppResult.Success(
+                    LyricData(
+                        rawLrc = "",
+                        lines = listOf(LyricLine(0L, "前奏"), LyricLine(4_000L, "第一句"))
+                    )
+                )
+            }
+        )
+        val storage = InMemoryLyricOffsetStorage()
+        val vm = PlayerViewModel(controller, repo, backgroundScope, LyricOffsetStore(storage))
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        vm.nudgeLyricOffset(-LYRIC_OFFSET_STEP_MS)
+        runCurrent()
+        assertEquals(-500L, vm.state.value.lyricOffsetMs)
+        assertEquals(mapOf("kw:kw_1" to -500L), storage.saved)
+
+        repeat(30) { vm.nudgeLyricOffset(-LYRIC_OFFSET_STEP_MS) }
+        runCurrent()
+        assertEquals(-LYRIC_OFFSET_LIMIT_MS, vm.state.value.lyricOffsetMs)
+
+        // 正方向不受影响
+        vm.nudgeLyricOffset(LYRIC_OFFSET_STEP_MS)
+        runCurrent()
+        assertEquals(-LYRIC_OFFSET_LIMIT_MS + LYRIC_OFFSET_STEP_MS, vm.state.value.lyricOffsetMs)
+    }
+
+    @Test
+    fun `负偏移下点击首行高亮首行且越过下一行后交回推导`() = runTest {
+        val controller = FakePlayerController()
+        val vm = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        // 歌词行为 1.0s / 5.0s / 10.0s
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 20_000L
+        )
+        runCurrent()
+
+        vm.nudgeLyricOffset(-LYRIC_OFFSET_LIMIT_MS)
+        runCurrent()
+        assertEquals(-LYRIC_OFFSET_LIMIT_MS, vm.state.value.lyricOffsetMs)
+
+        // 提前 10 秒时首行显示时刻为负，点击后跳转被钳到 0，但高亮仍是刚点的首行
+        vm.seekToLyricLine(0)
+        assertEquals(0L, controller.lastSeekMs)
+        assertEquals(0, vm.state.value.activeLyricIndex)
+
+        // 播控回传 0 秒：接管区间为 [0, 4s]，首行继续高亮
+        controller.mutableState.value = controller.mutableState.value.copy(positionMs = 0L)
+        runCurrent()
+        assertEquals(0, vm.state.value.activeLyricIndex)
+
+        // 位置走到 4.0s 之后：接管结束，高亮交回按播放位置推导
+        controller.mutableState.value = controller.mutableState.value.copy(positionMs = 4_001L)
+        runCurrent()
+        assertEquals(2, vm.state.value.activeLyricIndex)
+        assertEquals(
+            2,
+            findActiveLyricIndex(vm.state.value.lyricLines, 4_001L, -LYRIC_OFFSET_LIMIT_MS)
+        )
+    }
+
+    @Test
+    fun `点击接管期间调整偏移会结束接管`() = runTest {
+        val controller = FakePlayerController()
+        val vm = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 6_000L
+        )
+        runCurrent()
+        assertEquals(1, vm.state.value.activeLyricIndex)
+
+        // 点击第三行（10s）后跳转并被接管为当前高亮行
+        vm.seekToLyricLine(2)
+        assertEquals(10_000L, controller.lastSeekMs)
+        assertEquals(2, vm.state.value.activeLyricIndex)
+
+        controller.mutableState.value = controller.mutableState.value.copy(positionMs = 10_000L)
+        runCurrent()
+        assertEquals(2, vm.state.value.activeLyricIndex)
+
+        // 调整偏移后接管结束，高亮立刻回到按播放位置推导
+        vm.nudgeLyricOffset(1_500L)
+        runCurrent()
+        assertEquals(1_500L, vm.state.value.lyricOffsetMs)
+        assertEquals(
+            findActiveLyricIndex(vm.state.value.lyricLines, 10_000L, 1_500L),
+            vm.state.value.activeLyricIndex
+        )
+        assertEquals(1, vm.state.value.activeLyricIndex)
+    }
+
+    @Test
+    fun `切歌会清除点击接管`() = runTest {
+        val controller = FakePlayerController()
+        val vm = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val trackA = Track("kw_1", "1", "第一首", "歌手", platform = MusicPlatform.KW)
+        val trackB = Track("kw_2", "2", "第二首", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = trackA,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 2_000L
+        )
+        runCurrent()
+        vm.seekToLyricLine(2)
+        assertEquals(2, vm.state.value.activeLyricIndex)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = trackB,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 2_000L
+        )
+        runCurrent()
+        assertEquals(0, vm.state.value.activeLyricIndex)
+    }
+
+    @Test
+    fun `已存偏移不再按首行时间收敛`() = runTest {
+        val controller = FakePlayerController()
+        val storage = InMemoryLyricOffsetStorage(mapOf("kw:kw_1" to -3_000L))
+        val vm = PlayerViewModel(
+            controller,
+            FakeSourceRepo(),
+            backgroundScope,
+            LyricOffsetStore(storage)
+        )
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        // 首行 1.0s，但负偏移不按首行收敛，读回的 −3.0s 原样生效
+        assertEquals(-3_000L, vm.state.value.lyricOffsetMs)
+        assertEquals(-3_000L, storage.saved["kw:kw_1"])
     }
 
     @Test

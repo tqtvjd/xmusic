@@ -3,6 +3,7 @@ package com.xmusic.feature.player
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -25,12 +26,16 @@ import kotlinx.coroutines.launch
 class PlayerViewModel(
     private val playerController: AudioPlayerController,
     private val sourceRepository: MusicSourceRepository,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage)
 ) {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private var loadedLyricTrackKey: String? = null
+    private var loadedOffsetTrackKey: String? = null
+    /** 用户点击歌词后的高亮接管区间；为空时高亮完全由播放位置推导。 */
+    private var lyricPin: LyricHighlightPin? = null
     private var lyricJob: Job? = null
     private var coverTrackKey: String? = null
     private var resolvedCoverUrl: String? = null
@@ -71,6 +76,15 @@ class PlayerViewModel(
                 } else {
                     playback
                 }
+                // 切歌时按「平台 + 曲目标识」恢复用户偏移；无曲目时归零
+                val offsetKey = track?.lyricOffsetKey()
+                if (offsetKey != loadedOffsetTrackKey) {
+                    loadedOffsetTrackKey = offsetKey
+                    lyricPin = null
+                    _state.update {
+                        it.copy(lyricOffsetMs = track?.let(lyricOffsetStore::offsetFor) ?: 0L)
+                    }
+                }
                 if (trackKey != loadedLyricTrackKey) {
                     loadedLyricTrackKey = trackKey
                     if (track == null) {
@@ -93,9 +107,10 @@ class PlayerViewModel(
                 _state.update { current ->
                     current.copy(
                         playback = displayPlayback,
-                        activeLyricIndex = findActiveLyricIndex(
+                        activeLyricIndex = resolveActiveLyricIndex(
                             current.lyricLines,
-                            playback.positionMs
+                            playback.positionMs,
+                            current.lyricOffsetMs
                         )
                     )
                 }
@@ -136,8 +151,68 @@ class PlayerViewModel(
 
     fun clearQueue() = playerController.clearQueue()
 
+    /**
+     * 点击第 i 行歌词跳转：跳转位置 = 该行时间戳 + 总偏移，与显示定位共用 [LyricTimeline]。
+     *
+     * 点击同时接管高亮：该行保持高亮直到播放位置走到下一行为止；
+     * 即使偏移较大导致该行显示时刻为负（跳转被钳到 0），刚点的那一行同样会正确高亮。
+     */
+    fun seekToLyricLine(index: Int) {
+        val current = _state.value
+        val line = current.lyricLines.getOrNull(index) ?: return
+        lyricPin = lyricHighlightPin(current.lyricLines, index, current.lyricOffsetMs)
+        // 暂停状态下播控不会回传新进度，这里直接落一次高亮，保证点击立即生效
+        _state.update { it.copy(activeLyricIndex = index) }
+        playerController.seekTo(LyricTimeline(current.lyricOffsetMs).seekPositionMs(line.timeMs))
+    }
+
+    /** 微调当前曲目的歌词偏移（正值表示歌词整体延后），吸附 0.5 秒步进并钳制到 ±10 秒。 */
+    fun nudgeLyricOffset(deltaMs: Long) {
+        updateLyricOffset(_state.value.lyricOffsetMs + deltaMs)
+    }
+
+    /** 一键归零，不二次确认；0 值会从本地存储中移除。 */
+    fun resetLyricOffset() {
+        updateLyricOffset(0L)
+    }
+
+    /**
+     * 调整偏移会改变整个时间轴，因此一并结束点击接管，高亮回到按播放位置推导。
+     */
+    private fun updateLyricOffset(requestedMs: Long) {
+        val current = _state.value
+        val track = current.playback.currentTrack ?: return
+        val applied = lyricOffsetStore.set(track, requestedMs)
+        lyricPin = null
+        _state.update {
+            it.copy(
+                lyricOffsetMs = applied,
+                activeLyricIndex = findActiveLyricIndex(
+                    current.lyricLines,
+                    current.playback.positionMs,
+                    applied
+                )
+            )
+        }
+    }
+
+    /** 接管区间仍覆盖当前进度时保持被点的行，否则交回播放位置推导。 */
+    private fun resolveActiveLyricIndex(
+        lines: List<LyricLine>,
+        positionMs: Long,
+        offsetMs: Long
+    ): Int {
+        val pin = lyricPin
+        if (pin != null && pin.index < lines.size && pin.holdsAt(positionMs)) {
+            return pin.index
+        }
+        lyricPin = null
+        return findActiveLyricIndex(lines, positionMs, offsetMs)
+    }
+
     private fun loadLyricForTrack(track: Track) {
         lyricJob?.cancel()
+        lyricPin = null
         _state.update {
             it.copy(
                 lyricLines = emptyList(),
@@ -173,10 +248,14 @@ class PlayerViewModel(
 
     private fun applyLyrics(lyric: LyricData) {
         val lines = lyric.lines
-        _state.update { current ->
-            current.copy(
+        _state.update { state ->
+            state.copy(
                 lyricLines = lines,
-                activeLyricIndex = findActiveLyricIndex(lines, current.playback.positionMs),
+                activeLyricIndex = resolveActiveLyricIndex(
+                    lines,
+                    state.playback.positionMs,
+                    state.lyricOffsetMs
+                ),
                 isLyricLoading = false,
                 lyricError = if (lines.isEmpty()) "暂无歌词" else null
             )
