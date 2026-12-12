@@ -1,0 +1,50 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:orientation="horizontal">
+    <ImageView
+        android:id="@+id/playback_widget_mode"
+        android:layout_width="@dimen/playback_widget_control_size"
+        android:layout_height="@dimen/playback_widget_control_size"
+        android:contentDescription="@string/playback_widget_mode_repeat_all"
+        android:padding="@dimen/playback_widget_icon_padding"
+        android:scaleType="centerInside"
+        android:src="@drawable/playback_widget_repeat" />
+    <TextView android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:importantForAccessibility="no" />
+    <ImageView
+        android:id="@+id/playback_widget_previous"
+        android:layout_width="@dimen/playback_widget_control_size"
+        android:layout_height="@dimen/playback_widget_control_size"
+        android:contentDescription="@string/playback_widget_previous"
+        android:padding="@dimen/playback_widget_icon_padding"
+        android:scaleType="centerInside"
+        android:src="@drawable/playback_widget_skip_previous" />
+    <TextView android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:importantForAccessibility="no" />
+    <ImageView
+        android:id="@+id/playback_widget_toggle"
+        android:layout_width="@dimen/playback_widget_control_size"
+        android:layout_height="@dimen/playback_widget_control_size"
+        android:background="@drawable/playback_widget_primary"
+        android:contentDescription="@string/playback_widget_play"
+        android:padding="@dimen/playback_widget_play_icon_padding"
+        android:scaleType="centerInside"
+        android:src="@drawable/playback_widget_play" />
+    <TextView android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:importantForAccessibility="no" />
+    <ImageView
+        android:id="@+id/playback_widget_next"
+        android:layout_width="@dimen/playback_widget_control_size"
+        android:layout_height="@dimen/playback_widget_control_size"
+        android:contentDescription="@string/playback_widget_next"
+        android:padding="@dimen/playback_widget_icon_padding"
+        android:scaleType="centerInside"
+        android:src="@drawable/playback_widget_skip_next" />
+    <TextView android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:importantForAccessibility="no" />
+    <ImageView
+        android:id="@+id/playback_widget_favorite"
+        android:layout_width="@dimen/playback_widget_control_size"
+        android:layout_height="@dimen/playback_widget_control_size"
+        android:contentDescription="@string/playback_widget_favorite"
+        android:padding="@dimen/playback_widget_icon_padding"
+        android:scaleType="centerInside"
+        android:src="@drawable/playback_widget_favorite_border" />
+</LinearLayout>

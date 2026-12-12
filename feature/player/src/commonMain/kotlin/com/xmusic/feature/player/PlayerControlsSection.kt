@@ -1,6 +1,8 @@
 package com.xmusic.feature.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -23,12 +26,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
@@ -36,6 +54,7 @@ import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
+import kotlin.math.roundToLong
 
 /**
  * 全屏播放页底部播控区：Canvas 精准垂直居中进度条 + 紧凑起止时间 + 5 键均分主控栏。
@@ -55,61 +74,99 @@ fun PlayerControlsSection(
     val isLoading = playback.status == PlaybackStatus.LOADING ||
         playback.status == PlaybackStatus.BUFFERING
 
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekFraction by remember { mutableStateOf(0f) }
-    val currentFraction = if (playback.durationMs > 0L) {
-        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
+    val durationMs = playback.durationMs.coerceAtLeast(0L)
+    val canSeek = durationMs > 0
+    val trackKey = playback.currentTrack?.let { it.platform to it.id }
+    val currentPosition = playback.positionMs.coerceAtLeast(0L)
+        .let { if (canSeek) it.coerceAtMost(durationMs) else it }
+    val seekTo by rememberUpdatedState(onSeekTo)
+    var dragFraction by remember(trackKey, durationMs) { mutableStateOf<Float?>(null) }
+    var progressFocused by remember { mutableStateOf(false) }
+    var modeFocused by remember { mutableStateOf(false) }
+    val displayPosMs = dragFraction?.let { (it * durationMs).roundToLong() } ?: currentPosition
+    val displayFraction = if (canSeek) {
+        (displayPosMs.toDouble() / durationMs).toFloat()
     } else {
         0f
-    }
-    val displayFraction = (if (isSeeking) seekFraction else currentFraction).coerceIn(0f, 1f)
-    val displayPosMs = if (isSeeking && playback.durationMs > 0L) {
-        (seekFraction * playback.durationMs).toLong()
-    } else {
-        playback.positionMs
     }
 
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val primaryColor = MaterialTheme.colorScheme.primary
+    val progressInput = if (canSeek) {
+        Modifier
+            .onKeyEvent { event ->
+                val target = when (event.key) {
+                    Key.DirectionLeft, Key.DirectionDown -> (currentPosition - 1_000L).coerceAtLeast(0L)
+                    Key.DirectionRight, Key.DirectionUp -> currentPosition + (durationMs - currentPosition).coerceAtMost(1_000L)
+                    Key.MoveHome -> 0L
+                    Key.MoveEnd -> durationMs
+                    else -> return@onKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown && target != currentPosition) seekTo(target)
+                true
+            }
+            .onFocusChanged { progressFocused = it.isFocused }
+            .focusable()
+            .pointerInput(trackKey, durationMs) {
+                detectTapGestures { offset ->
+                    if (size.width > 0) {
+                        val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        seekTo((fraction * durationMs).roundToLong())
+                    }
+                }
+            }
+            .pointerInput(trackKey, durationMs) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (size.width > 0) {
+                            dragFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (size.width > 0) {
+                            dragFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
+                    },
+                    onDragEnd = {
+                        val target = dragFraction
+                        dragFraction = null
+                        target?.let { seekTo((it * durationMs).roundToLong()) }
+                    },
+                    onDragCancel = { dragFraction = null }
+                )
+            }
+    } else {
+        Modifier
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp)
-                .pointerInput(playback.durationMs) {
-                    detectTapGestures { offset ->
-                        if (playback.durationMs > 0L && size.width > 0) {
-                            val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            onSeekTo((fraction * playback.durationMs).toLong())
+                .height(48.dp)
+                .then(if (canSeek && progressFocused) Modifier.border(2.dp, primaryColor, RoundedCornerShape(10.dp)) else Modifier)
+                .semantics {
+                    contentDescription = "播放进度"
+                    val elapsed = spokenPlaybackTime(displayPosMs)
+                    if (canSeek) {
+                        stateDescription = "$elapsed，共 ${spokenPlaybackTime(durationMs)}"
+                        val durationSeconds = durationMs / 1_000f
+                        progressBarRangeInfo = ProgressBarRangeInfo(displayPosMs / 1_000f, 0f..durationSeconds)
+                        setProgress { seconds ->
+                            if (!seconds.isFinite()) return@setProgress false
+                            val target = (seconds.coerceIn(0f, durationSeconds).toDouble() * 1_000).roundToLong()
+                                .coerceAtMost(durationMs)
+                            if (target == currentPosition) return@setProgress false
+                            seekTo(target)
+                            true
                         }
+                    } else {
+                        stateDescription = "当前 $elapsed，总时长未知，无法调整"
+                        disabled()
                     }
                 }
-                .pointerInput(playback.durationMs) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            isSeeking = true
-                            if (size.width > 0) {
-                                seekFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            }
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            if (size.width > 0) {
-                                seekFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                            }
-                        },
-                        onDragEnd = {
-                            isSeeking = false
-                            if (playback.durationMs > 0L) {
-                                onSeekTo((seekFraction * playback.durationMs).toLong())
-                            }
-                        },
-                        onDragCancel = {
-                            isSeeking = false
-                        }
-                    )
-                }
+                .then(progressInput)
         ) {
             val cy = size.height / 2f
             val strokePx = 4.dp.toPx()
@@ -136,7 +193,7 @@ fun PlayerControlsSection(
                 )
             }
             drawCircle(
-                color = primaryColor,
+                color = if (canSeek) primaryColor else trackColor,
                 radius = thumbRadius,
                 center = Offset(thumbX, cy)
             )
@@ -145,7 +202,7 @@ fun PlayerControlsSection(
         Spacer(modifier = Modifier.height(2.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
@@ -154,7 +211,7 @@ fun PlayerControlsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = formatTimeMs(playback.durationMs),
+                text = if (canSeek) formatTimeMs(durationMs) else "--:--",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -170,7 +227,21 @@ fun PlayerControlsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onCyclePlaybackMode) {
+            IconButton(
+                onClick = onCyclePlaybackMode,
+                modifier = Modifier
+                    .onFocusChanged { modeFocused = it.isFocused }
+                    .then(if (modeFocused) Modifier.border(2.dp, primaryColor, CircleShape) else Modifier)
+                    .semantics {
+                        contentDescription = "播放模式"
+                        stateDescription = when (playback.playbackMode) {
+                            PlaybackMode.ORDER -> "顺序播放"
+                            PlaybackMode.REPEAT_ALL -> "列表循环"
+                            PlaybackMode.REPEAT_ONE -> "单曲循环"
+                            PlaybackMode.SHUFFLE -> "随机播放"
+                        }
+                    }
+            ) {
                 val modeIcon = when (playback.playbackMode) {
                     PlaybackMode.REPEAT_ONE -> XMusicIcons.RepeatOne
                     PlaybackMode.SHUFFLE -> XMusicIcons.Shuffle
@@ -179,7 +250,7 @@ fun PlayerControlsSection(
                 }
                 Icon(
                     imageVector = modeIcon,
-                    contentDescription = "播放模式",
+                    contentDescription = null,
                     tint = if (playback.playbackMode == PlaybackMode.ORDER) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
@@ -245,4 +316,9 @@ fun PlayerControlsSection(
             }
         }
     }
+}
+
+private fun spokenPlaybackTime(positionMs: Long): String {
+    val seconds = positionMs / 1_000
+    return if (seconds < 60) "$seconds 秒" else "${seconds / 60} 分 ${seconds % 60} 秒"
 }

@@ -126,14 +126,7 @@ class XMusicApplication : Application(), KoinComponent {
                 if (controller.state.value.currentTrack == null) return@withTimeoutOrNull false
                 get<SourceViewModel>().restoreSavedScriptsSuspend()
                 when (command) {
-                    PlaybackWidgetCommand.PLAY -> {
-                        val status = controller.state.value.status
-                        if (status == PlaybackStatus.ENDED || status == PlaybackStatus.ERROR) {
-                            controller.togglePlayPause()
-                        } else {
-                            controller.play()
-                        }
-                    }
+                    PlaybackWidgetCommand.PLAY -> controller.resumeCurrentTrack()
                     PlaybackWidgetCommand.PREVIOUS -> controller.skipToPrevious()
                     PlaybackWidgetCommand.NEXT -> controller.skipToNext()
                     PlaybackWidgetCommand.PAUSE -> Unit

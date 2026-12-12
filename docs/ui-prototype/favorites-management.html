@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>我的收藏 · XMusic 原型</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 16px/1.45 system-ui, "Microsoft YaHei", sans-serif;
+      --background: #f1f2f6;
+      --surface: #fff;
+      --container: #e7e9f0;
+      --primary: #b31b35;
+      --primary-container: #ffe4e8;
+      --on-primary-container: #8c0d22;
+      --text: #121316;
+      --muted: #646773;
+      --line: #d7d9e0;
+      --scrim: #1213166b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #111215;
+        --surface: #1a1b20;
+        --container: #22242b;
+        --primary: #ff7589;
+        --primary-container: #4a1420;
+        --on-primary-container: #ffd9df;
+        --text: #f4f5f8;
+        --muted: #9ea2b0;
+        --line: #393c46;
+        --scrim: #0009;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--text); }
+    main { max-width: 520px; min-height: 100dvh; margin: auto; padding: 22px 16px 30px; }
+    header, .actions, .modebar, .end-actions { display: flex; align-items: center; gap: 8px; }
+    header, .modebar { justify-content: space-between; flex-wrap: wrap; }
+    header { margin-bottom: 16px; }
+    h1 { font-size: 1.75rem; line-height: 1.2; margin: 0; }
+    h2 { font-size: 1.15rem; margin: 0; }
+    p { margin: 0; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    button:disabled { opacity: .42; cursor: default; }
+    .pill, .move, .plain {
+      min-height: 48px; border: 0; border-radius: 999px; padding: 8px 14px;
+      background: var(--container); font-weight: 600;
+    }
+    .primary { color: var(--on-primary-container); background: var(--primary-container); }
+    .plain { background: transparent; color: var(--primary); }
+    .tab, .group { font-size: .875rem; }
+    .tab[aria-pressed="true"], .group[aria-pressed="true"] {
+      background: var(--primary-container); color: var(--on-primary-container);
+    }
+    .tabs, .groups { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+    .groups { margin-bottom: 16px; }
+    .modebar { margin: 0 0 8px; }
+    .hint { color: var(--muted); font-size: .875rem; margin: 4px 0 12px; }
+    ul { list-style: none; padding: 0; margin: 0; }
+    .track, .playlist {
+      min-height: 70px; padding: 8px 10px; display: flex; gap: 10px; align-items: center;
+      background: var(--surface); border-bottom: 1px solid var(--line);
+    }
+    li:first-child { border-radius: 20px 20px 0 0; }
+    li:last-child { border-radius: 0 0 20px 20px; border-bottom: none; }
+    li:only-child { border-radius: 20px; }
+    .information { min-width: 0; flex: 1 1 auto; }
+    .name, .artist { margin: 0; overflow-wrap: anywhere; }
+    .name { font-weight: 600; }
+    .artist { color: var(--muted); font-size: .875rem; }
+    .cover {
+      width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center;
+      border-radius: 12px; background: var(--container); color: var(--primary); font-size: 1.2rem;
+    }
+    .move { width: 48px; padding: 0; font-size: 1.25rem; }
+    .controls { display: flex; gap: 4px; }
+    .check-hit { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; cursor: pointer; }
+    .check-hit input { width: 21px; height: 21px; accent-color: var(--primary); cursor: pointer; }
+    .track:has(input:checked) { background: var(--primary-container); }
+    .actions { justify-content: flex-end; flex-wrap: wrap; }
+    .end-actions {
+      justify-content: flex-end; flex-wrap: wrap; position: sticky; bottom: 0; padding: 12px 0;
+      background: var(--background);
+    }
+    #notice { min-height: 1.45em; color: var(--primary); margin: 10px 0 0; font-size: .875rem; }
+    .empty { padding: 32px 16px; border-radius: 20px; background: var(--surface); text-align: center; }
+    dialog {
+      width: min(380px, calc(100% - 32px)); max-height: 80dvh; border: 0; border-radius: 26px;
+      background: var(--surface); color: var(--text); padding: 22px;
+    }
+    dialog::backdrop { background: var(--scrim); }
+    dialog h2 { margin-bottom: 10px; }
+    dialog p, dialog ol { color: var(--muted); margin: 4px 0 14px; }
+    dialog form menu { display: flex; justify-content: flex-end; gap: 6px; margin: 14px 0 0; padding: 0; }
+    dialog .choice { display: block; width: 100%; margin: 6px 0; text-align: left; background: var(--container); }
+    @media (max-width: 350px) {
+      .track, .playlist { gap: 6px; }
+      .track.sorting .cover { display: none; }
+      .move { font-size: 1.1rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>我的收藏</h1>
+      <div class="actions" id="header-actions"></div>
+    </header>
+    <nav class="tabs" id="tabs" aria-label="收藏类型"></nav>
+    <nav class="groups" id="groups" aria-label="曲目分组"></nav>
+    <div id="mode-content"></div>
+    <section id="tracks" aria-label="收藏内容"></section>
+    <p id="notice" role="status"></p>
+    <div class="end-actions" id="end-actions" hidden></div>
+  </main>
+  <dialog id="manage-dialog" aria-labelledby="manage-title">
+    <form method="dialog">
+      <h2 id="manage-title">管理曲目</h2>
+      <button class="pill choice" value="sort" id="choose-sort">调整曲目顺序</button>
+      <button class="pill choice" value="remove">批量移除</button>
+      <menu><button class="plain" value="cancel" autofocus>取消</button></menu>
+    </form>
+  </dialog>
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-description">
+    <form method="dialog">
+      <h2 id="remove-title"></h2>
+      <p id="remove-description"></p>
+      <menu>
+        <button class="plain" value="cancel" autofocus>取消</button>
+        <button class="pill primary" value="confirm">移除</button>
+      </menu>
+    </form>
+  </dialog>
+  <dialog id="play-dialog" aria-labelledby="play-title">
+    <form method="dialog">
+      <h2 id="play-title">播放全部</h2>
+      <p>播放队列预览</p>
+      <ol id="queue"></ol>
+      <menu><button class="plain" value="cancel">关闭</button></menu>
+    </form>
+  </dialog>
+  <script>
+    const tracks = new Map([
+      ['wy:21', ['雨停之后', '林夕岸 · 小云音乐']],
+      ['kw:21', ['雨停之后（现场版）', '林夕岸 · 小蜗音乐']],
+      ['wy:32', ['平行公路', '周末电台 · 小云音乐']],
+      ['tx:35', ['海风把信带走', '岛屿邮差 · 小企音乐']],
+      ['kg:11', ['凌晨慢车', '苏禾 · 小枸音乐']]
+    ]);
+    const defaults = [
+      { id: 'default', name: '默认收藏', tracks: ['wy:21', 'wy:32', 'tx:35', 'kg:11'] },
+      { id: 'road', name: '通勤', tracks: ['wy:21', 'kw:21', 'kg:11'] },
+      { id: 'night', name: '晚间', tracks: ['tx:35'] }
+    ];
+    const storageKey = 'xmusic-prototype-favorites-management-v1';
+    const byId = id => document.getElementById(id);
+    const readGroups = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem(storageKey));
+        if (!Array.isArray(stored)) return defaults;
+        return defaults.map(group => {
+          const restored = stored.find(entry => entry?.id === group.id)?.tracks;
+          return Array.isArray(restored)
+            ? { ...group, tracks: [...new Set(restored.filter(key => tracks.has(key)))] }
+            : group;
+        });
+      } catch {
+        return defaults;
+      }
+    };
+
+    let groups = readGroups();
+    let groupId = 'default';
+    let tab = 'tracks';
+    let mode = 'browse';
+    let draftOrder = [];
+    const selected = new Set();
+    const activeGroup = () => groups.find(group => group.id === groupId);
+    const pressed = value => String(value);
+    const disabled = value => value ? 'disabled' : '';
+    const rememberTracks = list => {
+      groups = groups.map(group => group.id === groupId ? { ...group, tracks: list } : group);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(groups));
+      } catch {
+        return false;
+      }
+      return true;
+    };
+    const closeMode = (message = '') => {
+      mode = 'browse';
+      selected.clear();
+      draftOrder = [];
+      render();
+      byId('notice').textContent = message;
+      byId('manage')?.focus();
+    };
+
+    function trackRow(key, index, length) {
+      const [name, artist] = tracks.get(key);
+      const checkbox = mode === 'remove'
+        ? `<label class="check-hit"><input type="checkbox" data-track="${key}" aria-label="选择${name}，${artist}" ${selected.has(key) ? 'checked' : ''}></label>`
+        : '';
+      const controls = mode === 'sort'
+        ? `<div class="controls">
+             <button class="move" data-move="-1" data-track="${key}" aria-label="上移${name}，${artist}" ${disabled(index === 0)}>↑</button>
+             <button class="move" data-move="1" data-track="${key}" aria-label="下移${name}，${artist}" ${disabled(index === length - 1)}>↓</button>
+           </div>`
+        : '';
+      return `<li class="track ${mode === 'sort' ? 'sorting' : ''}" data-key="${key}">
+        ${checkbox}<div class="cover" aria-hidden="true">♫</div>
+        <div class="information"><p class="name">${name}</p><p class="artist">${artist}</p></div>${controls}
+      </li>`;
+    }
+
+    function render() {
+      const group = activeGroup();
+      const editing = mode !== 'browse';
+      const list = mode === 'sort' ? draftOrder : group.tracks;
+      byId('notice').textContent = '';
+      byId('header-actions').innerHTML = !editing && tab === 'tracks' && list.length
+        ? '<button class="pill primary" data-action="play">播放全部</button><button class="pill" id="manage" data-action="manage">管理</button>'
+        : '';
+      byId('tabs').hidden = editing;
+      byId('groups').hidden = editing || tab !== 'tracks';
+      byId('tabs').innerHTML = editing ? '' : `
+        <button class="pill tab" data-tab="tracks" aria-pressed="${pressed(tab === 'tracks')}">歌曲</button>
+        <button class="pill tab" data-tab="playlists" aria-pressed="${pressed(tab === 'playlists')}">歌单</button>`;
+      byId('groups').innerHTML = editing || tab !== 'tracks' ? '' : groups.map(group =>
+        `<button class="pill group" data-group="${group.id}" aria-pressed="${pressed(group.id === groupId)}">${group.name}（${group.tracks.length}）</button>`
+      ).join('');
+      byId('mode-content').innerHTML = mode === 'sort'
+        ? `<div class="modebar"><h2>调整曲目顺序</h2></div>
+           <p class="hint">当前分组 · ${group.name}。使用上移、下移按钮，保存后应用新顺序。</p>`
+        : mode === 'remove'
+          ? `<div class="modebar"><h2>批量移除</h2><button class="plain" data-action="select-all">${selected.size === list.length ? '取消全选' : '全选'}</button></div>
+             <p class="hint">当前分组 · ${group.name}。选择要移除的曲目。</p>`
+          : '';
+      byId('tracks').innerHTML = tab === 'playlists'
+        ? '<ul><li class="playlist"><div class="cover" aria-hidden="true">♫</div><div class="information"><p class="name">慢慢听的旅途</p><p class="artist">岛屿邮差 · 小企音乐</p></div></li></ul>'
+        : list.length
+          ? `<ul>${list.map((key, index) => trackRow(key, index, list.length)).join('')}</ul>`
+          : `<div class="empty">${group.id === 'default' ? '暂无收藏' : '该分组暂无歌曲'}</div>`;
+      byId('end-actions').hidden = !editing;
+      byId('end-actions').innerHTML = !editing ? '' : mode === 'sort'
+        ? `<button class="plain" data-action="cancel">取消</button>
+           <button class="pill primary" data-action="save" ${disabled(draftOrder.every((key, index) => key === group.tracks[index]))}>保存顺序</button>`
+        : `<button class="plain" data-action="cancel">取消</button>
+           <button class="pill primary" data-action="remove" ${disabled(selected.size === 0)}>移除所选${selected.size ? '（' + selected.size + '）' : ''}</button>`;
+    }
+
+    function openDialog(id) {
+      const dialog = byId(id);
+      dialog.returnValue = '';
+      dialog.showModal();
+    }
+
+    byId('manage-dialog').addEventListener('close', event => {
+      const result = event.target.returnValue;
+      if (result !== 'sort' && result !== 'remove') return;
+      mode = result;
+      if (result === 'sort') draftOrder = [...activeGroup().tracks];
+      render();
+      document.querySelector('[data-action="cancel"]').focus();
+    });
+
+    byId('remove-dialog').addEventListener('close', event => {
+      if (event.target.returnValue !== 'confirm') return;
+      const total = selected.size;
+      const persisted = rememberTracks(activeGroup().tracks.filter(key => !selected.has(key)));
+      closeMode(persisted ? `已从当前分组移除 ${total} 首曲目` : `已移除 ${total} 首曲目，本次预览无法写入浏览器存储。`);
+    });
+
+    const actions = {
+      play() {
+        byId('queue').innerHTML = activeGroup().tracks.map(key => `<li>${tracks.get(key)[0]}</li>`).join('');
+        openDialog('play-dialog');
+      },
+      manage() {
+        byId('choose-sort').disabled = activeGroup().tracks.length < 2;
+        openDialog('manage-dialog');
+      },
+      cancel() { closeMode(); },
+      save() {
+        closeMode(rememberTracks([...draftOrder]) ? '已保存曲目顺序' : '已调整曲目顺序，本次预览无法写入浏览器存储。');
+      },
+      'select-all'() {
+        const all = activeGroup().tracks;
+        if (selected.size === all.length) selected.clear();
+        else all.forEach(key => selected.add(key));
+        render();
+        document.querySelector('[data-action="select-all"]').focus();
+      },
+      remove() {
+        const group = activeGroup();
+        byId('remove-title').textContent = `移除 ${selected.size} 首曲目？`;
+        byId('remove-description').textContent = group.id === 'default'
+          ? '将取消这些曲目的默认收藏。它们在其他分组中的收藏会保留。'
+          : `将从「${group.name}」移除所选曲目。它们在其他分组中的收藏会保留。`;
+        openDialog('remove-dialog');
+      }
+    };
+
+    document.querySelector('main').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || button.disabled) return;
+      const { action, group, tab: nextTab, move, track } = button.dataset;
+      if (group || nextTab) {
+        if (group) groupId = group;
+        if (nextTab) tab = nextTab;
+        render();
+        (group ? byId('groups') : byId('tabs')).querySelector('[aria-pressed="true"]')?.focus();
+      } else if (move) {
+        const oldIndex = draftOrder.indexOf(track);
+        const nextIndex = oldIndex + Number(move);
+        if (nextIndex < 0 || nextIndex >= draftOrder.length) return;
+        [draftOrder[oldIndex], draftOrder[nextIndex]] = [draftOrder[nextIndex], draftOrder[oldIndex]];
+        render();
+        const row = [...document.querySelectorAll('[data-key]')].find(row => row.dataset.key === track);
+        const same = row.querySelector(`[data-move="${move}"]`);
+        (same.disabled ? row.querySelector('button:not(:disabled)') : same)?.focus();
+        byId('notice').textContent = `${tracks.get(track)[0]}已移至第 ${nextIndex + 1} 位`;
+      } else if (action) {
+        actions[action]();
+      }
+    });
+
+    byId('tracks').addEventListener('change', event => {
+      const key = event.target.dataset.track;
+      if (!key || mode !== 'remove') return;
+      if (event.target.checked) selected.add(key);
+      else selected.delete(key);
+      render();
+      [...byId('tracks').querySelectorAll('input')].find(input => input.dataset.track === key)?.focus();
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]') && mode !== 'browse') {
+        closeMode();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

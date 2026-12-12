@@ -72,7 +72,7 @@ fun MiniPlayerBar(
     Surface(
         onClick = onOpenFullPlayer,
         shape = CircleShape,
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)

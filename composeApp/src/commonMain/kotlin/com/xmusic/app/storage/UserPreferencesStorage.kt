@@ -45,6 +45,12 @@ interface UserPreferencesStorage {
     fun saveFavoriteTracks(tracks: List<Track>)
     fun loadFavoriteCategories(): List<FavoriteCategory> = emptyList()
     fun saveFavoriteCategories(categories: List<FavoriteCategory>) {}
+    /** 同时写入收藏分组与供旧版本读取的曲目列表。 */
+    fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean {
+        saveFavoriteCategories(categories)
+        saveFavoriteTracks(tracks)
+        return true
+    }
     fun loadFavoriteSongLists(): List<SongListItem> = emptyList()
     fun saveFavoriteSongLists(lists: List<SongListItem>) {}
     fun loadListeningHistory(): List<Track>
@@ -246,14 +252,32 @@ class UserPreferencesViewModel(
     }
 
     fun removeTrackFromCategory(track: Track, categoryId: String) {
-        updateCategories { categories ->
-            categories.map { category ->
-                if (category.id == categoryId) {
-                    category.copy(tracks = category.tracks.filterNot { sameTrack(it, track) })
-                } else {
-                    category
-                }
-            }
+        removeTracksFromCategory(categoryId, setOf(track.favoriteTrackKey()))
+    }
+
+    internal fun removeTracksFromCategory(categoryId: String, keys: Set<FavoriteTrackKey>): Boolean =
+        updateCategoryTracks(categoryId) { current ->
+            current.filterNot { it.favoriteTrackKey() in keys }
+        }
+
+    internal fun reorderCategoryTracks(categoryId: String, orderedTracks: List<Track>): Boolean {
+        val rank = orderedTracks.map(Track::favoriteTrackKey).distinct().withIndex()
+            .associate { (index, key) -> key to index }
+        return updateCategoryTracks(categoryId) { current ->
+            // 使用保存时的曲目和元数据，只调整草稿中仍存在的曲目，保留其余曲目的位置。
+            val ordered = current.filter { it.favoriteTrackKey() in rank }
+                .sortedBy { rank.getValue(it.favoriteTrackKey()) }
+                .iterator()
+            current.map { if (it.favoriteTrackKey() in rank) ordered.next() else it }
+        }
+    }
+
+    private fun updateCategoryTracks(
+        categoryId: String,
+        transform: (List<Track>) -> List<Track>
+    ): Boolean = updateCategories { categories ->
+        categories.map { category ->
+            if (category.id == categoryId) category.copy(tracks = transform(category.tracks)) else category
         }
     }
 
@@ -364,16 +388,17 @@ class UserPreferencesViewModel(
         return a.platform == b.platform && a.id == b.id
     }
 
-    private fun updateCategories(transform: (List<FavoriteCategory>) -> List<FavoriteCategory>) = storage.withRestoreLock {
-        _favoriteCategories.update { current ->
+    private fun updateCategories(transform: (List<FavoriteCategory>) -> List<FavoriteCategory>): Boolean =
+        storage.withRestoreLock {
+            val current = _favoriteCategories.value
             val updated = ensureDefaultCategory(transform(current))
-            storage.saveFavoriteCategories(updated)
+            if (updated == current) return@withRestoreLock true
             val flattened = flattenDistinctTracks(updated)
+            if (!storage.saveFavoriteCollection(updated, flattened)) return@withRestoreLock false
+            _favoriteCategories.value = updated
             _favoriteTracks.value = flattened
-            storage.saveFavoriteTracks(flattened)
-            updated
+            true
         }
-    }
 
     private fun updateDisplay(transform: (DisplayPreferences) -> DisplayPreferences) = storage.withRestoreLock {
         _displayPreferences.update { current ->

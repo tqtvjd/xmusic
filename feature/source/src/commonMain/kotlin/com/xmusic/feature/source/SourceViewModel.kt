@@ -58,7 +58,6 @@ class SourceViewModel(
 
     fun restoreSavedScripts() {
         if (restoredOnce) return
-        restoredOnce = true
         scope.launch {
             restoreSavedScriptsSuspend()
         }
@@ -67,9 +66,10 @@ class SourceViewModel(
     /**
      * 挂起式恢复已保存的自定义音源脚本并激活当前选中项，便于启动流程顺序等待。
      */
-    suspend fun restoreSavedScriptsSuspend() {
+    suspend fun restoreSavedScriptsSuspend() = scriptMutex.withLock {
+        if (restoredOnce) return@withLock
+        reloadFromStorageLocked()
         restoredOnce = true
-        reloadFromStorage()
     }
 
     /**

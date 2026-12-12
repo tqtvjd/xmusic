@@ -47,6 +47,7 @@ class DefaultAudioPlayerController(
     private var playAfterResolve = true
     private var hasPreparedCurrentTrack: Boolean = false
     private var pendingRestorePositionMs: Long? = null
+    private var resumePositionUntilPlaying: Long? = null
     private var lastSavedProgressMark: TimeMark? = null
     private var consecutiveErrorCount: Int = 0
     private var hasHandledCurrentError: Boolean = false
@@ -72,14 +73,20 @@ class DefaultAudioPlayerController(
                 _state.value.status == PlaybackStatus.BUFFERING
             logger.d(TAG, "播放服务重连，重建当前曲目: ${track.name}")
             loadAndPlayCurrentTrack(
-                startPositionMs = _state.value.positionMs,
-                playWhenReady = wasPlaying
+                startPositionMs = if (resumePositionUntilPlaying != null) {
+                    pendingRestorePositionMs ?: _state.value.positionMs
+                } else {
+                    _state.value.positionMs
+                },
+                playWhenReady = wasPlaying,
+                resumeFailurePositionMs = resumePositionUntilPlaying
             )
         }
 
         scope.launch {
             engine.engineState.collect { engineState ->
                 val wasPlaying = _state.value.status == PlaybackStatus.PLAYING
+                val resumePosition = resumePositionUntilPlaying
                 _state.update { current ->
                     // 解析失败后引擎可能迟到地报告停止，仍需保留本次失败供重试。
                     if (!isResolving && !hasPreparedCurrentTrack && current.error != null &&
@@ -99,6 +106,7 @@ class DefaultAudioPlayerController(
                     }
                     val rawPending = pendingRestorePositionMs
                     val position = when {
+                        resumePosition != null && engineState.status != PlaybackStatus.PLAYING -> resumePosition
                         isResolving -> rawPending ?: 0L
                         rawPending != null -> {
                             val engineSeekReady = (engineState.status == PlaybackStatus.PLAYING ||
@@ -124,6 +132,7 @@ class DefaultAudioPlayerController(
                     )
                 }
                 if (hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
+                    resumePositionUntilPlaying = null
                     if (prefetchAfterSystemResume) {
                         prefetchAfterSystemResume = false
                         prefetchNextTrack(_state.value.currentQuality)
@@ -138,7 +147,14 @@ class DefaultAudioPlayerController(
                     !hasHandledCurrentError
                 ) {
                     hasHandledCurrentError = true
-                    tryAutoSkipOnError()
+                    if (resumePosition != null) {
+                        // 准备或恢复解码失败后，下次仍需从同一断点重新装载。
+                        hasPreparedCurrentTrack = false
+                        pendingRestorePositionMs = pendingRestorePositionMs ?: resumePosition
+                        persistSnapshot(force = true)
+                    } else {
+                        tryAutoSkipOnError()
+                    }
                 }
             }
         }
@@ -180,12 +196,36 @@ class DefaultAudioPlayerController(
     }
 
     override fun play() {
+        resumePositionUntilPlaying = null
         if (!hasPreparedCurrentTrack && queueManager.currentTrack != null) {
             loadAndPlayCurrentTrack(
                 startPositionMs = pendingRestorePositionMs ?: 0L,
                 playWhenReady = true
             )
         } else {
+            engine.play()
+        }
+    }
+
+    override fun resumeCurrentTrack() {
+        if (queueManager.currentTrack == null) return
+        val current = _state.value
+        when (current.status) {
+            PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING, PlaybackStatus.LOADING -> return
+            else -> Unit
+        }
+        val position = pendingRestorePositionMs ?: current.positionMs
+        val failurePosition = resumePositionUntilPlaying ?: current.positionMs
+        if (!hasPreparedCurrentTrack || current.status == PlaybackStatus.ERROR ||
+            current.status == PlaybackStatus.ENDED
+        ) {
+            loadAndPlayCurrentTrack(
+                startPositionMs = if (current.status == PlaybackStatus.ENDED) 0L else position,
+                playWhenReady = true,
+                resumeFailurePositionMs = failurePosition
+            )
+        } else {
+            resumePositionUntilPlaying = failurePosition
             engine.play()
         }
     }
@@ -231,6 +271,7 @@ class DefaultAudioPlayerController(
 
     override fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
+        if (resumePositionUntilPlaying != null) resumePositionUntilPlaying = clamped
         if (!hasPreparedCurrentTrack && queueManager.currentTrack != null) {
             pendingRestorePositionMs = clamped
             _state.update { it.copy(positionMs = clamped) }
@@ -317,6 +358,7 @@ class DefaultAudioPlayerController(
         isResolving = false
         hasPreparedCurrentTrack = false
         pendingRestorePositionMs = null
+        resumePositionUntilPlaying = null
         clearPreloadedState()
         queueManager.clear()
         engine.stop()
@@ -359,6 +401,7 @@ class DefaultAudioPlayerController(
         hasHandledCurrentError = false
         consecutiveErrorCount = 0
         pendingRestorePositionMs = safePos
+        resumePositionUntilPlaying = null
         clearPreloadedState()
 
         _state.update {
@@ -432,6 +475,7 @@ class DefaultAudioPlayerController(
         hasHandledCurrentError = false
         pendingRestorePositionMs = null
         if (!isSameTrack) {
+            resumePositionUntilPlaying = null
             consecutiveErrorCount = 0
             queueManager.selectIndex(index)
         }
@@ -460,7 +504,8 @@ class DefaultAudioPlayerController(
 
     private fun loadAndPlayCurrentTrack(
         startPositionMs: Long,
-        playWhenReady: Boolean
+        playWhenReady: Boolean,
+        resumeFailurePositionMs: Long? = null
     ) {
         val track = queueManager.currentTrack ?: return
         resolveJob?.cancel()
@@ -471,7 +516,8 @@ class DefaultAudioPlayerController(
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
-        pendingRestorePositionMs = safeStartMs.takeIf { it > 0L }
+        resumePositionUntilPlaying = resumeFailurePositionMs
+        pendingRestorePositionMs = safeStartMs.takeIf { it > 0L || resumeFailurePositionMs != null }
         val quality = _state.value.currentQuality
 
         _state.update {
@@ -481,7 +527,7 @@ class DefaultAudioPlayerController(
                 currentIndex = queueManager.currentIndex,
                 playbackMode = queueManager.playbackMode,
                 status = PlaybackStatus.LOADING,
-                positionMs = safeStartMs,
+                positionMs = resumeFailurePositionMs ?: safeStartMs,
                 durationMs = track.durationMs,
                 error = null
             )
@@ -549,6 +595,7 @@ class DefaultAudioPlayerController(
     }
 
     private fun tryAutoSkipOnError(): Boolean {
+        if (resumePositionUntilPlaying != null) return false
         val queue = queueManager.queue
         if (queue.size <= 1 || consecutiveErrorCount >= queue.size - 1) {
             return false

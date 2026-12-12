@@ -3,6 +3,7 @@ package com.xmusic.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +23,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -41,11 +44,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.app.storage.FavoriteTrackKey
+import com.xmusic.app.storage.favoriteTrackKey
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
@@ -60,7 +71,7 @@ import com.xmusic.core.model.Track
  * 「我的收藏」全屏二级页面：支持自定义收藏分组切换、新建/重命名/删除分组、按分组播放与曲目分组管理。
  */
 @Composable
-fun FavoritesScreen(
+internal fun FavoritesScreen(
     categories: List<FavoriteCategory>,
     favoriteSongLists: List<SongListItem> = emptyList(),
     currentPlayingTrackId: String?,
@@ -74,12 +85,14 @@ fun FavoritesScreen(
     onDeleteCategory: (String) -> Unit,
     onManageTrackCategories: (Track) -> Unit,
     onRemoveFromCategory: (Track, String) -> Unit,
+    onReorderCategoryTracks: (String, List<Track>) -> Boolean,
+    onRemoveTracksFromCategory: (String, Set<FavoriteTrackKey>) -> Boolean,
     onOpenSongList: (SongListItem) -> Unit = {},
     onRemoveFavoriteSongList: (SongListItem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showSongListTab by remember { mutableStateOf(false) }
-    var selectedCategoryId by remember(categories) {
+    var selectedCategoryId by remember {
         mutableStateOf(
             categories.firstOrNull { it.id == FavoriteCategory.DEFAULT_ID }?.id
                 ?: categories.firstOrNull()?.id
@@ -95,6 +108,24 @@ fun FavoritesScreen(
     var renameTarget by remember { mutableStateOf<FavoriteCategory?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<FavoriteCategory?>(null) }
+    var showManageDialog by remember { mutableStateOf(false) }
+    var trackEdit by remember { mutableStateOf<FavoriteTrackEdit?>(null) }
+    var confirmRemoval by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val editingCategory = categories.firstOrNull { it.id == trackEdit?.categoryId }
+    val currentEdit = trackEdit.takeIf { editingCategory != null }
+    val availableSelection = remember(editingCategory) {
+        editingCategory?.tracks.orEmpty().map(Track::favoriteTrackKey).toSet()
+    }
+    val selectedKeys = (currentEdit as? FavoriteTrackEdit.Selection)?.keys.orEmpty().intersect(availableSelection)
+
+    fun finishEdit(message: String? = null) {
+        trackEdit = null
+        confirmRemoval = false
+        notice = message
+    }
+
+    FavoriteTrackEditBackHandler(enabled = currentEdit != null) { finishEdit() }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -113,20 +144,20 @@ fun FavoritesScreen(
                     .padding(horizontal = XMusicSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (currentEdit != null) finishEdit() else onBack() }) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回我的"
+                        contentDescription = if (currentEdit != null) "取消管理" else "返回我的"
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "返回我的",
+                    text = if (currentEdit != null) "我的收藏" else "返回我的",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                if (!showSongListTab && activeCategory != null && !activeCategory.isDefault) {
+                if (currentEdit == null && !showSongListTab && activeCategory != null && !activeCategory.isDefault) {
                     IconButton(
                         onClick = {
                             renameTarget = activeCategory
@@ -147,6 +178,39 @@ fun FavoritesScreen(
                 }
             }
 
+            if (currentEdit != null && editingCategory != null) {
+                FavoriteTrackEditor(
+                    edit = currentEdit,
+                    category = editingCategory,
+                    selectedKeys = selectedKeys,
+                    allSelected = selectedKeys == availableSelection,
+                    notice = notice,
+                    bottomContentPadding = bottomContentPadding,
+                    onMove = { from, to ->
+                        val order = trackEdit as? FavoriteTrackEdit.Order
+                        if (order != null) {
+                            val moved = order.move(from, to)
+                            trackEdit = moved
+                            if (moved != order) notice = "${order.draft[from].name}已移至第 ${to + 1} 位"
+                        }
+                    },
+                    onSelect = { key, checked ->
+                        trackEdit = (trackEdit as? FavoriteTrackEdit.Selection)?.select(key, checked)
+                    },
+                    onSelectAll = {
+                        trackEdit = (trackEdit as? FavoriteTrackEdit.Selection)?.selectAll(availableSelection)
+                    },
+                    onCancel = { finishEdit() },
+                    onSave = {
+                        val order = trackEdit as? FavoriteTrackEdit.Order
+                        if (order != null) {
+                            if (onReorderCategoryTracks(order.categoryId, order.draft)) finishEdit("已保存曲目顺序")
+                            else notice = "未能保存曲目顺序，请重试。"
+                        }
+                    },
+                    onRemove = { confirmRemoval = true }
+                )
+            } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -168,9 +232,13 @@ fun FavoritesScreen(
                         Text(
                             text = "我的收藏",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (!showSongListTab && activeTracks.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
                             Button(
                                 onClick = { onPlayAll(activeTracks) },
                                 shape = CircleShape,
@@ -185,8 +253,19 @@ fun FavoritesScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
+                            TextButton(
+                                onClick = { showManageDialog = true },
+                                modifier = Modifier.height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text("管理", maxLines = 1)
+                            }
                         }
                     }
+                }
+
+                notice?.let { message ->
+                    item(key = "notice") { FavoriteNotice(message) }
                 }
 
                 item(key = "type_switch") {
@@ -352,7 +431,71 @@ fun FavoritesScreen(
                 }
                 }
             }
+            }
         }
+    }
+
+    if (showManageDialog && activeCategory != null) {
+        AlertDialog(
+            onDismissRequest = { showManageDialog = false },
+            title = { Text("管理曲目") },
+            text = {
+                Column {
+                    TextButton(
+                        enabled = activeTracks.size > 1,
+                        onClick = {
+                            notice = null
+                            trackEdit = FavoriteTrackEdit.Order(activeCategory.id, activeTracks.toList())
+                            showManageDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("调整曲目顺序") }
+                    TextButton(
+                        onClick = {
+                            notice = null
+                            trackEdit = FavoriteTrackEdit.Selection(activeCategory.id)
+                            showManageDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) { Text("批量移除") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showManageDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (confirmRemoval && currentEdit is FavoriteTrackEdit.Selection && editingCategory != null) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoval = false },
+            title = { Text("移除 ${selectedKeys.size} 首曲目？") },
+            text = {
+                Text(
+                    if (editingCategory.isDefault) {
+                        "将取消这些曲目的默认收藏。它们在其他分组中的收藏会保留。"
+                    } else {
+                        "将从「${editingCategory.name}」移除所选曲目。它们在其他分组中的收藏会保留。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedKeys.isNotEmpty(),
+                    onClick = {
+                        confirmRemoval = false
+                        if (onRemoveTracksFromCategory(currentEdit.categoryId, selectedKeys)) {
+                            finishEdit("已从当前分组移除 ${selectedKeys.size} 首曲目")
+                        } else {
+                            notice = "未能移除曲目，请重试。"
+                        }
+                    }
+                ) { Text("移除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoval = false }) { Text("取消") }
+            }
+        )
     }
 
     if (showCreateDialog) {
@@ -447,6 +590,203 @@ fun FavoritesScreen(
             }
         )
     }
+}
+
+@Composable
+private fun FavoriteTrackEditor(
+    edit: FavoriteTrackEdit,
+    category: FavoriteCategory,
+    selectedKeys: Set<FavoriteTrackKey>,
+    allSelected: Boolean,
+    notice: String?,
+    bottomContentPadding: Dp,
+    onMove: (Int, Int) -> Unit,
+    onSelect: (FavoriteTrackKey, Boolean) -> Unit,
+    onSelectAll: () -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val order = edit as? FavoriteTrackEdit.Order
+    val tracks = order?.draft ?: category.tracks
+    val rowKeys = remember(tracks) {
+        val occurrences = mutableMapOf<FavoriteTrackKey, Int>()
+        tracks.map { track ->
+            val key = track.favoriteTrackKey()
+            val occurrence = occurrences[key] ?: 0
+            occurrences[key] = occurrence + 1
+            "${key.platform.id}:${key.id}:$occurrence"
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxSize()
+            .padding(horizontal = XMusicSpacing.lg)
+            .padding(bottom = bottomContentPadding)
+    ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            item(key = "track_editor_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (order != null) "调整曲目顺序" else "批量移除",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (order == null) {
+                        TextButton(
+                            onClick = onSelectAll,
+                            enabled = tracks.isNotEmpty(),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(if (allSelected && tracks.isNotEmpty()) "取消全选" else "全选")
+                        }
+                    }
+                }
+                Text(
+                    text = "当前分组 · ${category.name}。 " + if (order != null) {
+                        "使用上移、下移按钮，保存后应用新顺序。"
+                    } else {
+                        "选择要移除的曲目。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
+            }
+            itemsIndexed(tracks, key = { index, _ -> rowKeys[index] }) { index, track ->
+                val key = track.favoriteTrackKey()
+                FavoriteTrackEditRow(
+                    track = track,
+                    sorting = order != null,
+                    selected = key in selectedKeys,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < tracks.lastIndex,
+                    onSelect = { onSelect(key, it) },
+                    onMoveUp = { onMove(index, index - 1) },
+                    onMoveDown = { onMove(index, index + 1) }
+                )
+            }
+            if (tracks.isEmpty()) {
+                item(key = "track_editor_empty") {
+                    Text(
+                        text = if (category.isDefault) "暂无收藏" else "该分组暂无歌曲",
+                        modifier = Modifier.padding(vertical = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        notice?.let { FavoriteNotice(it) }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onCancel, modifier = Modifier.height(48.dp)) { Text("取消") }
+            Button(
+                onClick = if (order != null) onSave else onRemove,
+                enabled = order?.changed ?: selectedKeys.isNotEmpty(),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    if (order != null) "保存顺序"
+                    else if (selectedKeys.isEmpty()) "移除所选"
+                    else "移除所选（${selectedKeys.size}）"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteTrackEditRow(
+    track: Track,
+    sorting: Boolean,
+    selected: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val trackLabel = "${track.name}，${track.artist}，${track.platform.displayName}"
+    Surface(
+        shape = RoundedCornerShape(XMusicRadius.sm),
+        color = if (selected) scheme.primaryContainer else scheme.surface
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            val showArtwork = !sorting || maxWidth >= 310.dp
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!sorting) {
+                    Box(
+                        modifier = Modifier.size(48.dp)
+                            .toggleable(value = selected, role = Role.Checkbox, onValueChange = onSelect)
+                            .semantics { contentDescription = "选择$trackLabel" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Checkbox(checked = selected, onCheckedChange = null)
+                    }
+                }
+                if (showArtwork) {
+                    XMusicCoverImage(
+                        coverUrl = track.coverUrl,
+                        contentDescription = null,
+                        shape = RoundedCornerShape(XMusicRadius.sm),
+                        placeholderIconSize = 20.dp,
+                        borderWidth = 0.dp,
+                        modifier = Modifier.size(44.dp)
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(text = track.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = "${track.artist} · ${track.platform.displayName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (sorting) {
+                    IconButton(
+                        enabled = canMoveUp,
+                        onClick = onMoveUp,
+                        modifier = Modifier.size(48.dp).background(scheme.surfaceContainer, CircleShape)
+                    ) {
+                        Icon(XMusicIcons.ArrowBack, "上移$trackLabel", Modifier.rotate(90f))
+                    }
+                    IconButton(
+                        enabled = canMoveDown,
+                        onClick = onMoveDown,
+                        modifier = Modifier.size(48.dp).background(scheme.surfaceContainer, CircleShape)
+                    ) {
+                        Icon(XMusicIcons.ArrowBack, "下移$trackLabel", Modifier.rotate(-90f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteNotice(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }
+    )
 }
 
 @Composable

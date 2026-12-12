@@ -17,6 +17,8 @@ interface AudioPlayerController {
     fun playQueue(queue: List<Track>, startIndex: Int = 0)
     fun togglePlayPause()
     fun play()
+    /** 尝试续播当前曲目，起播失败时保留曲目和断点。 */
+    fun resumeCurrentTrack() = play()
     fun pause()
     fun skipToNext()
     fun skipToPrevious()

@@ -151,6 +151,13 @@ class DefaultAudioPlayerControllerTest {
                 durationMs = track.durationMs
             )
         }
+
+        fun simulateStartError() {
+            _engineState.value = PlayerEngineState(
+                status = PlaybackStatus.ERROR,
+                error = AppError.ScriptExecutionFailed("合成媒体准备失败")
+            )
+        }
     }
 
     private class FakeAudioCacheManager(
@@ -575,6 +582,53 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(2, requests)
         assertEquals(38_000L, engine.preparedStartPositions.single())
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `小组件续播解析失败保留完整队列和断点且可以重试`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val queue = listOf(track("1"), track("2"), track("3"))
+        val attempts = mutableListOf<String>()
+        val snapshots = mutableListOf<PlaybackSnapshot>()
+        val controller = createController(engine, onSaveSnapshot = snapshots::add) { song, quality ->
+            attempts += song.id
+            if (attempts.size == 1) AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
+            else AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        controller.restoreSnapshot(PlaybackSnapshot(queue, currentIndex = 1, positionMs = 38_000L), autoPlay = false)
+        controller.resumeCurrentTrack()
+        runCurrent()
+
+        assertEquals(listOf(queue[1].id), attempts)
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(queue, snapshots.last().queue)
+        assertEquals(1, snapshots.last().currentIndex)
+        assertEquals(38_000L, snapshots.last().positionMs)
+
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(queue[1].id, engine.preparedTracks.single().first.id)
+        assertEquals(38_000L, engine.preparedStartPositions.single())
+    }
+
+    @Test
+    fun `小组件恢复底层媒体出错时保留暂停断点并禁止切歌`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val queue = listOf(track("1"), track("2"), track("3"))
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        controller.adoptResumedSnapshot(PlaybackSnapshot(queue, currentIndex = 1, positionMs = 38_000L))
+        runCurrent()
+        controller.resumeCurrentTrack()
+        engine.simulateStartError()
+        runCurrent()
+
+        val snapshot = controller.captureSnapshot()
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(1, snapshot.currentIndex)
+        assertEquals(38_000L, snapshot.positionMs)
+        assertTrue(engine.preparedTracks.isEmpty())
     }
 
     @Test

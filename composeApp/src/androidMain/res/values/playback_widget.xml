@@ -1,7 +1,7 @@
 <resources>
-    <string name="playback_widget_name">XMusic 播放控制</string>
+    <string name="playback_widget_name">XMusic 4×1</string>
+    <string name="playback_widget_expanded_name">XMusic 4×2</string>
     <string name="playback_widget_empty_title">打开 XMusic</string>
-    <string name="playback_widget_empty_subtitle">暂无播放记录</string>
     <string name="playback_widget_loading">正在恢复播放…</string>
     <string name="playback_widget_failed">无法续播，点此打开 XMusic</string>
     <string name="playback_widget_previous">上一首</string>
@@ -25,14 +25,8 @@
     <color name="playback_widget_outline_variant">#14121316</color>
     <color name="playback_widget_primary_disabled">#61FA2D48</color>
 
-    <dimen name="playback_widget_horizontal_padding">12dp</dimen>
-    <dimen name="playback_widget_vertical_padding">8dp</dimen>
-    <dimen name="playback_widget_artwork_size">56dp</dimen>
-    <dimen name="playback_widget_artwork_gap">12dp</dimen>
-    <dimen name="playback_widget_control_size">44dp</dimen>
-    <dimen name="playback_widget_icon_padding">10dp</dimen>
-    <dimen name="playback_widget_compact_horizontal_padding">10dp</dimen>
-    <dimen name="playback_widget_compact_vertical_padding">8dp</dimen>
-    <dimen name="playback_widget_compact_control_size">40dp</dimen>
-    <dimen name="playback_widget_compact_icon_padding">9dp</dimen>
+    <dimen name="playback_widget_control_size">48dp</dimen>
+    <dimen name="playback_widget_icon_padding">13dp</dimen>
+    <dimen name="playback_widget_play_icon_padding">13dp</dimen>
+    <dimen name="playback_widget_play_disc_inset">5dp</dimen>
 </resources>

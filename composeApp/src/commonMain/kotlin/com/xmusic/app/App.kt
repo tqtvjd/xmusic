@@ -61,6 +61,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.storage.containsDefaultFavorite
 import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.app.ui.DisplaySettingsScreen
 import com.xmusic.app.ui.AgreementDocumentScreen
@@ -337,7 +338,7 @@ fun App(
                             onSleepTimerPreset = sleepTimer::setPreset,
                             onCancelSleepTimer = sleepTimer::cancel,
                             vinylRotationDegrees = vinylRotationDegrees,
-                            isFavorite = favoriteTracks.any { it.id == currentTrack.id },
+                            isFavorite = favoriteCategories.containsDefaultFavorite(currentTrack),
                             coverModifier = Modifier.sharedElement(
                                 state = rememberSharedContentState(key = coverKey),
                                 animatedVisibilityScope = this@AnimatedContent,
@@ -573,6 +574,8 @@ fun App(
                                     onDeleteCategory = userPrefsViewModel::deleteFavoriteCategory,
                                     onManageTrackCategories = { track -> categoryPickerTrack = track },
                                     onRemoveFromCategory = userPrefsViewModel::removeTrackFromCategory,
+                                    onReorderCategoryTracks = userPrefsViewModel::reorderCategoryTracks,
+                                    onRemoveTracksFromCategory = userPrefsViewModel::removeTracksFromCategory,
                                     onOpenSongList = { songList ->
                                         onShowFavoritesChange(false)
                                         songListViewModel.openDetail(songList)

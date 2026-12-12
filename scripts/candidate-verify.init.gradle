@@ -1,0 +1,13 @@
+// 仅用于隔离模拟器上的候选包预验。
+allprojects {
+    layout.buildDirectory.set(rootProject.file("build/candidate-verify/" + (path == ':' ? 'root' : path.substring(1).replace(':', '-'))))
+    plugins.withId('com.android.application') {
+        androidComponents.finalizeDsl { dsl ->
+            dsl.buildTypes.getByName('debug').applicationIdSuffix = '.sessionverify'
+            dsl.buildTypes.getByName('release').applicationIdSuffix = '.sessionverify'
+            dsl.buildTypes.getByName('release').signingConfig = dsl.signingConfigs.getByName('debug')
+            dsl.defaultConfig.ndk.abiFilters.clear()
+            dsl.defaultConfig.ndk.abiFilters.add('x86_64')
+        }
+    }
+}

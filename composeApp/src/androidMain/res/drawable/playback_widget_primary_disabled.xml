@@ -1,3 +1,6 @@
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="@color/playback_widget_primary_disabled" />
-</shape>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="@dimen/playback_widget_play_disc_inset">
+    <shape android:shape="oval">
+        <solid android:color="@color/playback_widget_primary_disabled" />
+    </shape>
+</inset>

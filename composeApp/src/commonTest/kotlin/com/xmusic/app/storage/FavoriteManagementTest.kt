@@ -1,0 +1,95 @@
+package com.xmusic.app.storage
+
+import com.xmusic.app.ui.FavoriteTrackEdit
+import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.FavoriteCategory
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.Track
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class FavoriteManagementTest {
+    private val first = track("1")
+    private val second = track("2")
+    private val sameId = track("1", MusicPlatform.WY)
+
+    @Test
+    fun `旧收藏迁移后可排序且重新加载保留顺序`() {
+        val storage = MemoryStorage(flat = listOf(first, second))
+        val viewModel = UserPreferencesViewModel(storage)
+        assertEquals(listOf(first, second), viewModel.favoriteCategories.value.single().tracks)
+        assertTrue(viewModel.reorderCategoryTracks("default", listOf(second, first)))
+        assertEquals(listOf(second, first), storage.flat)
+        assertEquals(listOf(second, first), UserPreferencesViewModel(storage).favoriteCategories.value.single().tracks)
+    }
+
+    @Test
+    fun `批量移除只影响当前分组和选定平台`() {
+        val storage = MemoryStorage(categories = listOf(
+            FavoriteCategory("default", "默认收藏", listOf(first, sameId, second), isDefault = true),
+            FavoriteCategory("custom", "自定义", listOf(first, second))
+        ))
+        val viewModel = UserPreferencesViewModel(storage)
+        assertTrue(viewModel.removeTracksFromCategory("default", setOf(first.favoriteTrackKey(), second.favoriteTrackKey())))
+        val result = viewModel.favoriteCategories.value
+        assertEquals(listOf(sameId), result.first().tracks)
+        assertEquals(listOf(first, second), result.last().tracks)
+        assertFalse(result.containsDefaultFavorite(first))
+        assertTrue(result.containsDefaultFavorite(sameId))
+        assertEquals(result, UserPreferencesViewModel(storage).favoriteCategories.value)
+    }
+
+    @Test
+    fun `保存旧排序草稿保留新加入的曲目且不会复活已删除曲目`() {
+        val storage = MemoryStorage(flat = listOf(first, second, sameId))
+        val viewModel = UserPreferencesViewModel(storage)
+        val added = track("3")
+        val staleOrder = listOf(sameId, second, first)
+        assertTrue(viewModel.removeTracksFromCategory("default", setOf(second.favoriteTrackKey())))
+        viewModel.toggleFavorite(added)
+        val addedIndex = viewModel.favoriteCategories.value.first().tracks.indexOf(added)
+        assertTrue(viewModel.reorderCategoryTracks("default", staleOrder))
+        val result = viewModel.favoriteCategories.value.first().tracks
+        assertEquals(addedIndex, result.indexOf(added))
+        assertEquals(listOf(sameId, first), result.filterNot { it == added })
+    }
+
+    @Test
+    fun `取消草稿及保存失败均保留原顺序`() {
+        val initial = listOf(first, second)
+        val storage = MemoryStorage(flat = initial)
+        val viewModel = UserPreferencesViewModel(storage)
+        val original = FavoriteTrackEdit.Order("default", initial)
+        val draft = original.move(0, 1)
+        assertFalse(original.changed)
+        assertTrue(draft.changed)
+        assertEquals(initial, viewModel.favoriteCategories.value.single().tracks)
+        storage.rejectWrites = true
+        assertFalse(viewModel.reorderCategoryTracks(draft.categoryId, draft.draft))
+        assertFalse(viewModel.removeTracksFromCategory("default", setOf(first.favoriteTrackKey())))
+        assertEquals(initial, viewModel.favoriteCategories.value.single().tracks)
+        assertEquals(initial, storage.flat)
+    }
+
+    private fun track(id: String, platform: MusicPlatform = MusicPlatform.KW) =
+        Track(id = id, songMid = id, name = "合成曲目 $id", artist = "本地验收", platform = platform)
+
+    private class MemoryStorage(
+        var flat: List<Track> = emptyList(),
+        var categories: List<FavoriteCategory> = emptyList()
+    ) : UserPreferencesStorage {
+        var rejectWrites = false
+        override fun loadDisplayPreferences() = DisplayPreferences()
+        override fun saveDisplayPreferences(preferences: DisplayPreferences) = Unit
+        override fun loadFavoriteTracks() = flat
+        override fun saveFavoriteTracks(tracks: List<Track>) { flat = tracks }
+        override fun loadFavoriteCategories() = categories
+        override fun saveFavoriteCategories(categories: List<FavoriteCategory>) { this.categories = categories }
+        override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean =
+            if (rejectWrites) false else super.saveFavoriteCollection(categories, tracks)
+        override fun loadListeningHistory() = emptyList<Track>()
+        override fun saveListeningHistory(tracks: List<Track>) = Unit
+    }
+}

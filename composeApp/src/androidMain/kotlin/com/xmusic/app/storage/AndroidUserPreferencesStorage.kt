@@ -127,6 +127,33 @@ class AndroidUserPreferencesStorage(
         saveRestorable(KEY_FAVORITE_CATEGORIES) { json.encodeToString(categories) }
     }
 
+    override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean =
+        withRestoreLock {
+            if (restoreAccess.blocked) return@withRestoreLock false
+            runCatching {
+                val categoriesJson = json.encodeToString(categories)
+                val tracksJson = json.encodeToString(tracks)
+                val oldCategories = prefs.getString(KEY_FAVORITE_CATEGORIES, null)
+                val oldTracks = prefs.getString(KEY_FAVORITE_TRACKS, null)
+                val saved = prefs.edit()
+                    .putString(KEY_FAVORITE_CATEGORIES, categoriesJson)
+                    .putString(KEY_FAVORITE_TRACKS, tracksJson)
+                    .commit()
+                if (!saved) {
+                    // 提交失败时 SharedPreferences 仍可能更新内存，先恢复旧视图供后续读取。
+                    prefs.edit()
+                        .putString(KEY_FAVORITE_CATEGORIES, oldCategories)
+                        .putString(KEY_FAVORITE_TRACKS, oldTracks)
+                        .apply()
+                    logger.w(TAG, "保存收藏数据失败")
+                }
+                saved
+            }.getOrElse {
+                logger.w(TAG, "保存收藏数据失败")
+                false
+            }
+        }
+
     override fun loadFavoriteSongLists(): List<SongListItem> {
         val raw = readRestorable(KEY_FAVORITE_SONG_LISTS) ?: return emptyList()
         return runCatching {

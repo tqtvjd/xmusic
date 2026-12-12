@@ -12,6 +12,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,8 +81,9 @@ fun PlayerVinylSection(
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
         // 黑胶唱盘与顶部唱针
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -90,11 +92,13 @@ fun PlayerVinylSection(
                 ),
             contentAlignment = Alignment.TopCenter
         ) {
-            // 272.dp 柔光环 + 254.dp 旋转黑胶盘 + 172.dp 共享元素正圆封面
+            // 先为曲目信息和歌词留出空间，唱盘在剩余区域内按原比例绘制。
+            val haloSize = minOf(272.dp, maxWidth, (maxHeight - 30.dp).coerceAtLeast(0.dp))
+            val vinylScale = haloSize / 272.dp
             Box(
                 modifier = Modifier
                     .padding(top = 30.dp)
-                    .size(272.dp)
+                    .size(haloSize)
                     .shadow(
                         elevation = 20.dp,
                         shape = CircleShape,
@@ -107,7 +111,7 @@ fun PlayerVinylSection(
                 contentAlignment = Alignment.Center
             ) {
                 Box(
-                    modifier = Modifier.size(254.dp),
+                    modifier = Modifier.size(254.dp * vinylScale),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -129,7 +133,7 @@ fun PlayerVinylSection(
                     )
                     Box(
                         modifier = Modifier
-                            .size(172.dp)
+                            .size(172.dp * vinylScale)
                             .then(coverModifier)
                     ) {
                         XMusicCoverImage(
@@ -152,9 +156,9 @@ fun PlayerVinylSection(
             val pivotDotColor = MaterialTheme.colorScheme.onSurfaceVariant
             Canvas(
                 modifier = Modifier
-                    .size(width = 112.dp, height = 82.dp)
+                    .size(width = 112.dp * vinylScale, height = 82.dp * vinylScale)
                     .graphicsLayer {
-                        translationX = 36.dp.toPx()
+                        translationX = (36.dp * vinylScale).toPx()
                         rotationZ = armRotation
                         transformOrigin = TransformOrigin(0.11f, 0.15f)
                     }

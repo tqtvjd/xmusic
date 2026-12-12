@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XMusic 播放控件无障碍原型</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f0f1f6;
+      --surface: #fff;
+      --text: #181a22;
+      --muted: #515565;
+      --track: #dfe2eb;
+      --accent: #fa2d48;
+      --focus: #a82442;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #121318;
+        --surface: #1a1b20;
+        --text: #eff0f6;
+        --muted: #bfc3d3;
+        --track: #2c2f38;
+        --accent: #ff4d67;
+        --focus: #ffa0ae;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px 14px; background: var(--background); color: var(--text); font: 1rem/1.45 system-ui, sans-serif; }
+    main { max-width: 430px; margin-inline: auto; }
+    h1 { font-size: 1.25rem; }
+    .fixture { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 48px; margin-block-end: 8px; }
+    .panel { padding: 10px 14px 16px; border-radius: 24px; background: var(--surface); }
+    .seek {
+      appearance: none;
+      width: 100%;
+      height: 48px;
+      margin: 0;
+      border-radius: 10px;
+      background: transparent;
+      cursor: pointer;
+      --position: 0%;
+    }
+    .seek::-webkit-slider-runnable-track {
+      height: 4px;
+      border-radius: 99px;
+      background: linear-gradient(to right, var(--accent) 0 var(--position), var(--track) var(--position) 100%);
+    }
+    .seek::-moz-range-track {
+      height: 4px;
+      border-radius: 99px;
+      background: linear-gradient(to right, var(--accent) 0 var(--position), var(--track) var(--position) 100%);
+    }
+    .seek::-webkit-slider-thumb {
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      margin-top: -4px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 2px 6px #0004;
+    }
+    .seek::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
+    .seek:disabled { cursor: default; --accent: var(--track); }
+    .seek:disabled::-webkit-slider-thumb { box-shadow: none; }
+    .seek:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .times { display: flex; justify-content: space-between; color: var(--muted); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+    .transport { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 2px; }
+    .control { display: grid; place-items: center; width: 48px; height: 48px; min-width: 0; border: 0; background: none; color: inherit; border-radius: 50%; }
+    button.control { color: var(--accent); cursor: pointer; }
+    button.control[data-mode="order"] { color: var(--muted); }
+    .play { width: clamp(48px, 18%, 64px); height: auto; aspect-ratio: 1; background: var(--accent); color: #fff; }
+    .control svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .sr-only { position: absolute; inset-inline-start: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (forced-colors: active) {
+      .seek { appearance: auto; }
+      .seek:focus-visible, button:focus-visible { outline-color: Highlight; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>播放控件无障碍原型</h1>
+    <label class="fixture"><input id="unknown-duration" type="checkbox"> 预览时长未知</label>
+    <section class="panel" aria-label="播放控制">
+      <input class="seek" id="seek" type="range" min="0" max="245" step="1" value="83"
+             aria-label="播放进度" aria-valuetext="1 分 23 秒，共 4 分 5 秒" aria-describedby="seek-time-text seek-help">
+      <span class="sr-only" id="seek-time-text">1 分 23 秒，共 4 分 5 秒</span>
+      <span class="sr-only" id="seek-help">方向键每次调整 1 秒，Home 跳到开头，End 跳到结尾。</span>
+      <div class="times" aria-hidden="true"><span id="elapsed">01:23</span><span id="duration">04:05</span></div>
+      <p class="sr-only" id="seek-status" role="status"></p>
+      <div class="transport">
+        <button class="control" id="mode" type="button" data-mode="order" aria-label="播放模式" aria-describedby="mode-state">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mode-icon" d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"></path></svg>
+        </button>
+        <span class="control" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 5L8 12l10 7z"></path></svg></span>
+        <span class="control play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"></path></svg></span>
+        <span class="control" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l10 7-10 7z"></path></svg></span>
+        <span class="control" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></span>
+      </div>
+      <p class="sr-only" id="mode-state" role="status">当前：顺序播放</p>
+    </section>
+  </main>
+  <script>
+    const seek = document.querySelector('#seek');
+    const fixture = document.querySelector('#unknown-duration');
+    const elapsed = document.querySelector('#elapsed');
+    const duration = document.querySelector('#duration');
+    const seekStatus = document.querySelector('#seek-status');
+    const seekTimeText = document.querySelector('#seek-time-text');
+    const mode = document.querySelector('#mode');
+    const modeState = document.querySelector('#mode-state');
+    const modeIcon = document.querySelector('#mode-icon');
+    const repeatIcon = modeIcon.getAttribute('d');
+    const modes = [
+      ['order', '顺序播放', repeatIcon],
+      ['repeat-all', '列表循环', repeatIcon],
+      ['repeat-one', '单曲循环', repeatIcon + 'M11 10l1-1v6'],
+      ['shuffle', '随机播放', 'M3 7h3l11 10h4m-4-4 4 4-4 4M3 17h3l3-3m4-4 4-3h4m-4-4 4 4-4 4']
+    ];
+    let modeIndex = 0;
+
+    const clockTime = (seconds) => [Math.floor(seconds / 60), seconds % 60]
+      .map((part) => String(part).padStart(2, '0')).join(':');
+    const spokenTime = (seconds) => seconds >= 60
+      ? Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒'
+      : seconds + ' 秒';
+
+    function updateSeek() {
+      const current = Number(seek.value);
+      const total = Number(seek.max);
+      const isUnavailable = fixture.checked;
+      seek.disabled = isUnavailable;
+      seek.style.setProperty('--position', isUnavailable ? '0%' : current / total * 100 + '%');
+      const valueText = isUnavailable
+        ? '当前 ' + spokenTime(current) + '，总时长未知，无法调整'
+        : spokenTime(current) + '，共 ' + spokenTime(total);
+      seek.setAttribute('aria-valuetext', valueText);
+      seekTimeText.textContent = valueText;
+      elapsed.textContent = clockTime(current);
+      duration.textContent = isUnavailable ? '--:--' : clockTime(total);
+    }
+
+    seek.addEventListener('input', updateSeek);
+    fixture.addEventListener('change', () => {
+      updateSeek();
+      seekStatus.textContent = fixture.checked ? '时长未知，播放进度不可调整' : '播放进度可调整';
+    });
+    mode.addEventListener('click', () => {
+      modeIndex = (modeIndex + 1) % modes.length;
+      const [key, label, icon] = modes[modeIndex];
+      mode.dataset.mode = key;
+      modeIcon.setAttribute('d', icon);
+      modeState.textContent = '当前：' + label;
+    });
+    updateSeek();
+  </script>
+</body>
+</html>
