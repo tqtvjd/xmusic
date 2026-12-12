@@ -1,9 +1,16 @@
 package com.xmusic.core.player
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -18,28 +25,40 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 private const val ACTION_STOP_PLAYBACK = "com.xmusic.app.action.STOP_PLAYBACK"
+private const val RECENT_ROOT_ID = "xmusic.recent"
+private const val RECENT_TRACK_ID = "xmusic.recent.track"
+private const val RESUME_CHANNEL_ID = "xmusic.playback.resumption"
+private const val RESUME_NOTIFICATION_ID = 7801
 
 /**
  * Android 后台音频播放服务，托管 ExoPlayer 与系统 MediaSession（支持跨协议 302 重定向、通知栏与锁屏完整控制）。
  */
-class XMusicPlaybackService : MediaSessionService() {
+class XMusicPlaybackService : MediaLibraryService() {
 
-    private var player: ExoPlayer? = null
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var startingForeground: Job? = null
+    private val widgetCommandStarts = WidgetCommandStarts()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -66,6 +85,18 @@ class XMusicPlaybackService : MediaSessionService() {
             .build()
 
         val forwardingPlayer = object : ForwardingPlayer(exoPlayer) {
+            override fun play() {
+                resumeInForeground(this) { super.play() }
+            }
+
+            override fun setPlayWhenReady(playWhenReady: Boolean) {
+                if (playWhenReady) {
+                    resumeInForeground(this) { super.setPlayWhenReady(true) }
+                } else {
+                    super.setPlayWhenReady(false)
+                }
+            }
+
             override fun getAvailableCommands(): Player.Commands {
                 return super.getAvailableCommands()
                     .buildUpon()
@@ -135,7 +166,57 @@ class XMusicPlaybackService : MediaSessionService() {
             .setDisplayName("停止")
             .build()
 
-        val callback = object : MediaSession.Callback {
+        val callback = object : MediaLibrarySession.Callback {
+            override fun onGetLibraryRoot(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<MediaItem>> {
+                if (!canBrowseRecent(browser)) {
+                    return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED))
+                }
+                val root = MediaItem.Builder()
+                    .setMediaId(RECENT_ROOT_ID)
+                    .setMediaMetadata(MediaMetadata.Builder()
+                        .setTitle("最近播放")
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .build())
+                    .build()
+                return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            }
+
+            override fun onGetChildren(
+                session: MediaLibrarySession,
+                browser: MediaSession.ControllerInfo,
+                parentId: String,
+                page: Int,
+                pageSize: Int,
+                params: LibraryParams?
+            ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+                if (!canBrowseRecent(browser) || parentId != RECENT_ROOT_ID) {
+                    return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                }
+                val track = recentTrack?.invoke().takeIf { page == 0 }
+                val items = listOfNotNull(track?.let {
+                    MediaItem.Builder().setMediaId(RECENT_TRACK_ID).setMediaMetadata(it.toMediaMetadata()).build()
+                })
+                return Futures.immediateFuture(LibraryResult.ofItemList(items, params))
+            }
+
+            override fun onSetMediaItems(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaItems: List<MediaItem>,
+                startIndex: Int,
+                startPositionMs: Long
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                if (mediaItems.singleOrNull()?.mediaId == RECENT_TRACK_ID && canBrowseRecent(controller)) {
+                    return resolveResumeMediaItems()
+                }
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+
             override fun onAddMediaItems(
                 mediaSession: MediaSession,
                 controller: MediaSession.ControllerInfo,
@@ -157,7 +238,11 @@ class XMusicPlaybackService : MediaSessionService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                val sessionCommands = (if (canBrowseRecent(controller)) {
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                } else {
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                })
                     .buildUpon()
                     .add(stopCommand)
                     .build()
@@ -197,78 +282,170 @@ class XMusicPlaybackService : MediaSessionService() {
                 mediaSession: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                val provider = resumptionProvider
-                    ?: return super.onPlaybackResumption(mediaSession, controller)
-                val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-                serviceScope.launch {
-                    runCatching { provider.createResumeRequest() }
-                        .onSuccess { request ->
-                            if (request == null) {
-                                future.setException(IllegalStateException("没有可恢复的播放内容"))
-                                return@onSuccess
-                            }
-                            val track = request.track
-                            val mediaItem = MediaItem.Builder()
-                                .setMediaId(track.id)
-                                .setUri(request.resolvedUrl.url)
-                                .setCustomCacheKey(
-                                    audioCacheKey(
-                                        track.id,
-                                        track.platform.id,
-                                        request.resolvedUrl.quality.lxKey
-                                    )
-                                )
-                                .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(track.name)
-                                        .setArtist(track.artist)
-                                        .setAlbumTitle(track.album)
-                                        .apply {
-                                            track.coverUrl?.takeIf { it.isNotBlank() }?.let {
-                                                setArtworkUri(Uri.parse(it))
-                                            }
-                                        }
-                                        .build()
-                                )
-                                .build()
-                            future.set(
-                                MediaSession.MediaItemsWithStartPosition(
-                                    listOf(mediaItem),
-                                    0,
-                                    request.positionMs.coerceAtLeast(0L)
-                                )
-                            )
-                        }
-                        .onFailure { future.setException(it) }
-                }
-                return future
+                return resolveResumeMediaItems()
             }
         }
 
-        player = exoPlayer
-        mediaSession = MediaSession.Builder(this, forwardingPlayer)
-            .setCallback(callback)
+        mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, callback)
+            .setLibraryErrorReplicationMode(MediaLibrarySession.LIBRARY_ERROR_REPLICATION_MODE_NONE)
             .setCustomLayout(listOf(stopButton))
+            .apply { sessionActivity?.let(::setSessionActivity) }
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    private fun canBrowseRecent(controller: MediaSession.ControllerInfo): Boolean =
+        controller.uid == Process.myUid() ||
+            (controller.isTrusted && controller.packageName == "com.android.systemui")
+
+    @OptIn(UnstableApi::class)
+    private fun resolveResumeMediaItems(): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        if (Build.VERSION.SDK_INT >= 35 && !beginResumeForeground()) {
+            return Futures.immediateFailedFuture(IllegalStateException("系统暂未允许后台恢复播放"))
+        }
+        val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+        val job = serviceScope.launch {
+            try {
+                val request = checkNotNull(resumptionProvider?.createResumeRequest()) { "没有可恢复的播放内容" }
+                val track = request.track
+                val cacheKey = audioCacheKey(track.id, track.platform.id, request.quality.lxKey)
+                val item = MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(request.streamUrl?.let(Uri::parse) ?: cachedAudioUri(cacheKey))
+                    .setCustomCacheKey(cacheKey)
+                    .setMediaMetadata(track.toMediaMetadata())
+                    .build()
+                future.set(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, request.positionMs))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                finishResumeForeground()
+                if (!isPlaybackOngoing && mediaSession?.player?.currentMediaItem == null) stopSelf()
+                future.setException(error)
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) future.setException(cause)
+        }
+        future.addListener({ if (future.isCancelled) job.cancel() }, { it.run() })
+        return future
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val widgetCommand = PlaybackWidgetCommand.readServiceIntent(intent)
+        if (widgetCommand != null) {
+            if (!beginResumeForeground()) {
+                widgetStartupFailure?.invoke()
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (widgetCommandStarts.receive(startId)) {
+                serviceScope.launch {
+                    try {
+                        widgetCommandHandler?.invoke(widgetCommand)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("XMusicPlaybackService", "桌面播放控制失败", error)
+                    } finally {
+                        finishResumeForeground()
+                        val stopId = widgetCommandStarts.finish()
+                        if (stopId != null && !isPlaybackOngoing) stopSelf(stopId)
+                    }
+                }
+            }
+            return START_NOT_STICKY
+        }
+        widgetCommandStarts.receiveOtherStart()
+        // MediaButtonReceiver 通过 startForegroundService 唤起服务，必须先满足前台时限再解析音源。
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON &&
+            mediaSession?.player?.currentMediaItem == null && !beginResumeForeground()
+        ) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun beginResumeForeground(): Boolean {
+        if (isPlaybackOngoing || startingForeground != null) return true
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(RESUME_CHANNEL_ID, "恢复播放", NotificationManager.IMPORTANCE_LOW)
+        )
+        val notification = Notification.Builder(this, RESUME_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("正在恢复播放")
+            .setContentIntent(sessionActivity)
+            .setOnlyAlertOnce(true)
+            .build()
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(RESUME_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(RESUME_NOTIFICATION_ID, notification)
+            }
+        } catch (error: IllegalStateException) {
+            Log.w("XMusicPlaybackService", "系统限制了后台恢复播放", error)
+            return false
+        }
+        startingForeground = serviceScope.launch {
+            delay(30_000L)
+            finishResumeForeground()
+        }
+        return true
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun finishResumeForeground() {
+        val timeout = startingForeground ?: return
+        startingForeground = null
+        timeout.cancel()
+        if (!isPlaybackOngoing) stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(RESUME_NOTIFICATION_ID)
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        // 恢复期间媒体项可能尚未加载，先保留临时前台通知。正式媒体通知创建后立即交接。
+        if (startingForeground != null && !startInForegroundRequired) return
+        super.onUpdateNotification(session, startInForegroundRequired)
+        if (startingForeground != null && isPlaybackOngoing) finishResumeForeground()
+    }
+
+    private fun Track.toMediaMetadata(): MediaMetadata = MediaMetadata.Builder()
+        .setTitle(name)
+        .setArtist(artist)
+        .setAlbumTitle(album)
+        .setIsBrowsable(false)
+        .setIsPlayable(true)
+        .apply { coverUrl?.takeIf(String::isNotBlank)?.let { setArtworkUri(Uri.parse(it)) } }
+        .build()
+
+    @OptIn(UnstableApi::class)
+    private inline fun resumeInForeground(player: Player, play: () -> Unit) {
+        val session = mediaSession
+        if (Build.VERSION.SDK_INT >= 35 && session != null &&
+            player.currentMediaItem != null && !isPlaybackOngoing && startingForeground == null
+        ) {
+            // Media3 1.5 在 Android 15 上不会在请求音频焦点前主动切回前台。
+            try {
+                onUpdateNotification(session, true)
+            } catch (error: android.app.ForegroundServiceStartNotAllowedException) {
+                Log.w("XMusicPlaybackService", "系统限制了恢复播放时启动前台服务", error)
+                return
+            }
+        }
+        play()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        val currentPlayer = mediaSession?.player
-        if (currentPlayer == null) {
-            stopSelf()
-            return
-        }
-        // 暂停时也保留服务与媒体会话，避免锁屏/通知栏控件在稍后点击时失去目标。
-        if (currentPlayer.mediaItemCount == 0 && !currentPlayer.playWhenReady) {
-            stopSelf()
-        }
-    }
-
     override fun onDestroy() {
+        finishResumeForeground()
         serviceScope.cancel()
         MediaActionBridge.onSkipNext = null
         MediaActionBridge.onSkipPrevious = null
@@ -278,7 +455,6 @@ class XMusicPlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
-        player = null
         super.onDestroy()
     }
 
@@ -297,6 +473,11 @@ class XMusicPlaybackService : MediaSessionService() {
     }
 
     companion object {
+        var sessionActivity: PendingIntent? = null
+        var recentTrack: (() -> Track?)? = null
+        var widgetCommandHandler: (suspend (PlaybackWidgetCommand) -> Unit)? = null
+        var widgetStartupFailure: (() -> Unit)? = null
+
         /**
          * 由当前持有播放依赖图的进程注册；迁移到独立播放进程后在该进程注册。
          */

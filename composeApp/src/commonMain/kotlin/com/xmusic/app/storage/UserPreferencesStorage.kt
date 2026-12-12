@@ -22,6 +22,15 @@ data class StoredWebDavConfig(
     val credentialsUnavailable: Boolean = false
 )
 
+internal data class FavoriteTrackKey(val platform: MusicPlatform, val id: String)
+
+internal fun Track.favoriteTrackKey() = FavoriteTrackKey(platform, id)
+
+internal fun List<FavoriteCategory>.containsDefaultFavorite(track: Track): Boolean = any { category ->
+    (category.isDefault || category.id == FavoriteCategory.DEFAULT_ID) &&
+        category.tracks.any { it.favoriteTrackKey() == track.favoriteTrackKey() }
+}
+
 /**
  * 用户偏好、播放快照、收藏分组、试听记录与 WebDAV 配置跨平台持久化接口。
  */

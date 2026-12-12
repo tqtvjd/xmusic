@@ -1,6 +1,6 @@
 package com.xmusic.core.player
 
-import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.Track
 
 /**
@@ -8,7 +8,8 @@ import com.xmusic.core.model.Track
  */
 data class PlaybackResumeRequest(
     val track: Track,
-    val resolvedUrl: ResolvedMusicUrl,
+    val quality: AudioQuality,
+    val streamUrl: String?,
     val positionMs: Long
 )
 

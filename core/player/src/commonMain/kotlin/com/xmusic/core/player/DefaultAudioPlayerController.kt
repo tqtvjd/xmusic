@@ -53,6 +53,7 @@ class DefaultAudioPlayerController(
     private var preloadedTrackId: String? = null
     private var preloadedIndex: Int = -1
     private var pendingNextIndex: Int? = null
+    private var prefetchAfterSystemResume = false
     private var onNaturalTrackEnded: (() -> Boolean)? = null
 
     init {
@@ -78,6 +79,7 @@ class DefaultAudioPlayerController(
 
         scope.launch {
             engine.engineState.collect { engineState ->
+                val wasPlaying = _state.value.status == PlaybackStatus.PLAYING
                 _state.update { current ->
                     // 解析失败后引擎可能迟到地报告停止，仍需保留本次失败供重试。
                     if (!isResolving && !hasPreparedCurrentTrack && current.error != null &&
@@ -122,8 +124,15 @@ class DefaultAudioPlayerController(
                     )
                 }
                 if (hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
+                    if (prefetchAfterSystemResume) {
+                        prefetchAfterSystemResume = false
+                        prefetchNextTrack(_state.value.currentQuality)
+                    }
                     consecutiveErrorCount = 0
                     persistSnapshot(force = false)
+                } else if (hasPreparedCurrentTrack && wasPlaying && engineState.status == PlaybackStatus.PAUSED) {
+                    // 系统暂停和焦点抢占可能绕过应用播控入口，及时保存实际暂停断点。
+                    persistSnapshot(force = true)
                 } else if (hasPreparedCurrentTrack &&
                     engineState.status == PlaybackStatus.ERROR &&
                     !hasHandledCurrentError
@@ -382,6 +391,12 @@ class DefaultAudioPlayerController(
         )
     }
 
+    override fun adoptResumedSnapshot(snapshot: PlaybackSnapshot) {
+        restoreSnapshot(snapshot, autoPlay = false)
+        hasPreparedCurrentTrack = queueManager.currentTrack != null
+        prefetchAfterSystemResume = hasPreparedCurrentTrack
+    }
+
     override fun release() {
         persistSnapshot(force = true)
         resolveJob?.cancel()
@@ -437,6 +452,7 @@ class DefaultAudioPlayerController(
     }
 
     private fun clearPreloadedState() {
+        prefetchAfterSystemResume = false
         preloadedTrackId = null
         preloadedIndex = -1
         pendingNextIndex = null

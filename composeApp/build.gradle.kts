@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -122,5 +123,17 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
+    val linkResources = tasks.matching { it.name == "process${variantName}Resources" }
+    tasks.withType<KotlinCompile>().matching { it.name == "compile${variantName}KotlinAndroid" }.configureEach {
+        // 当前 AGP/KMP 组合会生成应用资源类，需将该变体的资源类接入 Kotlin 编译。
+        dependsOn(linkResources)
+        libraries.from(providers.provider {
+            linkResources.flatMap { task -> task.outputs.files.filter { it.name == "R.jar" }.files }
+        })
     }
 }

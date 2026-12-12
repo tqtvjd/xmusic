@@ -111,6 +111,8 @@ private enum class MainTab(val title: String, val icon: ImageVector) {
 fun App(
     onPickLocalScriptFile: ((String) -> Unit) -> Unit = {},
     showFullPlayer: Boolean = false,
+    allowAutoPlayOnLaunch: Boolean = true,
+    onPlaybackControllerReady: (AudioPlayerController) -> Unit = {},
     onShowFullPlayerChange: (Boolean) -> Unit = {},
     showFavorites: Boolean = false,
     onShowFavoritesChange: (Boolean) -> Unit = {},
@@ -242,6 +244,7 @@ fun App(
 
     LaunchedEffect(Unit) {
         val snapshot = userPrefsStorage.loadPlaybackSnapshot()
+        onPlaybackControllerReady(playerController)
         if (snapshot != null && snapshot.queue.isNotEmpty() && playerController.state.value.queue.isEmpty()) {
             playerController.restoreSnapshot(
                 snapshot = snapshot,
@@ -251,7 +254,7 @@ fun App(
         songListViewModel.ensureLoaded()
         sourceViewModel.restoreSavedScriptsSuspend()
         sourcesRestored = true
-        if (playbackPrefs.autoPlayOnLaunch &&
+        if (allowAutoPlayOnLaunch && playbackPrefs.autoPlayOnLaunch &&
             sourceViewModel.state.value.scripts.isNotEmpty() &&
             playerController.state.value.queue.isNotEmpty()
         ) {

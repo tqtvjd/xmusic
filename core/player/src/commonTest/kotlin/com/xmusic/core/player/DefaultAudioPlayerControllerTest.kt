@@ -143,6 +143,14 @@ class DefaultAudioPlayerControllerTest {
         fun simulateSessionReconnected() {
             onReconnected?.invoke()
         }
+
+        fun simulateSystemResume(track: Track, positionMs: Long) {
+            _engineState.value = PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = positionMs,
+                durationMs = track.durationMs
+            )
+        }
     }
 
     private class FakeAudioCacheManager(
@@ -435,6 +443,138 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(1, engine2.preparedTracks.size)
         assertEquals(68_000L, engine2.preparedStartPositions.single())
         assertEquals(PlaybackStatus.PLAYING, controller2.state.value.status)
+    }
+
+    @Test
+    fun `接管系统续播后保留断点和完整队列`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { track, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}.mp3", quality, track.platform))
+        }
+        val first = track("1")
+        val second = track("2")
+        val third = track("3")
+        val snapshot = PlaybackSnapshot(
+            queue = listOf(first, second, third),
+            currentIndex = 1,
+            positionMs = 68_000L,
+            playbackMode = PlaybackMode.ORDER
+        )
+
+        controller.adoptResumedSnapshot(snapshot)
+        assertEquals(snapshot, controller.captureSnapshot())
+        assertEquals(emptyList(), engine.preparedTracks)
+        controller.skipToPrevious()
+        runCurrent()
+        assertEquals(first, controller.state.value.currentTrack)
+        controller.skipToNext()
+        runCurrent()
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(third, controller.state.value.currentTrack)
+        assertEquals(snapshot.queue, controller.state.value.queue)
+    }
+
+    @Test
+    fun `系统暂停及时保存最新断点并可用于冷恢复`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val saved = mutableListOf<PlaybackSnapshot>()
+        val controller = createController(engine, onSaveSnapshot = { saved.add(it) }) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        val first = track("1")
+        val second = track("2")
+        controller.playQueue(listOf(first, second), startIndex = 1)
+        runCurrent()
+
+        engine.seekTo(38_000L)
+        runCurrent()
+        val savesBeforePause = saved.size
+        engine.pause()
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        assertEquals(savesBeforePause + 1, saved.size)
+        val snapshot = saved.last()
+        assertEquals(listOf(first, second), snapshot.queue)
+        assertEquals(1, snapshot.currentIndex)
+        assertEquals(38_000L, snapshot.positionMs)
+
+        val coldEngine = FakeAudioPlayerEngine()
+        val coldController = createController(coldEngine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        coldController.restoreSnapshot(snapshot, autoPlay = false)
+        runCurrent()
+        assertTrue(coldEngine.preparedTracks.isEmpty())
+        coldController.togglePlayPause()
+        runCurrent()
+
+        assertEquals(second, coldEngine.preparedTracks.single().first)
+        assertEquals(38_000L, coldEngine.preparedStartPositions.single())
+        assertEquals(PlaybackStatus.PLAYING, coldController.state.value.status)
+    }
+
+    @Test
+    fun `系统直接恢复媒体项只在开始播放后预置下一首一次`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        val first = track("1")
+        val second = track("2")
+        val third = track("3")
+        controller.adoptResumedSnapshot(
+            PlaybackSnapshot(listOf(first, second, third), currentIndex = 1, positionMs = 38_000L)
+        )
+        runCurrent()
+        assertTrue(engine.appendedTracks.isEmpty())
+
+        engine.simulateSystemResume(second, 38_000L)
+        runCurrent()
+        engine.seekTo(39_000L)
+        runCurrent()
+
+        assertEquals(listOf(third), engine.appendedTracks.map { it.first })
+        assertEquals(39_000L, controller.captureSnapshot().positionMs)
+        engine.simulateMediaItemChanged(third.id)
+        runCurrent()
+        assertEquals(third, controller.state.value.currentTrack)
+        assertTrue(engine.preparedTracks.isEmpty())
+    }
+
+    @Test
+    fun `冷恢复解析尚未返回时重复播放切换不发出第二次请求且失败后可重试断点`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val firstResult = CompletableDeferred<Unit>()
+        var requests = 0
+        val controller = createController(engine) { song, quality ->
+            requests++
+            if (requests == 1) {
+                firstResult.await()
+                AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
+            } else {
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            }
+        }
+        val song = track("1")
+        controller.restoreSnapshot(PlaybackSnapshot(listOf(song), currentIndex = 0, positionMs = 38_000L), autoPlay = false)
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(PlaybackStatus.LOADING, controller.state.value.status)
+        repeat(3) { controller.togglePlayPause() }
+        runCurrent()
+        assertEquals(1, requests)
+        firstResult.complete(Unit)
+        runCurrent()
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(38_000L, controller.state.value.positionMs)
+
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(2, requests)
+        assertEquals(38_000L, engine.preparedStartPositions.single())
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
     }
 
     @Test

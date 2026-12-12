@@ -1,6 +1,7 @@
 package com.xmusic.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -15,22 +16,48 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.xmusic.feature.discover.SongListViewModel
 import org.koin.compose.koinInject
+import com.xmusic.app.agreement.AgreementDocument
+import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.core.player.AudioPlayerController
+import org.koin.android.ext.android.get
+
+internal const val ACTION_OPEN_CURRENT_TRACK = "com.xmusic.app.action.OPEN_CURRENT_TRACK"
 
 class MainActivity : ComponentActivity() {
 
+    private var playerOpenRequests by mutableStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_OPEN_CURRENT_TRACK) playerOpenRequests++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val openedFromMedia = intent.action == ACTION_OPEN_CURRENT_TRACK
+        if (openedFromMedia && savedInstanceState == null) playerOpenRequests++
         enableEdgeToEdge()
         val appVersionName = readInstalledVersionName()
         setContent {
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
 
-            var showFullPlayer by remember { mutableStateOf(false) }
+            var showFullPlayer by rememberSaveable { mutableStateOf(false) }
+
+            LaunchedEffect(playerOpenRequests) {
+                if (playerOpenRequests > 0) {
+                    val preferences = get<UserPreferencesStorage>()
+                    if (preferences.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return@LaunchedEffect
+                    val snapshot = preferences.loadPlaybackSnapshot()
+                    val currentTrack = get<AudioPlayerController>().state.value.currentTrack
+                    showFullPlayer = currentTrack != null || snapshot?.queue?.isNotEmpty() == true
+                }
+            }
             var showFavorites by remember { mutableStateOf(false) }
             var showHistory by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
@@ -103,6 +130,8 @@ class MainActivity : ComponentActivity() {
                     filePickerLauncher.launch(arrayOf("*/*"))
                 },
                 showFullPlayer = showFullPlayer,
+                allowAutoPlayOnLaunch = !openedFromMedia,
+                onPlaybackControllerReady = (application as XMusicApplication).playbackWidget::attach,
                 onShowFullPlayerChange = { showFullPlayer = it },
                 showFavorites = showFavorites,
                 onShowFavoritesChange = { showFavorites = it },
