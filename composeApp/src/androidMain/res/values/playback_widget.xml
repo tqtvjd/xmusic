@@ -1,0 +1,38 @@
+<resources>
+    <string name="playback_widget_name">XMusic 播放控制</string>
+    <string name="playback_widget_empty_title">打开 XMusic</string>
+    <string name="playback_widget_empty_subtitle">暂无播放记录</string>
+    <string name="playback_widget_loading">正在恢复播放…</string>
+    <string name="playback_widget_failed">无法续播，点此打开 XMusic</string>
+    <string name="playback_widget_previous">上一首</string>
+    <string name="playback_widget_next">下一首</string>
+    <string name="playback_widget_play">播放</string>
+    <string name="playback_widget_pause">暂停</string>
+    <string name="playback_widget_favorite">收藏</string>
+    <string name="playback_widget_unfavorite">取消收藏</string>
+    <string name="playback_widget_mode_repeat_all">列表循环</string>
+    <string name="playback_widget_mode_repeat_one">单曲循环</string>
+    <string name="playback_widget_mode_shuffle">随机播放</string>
+    <string name="playback_widget_mode_order">顺序播放</string>
+
+    <!-- M3 token（浅色 CORAL 预设），与 core:designsystem XMusicColors 对齐 -->
+    <color name="playback_widget_surface_container">#E7E9F0</color>
+    <color name="playback_widget_on_surface">#121316</color>
+    <color name="playback_widget_on_surface_variant">#646773</color>
+    <color name="playback_widget_primary">#FA2D48</color>
+    <color name="playback_widget_on_primary">#FFFFFF</color>
+    <color name="playback_widget_primary_container">#FFE4E8</color>
+    <color name="playback_widget_outline_variant">#14121316</color>
+    <color name="playback_widget_primary_disabled">#61FA2D48</color>
+
+    <dimen name="playback_widget_horizontal_padding">12dp</dimen>
+    <dimen name="playback_widget_vertical_padding">8dp</dimen>
+    <dimen name="playback_widget_artwork_size">56dp</dimen>
+    <dimen name="playback_widget_artwork_gap">12dp</dimen>
+    <dimen name="playback_widget_control_size">44dp</dimen>
+    <dimen name="playback_widget_icon_padding">10dp</dimen>
+    <dimen name="playback_widget_compact_horizontal_padding">10dp</dimen>
+    <dimen name="playback_widget_compact_vertical_padding">8dp</dimen>
+    <dimen name="playback_widget_compact_control_size">40dp</dimen>
+    <dimen name="playback_widget_compact_icon_padding">9dp</dimen>
+</resources>

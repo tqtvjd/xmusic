@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XMusic 桌面播放小组件（四形态对比）</title>
+<style>
+/* 与 core/designsystem XMusicColors（CORAL 预设）/ XMusicTokens / XMusicTypography 对齐 */
+:root{
+  font:16px system-ui,sans-serif;
+  color-scheme:light dark;
+  --page-bg:#F1F2F6;
+  --surface-container:#E7E9F0;
+  --surface-container-high:#DFE2EB;
+  --on-surface:#121316;
+  --on-surface-variant:#646773;
+  --primary:#FA2D48;
+  --on-primary:#FFFFFF;
+  --primary-container:#FFE4E8;
+  --on-primary-container:#8C0D22;
+  --outline-variant:rgba(18,19,22,.08);
+  /* 4×1 紧凑原型的历史变量名，统一映射到品牌 token（原紫调取值见页面底部 token 表） */
+  --surface:var(--surface-container);
+  --text:var(--on-surface);
+  --muted:var(--on-surface-variant);
+  --accent:var(--primary);
+  --on-accent:var(--on-primary);
+  --line:var(--outline-variant);
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --page-bg:#111215;
+    --surface-container:#22242B;
+    --surface-container-high:#2C2F38;
+    --on-surface:#F4F5F8;
+    --on-surface-variant:#9EA2B0;
+    --primary:#FF4D67;
+    --on-primary:#1A0408;
+    --primary-container:#4A1420;
+    --on-primary-container:#FFD9DF;
+    --outline-variant:rgba(255,255,255,.09);
+  }
+}
+html[data-theme="light"]{
+  color-scheme:light;
+  --page-bg:#F1F2F6;--surface-container:#E7E9F0;--surface-container-high:#DFE2EB;
+  --on-surface:#121316;--on-surface-variant:#646773;--primary:#FA2D48;--on-primary:#FFFFFF;
+  --primary-container:#FFE4E8;--on-primary-container:#8C0D22;--outline-variant:rgba(18,19,22,.08);
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --page-bg:#111215;--surface-container:#22242B;--surface-container-high:#2C2F38;
+  --on-surface:#F4F5F8;--on-surface-variant:#9EA2B0;--primary:#FF4D67;--on-primary:#1A0408;
+  --primary-container:#4A1420;--on-primary-container:#FFD9DF;--outline-variant:rgba(255,255,255,.09);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:clamp(18px,5vw,48px);background:var(--page-bg);color:var(--on-surface)}
+main{max-width:640px;margin:auto}
+h1{font-size:clamp(22px,5vw,28px);margin:0 0 6px}
+h2{font-size:16px;margin:28px 0 8px}
+.lede{margin:0 0 18px;color:var(--on-surface-variant);font-size:14px;line-height:20px}
+.switches{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px 14px;margin-bottom:18px}
+.switches label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--on-surface-variant)}
+select,input[type=range]{font:inherit;font-size:14px;color:var(--on-surface);background:var(--surface-container-high);border:1px solid var(--outline-variant);border-radius:8px;padding:6px;width:100%}
+input[type=range]{padding:4px 0;background:none;border:0;accent-color:var(--primary)}
+output{font-size:13px;color:var(--on-surface-variant);min-height:16px}
+.desktop{border-radius:28px;padding:20px clamp(10px,5%,24px);background:linear-gradient(145deg,#4b556e,#8b6a7c 55%,#3f4a63);display:flex;justify-content:center}
+/* .slot 作为容器查询基准，断点阈值直接对应小组件宽度（dp ≈ px） */
+.slot{width:min(100%,250px);container-type:inline-size}
+.widget{
+  width:100%;background:var(--surface-container);color:var(--on-surface);
+  border:1px solid var(--outline-variant);border-radius:20px;padding:8px 12px;
+  display:grid;gap:4px;
+}
+.info{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;min-width:0;
+  background:none;border:0;padding:0;color:inherit;font:inherit;text-align:start;cursor:pointer;border-radius:12px}
+.cover{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;
+  background:var(--primary-container);color:var(--primary)}
+.cover svg{width:26px;height:26px}
+.text{min-width:0}
+.title,.sub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.title{font-size:16px;line-height:22px;font-weight:600}
+.sub{font-size:14px;line-height:20px;color:var(--on-surface-variant)}
+.controls{display:flex;align-items:center;justify-content:space-between;height:44px}
+.btn{width:44px;height:44px;border:0;padding:0;border-radius:50%;display:grid;place-items:center;
+  background:none;color:var(--on-surface);cursor:pointer}
+.btn svg{width:24px;height:24px}
+.btn.primary{background:var(--primary);color:var(--on-primary)}
+.btn.active{color:var(--primary)}
+.btn:disabled{opacity:.38;cursor:default}
+.btn:focus-visible,.info:focus-visible,select:focus-visible,input[type=range]:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+svg.f{fill:currentColor}
+svg.s{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.result{margin:12px 0 0;font-size:13px;min-height:1.5em;color:var(--on-surface-variant)}
+.metrics{margin:8px 0 0;font-size:13px;line-height:18px;color:var(--on-surface);min-height:2.5em}
+.hint{margin:6px 0 0;font-size:13px;line-height:18px;color:var(--on-surface-variant);min-height:1.5em}
+.note{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--on-surface-variant)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}
+caption{text-align:start;font-size:14px;font-weight:600;padding-bottom:8px;color:var(--on-surface)}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--outline-variant);vertical-align:top}
+th{color:var(--on-surface-variant);font-weight:600;white-space:nowrap}
+code{font:inherit;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+
+/* ---------- 形态 1：4×1 紧凑单行 ---------- */
+.widget[data-form="4x1"]{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:6px 8px}
+.widget[data-form="4x1"] .info{grid-template-columns:auto minmax(0,1fr);gap:8px;min-height:48px;padding-inline-start:2px}
+.widget[data-form="4x1"] .cover{width:clamp(28px,12.5cqw,40px);height:clamp(28px,12.5cqw,40px);border-radius:12px}
+.widget[data-form="4x1"] .cover svg{width:50%;height:auto}
+.widget[data-form="4x1"] .title{font-size:15px;line-height:20px;font-weight:700}
+.widget[data-form="4x1"] .sub{font-size:13px;line-height:18px;margin-top:2px}
+.widget[data-form="4x1"] .controls{justify-content:flex-end}
+.widget[data-form="4x1"] .btn{width:clamp(40px,15cqw,48px);height:clamp(40px,15cqw,48px)}
+.widget[data-form="4x1"] .btn svg{width:46%;height:46%}
+.widget[data-form="4x1"] #mode,.widget[data-form="4x1"] #favorite{display:none}
+
+/* ---------- 形态 3：3 格降级（三键，锁定） ---------- */
+.widget[data-form="3cell"],.widget[data-form="2cell"]{padding:8px 10px}
+.widget[data-form="3cell"] .info,.widget[data-form="2cell"] .info{grid-template-columns:minmax(0,1fr);gap:0}
+.widget[data-form="3cell"] .cover,.widget[data-form="2cell"] .cover{display:none}
+.widget[data-form="3cell"] #mode,.widget[data-form="3cell"] #favorite,
+.widget[data-form="2cell"] #mode,.widget[data-form="2cell"] #favorite{display:none}
+.widget[data-form="3cell"] .controls,.widget[data-form="2cell"] .controls{height:40px}
+.widget[data-form="3cell"] .btn,.widget[data-form="2cell"] .btn{width:40px;height:40px}
+.widget[data-form="3cell"] .btn svg,.widget[data-form="2cell"] .btn svg{width:22px;height:22px}
+.widget[data-form="3cell"] .title,.widget[data-form="2cell"] .title{font-size:15px;line-height:20px}
+.widget[data-form="3cell"] .sub,.widget[data-form="2cell"] .sub{font-size:13px;line-height:18px}
+
+/* ---------- 形态 4：极窄 2 格（单键，锁定） ---------- */
+.widget[data-form="2cell"] .controls{justify-content:center}
+.widget[data-form="2cell"] #prev,.widget[data-form="2cell"] #next{display:none}
+
+/* ---------- 4×1 断点：≤240 换行居中，≤136 隐藏封面 ---------- */
+@container (max-width:240px){
+  .widget[data-form="4x1"]{grid-template-columns:minmax(0,1fr)}
+  .widget[data-form="4x1"] .controls{justify-content:center}
+  .widget[data-form="4x1"] .info{min-height:36px}
+}
+@container (max-width:136px){
+  .widget[data-form="4x1"] .cover{display:none}
+}
+
+/* ---------- 4×2 断点：≥320 放大，≤240 三键，≤180 紧凑，≤140 单键 ---------- */
+@container (min-width:320px){
+  .widget[data-form="4x2"]{padding:10px 16px}
+  .widget[data-form="4x2"] .cover{width:64px;height:64px;border-radius:16px}
+  .widget[data-form="4x2"] .cover svg{width:30px;height:30px}
+  .widget[data-form="4x2"] .controls{height:48px}
+  .widget[data-form="4x2"] .btn{width:48px;height:48px}
+  .widget[data-form="4x2"] .btn svg{width:26px;height:26px}
+}
+@container (max-width:240px){
+  .widget[data-form="4x2"] .info{grid-template-columns:minmax(0,1fr);gap:0}
+  .widget[data-form="4x2"] .cover{display:none}
+  .widget[data-form="4x2"] #mode,.widget[data-form="4x2"] #favorite{display:none}
+}
+@container (max-width:180px){
+  .widget[data-form="4x2"]{padding:8px 10px}
+  .widget[data-form="4x2"] .controls{height:40px}
+  .widget[data-form="4x2"] .btn{width:40px;height:40px}
+  .widget[data-form="4x2"] .btn svg{width:22px;height:22px}
+  .widget[data-form="4x2"] .title{font-size:15px}
+  .widget[data-form="4x2"] .sub{font-size:13px}
+}
+@container (max-width:140px){
+  .widget[data-form="4x2"] .controls{justify-content:center}
+  .widget[data-form="4x2"] #prev,.widget[data-form="4x2"] #next{display:none}
+}
+</style>
+<main>
+<h1>XMusic 桌面播放小组件</h1>
+<p class="lede">同一页面内对比四种形态：4×1 紧凑单行、4×2 信息加五键、3 格三键降级、极窄 2 格单键。四种形态共用一套品牌 token，宽度可点选档位或手动拖动，预览下方给出实时实测读数。</p>
+
+<div class="switches">
+  <label>形态<select id="form">
+    <option value="4x1">4×1 紧凑单行</option>
+    <option value="4x2">4×2 信息 + 五键</option>
+    <option value="3cell">3 格降级 · 三键</option>
+    <option value="2cell">极窄 2 格 · 单键</option>
+  </select></label>
+  <label>宽度档位<select id="width">
+    <option value="250">4 格 ≈ 250 px（默认）</option>
+    <option value="320">更宽 ≈ 320 px（平板 6 格）</option>
+    <option value="180">3 格 ≈ 180 px</option>
+    <option value="110">2 格 ≈ 110 px（不推荐）</option>
+    <option value="auto">自适应（最大 360 px）</option>
+    <option value="custom" disabled>自定义</option>
+  </select></label>
+  <label>宽度手调<input type="range" id="widthRange" min="80" max="360" step="1" value="250"><output id="widthOut" for="widthRange"></output></label>
+  <label>主题<select id="theme">
+    <option value="">跟随系统</option>
+    <option value="light">浅色</option>
+    <option value="dark">深色</option>
+  </select></label>
+  <label>播放状态<select id="scenario">
+    <option value="ready">已暂停</option>
+    <option value="playing">正在播放</option>
+    <option value="empty">无播放记录</option>
+    <option value="error">恢复失败</option>
+  </select></label>
+</div>
+
+<div class="desktop">
+  <div class="slot" id="slot">
+    <section class="widget" id="widget" data-form="4x1" aria-label="XMusic 播放小组件">
+      <button class="info" id="open">
+        <span class="cover" aria-hidden="true"><svg class="f" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg></span>
+        <span class="text"><span class="title" id="title"></span><span class="sub" id="subtitle"></span></span>
+      </button>
+      <div class="controls">
+        <button class="btn" id="mode" aria-label="播放模式">
+          <svg class="s" id="mode-repeat" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg>
+          <svg class="f" id="mode-repeat-one" viewBox="0 0 24 24" hidden><path d="M7 7h10v1.79c0 0.45 0.54 0.67 0.85 0.35l2.79 -2.79c0.2 -0.2 0.2 -0.51 0 -0.71l-2.79 -2.79c-0.31 -0.31 -0.85 -0.09 -0.85 0.36L17 5L6 5c-0.55 0 -1 0.45 -1 1v4c0 0.55 0.45 1 1 1s1 -0.45 1 -1L7 7ZM17 17L7 17v-1.79c0 -0.45 -0.54 -0.67 -0.85 -0.35l-2.79 2.79c-0.2 0.2 -0.2 0.51 0 0.71l2.79 2.79c0.31 0.31 0.85 0.09 0.85 -0.36L7 19h11c0.55 0 1 -0.45 1 -1v-4c0 -0.55 -0.45 -1 -1 -1s-1 0.45 -1 1v3ZM13 14.25L13 9.81c0 -0.45 -0.36 -0.81 -0.81 -0.81c-0.13 0 -0.25 0.03 -0.36 0.09l-1.49 0.74c-0.21 0.1 -0.34 0.32 -0.34 0.55c0 0.34 0.28 0.62 0.62 0.62h0.88v3.25c0 0.41 0.34 0.75 0.75 0.75s0.75 -0.34 0.75 -0.75Z"/></svg>
+          <svg class="f" id="mode-shuffle" viewBox="0 0 24 24" hidden><path d="M10.59 9.17L6.12 4.7c-0.39 -0.39 -1.02 -0.39 -1.41 0c-0.39 0.39 -0.39 1.02 0 1.41l4.46 4.46l1.42 -1.4ZM15.35 4.85l1.19 1.19L4.7 17.88c-0.39 0.39 -0.39 1.02 0 1.41c0.39 0.39 1.02 0.39 1.41 0L17.96 7.46l1.19 1.19c0.31 0.31 0.85 0.09 0.85 -0.36L20 4.5c0 -0.28 -0.22 -0.5 -0.5 -0.5h-3.79c-0.45 0 -0.67 0.54 -0.36 0.85ZM14.83 13.41l-1.41 1.41l3.13 3.13l-1.2 1.2c-0.31 0.31 -0.09 0.85 0.36 0.85h3.79c0.28 0 0.5 -0.22 0.5 -0.5v-3.79c0 -0.45 -0.54 -0.67 -0.85 -0.35l-1.19 1.19l-3.13 -3.14Z"/></svg>
+        </button>
+        <button class="btn" id="prev" aria-label="上一首">
+          <svg class="f" viewBox="0 0 24 24"><path d="M5.65 6h0a1.15 1.15 0 0 1 1.15 1.15v9.7a1.15 1.15 0 0 1 -1.15 1.15h0a1.15 1.15 0 0 1 -1.15 -1.15v-9.7a1.15 1.15 0 0 1 1.15 -1.15zM17.2 6.9v10.2c0 .85-.94 1.36-1.65.9l-7.7-5.1a1.08 1.08 0 0 1 0-1.8l7.7-5.1c.71-.46 1.65.05 1.65.9z"/></svg>
+        </button>
+        <button class="btn primary" id="play" aria-label="播放">
+          <svg class="f" id="icon-play" viewBox="0 0 24 24"><path d="M8.5 6.8v10.4c0 .95 1.05 1.52 1.84 1l7.9-5.2a1.2 1.2 0 0 0 0-2l-7.9-5.2c-.79-.52-1.84.05-1.84 1z"/></svg>
+          <svg class="f" id="icon-pause" viewBox="0 0 24 24" hidden><path d="M8.1 5h0a2.1 2.1 0 0 1 2.1 2.1v9.8a2.1 2.1 0 0 1 -2.1 2.1h0a2.1 2.1 0 0 1 -2.1 -2.1v-9.8a2.1 2.1 0 0 1 2.1 -2.1zM15.9 5h0a2.1 2.1 0 0 1 2.1 2.1v9.8a2.1 2.1 0 0 1 -2.1 2.1h0a2.1 2.1 0 0 1 -2.1 -2.1v-9.8a2.1 2.1 0 0 1 2.1 -2.1z"/></svg>
+        </button>
+        <button class="btn" id="next" aria-label="下一首">
+          <svg class="f" viewBox="0 0 24 24"><path d="M6.8 6.9v10.2c0 .85.94 1.36 1.65.9l7.7-5.1a1.08 1.08 0 0 0 0-1.8l-7.7-5.1c-.71-.46-1.65.05-1.65.9zM18.35 6h0a1.15 1.15 0 0 1 1.15 1.15v9.7a1.15 1.15 0 0 1 -1.15 1.15h0a1.15 1.15 0 0 1 -1.15 -1.15v-9.7a1.15 1.15 0 0 1 1.15 -1.15z"/></svg>
+        </button>
+        <button class="btn" id="favorite" aria-label="收藏" aria-pressed="false">
+          <svg class="s" id="fav-outline" viewBox="0 0 24 24"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>
+          <svg class="f" id="fav-filled" viewBox="0 0 24 24" hidden><path d="M13.35 20.13c-0.76 0.69 -1.93 0.69 -2.69 -0.01l-0.11 -0.1C5.3 15.27 1.87 12.16 2 8.28c0.06 -1.7 0.93 -3.33 2.34 -4.29c2.64 -1.8 5.9 -0.96 7.66 1.1c1.76 -2.06 5.02 -2.91 7.66 -1.1c1.41 0.96 2.28 2.59 2.34 4.29c0.14 3.88 -3.3 6.99 -8.55 11.76l-0.1 0.09Z"/></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+</div>
+<p class="result" id="result" role="status"></p>
+<p class="metrics" id="metrics" role="status"></p>
+<p class="hint" id="hint"></p>
+
+<h2>四形态对照</h2>
+<div class="table-wrap">
+<table>
+  <caption>形态、尺寸与降级规则</caption>
+  <thead><tr><th>形态</th><th>默认宽 × 高</th><th>信息行</th><th>控件</th><th>断点与降级</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>4×1 紧凑单行</td><td>250 × 约 60</td><td>左：封面 28–40 + 曲名/副标题，单行省略</td><td>右：上一首 / 播放 / 下一首，40–48 圆钮</td><td>≤240 换行居中；≤136 隐藏封面</td><td>调整过封面阈值（136 px）的版本。Android 现网 compact 仍为两行，单行并排为待同步方案</td></tr>
+    <tr><td>4×2 信息 + 五键</td><td>250 × 约 120</td><td>上：56 封面 + 曲名/歌手</td><td>下：循环 / 上一首 / 播放 / 下一首 / 收藏，44</td><td>≥320 放大；≤240 隐藏封面并收三键；≤180 紧凑；≤140 仅播放</td><td>与 Android <code>playback_widget.xml</code> 结构一致</td></tr>
+    <tr><td>3 格降级</td><td>180</td><td>仅曲名/歌手，封面隐藏</td><td>上一首 / 播放 / 下一首，40</td><td>锁定形态，不随宽度回升</td><td>收起循环与收藏，只留三键；宽度不够时优先保曲名</td></tr>
+    <tr><td>极窄 2 格</td><td>110</td><td>仅曲名/歌手</td><td>仅播放，40</td><td>锁定形态</td><td>只保留播放键，不推荐长期驻留桌面</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>尺寸档位</h2>
+<div class="table-wrap">
+<table>
+  <caption>启动器格数与宽度对应</caption>
+  <thead><tr><th>档位</th><th>宽度</th><th>4×1</th><th>4×2</th><th>来源</th></tr></thead>
+  <tbody>
+    <tr><td>4 格（默认）</td><td>250 px</td><td>单行并排，约 60 高</td><td>五键，约 120 高</td><td>两份原型默认值；Android <code>minWidth 250dp</code></td></tr>
+    <tr><td>平板 6 格</td><td>320 px</td><td>封面放大到 40</td><td>封面 64、控件 48</td><td>4×2 原型 ≥320 档</td></tr>
+    <tr><td>3 格</td><td>180 px</td><td>换行居中，保留封面</td><td>三键，隐藏封面</td><td>两份原型共用；Android <code>minResizeWidth 180dp</code></td></tr>
+    <tr><td>2 格</td><td>110 px</td><td>两行，隐藏封面</td><td>仅播放键</td><td>4×2 原型 ≤140 档</td></tr>
+    <tr><td>自适应</td><td>≤360 px</td><td>单行，封面最大 40</td><td>按容器查询自动选档</td><td>4×1 原型原选项</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Android 实装：<code>minWidth 250dp</code>、<code>minHeight 110dp</code>、<code>minResizeWidth 180dp</code>、<code>minResizeHeight 110dp</code>、<code>targetCellWidth 4</code>、<code>targetCellHeight 2</code>、<code>resizeMode horizontal</code>；标准布局 12/8 内边距、56 封面、44 控件，compact 布局 10/8 内边距、40 控件，卡片统一 20 dp 圆角 + 1 dp 描边。</p>
+
+<h2>设计 token</h2>
+<div class="table-wrap">
+<table>
+  <caption>合并后的统一变量（来源：XMusicColors CORAL 预设）</caption>
+  <thead><tr><th>变量</th><th>浅色</th><th>深色</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>--page-bg</code></td><td>#F1F2F6</td><td>#111215</td><td>页面背景（background）</td></tr>
+    <tr><td><code>--surface-container</code></td><td>#E7E9F0</td><td>#22242B</td><td>小组件卡片底色（surfaceContainer）</td></tr>
+    <tr><td><code>--surface-container-high</code></td><td>#DFE2EB</td><td>#2C2F38</td><td>次级容器（表单控件使用）</td></tr>
+    <tr><td><code>--on-surface</code></td><td>#121316</td><td>#F4F5F8</td><td>曲名与图标</td></tr>
+    <tr><td><code>--on-surface-variant</code></td><td>#646773</td><td>#9EA2B0</td><td>歌手、副标题</td></tr>
+    <tr><td><code>--primary</code></td><td>#FA2D48</td><td>#FF4D67</td><td>播放键、收藏激活、焦点环</td></tr>
+    <tr><td><code>--on-primary</code></td><td>#FFFFFF</td><td>#1A0408</td><td>主色上的图标</td></tr>
+    <tr><td><code>--primary-container</code></td><td>#FFE4E8</td><td>#4A1420</td><td>封面占位底色</td></tr>
+    <tr><td><code>--on-primary-container</code></td><td>#8C0D22</td><td>#FFD9DF</td><td>封面占位图标</td></tr>
+    <tr><td><code>--outline-variant</code></td><td>rgba(18,19,22,.08)</td><td>rgba(255,255,255,.09)</td><td>卡片 1 px 描边、表格分隔线</td></tr>
+    <tr><td><code>--surface</code> / <code>--text</code> / <code>--muted</code> / <code>--accent</code> / <code>--on-accent</code> / <code>--line</code></td><td colspan="2">分别映射到 <code>--surface-container</code> / <code>--on-surface</code> / <code>--on-surface-variant</code> / <code>--primary</code> / <code>--on-primary</code> / <code>--outline-variant</code></td><td>4×1 原型历史变量名；原紫调取值 #f7eefa / #281d2b / #605266 / #603e72 / #fff / #b9a9bd（深色 #302437 / #f4e6f6 / #d3c2d7 / #e3b8f4 / #40214e / #806c87）已被品牌 token 取代</td></tr>
+    <tr><td>圆角</td><td colspan="2">卡片 20 px、封面 14 px（大档 16 px）、按键全圆</td><td>4×1 原为 22 px 无描边，合并后与其余形态及 Android 实装统一为 20 px + 1 px 描边</td></tr>
+    <tr><td>间距</td><td colspan="2">4×1 6/8；4×2 8/12（≥320 时 10/16）；3 格与 2 格 8/10</td><td>对应 XMusicSpacing xs/sm/md 阶梯</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>档位实测</h2>
+<div class="table-wrap">
+<table>
+  <caption>各形态在默认档位下的实时测量值</caption>
+  <thead><tr><th>形态</th><th>设定宽度 / px</th><th>实测宽 × 高 / px</th><th>曲名可用 / px</th><th>可见控件</th><th>命中规则</th></tr></thead>
+  <tbody id="tier-body"></tbody>
+</table>
+</div>
+
+<h2>功能与现有能力对照</h2>
+<div class="table-wrap">
+<table>
+  <caption>控件落地状态</caption>
+  <thead><tr><th>控件</th><th>仓库现有能力</th><th>原型表现</th></tr></thead>
+  <tbody>
+    <tr><td>循环</td><td>已有：PlaybackState.playbackMode + cyclePlaybackMode()（列表循环 → 单曲循环 → 随机 → 顺序）</td><td>图标随模式切换，非顺序时用 primary 着色；缺小组件命令通道</td></tr>
+    <tr><td>上一首 / 下一首</td><td>已有：skipToPrevious / skipToNext，widget 已有 PREVIOUS / NEXT 命令</td><td>可点击；4×1 到队首/队尾禁用，4×2 顺序模式下到边界禁用</td></tr>
+    <tr><td>播放 / 暂停</td><td>已有：togglePlayPause，widget 已有 PLAY / PAUSE 命令</td><td>主色圆形按钮，图标随状态切换</td></tr>
+    <tr><td>收藏</td><td>部分：UserPreferencesViewModel.toggleFavorite / containsDefaultFavorite（默认收藏分组）</td><td>心形实心/空心切换；小组件尚未注入用户偏好，缺命令与状态来源</td></tr>
+    <tr><td>封面</td><td>已有：playback_widget_artwork + 占位音符；4×1 版按宽度 28–40 缩放</td><td>窄档（≤240 / ≤136）按形态隐藏，优先保证曲名宽度</td></tr>
+  </tbody>
+</table>
+</div>
+</main>
+<script>
+const tracks = [
+  {name: '晚风经过', artist: '山野电台'},
+  {name: '海岸来信', artist: '山野电台'},
+  {name: '沿着月光走', artist: '远山回声'}
+];
+const modes = [
+  {id: 'REPEAT_ALL', label: '列表循环', icon: 'mode-repeat', tinted: true},
+  {id: 'REPEAT_ONE', label: '单曲循环', icon: 'mode-repeat-one', tinted: true},
+  {id: 'SHUFFLE', label: '随机播放', icon: 'mode-shuffle', tinted: true},
+  {id: 'ORDER', label: '顺序播放', icon: 'mode-repeat', tinted: false}
+];
+const forms = {
+  '4x1': {label: '4×1 紧凑单行', width: 250},
+  '4x2': {label: '4×2 信息 + 五键', width: 250},
+  '3cell': {label: '3 格降级 · 三键', width: 180},
+  '2cell': {label: '极窄 2 格 · 单键', width: 110}
+};
+const byId = id => document.getElementById(id);
+const widget = byId('widget');
+const slot = byId('slot');
+let form = '4x1';
+let slotWidth = 250;
+let index = 1;
+let modeIndex = 0;
+let favorite = false;
+let state = 'ready';
+let generation = 0;
+
+const isShown = element => getComputedStyle(element).display !== 'none';
+const shownButtons = () => [...document.querySelectorAll('.controls .btn')].filter(isShown);
+
+function render() {
+  const empty = state === 'empty';
+  const error = state === 'error';
+  const busy = state === 'loading';
+  const playing = state === 'playing';
+  const mode = modes[modeIndex];
+  const locked = empty || error || busy;
+
+  byId('title').textContent = empty ? '打开 XMusic' : tracks[index].name;
+  byId('subtitle').textContent = empty
+    ? '暂无播放记录'
+    : error ? '无法续播，点此打开 XMusic'
+    : busy ? '正在恢复播放…'
+    : tracks[index].artist;
+
+  ['mode-repeat', 'mode-repeat-one', 'mode-shuffle'].forEach(id =>
+    byId(id).hidden = locked || id !== mode.icon);
+  byId('mode').classList.toggle('active', mode.tinted);
+  byId('mode').setAttribute('aria-description', `当前：${mode.label}`);
+  byId('mode').disabled = locked;
+
+  byId('icon-play').hidden = playing;
+  byId('icon-pause').hidden = !playing;
+  byId('play').setAttribute('aria-label', playing ? '暂停' : '播放');
+  byId('play').disabled = locked;
+
+  // 4×1 无模式入口，按队列边界禁用；4×2 仅顺序模式到边界时禁用
+  const boundaryLocked = form === '4x1' || mode.id === 'ORDER';
+  byId('prev').disabled = locked || (boundaryLocked && index === 0);
+  byId('next').disabled = locked || (boundaryLocked && index === tracks.length - 1);
+
+  byId('fav-outline').hidden = favorite;
+  byId('fav-filled').hidden = !favorite;
+  byId('favorite').classList.toggle('active', favorite);
+  byId('favorite').setAttribute('aria-pressed', String(favorite));
+  byId('favorite').setAttribute('aria-label', favorite ? '取消收藏' : '收藏');
+  byId('favorite').disabled = locked;
+
+  measure();
+}
+
+function ruleFor(key, width) {
+  if (key === '4x1') {
+    if (width <= 136) return '≤136：隐藏封面，曲名优先';
+    if (width <= 240) return '≤240：换行居中';
+    return '＞240：单行并排';
+  }
+  if (key === '4x2') {
+    if (width >= 320) return '≥320：宽松档（封面 64 / 按键 48）';
+    if (width <= 140) return '≤140：仅播放键';
+    if (width <= 180) return '≤180：紧凑档（按键 40）';
+    if (width <= 240) return '≤240：三键 + 隐藏封面';
+    return '241–319：默认档';
+  }
+  return key === '3cell' ? '锁定：三键，隐藏封面与循环、收藏' : '锁定：仅播放键';
+}
+
+function measure() {
+  const box = widget.getBoundingClientRect();
+  const title = byId('title');
+  const titleBox = title.getBoundingClientRect();
+  const cover = document.querySelector('.cover');
+  const coverShown = isShown(cover);
+  const buttons = shownButtons();
+  const truncated = title.scrollWidth > title.clientWidth + 0.5;
+  const twoRow = getComputedStyle(widget).gridTemplateColumns.trim().split(/\s+/).length < 2;
+  const limited = typeof slotWidth === 'number' && box.width + 1 < slotWidth;
+  const layout = form === '4x1'
+    ? (twoRow ? '曲名在上、控件在下' : '曲名在左、控件在右')
+    : '上排信息、下排控件';
+
+  byId('widthRange').value = typeof slotWidth === 'number' ? slotWidth : Math.round(box.width);
+  byId('widthOut').textContent = `${Math.round(box.width)} px${limited ? '（受限）' : ''}`;
+  byId('metrics').textContent = [
+    forms[form].label,
+    `小组件 ${Math.round(box.width)} × ${Math.round(box.height)} px${limited ? '（受页面宽度限制）' : ''}`,
+    `曲名可用 ${Math.round(titleBox.width)} px`,
+    truncated ? '曲名省略号截断' : '曲名完整',
+    coverShown ? `封面 ${Math.round(cover.getBoundingClientRect().width)} px` : '封面隐藏',
+    `可见控件 ${buttons.length} 个 / ${buttons[0] ? Math.round(buttons[0].getBoundingClientRect().width) : 0} px`,
+    layout,
+    `模式：${modes[modeIndex].label}${favorite ? ' · 已收藏' : ''}`
+  ].join(' · ');
+  byId('hint').textContent = ruleFor(form, box.width);
+}
+
+function setSlotWidth(value) {
+  slotWidth = value;
+  slot.style.width = value === 'auto' ? '' : `min(100%, ${value}px)`;
+  syncWidthSelect();
+  render();
+}
+
+function syncWidthSelect() {
+  const select = byId('width');
+  if (slotWidth === 'auto') {
+    select.value = 'auto';
+    return;
+  }
+  const matched = [...select.options].some(option => option.value === String(slotWidth));
+  select.value = matched ? String(slotWidth) : 'custom';
+  byId('widthRange').value = slotWidth;
+}
+
+function applyForm(key, usePreset) {
+  form = key;
+  widget.dataset.form = key;
+  byId('form').value = key;
+  if (usePreset) {
+    setSlotWidth(forms[key].width);
+  } else {
+    render();
+  }
+}
+
+// 每个形态在默认档位的实测值，供页面表格对照
+function measureTiers() {
+  const body = byId('tier-body');
+  const savedForm = form;
+  const savedWidth = slotWidth;
+  body.innerHTML = Object.entries(forms).map(([key, meta]) => {
+    widget.dataset.form = key;
+    slot.style.width = `min(100%, ${meta.width}px)`;
+    const box = widget.getBoundingClientRect();
+    const titleBox = byId('title').getBoundingClientRect();
+    const count = shownButtons().length;
+    return `<tr><td>${meta.label}</td><td>${meta.width}</td>`
+      + `<td>${Math.round(box.width)} × ${Math.round(box.height)}</td>`
+      + `<td>${Math.round(titleBox.width)}</td><td>${count}</td>`
+      + `<td>${ruleFor(key, box.width)}</td></tr>`;
+  }).join('');
+  widget.dataset.form = savedForm;
+  slot.style.width = savedWidth === 'auto' ? '' : `min(100%, ${savedWidth}px)`;
+}
+
+function startPlayback() {
+  const request = ++generation;
+  state = 'loading';
+  render();
+  setTimeout(() => {
+    if (request !== generation) return;
+    state = 'playing';
+    render();
+  }, 450);
+}
+
+byId('form').onchange = event => applyForm(event.target.value, true);
+byId('width').onchange = event => {
+  if (event.target.value === 'custom') return;
+  setSlotWidth(event.target.value === 'auto' ? 'auto' : Number(event.target.value));
+};
+byId('widthRange').oninput = event => setSlotWidth(Number(event.target.value));
+byId('theme').onchange = event => {
+  if (event.target.value) document.documentElement.dataset.theme = event.target.value;
+  else delete document.documentElement.dataset.theme;
+  measure();
+};
+byId('scenario').onchange = event => {
+  generation++;
+  index = 1;
+  state = event.target.value;
+  byId('result').textContent = '';
+  render();
+};
+byId('open').onclick = () => {
+  byId('result').textContent = state === 'empty'
+    ? '已请求打开 XMusic 首页'
+    : '已请求打开全屏播放页 · ' + tracks[index].name;
+};
+byId('mode').onclick = () => {
+  modeIndex = (modeIndex + 1) % modes.length;
+  byId('result').textContent = `播放模式：${modes[modeIndex].label}（对应 cyclePlaybackMode）`;
+  render();
+};
+byId('favorite').onclick = () => {
+  favorite = !favorite;
+  byId('result').textContent = favorite ? '已加入默认收藏' : '已从默认收藏移除';
+  render();
+};
+byId('play').onclick = () => {
+  if (state === 'playing') {
+    state = 'ready';
+    render();
+  } else {
+    startPlayback();
+  }
+};
+byId('prev').onclick = () => { index = Math.max(0, index - 1); startPlayback(); };
+byId('next').onclick = () => { index = Math.min(tracks.length - 1, index + 1); startPlayback(); };
+new ResizeObserver(measure).observe(slot);
+window.addEventListener('resize', measureTiers);
+applyForm('4x1', true);
+measureTiers();
+render();
+</script>
+</html>

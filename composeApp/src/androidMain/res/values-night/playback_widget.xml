@@ -1,0 +1,11 @@
+<resources>
+    <!-- M3 token（深色 CORAL 预设），与 core:designsystem XMusicColors 对齐 -->
+    <color name="playback_widget_surface_container">#22242B</color>
+    <color name="playback_widget_on_surface">#F4F5F8</color>
+    <color name="playback_widget_on_surface_variant">#9EA2B0</color>
+    <color name="playback_widget_primary">#FF4D67</color>
+    <color name="playback_widget_on_primary">#1A0408</color>
+    <color name="playback_widget_primary_container">#4A1420</color>
+    <color name="playback_widget_outline_variant">#17FFFFFF</color>
+    <color name="playback_widget_primary_disabled">#61FF4D67</color>
+</resources>
