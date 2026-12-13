@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-13，按原型补齐全屏播放页除转场外的剩余视觉项，已分三笔提交：歌词标题行与对齐（`f55a825`）、顶栏音质与睡眠入口（`4757bea`）、选择对齐后收起浮层（`e4d6263`），均带 `[skip-proto]`（原型改动在前置提交 c43e4cf / 5b30ada 完成）。标题行操作统一视觉 40dp + 热区 48dp，新增歌词对齐入口（图标随左/中/右换路径），歌词偏移入口换波形图标，返回封面改无底纯文字按钮；`DisplayPreferences` 新增 `lyricTextAlign`（默认 LEFT），经 `UserPreferencesViewModel.setLyricTextAlign` 持久化并进入 WebDAV 载荷；对齐浮层复用 `AnchoredPopover`，选项点击即收起。顶栏音质改 13sp/600 无底文字 + 5dp 绘制箭头，睡眠定时图标改月亮 + Z 并新增 `Bedtime` 矢量。门禁 `testDebugUnitTest` 355 项 0 失败、`:composeApp:assembleDebug` 通过。PLW110 覆盖安装后用《小星星》逐项截图核对：三入口齐全、对齐浮层贴左 14dp 且箭头指回入口、居中/右对齐即时生效且重装后保持、偏移入口展开态铺 primaryContainer、睡眠定时激活态配色正确；验证后已恢复左对齐并取消定时。已知残留：对齐浮层卡片高约 124dp（原型约 113dp，Text 默认行高偏大）、标题行三入口合计 144dp 比原型 124dp 宽约 20dp 导致歌名可用宽度少约 12dp、顶栏因 48dp 热区最小高 48dp（原型 44px）。
+
 2026-12-13，已按确认先提交 H5 原型 c43e4cf，再将 P0–P3 同步到 Android，Android 变更暂未提交。PlayerMotionEngine 统一六向转场、改向速度和拖拽回弹，PlayerTransitionHost 在迷你栏、唱片和歌词页间共用封面、歌名、歌手和控制按钮，旋转独立计时。首次真机展开遇到 Placement happened before lookahead，已让预测布局预先放置两页。Debug 单测（含新增 6 项）、assembleDebug、原型与 Android 合并范围的同步检查通过。PLW110 覆盖安装成功，更新时间 19:35:44。用《小星星》验证播放、暂停、六向切换、上下拖动、短拖回弹、6 轮快速往返和 4 轮混合切换，修复后 PID 27415 无新崩溃，结束时暂停并收回迷你栏。设备拒绝写入录屏文件，采用稀疏截帧，不能排除单帧闪烁。尝试标准输出录屏无数据，本机客户端已停止，设备端 screenrecord 进程 28695 休眠，系统拒绝终止，未重启手机。
 
 2026-12-13，P0–P3 只在 docs/ui-prototype/index.html 实施，待用户确认再同步 Android。?preview=player-transition 自动演示六段，可重播或中途接管。常驻绘制层统一唱片/封面、歌名/歌手和播放/下一首/队列，支持带速度改向、拖动松手、唱针与进度联动。上滑迷你栏返回最后的详情页，下拉唱片或歌词页顶部收起。Edge 检查 399 帧、74 次带速度改向、暂停角度、触控模拟、三种尺寸长标题与浅深色、按钮和重播。Debug 单测、构建及原型检查通过。尚未在 Android 真机验证，未提交本轮变更。
