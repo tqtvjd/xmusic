@@ -193,7 +193,10 @@ fun PlayerLyricsSection(
                         anchorBounds = alignEntryBounds,
                         windowWidthPx = windowWidthPx,
                         visibleState = alignPopupTransition,
-                        onSelect = onSelectLyricTextAlign,
+                        onSelect = {
+                            onSelectLyricTextAlign(it)
+                            showAlignPopup = false
+                        },
                         onDismiss = { showAlignPopup = false }
                     )
                 }
