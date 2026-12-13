@@ -939,7 +939,10 @@
     .search-history { margin: 8px 16px; }
     .search-history-header { display: flex; align-items: center; justify-content: space-between; }
     .search-history-header h3 { margin: 0; font-size: 16px; }
+    .search-history-item { display: flex; align-items: center; }
+    .search-history-delete { flex: 0 0 44px; height: 44px; color: var(--color-on-surface-variant); }
     .search-history-row {
+      flex: 1; min-width: 0;
       display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
       border: 0; padding: 8px 12px; background: transparent; color: var(--color-on-surface);
       text-align: left; font: inherit; cursor: pointer;
@@ -3320,7 +3323,23 @@
           state.platformSearch = entry.platform;
           triggerHtmlSearch();
         };
-        list.append(row);
+        const item = document.createElement('div');
+        item.className = 'search-history-item';
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'icon-btn search-history-delete';
+        remove.setAttribute('aria-label', `删除搜索记录 ${entry.keyword}（${getPlatformDisplayName(entry.platform)}）`);
+        remove.innerHTML = ICONS.closeRounded;
+        remove.onclick = event => {
+          const index = searchHistory.indexOf(entry);
+          saveSearchHistory(searchHistory.filter(record => record !== entry));
+          renderSearch();
+          if (event.detail !== 0) return;
+          const remaining = document.querySelectorAll('.search-history-delete');
+          (remaining[index] || remaining[index - 1] || document.querySelector('#screen-search input'))?.focus({ preventScroll: true });
+        };
+        item.append(row, remove);
+        list.append(item);
       }
     }
 

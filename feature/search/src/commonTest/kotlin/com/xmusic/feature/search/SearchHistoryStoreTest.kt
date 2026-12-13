@@ -18,6 +18,20 @@ class SearchHistoryStoreTest {
         }
     }
 
+    @Test
+    fun `删除仅影响所选平台且最后一条删除后持久化为空`() {
+        val storage = InMemorySearchHistoryStorage()
+        val store = SearchHistoryStore(storage)
+        store.record("晴天", MusicPlatform.KW)
+        store.record("晴天", null)
+        val first = store.load().first()
+        val remaining = store.remove(first)
+        assertEquals(listOf(SearchHistoryEntry("晴天", MusicPlatform.KW)), remaining)
+        assertEquals(remaining, SearchHistoryStore(storage).load())
+        assertTrue(store.remove(remaining.single()).isEmpty())
+        assertTrue(SearchHistoryStore(storage).load().isEmpty())
+    }
+
     private class BrokenSearchHistoryStorage : SearchHistoryStorage {
         override fun load(): List<SearchHistoryEntry> =
             throw IllegalArgumentException("Unexpected JSON token at offset 0")

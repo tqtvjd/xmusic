@@ -50,6 +50,11 @@ class SearchViewModel(
         _state.update { it.copy(showHistory = true) }
     }
 
+    fun removeHistoryEntry(entry: SearchHistoryEntry) {
+        val remaining = historyStore.remove(entry)
+        _state.update { it.copy(history = remaining) }
+    }
+
     fun clearHistory() {
         historyStore.clear()
         _state.update { it.copy(history = emptyList()) }

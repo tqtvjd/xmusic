@@ -35,6 +35,10 @@ class SearchHistoryStore(
         return updated
     }
 
+    /** 同一关键词在不同平台的搜索记录相互独立。 */
+    fun remove(entry: SearchHistoryEntry): List<SearchHistoryEntry> =
+        load().filterNot { it == entry }.also(storage::save)
+
     /** 一键清空全部历史。 */
     fun clear() {
         storage.save(emptyList())

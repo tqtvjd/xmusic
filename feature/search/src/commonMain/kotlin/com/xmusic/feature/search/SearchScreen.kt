@@ -84,6 +84,7 @@ fun SearchScreen(
     onKeywordChange: (String) -> Unit,
     onSearchFocused: () -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveHistoryEntry: (SearchHistoryEntry) -> Unit,
     onSearchHistoryEntry: (SearchHistoryEntry) -> Unit,
     onSelectPlatform: (MusicPlatform?) -> Unit,
     onSearch: () -> Unit,
@@ -290,23 +291,31 @@ fun SearchScreen(
                         }
                     }
                     itemsIndexed(state.history) { _, entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .clickable(role = Role.Button) {
-                                    focusManager.clearFocus()
-                                    onSearchHistoryEntry(entry)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(XMusicIcons.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(entry.keyword, modifier = Modifier.weight(1f))
-                            Text(
-                                entry.platform?.localizedName() ?: "聚合搜索",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        val platform = entry.platform?.localizedName() ?: "聚合搜索"
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button) {
+                                        focusManager.clearFocus()
+                                        onSearchHistoryEntry(entry)
+                                    }
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(XMusicIcons.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(entry.keyword, modifier = Modifier.weight(1f))
+                                Text(platform, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { onRemoveHistoryEntry(entry) }) {
+                                Icon(
+                                    XMusicIcons.Close,
+                                    contentDescription = "删除搜索记录 ${entry.keyword}（$platform）",
+                                    modifier = Modifier.size(17.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
