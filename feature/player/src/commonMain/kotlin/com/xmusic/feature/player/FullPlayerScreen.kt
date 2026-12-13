@@ -1,6 +1,6 @@
 package com.xmusic.feature.player
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,8 +40,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -137,32 +142,16 @@ fun FullPlayerScreen(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { showSleepTimerDialog = true },
-                        modifier = Modifier.semantics { selected = sleepTimerState.isActive }
-                    ) {
-                        Icon(
-                            imageVector = XMusicIcons.History,
-                            contentDescription = "睡眠定时，$sleepTimerStatus",
-                            tint = if (sleepTimerState.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.height(28.dp).clip(CircleShape).clickable { showQualityDialog = true }
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "${playback.currentQuality.shortLabel()} ▾",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
+                    PlayerTopBarIconButton(
+                        icon = XMusicIcons.Bedtime,
+                        contentDescription = "睡眠定时，$sleepTimerStatus",
+                        active = sleepTimerState.isActive,
+                        onClick = { showSleepTimerDialog = true }
+                    )
+                    QualityPill(
+                        label = playback.currentQuality.shortLabel(),
+                        onClick = { showQualityDialog = true }
+                    )
                 }
             }
 
@@ -263,6 +252,97 @@ fun FullPlayerScreen(
                     TextButton(onClick = onCancelSleepTimer) { Text("取消定时") }
                 }
             }
+        )
+    }
+}
+
+/**
+ * 顶栏图标入口：视觉 40dp、热区补到 48dp；激活时铺 primaryContainer 圆底。
+ */
+@Composable
+private fun PlayerTopBarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { selected = active },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(if (active) colors.primaryContainer else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) colors.onPrimaryContainer else colors.onSurface,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 音质入口：无底无描边的文字按钮，尾部是 5dp 绘制的下箭头。
+ */
+@Composable
+private fun QualityPill(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .height(40.dp)
+                .widthIn(min = 44.dp)
+                .padding(horizontal = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+            QualityCaret(color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+/** 音质胶囊的下箭头：5dp 方框只留右下两条边，旋转 45° 后上移 2dp。 */
+@Composable
+private fun QualityCaret(color: Color) {
+    Canvas(modifier = Modifier.size(5.dp).offset(y = (-2).dp).rotate(45f)) {
+        val stroke = 1.6.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(size.width - stroke / 2, 0f),
+            end = Offset(size.width - stroke / 2, size.height),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width - stroke / 2, size.height - stroke / 2),
+            end = Offset(0f, size.height - stroke / 2),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
         )
     }
 }
