@@ -864,13 +864,25 @@
     .search-source-backdrop.open {
       display: block;
     }
-    /* 负扩展让阴影集中在卡片下方，避免沿圆角形成一圈暗边。 */
-    :root { --popup-shadow: 0 6px 14px -7px rgba(25,28,42,.16), 0 20px 38px -14px rgba(25,28,42,.21); }
-    [data-theme="dark"] { --popup-shadow: 0 6px 14px -7px rgba(0,0,0,.38), 0 20px 38px -14px rgba(0,0,0,.52); }
+    /* 浮层投影：1px 贴边层压出轮廓 + 两层大半径负扩展做扩散，阴影集中落在卡片下方与四角之外，
+       不会沿圆角掀起一圈渐变暗环；1px 低对比描边负责收边，同色背景也能看清边界。 */
+    :root {
+      --popup-shadow:
+        0 1px 2px -1px rgba(25, 28, 42, 0.10),
+        0 10px 20px -12px rgba(25, 28, 42, 0.20),
+        0 26px 48px -26px rgba(25, 28, 42, 0.24);
+    }
+    [data-theme="dark"] {
+      --popup-shadow:
+        0 1px 2px -1px rgba(0, 0, 0, 0.42),
+        0 12px 24px -12px rgba(0, 0, 0, 0.55),
+        0 30px 56px -26px rgba(0, 0, 0, 0.60);
+    }
     .search-source-dropdown, .platform-popup-menu, .lyric-offset-popup.mode-popover {
       position: absolute;
       padding: 12px;
       border-radius: 18px;
+      border: 1px solid var(--color-outline-variant);
       background: var(--color-surface);
       box-shadow: var(--popup-shadow);
       transform-origin: var(--anchor-x, calc(100% - 23px)) -6px;
@@ -888,6 +900,8 @@
       width: 10px;
       height: 10px;
       background: inherit;
+      border-top: 1px solid var(--color-outline-variant);
+      border-left: 1px solid var(--color-outline-variant);
       transform: rotate(45deg);
     }
     .search-source-dropdown.open, .platform-popup-menu.open, .scrim.active .lyric-offset-popup.mode-popover {

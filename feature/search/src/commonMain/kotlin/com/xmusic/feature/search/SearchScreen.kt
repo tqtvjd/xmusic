@@ -68,6 +68,7 @@ import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicPlatformPopupGrid
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
+import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.localizedName
 import com.xmusic.core.model.MusicPlatform
@@ -121,6 +122,8 @@ fun SearchScreen(
         )
         val density = LocalDensity.current
         val popupOffsetY = with(density) { 46.dp.roundToPx() }
+        // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
+        val shadowRoomPx = with(density) { XMusicShadows.room.roundToPx() }
         val selectedLabel = state.selectedPlatform?.localizedName()?.removeSuffix("音乐") ?: "聚合"
         val popupItems: List<Pair<MusicPlatform?, String>> = buildList {
             add(null to "聚合搜索")
@@ -168,38 +171,40 @@ fun SearchScreen(
                 if (transitionState.currentState || transitionState.targetState) {
                     Popup(
                         alignment = Alignment.TopStart,
-                        offset = IntOffset(0, popupOffsetY),
+                        offset = IntOffset(shadowRoomPx, popupOffsetY - shadowRoomPx),
                         onDismissRequest = { platformMenuExpanded = false },
                         properties = PopupProperties(focusable = true)
                     ) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visibleState = transitionState,
-                            enter = fadeIn(tween(140)) + scaleIn(
-                                initialScale = 0.72f,
-                                transformOrigin = TransformOrigin(0.10f, 0f),
-                                animationSpec = spring(
-                                    dampingRatio = 0.68f,
-                                    stiffness = 520f
+                        Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visibleState = transitionState,
+                                enter = fadeIn(tween(140)) + scaleIn(
+                                    initialScale = 0.72f,
+                                    transformOrigin = TransformOrigin(0.10f, 0f),
+                                    animationSpec = spring(
+                                        dampingRatio = 0.68f,
+                                        stiffness = 520f
+                                    )
+                                ),
+                                exit = fadeOut(tween(140)) + scaleOut(
+                                    targetScale = 0.72f,
+                                    transformOrigin = TransformOrigin(0.10f, 0f),
+                                    animationSpec = tween(160, easing = FastOutLinearInEasing)
                                 )
-                            ),
-                            exit = fadeOut(tween(140)) + scaleOut(
-                                targetScale = 0.72f,
-                                transformOrigin = TransformOrigin(0.10f, 0f),
-                                animationSpec = tween(160, easing = FastOutLinearInEasing)
-                            )
-                        ) {
-                            XMusicPlatformPopupGrid(
-                                title = "选择搜索平台",
-                                items = popupItems,
-                                selectedId = state.selectedPlatform,
-                                caretAlignment = Alignment.Start,
-                                caretOffset = 18.dp,
-                                onSelect = { platform ->
-                                    platformMenuExpanded = false
-                                    onSelectPlatform(platform)
-                                },
-                                modifier = Modifier.width(256.dp)
-                            )
+                            ) {
+                                XMusicPlatformPopupGrid(
+                                    title = "选择搜索平台",
+                                    items = popupItems,
+                                    selectedId = state.selectedPlatform,
+                                    caretAlignment = Alignment.Start,
+                                    caretOffset = 18.dp,
+                                    onSelect = { platform ->
+                                        platformMenuExpanded = false
+                                        onSelectPlatform(platform)
+                                    },
+                                    modifier = Modifier.width(256.dp)
+                                )
+                            }
                         }
                     }
                 }

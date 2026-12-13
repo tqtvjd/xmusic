@@ -55,7 +55,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
+import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.localizedName
+import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.MusicPlatform
 
 /**
@@ -77,7 +80,10 @@ fun XMusicPlatformSelector(
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "platformArrowRotation"
     )
-    val offsetYPx = with(LocalDensity.current) { 36.dp.roundToPx() }
+    val density = LocalDensity.current
+    val offsetYPx = with(density) { 36.dp.roundToPx() }
+    // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
+    val shadowRoomPx = with(density) { XMusicShadows.room.roundToPx() }
 
     Box(modifier = modifier) {
         Row(
@@ -112,38 +118,40 @@ fun XMusicPlatformSelector(
         if (transitionState.currentState || transitionState.targetState) {
             Popup(
                 alignment = Alignment.TopEnd,
-                offset = IntOffset(0, offsetYPx),
+                offset = IntOffset(shadowRoomPx, offsetYPx - shadowRoomPx),
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true)
             ) {
-                AnimatedVisibility(
-                    visibleState = transitionState,
-                    enter = fadeIn(tween(140)) + scaleIn(
-                        initialScale = 0.72f,
-                        transformOrigin = TransformOrigin(0.90f, 0f),
-                        animationSpec = spring(
-                            dampingRatio = 0.68f,
-                            stiffness = 520f
+                Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                    AnimatedVisibility(
+                        visibleState = transitionState,
+                        enter = fadeIn(tween(140)) + scaleIn(
+                            initialScale = 0.72f,
+                            transformOrigin = TransformOrigin(0.90f, 0f),
+                            animationSpec = spring(
+                                dampingRatio = 0.68f,
+                                stiffness = 520f
+                            )
+                        ),
+                        exit = fadeOut(tween(140)) + scaleOut(
+                            targetScale = 0.72f,
+                            transformOrigin = TransformOrigin(0.90f, 0f),
+                            animationSpec = tween(160, easing = FastOutLinearInEasing)
                         )
-                    ),
-                    exit = fadeOut(tween(140)) + scaleOut(
-                        targetScale = 0.72f,
-                        transformOrigin = TransformOrigin(0.90f, 0f),
-                        animationSpec = tween(160, easing = FastOutLinearInEasing)
-                    )
-                ) {
-                    XMusicPlatformPopupGrid(
-                        title = "选择音乐平台",
-                        items = platforms.map { it to it.localizedName() },
-                        selectedId = selectedPlatform,
-                        caretAlignment = Alignment.End,
-                        caretOffset = 18.dp,
-                        onSelect = { platform ->
-                            expanded = false
-                            onSelectPlatform(platform)
-                        },
-                        modifier = Modifier.width(256.dp)
-                    )
+                    ) {
+                        XMusicPlatformPopupGrid(
+                            title = "选择音乐平台",
+                            items = platforms.map { it to it.localizedName() },
+                            selectedId = selectedPlatform,
+                            caretAlignment = Alignment.End,
+                            caretOffset = 18.dp,
+                            onSelect = { platform ->
+                                expanded = false
+                                onSelectPlatform(platform)
+                            },
+                            modifier = Modifier.width(256.dp)
+                        )
+                    }
                 }
             }
         }
@@ -164,15 +172,17 @@ fun <T> XMusicPlatformPopupGrid(
     caretOffset: Dp = 18.dp
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val cardShape = RoundedCornerShape(18.dp)
 
     Box(modifier = modifier) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = cardShape,
             color = surfaceColor,
-            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
+                .xmusicFloatingShadow(cardShape, XMusicFloatingLevel.Popup)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Row(

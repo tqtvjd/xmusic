@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,7 +69,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.theme.XMusicShadows
+import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
@@ -656,6 +660,8 @@ private fun AnchoredPopover(
     val arrowRoomPx = with(density) { POPUP_ARROW_ROOM.roundToPx() }
     val arrowHalfPx = with(density) { (POPUP_ARROW_SIZE / 2).roundToPx() }
     val gapPx = with(density) { POPUP_GAP_FROM_HOT_ZONE.roundToPx() }
+    // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
+    val shadowRoomPx = with(density) { XMusicShadows.room.roundToPx() }
 
     val maxLeftPx = (windowWidthPx - marginPx - cardWidthPx).coerceAtLeast(marginPx)
     val cardLeftPx = (anchorBounds.center.x + anchorBiasPx - cardWidthPx)
@@ -673,51 +679,56 @@ private fun AnchoredPopover(
         // 注意：此处 alignment/offset 以「入口组件左上角」为原点（非窗口原点），故要减去锚点坐标
         alignment = Alignment.TopStart,
         offset = IntOffset(
-            x = cardLeftPx - anchorBounds.left.roundToInt(),
-            y = (anchorBounds.height + gapPx - arrowRoomPx).roundToInt()
+            x = cardLeftPx - anchorBounds.left.roundToInt() - shadowRoomPx,
+            y = (anchorBounds.height + gapPx - arrowRoomPx - shadowRoomPx).roundToInt()
         ),
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
-        AnimatedVisibility(
-            visibleState = visibleState,
-            enter = fadeIn(tween(POPUP_FADE_ANIM_MS)) +
-                scaleIn(
-                    initialScale = POPUP_SCALE,
-                    transformOrigin = TransformOrigin(transformOriginX, 0f),
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f)
-                ),
-            exit = fadeOut(tween(POPUP_FADE_ANIM_MS)) +
-                scaleOut(
-                    targetScale = POPUP_SCALE,
-                    transformOrigin = TransformOrigin(transformOriginX, 0f),
-                    animationSpec = tween(POPUP_EXIT_ANIM_MS, easing = FastOutLinearInEasing)
-                )
-        ) {
-            Box(modifier = Modifier.padding(top = POPUP_ARROW_ROOM)) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 14.dp,
-                    modifier = Modifier.width(cardWidth)
-                ) {
-                    Box(content = content)
+        Box(modifier = Modifier.padding(XMusicShadows.room)) {
+            AnimatedVisibility(
+                visibleState = visibleState,
+                enter = fadeIn(tween(POPUP_FADE_ANIM_MS)) +
+                    scaleIn(
+                        initialScale = POPUP_SCALE,
+                        transformOrigin = TransformOrigin(transformOriginX, 0f),
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f)
+                    ),
+                exit = fadeOut(tween(POPUP_FADE_ANIM_MS)) +
+                    scaleOut(
+                        targetScale = POPUP_SCALE,
+                        transformOrigin = TransformOrigin(transformOriginX, 0f),
+                        animationSpec = tween(POPUP_EXIT_ANIM_MS, easing = FastOutLinearInEasing)
+                    )
+            ) {
+                Box(modifier = Modifier.padding(top = POPUP_ARROW_ROOM)) {
+                    val cardShape = RoundedCornerShape(18.dp)
+                    Surface(
+                        shape = cardShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .xmusicFloatingShadow(cardShape, XMusicFloatingLevel.Popup)
+                    ) {
+                        Box(content = content)
+                    }
+                    // 指回入口的箭头：10dp 实心小方块旋转 45°，与平台浮层保持同一形态
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset {
+                                // 从卡片右沿往左推，使方块中心落在入口中心（arrowCenterPx）上
+                                IntOffset(
+                                    x = arrowCenterPx + arrowHalfPx - cardWidthPx,
+                                    y = -arrowHalfPx
+                                )
+                            }
+                            .size(POPUP_ARROW_SIZE)
+                            .rotate(45f)
+                            .background(MaterialTheme.colorScheme.surface)
+                    )
                 }
-                // 指回入口的箭头：10dp 实心小方块旋转 45°，与平台浮层保持同一形态
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset {
-                            // 从卡片右沿往左推，使方块中心落在入口中心（arrowCenterPx）上
-                            IntOffset(
-                                x = arrowCenterPx + arrowHalfPx - cardWidthPx,
-                                y = -arrowHalfPx
-                            )
-                        }
-                        .size(POPUP_ARROW_SIZE)
-                        .rotate(45f)
-                        .background(MaterialTheme.colorScheme.surface)
-                )
             }
         }
     }
