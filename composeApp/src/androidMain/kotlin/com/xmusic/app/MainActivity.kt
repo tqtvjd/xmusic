@@ -140,18 +140,15 @@ class MainActivity : ComponentActivity() {
             }
 
             val widgetAdded by (application as XMusicApplication).playbackWidget.added.collectAsState()
-            var allowBackgroundAutoStart by remember {
-                mutableStateOf(BackgroundAutoStart.isAllowed(this@MainActivity))
+            // 系统自启动权限无法读取，设置页只做只读展示，配置入口统一跳系统设置
+            val allowBackgroundAutoStart = remember {
+                BackgroundAutoStart.isAllowed(this@MainActivity)
             }
             App(
                 widgetAdded = widgetAdded,
                 onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
                 onOpenAutoStart = { openAutoStartSettings() },
                 allowBackgroundAutoStart = allowBackgroundAutoStart,
-                onToggleBackgroundAutoStart = { allowed ->
-                    allowBackgroundAutoStart = allowed
-                    BackgroundAutoStart.setAllowed(this@MainActivity, allowed)
-                },
                 onPickLocalScriptFile = { onContentLoaded ->
                     pendingFileCallback = onContentLoaded
                     filePickerLauncher.launch(arrayOf("*/*"))

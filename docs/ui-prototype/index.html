@@ -3873,14 +3873,14 @@
             ${ICONS.chevronRight}
           </button>
           <div class="settings-divider"></div>
-          <button type="button" class="settings-row settings-switch-row" role="switch" aria-checked="${state.allowBackgroundAutoStart}" onclick="toggleSettingsSwitch(this, state, 'allowBackgroundAutoStart')">
+          <button type="button" class="settings-row" onclick="previewAutoStart()">
             <span class="settings-icon-box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9M6 6a9 9 0 1 0 12 0"/></svg></span>
             <span class="settings-row-copy">
               <span class="track-title">允许后台自启动</span>
               <span class="track-sub">未允许时划掉即停止，小组件会在下次交互时纠正；开启后开机或系统恢复自动校正</span>
             </span>
-            <span class="settings-caption" style="flex-shrink:0;color:var(--color-primary)" onclick="event.stopPropagation();previewAutoStart()">去配置</span>
-            <span class="m3-switch ${state.allowBackgroundAutoStart ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+            <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${state.allowBackgroundAutoStart ? 'primary' : 'on-surface-variant'})">${state.allowBackgroundAutoStart ? '已开启' : '未开启'}</span>
+            <span class="settings-caption" style="flex-shrink:0;color:var(--color-primary)">去配置</span>
           </button>
         </div>
 
@@ -6056,13 +6056,19 @@
     }
 
     applyThemeTokens();
-    if (location.search === '?preview=background-playback') {
+    // 自启动行是只读状态，?autostart=on 用于对照「已开启」展示。
+    const previewParams = new URLSearchParams(location.search);
+    if (previewParams.get('autostart') === 'on') {
+      state.allowBackgroundAutoStart = true;
+    }
+    const isBackgroundPlaybackPreview = previewParams.get('preview') === 'background-playback';
+    if (isBackgroundPlaybackPreview) {
       state.firstLaunchVisible = false;
       state.showSettingsOverlay = true;
       document.getElementById('overlay-settings').style.transition = 'none';
     }
     renderAll();
-    if (location.search === '?preview=background-playback') {
+    if (isBackgroundPlaybackPreview) {
       document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 210;
       if (location.hash === '#widget') {
         const style = document.createElement('style');

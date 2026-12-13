@@ -82,7 +82,6 @@ fun SettingsScreen(
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
     allowBackgroundAutoStart: Boolean = false,
-    onToggleBackgroundAutoStart: (Boolean) -> Unit = {},
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
@@ -215,18 +214,13 @@ fun SettingsScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant,
                         modifier = Modifier.padding(horizontal = XMusicSpacing.lg))
-                    SettingsSwitchRow(
+                    SettingsStatusRow(
                         icon = XMusicIcons.Power,
                         title = "允许后台自启动",
-                        subtitle = if (allowBackgroundAutoStart) {
-                            "开机或系统恢复后自动校正挂件；点击前往系统设置开启自启动权限"
-                        } else {
-                            "未允许后台自启动时，划掉即停止，小组件会在下次交互时纠正"
-                        },
-                        checked = allowBackgroundAutoStart,
-                        onCheckedChange = onToggleBackgroundAutoStart,
-                        subtitleMaxLines = 2,
-                        onRowClick = onOpenAutoStart
+                        subtitle = "未允许时划掉即停止，小组件会在下次交互时纠正；开启后开机或系统恢复自动校正",
+                        enabled = allowBackgroundAutoStart,
+                        actionLabel = "去配置",
+                        onClick = onOpenAutoStart
                     )
                 }
 
@@ -591,14 +585,12 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitleMaxLines: Int = 1,
-    onRowClick: (() -> Unit)? = null
+    onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { if (onRowClick != null) onRowClick() else onCheckedChange(!checked) }
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -620,7 +612,7 @@ private fun SettingsSwitchRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = subtitleMaxLines,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -629,13 +621,65 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange
         )
-        if (onRowClick != null) {
-            Icon(
-                imageVector = XMusicIcons.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+    }
+}
+
+/**
+ * 只读状态行：系统自启动权限无法读取，这里只展示应用记录的状态，配置入口统一跳系统设置。
+ */
+@Composable
+private fun SettingsStatusRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    actionLabel: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(32.dp).padding(2.dp)
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = if (enabled) "已开启" else "未开启",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = actionLabel,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }
