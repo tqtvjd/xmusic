@@ -171,7 +171,8 @@ fun SearchScreen(
                 if (transitionState.currentState || transitionState.targetState) {
                     Popup(
                         alignment = Alignment.TopStart,
-                        offset = IntOffset(shadowRoomPx, popupOffsetY - shadowRoomPx),
+                        // 顶部对齐：内容左侧留出阴影空间，锚点偏移相应左移，卡片左沿仍贴住平台入口
+                        offset = IntOffset(-shadowRoomPx, popupOffsetY - shadowRoomPx),
                         onDismissRequest = { platformMenuExpanded = false },
                         properties = PopupProperties(focusable = true)
                     ) {
@@ -291,7 +292,12 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("搜索历史", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "搜索历史",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                             FilledTonalButton(onClick = onClearHistory) { Text("清除") }
                         }
                     }
@@ -308,8 +314,17 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(XMusicIcons.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(entry.keyword, modifier = Modifier.weight(1f))
+                                Icon(
+                                    imageVector = XMusicIcons.History,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = entry.keyword,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Text(platform, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

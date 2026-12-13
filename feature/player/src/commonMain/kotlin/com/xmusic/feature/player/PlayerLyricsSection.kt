@@ -48,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -68,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.xmusic.core.designsystem.component.XMusicPopupCaret
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -714,7 +714,8 @@ private fun AnchoredPopover(
                         Box(content = content)
                     }
                     // 指回入口的箭头：10dp 实心小方块旋转 45°，与平台浮层保持同一形态
-                    Box(
+                    XMusicPopupCaret(
+                        side = POPUP_ARROW_SIZE,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .offset {
@@ -724,9 +725,6 @@ private fun AnchoredPopover(
                                     y = -arrowHalfPx
                                 )
                             }
-                            .size(POPUP_ARROW_SIZE)
-                            .rotate(45f)
-                            .background(MaterialTheme.colorScheme.surface)
                     )
                 }
             }
