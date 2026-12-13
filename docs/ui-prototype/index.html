@@ -770,6 +770,32 @@
     /* ============================================================
        排行榜 / 搜索 / 设置 / 显示设置 / 音源管理
        ============================================================ */
+    .board-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .board-nav .unified-tab-scroll { flex: 1; min-width: 0; overscroll-behavior-x: contain; }
+    .board-nav .unified-tab-track { width: max-content; }
+    .board-nav.has-more .unified-tab-scroll { mask-image: linear-gradient(to right, black calc(100% - 18px), transparent); }
+    .board-nav.at-end .unified-tab-scroll { mask-image: linear-gradient(to right, transparent, black 16px); }
+    .board-nav .tag-filter-btn { flex: none; height: 36px; gap: 6px; color: var(--color-on-surface); }
+    .sheet.board-sheet { max-height: 86%; }
+    .board-sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .board-sheet-head h3 { margin: 0; font-size: 19px; }
+    .board-sheet-head span { color: var(--color-on-surface-variant); font-size: 12px; }
+    .board-sheet-head button { margin-left: auto; }
+    .board-sheet .sheet-scroll { overscroll-behavior: contain; }
+    .board-group h4 { font-size: 13px; color: var(--color-on-surface-variant); margin: 16px 0 9px; }
+    .board-group-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .board-choice {
+      min-height: 42px; padding: 6px; border: 0; border-radius: 12px;
+      font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere;
+      background: var(--color-surface-container); color: var(--color-on-surface); cursor: pointer;
+    }
+    .board-choice:hover { background: var(--color-surface-container-high); }
+    .board-choice[aria-pressed="true"] {
+      background: var(--color-primary); color: var(--color-on-primary); font-weight: 700;
+    }
+    .board-choice:focus-visible { outline: 2px solid var(--color-on-surface); outline-offset: -3px; }
+    .board-summary > button { flex-shrink: 0; }
+    #board-play-all[hidden], #board-all[hidden] { display: none; }
     .board-summary {
       margin: 12px 0 10px;
       padding: 14px 16px;
@@ -2394,6 +2420,18 @@
       </div>
 
       <!-- 歌单标签筛选抽屉 -->
+      <!-- 榜单较多时，可从固定入口打开分组选择。 -->
+      <div id="board-scrim" class="scrim" onclick="if(event.target===this) closeBoardSheet()" onkeydown="if(event.key==='Escape') closeBoardSheet()">
+        <section class="sheet board-sheet" role="dialog" aria-modal="true" aria-labelledby="board-sheet-title">
+          <div class="sheet-handle"></div>
+          <div class="board-sheet-head">
+            <h3 id="board-sheet-title">全部榜单</h3>
+            <span id="board-count"></span>
+            <button class="icon-btn" aria-label="关闭全部榜单" onclick="closeBoardSheet()"></button>
+          </div>
+          <div id="board-groups" class="sheet-scroll"></div>
+        </section>
+      </div>
       <div id="tag-sheet-scrim" class="scrim" onclick="if(event.target===this) closeTagSheet()">
         <div id="tag-sheet" class="sheet"></div>
       </div>
@@ -2634,7 +2672,16 @@
           { id: 'wy_3778678', name: '热歌榜', updated: '每周四更新 · 200首' },
           { id: 'wy_19723756', name: '飙升榜', updated: '每日更新 · 100首' },
           { id: 'wy_3779629', name: '新歌榜', updated: '每日更新 · 100首' },
-          { id: 'wy_2884035', name: '原创榜', updated: '每周四更新 · 100首' }
+          { id: 'wy_2884035', name: '原创榜', updated: '每周四更新 · 100首' },
+          // 仅用于密集榜单的本地演示，不对应平台接口或真实榜单编号。
+          ...[
+            ['综合', ['人气榜', '收藏榜']],
+            ['地区与语种', ['华语榜', '欧美榜', '日韩榜', '粤语榜', '日语新歌榜', '韩语新歌榜']],
+            ['音乐风格', ['说唱榜', '摇滚榜', '民谣榜', '电子榜', '国风榜', '轻音乐榜', '爵士榜', '古典榜', '独立音乐榜']],
+            ['主题与场景', ['影视原声榜', '游戏音乐榜', '动漫音乐榜', '运动热歌榜', '经典老歌榜', '车载音乐热播榜']]
+          ].flatMap(([group, names], i) => names.map((name, j) => ({
+            id: `demo_wy_${i}_${j}`, group, name, updated: '每周更新 · 100首'
+          })))
         ]
       },
       'QQ音乐': {
@@ -3226,41 +3273,99 @@
       return '';
     }
 
-    function requestResult(page, render, retry) {
+    function requestResult(page, render, retry, renderResult = render) {
       const result = resultFeedback[page];
       clearTimeout(result.timer);
       // 原型按控制台状态模拟响应，重试用于预览恢复流程。
       const next = !retry && ['empty', 'error'].includes(state.viewState) ? state.viewState : 'normal';
       result.status = 'loading';
       render();
-      result.timer = setTimeout(() => { result.status = next; render(); }, 650);
+      result.timer = setTimeout(() => { result.status = next; renderResult(); }, 650);
     }
 
     function requestLeaderboard(retry = false) {
-      requestResult('leaderboard', renderLeaderboard, retry);
+      // 加载结束只更新曲目和播放按钮，保留正在浏览的标签、指示器及横向滚动位置。
+      const renderLoading = retry ? renderLeaderboardTracks : renderLeaderboard;
+      requestResult('leaderboard', renderLoading, retry, renderLeaderboardTracks);
+    }
+
+    function openBoardSheet() {
+      closePlatformSheet();
+      const { boards } = PLATFORM_DISCOVER_CONFIG[state.platformBoard];
+      const groups = new Map();
+      for (const board of boards) {
+        const name = board.group || '综合';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(board);
+      }
+      const scrim = document.getElementById('board-scrim');
+      const list = document.getElementById('board-groups');
+      document.getElementById('board-count').textContent = `${state.platformBoard} · ${boards.length} 个`;
+      scrim.querySelector('.icon-btn').innerHTML = ICONS.closeRounded;
+      list.innerHTML = [...groups].map(([name, items]) => `
+        <section class="board-group">
+          <h4>${name}</h4>
+          <div class="board-group-grid">
+            ${items.map(b => `<button class="board-choice" aria-pressed="${b.id === state.selectedBoard}" onclick="chooseBoard('${b.id}')">${b.name}</button>`).join('')}
+          </div>
+        </section>`).join('');
+      scrim.classList.add('active');
+      const active = list.querySelector('[aria-pressed="true"]');
+      list.scrollTop = 0;
+      const offset = active.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+      if (offset > 0) list.scrollTop = offset + 8;
+      active.focus({ preventScroll: true });
+    }
+
+    function closeBoardSheet() {
+      const scrim = document.getElementById('board-scrim');
+      if (!scrim.classList.contains('active')) return;
+      scrim.classList.remove('active');
+      document.getElementById('board-all')?.focus({ preventScroll: true });
+    }
+
+    function chooseBoard(id) {
+      closeBoardSheet();
+      if (state.selectedBoard === id) return;
+      state.selectedBoard = id;
+      document.getElementById('screen-leaderboard').scrollTop = 0;
+      requestLeaderboard();
+    }
+
+    function renderLeaderboardTracks() {
+      const hasTracks = resultFeedback.leaderboard.status === 'normal';
+      document.getElementById('board-play-all').hidden = !hasTracks;
+      document.getElementById('board-tracks').innerHTML = hasTracks
+        ? TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
+        : renderResultFeedback('leaderboard');
     }
 
     function renderLeaderboard() {
       const el = document.getElementById('screen-leaderboard');
       const cfg = PLATFORM_DISCOVER_CONFIG[state.platformBoard] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
       const boards = cfg.boards;
+      const restoreFocus = document.activeElement.id === 'board-all';
       const board = boards.find(b => b.id === state.selectedBoard) || boards[0];
       state.selectedBoard = board.id;
-
-      const hasTracks = resultFeedback.leaderboard.status === 'normal';
-      const body = hasTracks ? TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
-        : renderResultFeedback('leaderboard');
 
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">排行榜</h2>
           ${platformPopupHtml('board', state.platformBoard)}
         </div>
-        <div class="unified-tab-scroll" style="margin-bottom:4px;">
-          <div class="unified-tab-track" data-tab-group="boardTab">
-            <div class="unified-tab-indicator ${state.tabLoadingGroup === 'boardTab' ? 'loading' : ''}"></div>
-            ${boards.map(b => `<button class="unified-tab-item ${b.id === board.id ? 'active' : ''}" onclick="switchUnifiedTab('boardTab', '${b.id}', 'selectedBoard', requestLeaderboard)">${b.name}</button>`).join('')}
+        <div class="board-nav">
+          <div class="unified-tab-scroll">
+            <div class="unified-tab-track" data-tab-group="boardTab">
+              <div class="unified-tab-indicator ${state.tabLoadingGroup === 'boardTab' ? 'loading' : ''}"></div>
+              ${boards.map(b => `<button class="unified-tab-item ${b.id === board.id ? 'active' : ''}" onclick="switchUnifiedTab('boardTab', '${b.id}', 'selectedBoard', requestLeaderboard)">${b.name}</button>`).join('')}
+            </div>
           </div>
+          <button id="board-all" ${boards.length > 4 ? '' : 'hidden'} class="tag-filter-btn" onclick="openBoardSheet()" aria-haspopup="dialog" aria-label="全部榜单，${boards.length} 个">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/>
+              <rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>
+            </svg>全部
+          </button>
         </div>
         <div class="tab-content-anim">
           <div class="board-summary">
@@ -3268,13 +3373,30 @@
               <div style="font-size:16px;font-weight:700;">${board.name}</div>
               <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">${board.updated}</div>
             </div>
-            ${hasTracks ? `<button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>` : ''}
+            <button id="board-play-all" class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>
           </div>
-          ${body}
+          <div id="board-tracks"></div>
         </div>
         <div class="detail-scroll-spacer"></div>
-        </div>
       `;
+      const nav = el.querySelector('.board-nav');
+      const scroll = nav.querySelector('.unified-tab-scroll');
+      const track = scroll.firstElementChild;
+      const all = nav.querySelector('#board-all');
+      renderLeaderboardTracks();
+      if (restoreFocus) all.focus({ preventScroll: true });
+      // 从全部榜单跳转时定位选中项，点按标签时沿用原位置和指示器动画。
+      const active = track.querySelector('.active');
+      if (!state.tabIndicatorPrev.boardTab) {
+        scroll.scrollLeft = active.offsetLeft - (scroll.clientWidth - active.offsetWidth) / 2;
+      }
+      function updateEdge() {
+        const more = scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1;
+        nav.classList.toggle('has-more', more);
+        nav.classList.toggle('at-end', !more && scroll.scrollLeft > 1);
+      }
+      scroll.addEventListener('scroll', updateEdge);
+      updateEdge();
       initUnifiedTabIndicators();
     }
 
@@ -4309,6 +4431,7 @@
        交互控制
        ============================================================ */
     function switchTab(tab) {
+      closeBoardSheet();
       state.tab = tab;
       state.selectedDetailPlaylist = null;
       state.showFavoritesOverlay = false;
@@ -5636,6 +5759,10 @@
     }
     applyLyricOffsetVariant();
     startPlaybackTicker();
+    if (location.search === '?preview=leaderboard') {
+      state.firstLaunchVisible = false;
+      switchTab('leaderboard');
+    }
   </script>
 </body>
 </html>
