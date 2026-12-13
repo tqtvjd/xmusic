@@ -73,6 +73,9 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(15_000)
 
+        // 通知封面交给统一的方图加载器，避免各路系统容器把原图拉满成横向长条。
+        val artworkBitmapLoader = NotificationArtworkBitmapLoader(this, httpDataSourceFactory)
+
         val cacheDataSourceFactory = AndroidAudioCacheManager
             .getOrCreate(applicationContext)
             .createDataSourceFactory(httpDataSourceFactory)
@@ -281,6 +284,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, callback)
             .setLibraryErrorReplicationMode(MediaLibrarySession.LIBRARY_ERROR_REPLICATION_MODE_NONE)
             .setCustomLayout(listOf(stopButton))
+            .setBitmapLoader(artworkBitmapLoader)
             .apply { sessionActivity?.let(::setSessionActivity) }
             .build()
         // 控制器可能先于播放器发出暂停，必须再按播放器最终结果重绘。

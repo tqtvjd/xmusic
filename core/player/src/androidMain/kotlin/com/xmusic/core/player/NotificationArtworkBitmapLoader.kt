@@ -1,0 +1,190 @@
+package com.xmusic.core.player
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
+import android.net.Uri
+import android.util.LruCache
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.BitmapLoader
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Executors
+
+/**
+ * 送入系统媒体通知的封面位图来源。
+ *
+ * 系统媒体容器（快捷设置媒体卡片、通知栏大图、锁屏控件）的尺寸与裁剪方式由各家 ROM 自行决定，
+ * 应用能控制的只有交给系统的这张位图。Media3 默认把原图解码后直接 `setLargeIcon`，非正方形源图
+ * 会被系统按容器比例铺满，表现为横向拉宽、四周贴边。因此这里统一在解码后处理：
+ * 1. 居中裁切成正方形（等价 `centerCrop`），不做压缩变形；
+ * 2. 烘焙固定圆角，贴合系统卡片的圆角语言；
+ * 3. 四周预留透明内边距，保证在任何尺寸的容器里都不贴边。
+ *
+ * 解码长边限制在 [ARTWORK_DECODE_LIMIT] 像素，封面超过该尺寸时由 `inSampleSize` 采样，避免超大图整幅
+ * 解码造成 OOM；结果按 URI 缓存在进程内，通知频繁刷新时不会重复请求网络。
+ */
+@OptIn(UnstableApi::class)
+internal class NotificationArtworkBitmapLoader(
+    context: Context,
+    dataSourceFactory: DataSource.Factory
+) : BitmapLoader {
+
+    private val delegate = DataSourceBitmapLoader(
+        artworkExecutor,
+        DefaultDataSource.Factory(context.applicationContext, dataSourceFactory),
+        null,
+        ARTWORK_DECODE_LIMIT
+    )
+
+    private val placeholderArtwork: Bitmap by lazy { createPlaceholderArtwork() }
+
+    override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
+
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+        decorate(delegate.decodeBitmap(data))
+
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+        val key = uri.toString()
+        artworkCache.get(key)?.let { return Futures.immediateFuture(it) }
+        // 网络异常或解码失败时退回占位封面，避免通知残留上一首的大图或只剩空白卡片。
+        return Futures.catching(
+            decorate(delegate.loadBitmap(uri)) { artworkCache.put(key, it) },
+            Exception::class.java,
+            { placeholderArtwork },
+            artworkExecutor
+        )
+    }
+
+    override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap> {
+        metadata.artworkData?.let { return decodeBitmap(it) }
+        metadata.artworkUri?.let { return loadBitmap(it) }
+        return Futures.immediateFuture(placeholderArtwork)
+    }
+
+    private fun decorate(
+        source: ListenableFuture<Bitmap>,
+        onDecorated: (Bitmap) -> Unit = {}
+    ): ListenableFuture<Bitmap> = Futures.transform(
+        source,
+        { bitmap ->
+            bitmap.toSquareArtwork().also(onDecorated)
+        },
+        artworkExecutor
+    )
+}
+
+/** 通知封面画布边长。系统卡片会放大封面，320 像素够清晰，同时让通知的 Binder 传输保持轻量。 */
+private const val ARTWORK_SIZE = 320
+
+/** 单边透明内边距比例，约 19 像素。 */
+private const val ARTWORK_INSET_RATIO = 0.06f
+
+/** 圆角比例，约 32 像素。 */
+private const val ARTWORK_CORNER_RATIO = 0.10f
+
+/** 解码长边上限，避免超高分辨率封面整幅解码。 */
+private const val ARTWORK_DECODE_LIMIT = 1024
+
+private const val ARTWORK_CACHE_ENTRIES = 8
+
+private val artworkExecutor = MoreExecutors.listeningDecorator(
+    Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "XMusicArtwork").apply { isDaemon = true }
+    }
+)
+
+private val artworkCache = LruCache<String, Bitmap>(ARTWORK_CACHE_ENTRIES)
+
+/** 封面正方形变换：先按短边居中裁切，再缩放铺满内边距以内的区域。 */
+internal data class ArtworkSquareTransform(
+    val scale: Float,
+    val translateX: Float,
+    val translateY: Float
+)
+
+/**
+ * 计算把任意比例的源图居中裁成正方形后铺满 [side] 画布（四周各留 [inset]）的缩放与位移。
+ */
+internal fun artworkSquareTransform(
+    sourceWidth: Int,
+    sourceHeight: Int,
+    side: Int = ARTWORK_SIZE,
+    inset: Int = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
+): ArtworkSquareTransform {
+    val cropped = minOf(sourceWidth, sourceHeight)
+    val cropLeft = (sourceWidth - cropped) / 2f
+    val cropTop = (sourceHeight - cropped) / 2f
+    val scale = (side - inset * 2) / cropped.toFloat()
+    return ArtworkSquareTransform(
+        scale = scale,
+        translateX = inset - cropLeft * scale,
+        translateY = inset - cropTop * scale
+    )
+}
+
+/** 居中裁切为正方形、加圆角并留出内边距。 */
+private fun Bitmap.toSquareArtwork(): Bitmap {
+    val inset = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
+    val transform = artworkSquareTransform(width, height)
+    val output = Bitmap.createBitmap(ARTWORK_SIZE, ARTWORK_SIZE, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val bounds = RectF(
+        inset.toFloat(),
+        inset.toFloat(),
+        (ARTWORK_SIZE - inset).toFloat(),
+        (ARTWORK_SIZE - inset).toFloat()
+    )
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        shader = BitmapShader(this@toSquareArtwork, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(
+                Matrix().apply {
+                    setScale(transform.scale, transform.scale)
+                    postTranslate(transform.translateX, transform.translateY)
+                }
+            )
+        }
+    }
+    val radius = ARTWORK_SIZE * ARTWORK_CORNER_RATIO
+    canvas.drawRoundRect(bounds, radius, radius, paint)
+    return output
+}
+
+/** 无封面或加载失败时的占位：圆角方块加音符，深色与浅色通知底色下都能辨认。 */
+private fun createPlaceholderArtwork(): Bitmap {
+    val inset = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
+    val radius = ARTWORK_SIZE * ARTWORK_CORNER_RATIO
+    val output = Bitmap.createBitmap(ARTWORK_SIZE, ARTWORK_SIZE, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val bounds = RectF(
+        inset.toFloat(),
+        inset.toFloat(),
+        (ARTWORK_SIZE - inset).toFloat(),
+        (ARTWORK_SIZE - inset).toFloat()
+    )
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = Color.argb(0x1F, 0x80, 0x80, 0x80)
+    canvas.drawRoundRect(bounds, radius, radius, paint)
+    paint.color = Color.argb(0xB3, 0x8A, 0x8A, 0x8A)
+    paint.textAlign = Paint.Align.CENTER
+    paint.textSize = bounds.width() * 0.44f
+    canvas.drawText(
+        "\u266A",
+        bounds.centerX(),
+        bounds.centerY() - (paint.descent() + paint.ascent()) / 2f,
+        paint
+    )
+    return output
+}
