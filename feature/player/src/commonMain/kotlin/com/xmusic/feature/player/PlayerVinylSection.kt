@@ -1,12 +1,6 @@
 package com.xmusic.feature.player
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,23 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
-import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
 
@@ -59,25 +41,17 @@ import com.xmusic.core.model.Track
 @Composable
 fun PlayerVinylSection(
     track: Track,
-    isPlaying: Boolean,
+    transition: PlayerTransition,
     isFavorite: Boolean,
-    vinylRotationDegrees: Float,
     lyricLines: List<LyricLine>,
     activeLyricIndex: Int,
-    coverModifier: Modifier = Modifier,
     onToggleFavorite: () -> Unit,
     onLongClickFavorite: () -> Unit = {},
     onSwitchToLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val armRotation by animateFloatAsState(
-        targetValue = if (isPlaying) 0f else -24f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "tonearmRotation"
-    )
-
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().then(transition.stage(false)).then(transition.drag),
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
         // 黑胶唱盘与顶部唱针
@@ -94,108 +68,7 @@ fun PlayerVinylSection(
         ) {
             // 先为曲目信息和歌词留出空间，唱盘在剩余区域内按原比例绘制。
             val haloSize = minOf(272.dp, maxWidth, (maxHeight - 30.dp).coerceAtLeast(0.dp))
-            val vinylScale = haloSize / 272.dp
-            Box(
-                modifier = Modifier
-                    .padding(top = 30.dp)
-                    .size(haloSize)
-                    .shadow(
-                        elevation = 20.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.25f),
-                        spotColor = Color.Black.copy(alpha = 0.25f)
-                    )
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier.size(254.dp * vinylScale),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { rotationZ = vinylRotationDegrees }
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF28292F),
-                                        Color(0xFF141518),
-                                        Color(0xFF262830),
-                                        Color(0xFF101114)
-                                    )
-                                )
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(172.dp * vinylScale)
-                            .then(coverModifier)
-                    ) {
-                        XMusicCoverImage(
-                            coverUrl = track.coverUrl,
-                            contentDescription = track.name,
-                            shape = CircleShape,
-                            placeholderIconSize = 54.dp,
-                            borderWidth = 2.dp,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { rotationZ = vinylRotationDegrees }
-                                .border(2.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        )
-                    }
-                }
-            }
-
-            // 顶部极简唱针（以支点为中心旋转落针/抬针）
-            val armColor = MaterialTheme.colorScheme.surface
-            val pivotDotColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Canvas(
-                modifier = Modifier
-                    .size(width = 112.dp * vinylScale, height = 82.dp * vinylScale)
-                    .graphicsLayer {
-                        translationX = (36.dp * vinylScale).toPx()
-                        rotationZ = armRotation
-                        transformOrigin = TransformOrigin(0.11f, 0.15f)
-                    }
-            ) {
-                val pivot = Offset(size.width * 0.11f, size.height * 0.15f)
-                drawCircle(
-                    color = armColor.copy(alpha = 0.94f),
-                    radius = 9.dp.toPx(),
-                    center = pivot
-                )
-                drawCircle(
-                    color = pivotDotColor,
-                    radius = 4.dp.toPx(),
-                    center = pivot
-                )
-                val armPath = Path().apply {
-                    moveTo(pivot.x + 2.dp.toPx(), pivot.y + 3.dp.toPx())
-                    lineTo(size.width * 0.44f, size.height * 0.68f)
-                    lineTo(size.width * 0.78f, size.height * 0.80f)
-                }
-                drawPath(
-                    path = armPath,
-                    color = armColor.copy(alpha = 0.95f),
-                    style = Stroke(
-                        width = 4.5.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-                drawLine(
-                    color = armColor,
-                    start = Offset(size.width * 0.76f, size.height * 0.79f),
-                    end = Offset(size.width * 0.88f, size.height * 0.84f),
-                    strokeWidth = 8.5.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
+            Spacer(Modifier.padding(top = 30.dp).size(haloSize).then(transition.anchor(PlayerSlot.Disc)))
         }
 
         // 歌曲标题 / 歌手 + 收藏爱心按钮
@@ -203,34 +76,14 @@ fun PlayerVinylSection(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.name,
-                    fontSize = 22.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                val artistLine = if (!track.album.isNullOrBlank()) {
-                    "${track.artist} · ${track.album}"
-                } else {
-                    track.artist
-                }
-                Text(
-                    text = artistLine,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.weight(1f).height(50.dp).then(
+                transition.anchor(PlayerSlot.CoverText, "${track.name} · ${track.artist} · ${track.album.orEmpty()}")
+            ))
             @OptIn(ExperimentalFoundationApi::class)
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .then(transition.fade(PlayerFade.Favorite))
                     .clip(CircleShape)
                     .combinedClickable(
                         onClick = onToggleFavorite,
@@ -262,6 +115,7 @@ fun PlayerVinylSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(transition.fade(PlayerFade.Preview))
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSwitchToLyrics)
                 .padding(horizontal = 12.dp, vertical = 8.dp),

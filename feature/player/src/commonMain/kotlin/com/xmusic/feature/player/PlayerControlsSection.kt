@@ -62,6 +62,7 @@ import kotlin.math.roundToLong
 @Composable
 fun PlayerControlsSection(
     playback: PlaybackState,
+    transition: PlayerTransition,
     onTogglePlayPause: () -> Unit,
     onSkipToNext: () -> Unit,
     onSkipToPrevious: () -> Unit,
@@ -145,6 +146,7 @@ fun PlayerControlsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .then(transition.fade(PlayerFade.Progress))
                 .then(if (canSeek && progressFocused) Modifier.border(2.dp, primaryColor, RoundedCornerShape(10.dp)) else Modifier)
                 .semantics {
                     contentDescription = "播放进度"
@@ -202,7 +204,7 @@ fun PlayerControlsSection(
         Spacer(modifier = Modifier.height(2.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+            modifier = Modifier.fillMaxWidth().then(transition.fade(PlayerFade.Toolbar)).clearAndSetSemantics {},
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
@@ -230,6 +232,7 @@ fun PlayerControlsSection(
             IconButton(
                 onClick = onCyclePlaybackMode,
                 modifier = Modifier
+                    .then(transition.fade(PlayerFade.Toolbar))
                     .onFocusChanged { modeFocused = it.isFocused }
                     .then(if (modeFocused) Modifier.border(2.dp, primaryColor, CircleShape) else Modifier)
                     .semantics {
@@ -262,7 +265,7 @@ fun PlayerControlsSection(
 
             IconButton(
                 onClick = onSkipToPrevious,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(48.dp).then(transition.fade(PlayerFade.Toolbar))
             ) {
                 Icon(
                     imageVector = XMusicIcons.SkipPrevious,
@@ -279,7 +282,7 @@ fun PlayerControlsSection(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                modifier = Modifier.size(64.dp)
+                modifier = Modifier.size(64.dp).then(transition.anchor(PlayerSlot.Play))
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
@@ -298,7 +301,7 @@ fun PlayerControlsSection(
 
             IconButton(
                 onClick = onSkipToNext,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(48.dp).then(transition.anchor(PlayerSlot.Next))
             ) {
                 Icon(
                     imageVector = XMusicIcons.SkipNext,
@@ -308,7 +311,7 @@ fun PlayerControlsSection(
                 )
             }
 
-            IconButton(onClick = onOpenQueue) {
+            IconButton(onClick = onOpenQueue, modifier = transition.anchor(PlayerSlot.Queue)) {
                 XMusicQueueIcon(
                     size = 22.dp,
                     tint = MaterialTheme.colorScheme.onSurface

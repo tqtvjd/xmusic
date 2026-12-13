@@ -1,11 +1,5 @@
 package com.xmusic.feature.player
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.model.AudioQuality
-import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.SleepTimerPreset
 import com.xmusic.core.player.SleepTimerState
@@ -71,10 +64,8 @@ fun FullPlayerScreen(
     sleepTimerState: SleepTimerState,
     onSleepTimerPreset: (SleepTimerPreset) -> Unit,
     onCancelSleepTimer: () -> Unit,
-    vinylRotationDegrees: Float = 0f,
+    transition: PlayerTransition,
     isFavorite: Boolean = false,
-    coverModifier: Modifier = Modifier,
-    controlsModifier: Modifier = Modifier,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipToNext: () -> Unit,
@@ -93,7 +84,6 @@ fun FullPlayerScreen(
 ) {
     val playback = state.playback
     val track = playback.currentTrack ?: return
-    val isPlaying = playback.status == PlaybackStatus.PLAYING
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     val sleepTimerStatus = sleepTimerState.displayStatus()
@@ -119,7 +109,9 @@ fun FullPlayerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = 48.dp)
+                    .then(transition.drag)
+                    .then(transition.fade(PlayerFade.Toolbar)),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -177,48 +169,37 @@ fun FullPlayerScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                AnimatedContent(
-                    targetState = state.showLyrics,
-                    transitionSpec = {
-                        (fadeIn(tween(240)) + scaleIn(initialScale = 0.98f, animationSpec = tween(240)))
-                            .togetherWith(fadeOut(tween(180)))
-                    },
-                    label = "playerStage"
-                ) { showLyrics ->
-                    if (showLyrics) {
-                        PlayerLyricsSection(
-                            track = track,
-                            lyricLines = state.lyricLines,
-                            activeLyricIndex = state.activeLyricIndex,
-                            lyricOffsetMs = state.lyricOffsetMs,
-                            isLyricLoading = state.isLyricLoading,
-                            lyricError = state.lyricError,
-                            onSeekToLyricLine = onSeekToLyricLine,
-                            onNudgeLyricOffset = onNudgeLyricOffset,
-                            onResetLyricOffset = onResetLyricOffset,
-                            onSwitchToVinyl = onToggleLyricsView
-                        )
-                    } else {
-                        PlayerVinylSection(
-                            track = track,
-                            isPlaying = isPlaying,
-                            isFavorite = isFavorite,
-                            vinylRotationDegrees = vinylRotationDegrees,
-                            lyricLines = state.lyricLines,
-                            activeLyricIndex = state.activeLyricIndex,
-                            coverModifier = coverModifier,
-                            onToggleFavorite = { onToggleFavorite(track) },
-                            onLongClickFavorite = { onOpenFavoriteCategories(track) },
-                            onSwitchToLyrics = onToggleLyricsView
-                        )
-                    }
-                }
+                PlayerVinylSection(
+                    track = track,
+                    isFavorite = isFavorite,
+                    lyricLines = state.lyricLines,
+                    activeLyricIndex = state.activeLyricIndex,
+                    transition = transition,
+                    onToggleFavorite = { onToggleFavorite(track) },
+                    onLongClickFavorite = { onOpenFavoriteCategories(track) },
+                    onSwitchToLyrics = onToggleLyricsView
+                )
+                PlayerLyricsSection(
+                    track = track,
+                    transition = transition,
+                    selected = state.showLyrics,
+                    lyricLines = state.lyricLines,
+                    activeLyricIndex = state.activeLyricIndex,
+                    lyricOffsetMs = state.lyricOffsetMs,
+                    isLyricLoading = state.isLyricLoading,
+                    lyricError = state.lyricError,
+                    onSeekToLyricLine = onSeekToLyricLine,
+                    onNudgeLyricOffset = onNudgeLyricOffset,
+                    onResetLyricOffset = onResetLyricOffset,
+                    onSwitchToVinyl = onToggleLyricsView
+                )
             }
 
             // 底部 5 键主控栏
-            Box(modifier = controlsModifier.padding(top = 6.dp, bottom = 8.dp)) {
+            Box(modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)) {
                 PlayerControlsSection(
                     playback = playback,
+                    transition = transition,
                     onTogglePlayPause = onTogglePlayPause,
                     onSkipToNext = onSkipToNext,
                     onSkipToPrevious = onSkipToPrevious,

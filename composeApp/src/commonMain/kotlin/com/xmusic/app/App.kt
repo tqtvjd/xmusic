@@ -40,14 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -86,6 +84,7 @@ import com.xmusic.feature.discover.SongListScreen
 import com.xmusic.feature.discover.SongListViewModel
 import com.xmusic.feature.player.FullPlayerScreen
 import com.xmusic.feature.player.MiniPlayerBar
+import com.xmusic.feature.player.PlayerTransitionHost
 import com.xmusic.feature.player.PlayQueueSheet
 import com.xmusic.feature.player.PlaybackErrorBar
 import com.xmusic.feature.player.PlaybackSourceGuideDialog
@@ -195,10 +194,6 @@ fun App(
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
     var cacheSizeBytes by remember { mutableLongStateOf(0L) }
 
-    // 全局单一黑胶旋转相位角（15°/秒），彻底消除迷你条 <-> 全屏页转场角度跳变
-    var vinylRotationDegrees by remember { mutableFloatStateOf(0f) }
-    val isPlaying = playerState.playback.status == PlaybackStatus.PLAYING
-
     fun playWithSource(play: () -> Unit) {
         if (!sourcesRestored) return
         if (sourceViewModel.state.value.scripts.isEmpty()) {
@@ -236,20 +231,6 @@ fun App(
     LaunchedEffect(sourceState.activeScriptId, sourceState.scripts.isEmpty()) {
         playerViewModel.clearPlaybackNotice()
     }
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        var lastFrameNs = 0L
-        while (true) {
-            withFrameNanos { frameNs ->
-                if (lastFrameNs != 0L) {
-                    val deltaSec = ((frameNs - lastFrameNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    vinylRotationDegrees = (vinylRotationDegrees + deltaSec * 15f) % 360f
-                }
-                lastFrameNs = frameNs
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         onPlaybackControllerReady(playerController)
         controls.restoreIfEmpty(playerController)
@@ -322,53 +303,13 @@ fun App(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
             ) {
-                AnimatedContent(
-                    targetState = showFullPlayer && currentTrack != null,
-                    transitionSpec = {
-                        fadeIn(tween(280, easing = LinearOutSlowInEasing)) togetherWith
-                            fadeOut(tween(240, easing = LinearOutSlowInEasing))
-                    },
-                    label = "rootPlayerTransition"
-                ) { isFullPlayer ->
-                    if (isFullPlayer && currentTrack != null) {
-                        val sleepTimerState by sleepTimer.state.collectAsState()
-                        val coverKey = "album_cover_${currentTrack.id}"
-                        FullPlayerScreen(
-                            state = playerState,
-                            sleepTimerState = sleepTimerState,
-                            onSleepTimerPreset = sleepTimer::setPreset,
-                            onCancelSleepTimer = sleepTimer::cancel,
-                            vinylRotationDegrees = vinylRotationDegrees,
-                            isFavorite = favoriteCategories.containsDefaultFavorite(currentTrack),
-                            coverModifier = Modifier.sharedElement(
-                                state = rememberSharedContentState(key = coverKey),
-                                animatedVisibilityScope = this@AnimatedContent,
-                                boundsTransform = { _, _ ->
-                                    tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                                }
-                            ),
-                            controlsModifier = Modifier.animateEnterExit(
-                                enter = fadeIn(tween(260, delayMillis = 60)) +
-                                    slideInVertically(tween(300, delayMillis = 60, easing = FastOutSlowInEasing)) {
-                                        it / 16
-                                    }
-                            ),
-                            onCollapse = { onShowFullPlayerChange(false) },
-                            onTogglePlayPause = togglePlayback,
-                            onSkipToNext = skipToNext,
-                            onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
-                            onSeekTo = playerViewModel::seekTo,
-                            onSeekToLyricLine = playerViewModel::seekToLyricLine,
-                            onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
-                            onResetLyricOffset = playerViewModel::resetLyricOffset,
-                            onCyclePlaybackMode = controls::cycleMode,
-                            onSelectQuality = playerViewModel::setPreferredQuality,
-                            onToggleLyricsView = playerViewModel::toggleLyricsView,
-                            onToggleFavorite = controls::toggleFavorite,
-                            onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
-                            onOpenQueue = { showQueueSheet = true }
-                        )
-                    } else {
+                PlayerTransitionHost(
+                    playback = playerState.playback,
+                    expanded = showFullPlayer && currentTrack != null,
+                    lyrics = playerState.showLyrics,
+                    miniVisible = showMiniBar,
+                    onExpandedChange = onShowFullPlayerChange,
+                    home = { motion ->
                         Box(modifier = Modifier.fillMaxSize()) {
                             // 1. 主界面 <-> 歌单详情（互斥 AnimatedContent，保证双向共享元素封面动画正常触发）
                             AnimatedContent(
@@ -781,22 +722,10 @@ fun App(
                                     .navigationBarsPadding()
                                     .padding(bottom = miniBottomOffset)
                             ) {
-                                val coverKey = currentTrack?.let { "album_cover_${it.id}" }.orEmpty()
                                 Box {
                                     MiniPlayerBar(
                                         playback = playerState.playback,
-                                        vinylRotationDegrees = vinylRotationDegrees,
-                                        coverModifier = if (coverKey.isNotEmpty()) {
-                                            Modifier.sharedElement(
-                                                state = rememberSharedContentState(key = coverKey),
-                                                animatedVisibilityScope = this@AnimatedContent,
-                                                boundsTransform = { _, _ ->
-                                                    tween(durationMillis = 340, easing = FastOutSlowInEasing)
-                                                }
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
+                                        transition = motion,
                                         onOpenFullPlayer = { onShowFullPlayerChange(true) },
                                         onTogglePlayPause = togglePlayback,
                                         onSkipToNext = skipToNext,
@@ -806,8 +735,33 @@ fun App(
                                 }
                             }
                         }
+                    },
+                    detail = { motion ->
+                        val sleepTimerState by sleepTimer.state.collectAsState()
+                        FullPlayerScreen(
+                            state = playerState,
+                            sleepTimerState = sleepTimerState,
+                            onSleepTimerPreset = sleepTimer::setPreset,
+                            onCancelSleepTimer = sleepTimer::cancel,
+                            transition = motion,
+                            isFavorite = currentTrack != null && favoriteCategories.containsDefaultFavorite(currentTrack),
+                            onCollapse = { onShowFullPlayerChange(false) },
+                            onTogglePlayPause = togglePlayback,
+                            onSkipToNext = skipToNext,
+                            onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
+                            onSeekTo = playerViewModel::seekTo,
+                            onSeekToLyricLine = playerViewModel::seekToLyricLine,
+                            onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
+                            onResetLyricOffset = playerViewModel::resetLyricOffset,
+                            onCyclePlaybackMode = controls::cycleMode,
+                            onSelectQuality = playerViewModel::setPreferredQuality,
+                            onToggleLyricsView = playerViewModel::toggleLyricsView,
+                            onToggleFavorite = controls::toggleFavorite,
+                            onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
+                            onOpenQueue = { showQueueSheet = true }
+                        )
                     }
-                }
+                )
 
                 if (showQueueSheet) {
                     PlayQueueSheet(

@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.model.LyricLine
@@ -87,6 +86,8 @@ private val LYRIC_OFFSET_POPUP_MIN_MARGIN = 14.dp
 @Composable
 fun PlayerLyricsSection(
     track: Track,
+    transition: PlayerTransition,
+    selected: Boolean,
     lyricLines: List<LyricLine>,
     activeLyricIndex: Int,
     lyricOffsetMs: Long,
@@ -102,7 +103,8 @@ fun PlayerLyricsSection(
     // 浮层绑定到打开时的曲目键：切歌当帧即失效，不会出现「浮层还开着、读数却已换成新曲目」的中间帧
     val trackKey = track.lyricOffsetKey()
     var offsetPopupTrackKey by remember { mutableStateOf<String?>(null) }
-    val showOffsetPopup = offsetPopupTrackKey == trackKey
+    val showOffsetPopup = selected && offsetPopupTrackKey == trackKey
+    LaunchedEffect(selected) { if (!selected) offsetPopupTrackKey = null }
     val offsetPopupTransition = remember { MutableTransitionState(false) }
     var offsetEntryBounds by remember { mutableStateOf(Rect.Zero) }
 
@@ -110,49 +112,31 @@ fun PlayerLyricsSection(
         offsetPopupTransition.targetState = showOffsetPopup
     }
 
-    LaunchedEffect(activeLyricIndex, lyricLines.size) {
-        if (activeLyricIndex >= 0 && activeLyricIndex < lyricLines.size) {
+    LaunchedEffect(selected, activeLyricIndex, lyricLines.size) {
+        if (selected && activeLyricIndex >= 0 && activeLyricIndex < lyricLines.size) {
             listState.animateScrollToItem(
                 index = (activeLyricIndex - 2).coerceAtLeast(0)
             )
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().then(transition.stage(true))) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(transition.drag)
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            XMusicCoverImage(
-                coverUrl = track.coverUrl,
-                contentDescription = track.name,
-                shape = RoundedCornerShape(XMusicRadius.sm),
-                placeholderIconSize = 20.dp,
-                modifier = Modifier.size(44.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.name,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = track.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onSwitchToVinyl)
+                .then(transition.anchor(PlayerSlot.LyricDisc, "返回封面")))
+            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.weight(1f).height(36.dp)
+                .then(transition.anchor(PlayerSlot.LyricText, "${track.name} · ${track.artist}")))
             Spacer(modifier = Modifier.width(4.dp))
             Box(
                 // 记录入口的窗口坐标：浮层贴到屏幕左缘时据此把卡片推回安全区，并让箭头继续指向图标
-                modifier = Modifier.onGloballyPositioned { offsetEntryBounds = it.boundsInWindow() }
+                modifier = transition.fade(PlayerFade.LyricTools).onGloballyPositioned { offsetEntryBounds = it.boundsInWindow() }
             ) {
                 LyricOffsetEntryButton(
                     offsetMs = lyricOffsetMs,
@@ -174,6 +158,7 @@ fun PlayerLyricsSection(
             Box(
                 modifier = Modifier
                     .height(32.dp)
+                    .then(transition.fade(PlayerFade.LyricTools))
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .clickable(onClick = onSwitchToVinyl)
@@ -192,6 +177,7 @@ fun PlayerLyricsSection(
         Box(
             modifier = Modifier
                 .weight(1f)
+                .then(transition.fade(PlayerFade.Lyrics))
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
