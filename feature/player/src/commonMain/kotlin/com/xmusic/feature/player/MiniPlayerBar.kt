@@ -47,7 +47,7 @@ import com.xmusic.core.model.PlaybackStatus
 /**
  * 悬浮黑胶胶囊迷你播放条：
  * 48.dp 全圆角胶囊，左侧 48.dp 黑胶外环 + 32.dp 共享旋转封面内芯，
- * 中间单行「歌名 - 歌手」，右侧 34.dp 环形进度播放键 + 24.dp 播放队列键。
+ * 中间单行「歌名 - 歌手」，右侧依次为环形进度播放键、下一首和播放队列键。
  */
 @Composable
 fun MiniPlayerBar(
@@ -56,6 +56,7 @@ fun MiniPlayerBar(
     coverModifier: Modifier = Modifier,
     onOpenFullPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onSkipToNext: () -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -207,7 +208,15 @@ fun MiniPlayerBar(
                 }
             }
 
-            // 右侧 2：24.dp 播放队列键
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onSkipToNext),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(XMusicIcons.SkipNext, contentDescription = "下一首",
+                    tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+            }
+
+            // 播放队列键
             Box(
                 modifier = Modifier
                     .size(40.dp)

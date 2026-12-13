@@ -2256,6 +2256,9 @@
                 <svg id="mini-play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="2.1"/><rect x="13.8" y="5" width="4.2" height="14" rx="2.1"/></svg>
               </span>
             </button>
+            <button type="button" class="mini-queue-btn" onclick="event.stopPropagation(); nextTrack()" aria-label="下一首">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6.8 6.9v10.2c0 .85.94 1.36 1.65.9l7.7-5.1a1.08 1.08 0 0 0 0-1.8l-7.7-5.1c-.71-.46-1.65.05-1.65.9z"/><rect x="17.2" y="6" width="2.3" height="12" rx="1.15"/></svg>
+            </button>
             <button class="mini-queue-btn" onclick="event.stopPropagation(); openQueueSheet()" aria-label="播放队列">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M5 5.4v3.4c0 .4.44.64.78.42l2.6-1.7a.5.5 0 0 0 0-.84l-2.6-1.7A.5.5 0 0 0 5 5.4z" fill="currentColor" stroke="none"/>
