@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,8 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -173,7 +172,7 @@ fun <T> XMusicPlatformPopupGrid(
             shadowElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp)
+                .padding(top = 8.dp)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
                 Row(
@@ -274,7 +273,7 @@ fun <T> XMusicPlatformPopupGrid(
             }
         }
 
-        // 顶部指向小三角（压住卡片上边缘 1.dp，形成无缝一体锚定感）
+        // 顶部指向小方块（10dp 旋转 45°，压住卡片上沿，与播放页浮层同款）
         val caretHorizontalAlign = when (caretAlignment) {
             Alignment.Start -> Alignment.TopStart
             Alignment.End -> Alignment.TopEnd
@@ -285,19 +284,13 @@ fun <T> XMusicPlatformPopupGrid(
             Alignment.End -> -caretOffset
             else -> 0.dp
         }
-        Canvas(
+        Box(
             modifier = Modifier
                 .align(caretHorizontalAlign)
-                .offset(x = caretXOffset, y = 1.dp)
-                .size(width = 14.dp, height = 7.dp)
-        ) {
-            val fillPath = Path().apply {
-                moveTo(0f, size.height)
-                lineTo(size.width / 2f, 0f)
-                lineTo(size.width, size.height)
-                close()
-            }
-            drawPath(path = fillPath, color = surfaceColor)
-        }
+                .offset(x = caretXOffset, y = 3.dp)
+                .size(10.dp)
+                .rotate(45f)
+                .background(surfaceColor)
+        )
     }
 }

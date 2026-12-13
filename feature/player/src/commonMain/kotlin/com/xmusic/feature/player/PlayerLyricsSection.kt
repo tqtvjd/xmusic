@@ -1,20 +1,20 @@
 package com.xmusic.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -60,6 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,14 +71,29 @@ import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
 import kotlin.math.roundToInt
 
-/** 浮层出入场动画时长：与原型一致，0.18s。 */
-private const val LYRIC_OFFSET_POPUP_ANIM_MS = 180
+/** 浮层淡入淡出时长：与原型 `.14s ease` 一致。 */
+private const val POPUP_FADE_ANIM_MS = 140
 
-/** 浮层相对入口按钮的上移量：箭头露出卡片上沿的高度。 */
-private val LYRIC_OFFSET_POPUP_ARROW_ROOM = 5.dp
+/** 浮层退场缩放时长：与原型 `.24s` 一致。 */
+private const val POPUP_EXIT_ANIM_MS = 240
 
-/** 浮层与屏幕边缘的最小留白。 */
-private val LYRIC_OFFSET_POPUP_MIN_MARGIN = 14.dp
+/** 浮层起始/结束缩放比例：与原型 `scale(0.72)` 一致。 */
+private const val POPUP_SCALE = 0.72f
+
+/** 浮层卡片顶部与入口热区底部之间的间距（入口热区 48dp、视觉 40dp，对应原型 `entry.bottom + 9px`）。 */
+private val POPUP_GAP_FROM_HOT_ZONE = 5.dp
+
+/** 卡片上沿之上留给箭头的空间：5dp 边长 + 旋转 45° 后多出的角，避免被弹窗窗口裁掉。 */
+private val POPUP_ARROW_ROOM = 8.dp
+
+/** 箭头方块边长：原型 10px。 */
+private val POPUP_ARROW_SIZE = 10.dp
+
+/** 卡片右沿相对入口中心的右移量：原型 `center - width + 24`。 */
+private val POPUP_ANCHOR_BIAS = 24.dp
+
+/** 浮层与屏幕边缘的最小留白：原型 14px。 */
+private val POPUP_MIN_MARGIN = 14.dp
 
 /**
  * 全屏播放页沉浸式歌词视图：顶部迷你头（含歌词偏移入口与切回唱片按钮）+ 滚动高亮歌词列表。
@@ -107,6 +122,9 @@ fun PlayerLyricsSection(
     LaunchedEffect(selected) { if (!selected) offsetPopupTrackKey = null }
     val offsetPopupTransition = remember { MutableTransitionState(false) }
     var offsetEntryBounds by remember { mutableStateOf(Rect.Zero) }
+    var sectionBounds by remember { mutableStateOf(Rect.Zero) }
+    // 外层左右留白对称，用容器自身的窗口坐标反推窗口宽度，供浮层夹进屏幕安全区
+    val windowWidthPx = (sectionBounds.left + sectionBounds.right).roundToInt()
 
     LaunchedEffect(showOffsetPopup) {
         offsetPopupTransition.targetState = showOffsetPopup
@@ -120,7 +138,12 @@ fun PlayerLyricsSection(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().then(transition.stage(true))) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .then(transition.stage(true))
+            .onGloballyPositioned { sectionBounds = it.boundsInWindow() }
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -147,6 +170,7 @@ fun PlayerLyricsSection(
                     LyricOffsetPopup(
                         offsetMs = lyricOffsetMs,
                         anchorBounds = offsetEntryBounds,
+                        windowWidthPx = windowWidthPx,
                         visibleState = offsetPopupTransition,
                         onNudge = onNudgeLyricOffset,
                         onReset = onResetLyricOffset,
@@ -263,229 +287,229 @@ private fun LyricOffsetEntryButton(
 }
 
 /**
- * 贴边小卡片浮层：锚定在入口图标正下方，顶部箭头指回图标，点击外部或返回键关闭。
+ * 歌词偏移浮层：锚定在入口图标正下方，顶部箭头指回入口，点击外部或返回键关闭。
  *
- * 宽度随系统字号有限放大（232dp 起，最多约 269dp），保证副标题完整、两个步进按钮不被挤压；
- * 卡片贴到屏幕左缘时整体右移，始终留出 [LYRIC_OFFSET_POPUP_MIN_MARGIN] 边距，箭头跟着图标平移。
+ * 卡片宽度随系统字号有限放大（232dp 起，最多约 269dp），保证读数与副标题不被挤压。
  */
 @Composable
 private fun LyricOffsetPopup(
     offsetMs: Long,
     anchorBounds: Rect,
+    windowWidthPx: Int,
     visibleState: MutableTransitionState<Boolean>,
     onNudge: (Long) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val density = LocalDensity.current
-    val slideOffsetPx = with(density) { 6.dp.roundToPx() }
     // 字号放大时卡片按比例加宽（上限约 269dp），给读数与副标题留足空间
-    val cardWidth = 232.dp * density.fontScale.coerceIn(1f, 1.16f)
-    val cardWidthPx = with(density) { cardWidth.roundToPx() }
-    val marginPx = with(density) { LYRIC_OFFSET_POPUP_MIN_MARGIN.roundToPx() }
-    // 右沿对齐入口；若因此压到屏幕左缘，则整体右移，保证至少 14dp 留白
-    val xShiftPx = if (anchorBounds.width <= 0f) {
-        0
-    } else {
-        (cardWidthPx + marginPx - anchorBounds.right).coerceAtLeast(0f).roundToInt()
-    }
-    val arrowCenterFromRightPx = with(density) { 24.dp.roundToPx() } + xShiftPx
-    val arrowHalfPx = with(density) { 4.5.dp.roundToPx() }
-
-    Popup(
-        alignment = Alignment.TopEnd,
-        offset = with(density) {
-            // 卡片上沿落在入口按钮下方 10dp，顶部留出箭头露出空间
-            IntOffset(
-                x = xShiftPx,
-                y = (48.dp + 10.dp - LYRIC_OFFSET_POPUP_ARROW_ROOM).roundToPx()
-            )
-        },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+    val cardWidth = 232.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.16f)
+    AnchoredPopover(
+        anchorBounds = anchorBounds,
+        windowWidthPx = windowWidthPx,
+        visibleState = visibleState,
+        cardWidth = cardWidth,
+        onDismiss = onDismiss
     ) {
-        AnimatedVisibility(
-            visibleState = visibleState,
-            enter = fadeIn(tween(LYRIC_OFFSET_POPUP_ANIM_MS)) +
-                slideInVertically(tween(LYRIC_OFFSET_POPUP_ANIM_MS)) { -slideOffsetPx } +
-                scaleIn(
-                    animationSpec = tween(LYRIC_OFFSET_POPUP_ANIM_MS),
-                    initialScale = 0.94f,
-                    transformOrigin = TransformOrigin(1f, 0f)
-                ),
-            exit = fadeOut(tween(LYRIC_OFFSET_POPUP_ANIM_MS)) +
-                slideOutVertically(tween(LYRIC_OFFSET_POPUP_ANIM_MS)) { -slideOffsetPx } +
-                scaleOut(
-                    animationSpec = tween(LYRIC_OFFSET_POPUP_ANIM_MS),
-                    targetScale = 0.94f,
-                    transformOrigin = TransformOrigin(1f, 0f)
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "歌词偏移",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp, end = 36.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OffsetStepButton(
+                    isPlus = false,
+                    description = "歌词提前 0.5 秒",
+                    enabled = offsetMs > -LYRIC_OFFSET_LIMIT_MS,
+                    onClick = { onNudge(-LYRIC_OFFSET_STEP_MS) }
                 )
-        ) {
-            Box(modifier = Modifier.padding(top = LYRIC_OFFSET_POPUP_ARROW_ROOM)) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shadowElevation = 12.dp,
-                    modifier = Modifier.width(cardWidth)
-                ) {
-                    Box {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "歌词偏移",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp, end = 36.dp)
-                            )
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 16.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OffsetStepButton(
-                                    isPlus = false,
-                                    description = "歌词提前 0.5 秒",
-                                    enabled = offsetMs > -LYRIC_OFFSET_LIMIT_MS,
-                                    onClick = { onNudge(-LYRIC_OFFSET_STEP_MS) }
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .padding(horizontal = 2.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = formatLyricOffset(offsetMs),
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (offsetMs != 0L) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "±0.5s 步进 · 范围 ±10s",
-                                        fontSize = 9.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(top = 1.dp)
-                                    )
-                                }
-                                OffsetStepButton(
-                                    isPlus = true,
-                                    description = "歌词延后 0.5 秒",
-                                    enabled = offsetMs < LYRIC_OFFSET_LIMIT_MS,
-                                    onClick = { onNudge(LYRIC_OFFSET_STEP_MS) }
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = 24.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                                        .clickable(
-                                            enabled = offsetMs != 0L,
-                                            role = Role.Button,
-                                            onClick = onReset
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "归零",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (offsetMs != 0L) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        // 关闭按钮贴角：与卡片上、右边缘各留 8dp，和原型一致
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 8.dp, end = 8.dp)
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = XMusicIcons.Close,
-                                contentDescription = "关闭歌词偏移",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                // 指向入口图标的箭头：随卡片右移一起平移，始终正对图标热区中心
-                LyricOffsetArrow(
+                Column(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset {
-                            IntOffset(
-                                x = -(arrowCenterFromRightPx - arrowHalfPx),
-                                y = -arrowHalfPx
-                            )
-                        }
+                        .weight(1f, fill = false)
+                        .padding(horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = formatLyricOffset(offsetMs),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (offsetMs != 0L) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "±0.5s 步进 · 范围 ±10s",
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+                OffsetStepButton(
+                    isPlus = true,
+                    description = "歌词延后 0.5 秒",
+                    enabled = offsetMs < LYRIC_OFFSET_LIMIT_MS,
+                    onClick = { onNudge(LYRIC_OFFSET_STEP_MS) }
                 )
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(
+                            enabled = offsetMs != 0L,
+                            role = Role.Button,
+                            onClick = onReset
+                        )
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "归零",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (offsetMs != 0L) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 关闭按钮贴角：与卡片上、右边缘各留 8dp，和原型一致
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 8.dp, end = 8.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onDismiss),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = XMusicIcons.Close,
+                contentDescription = "关闭歌词偏移",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
 
 /**
- * 浮层顶部的小箭头：随主题填充，只保留两条上边缘描边，视觉上指回入口图标。
+ * 播放页贴边浮层通用外壳：锚定在入口正下方、顶部带指回入口的旋转小方块，点击外部或返回键关闭。
+ *
+ * 水平位置取「卡片右沿 = 入口中心 + [POPUP_ANCHOR_BIAS]」再夹到屏幕安全区内，等价于原型
+ * `left = clamp(center - width + 24, 14, W - width - 14)`；缩放原点落在箭头所在的 x 上。
+ * [windowWidthPx] 由调用方以容器左右留白对称反推，仅用于贴边保护。
  */
 @Composable
-private fun LyricOffsetArrow(modifier: Modifier = Modifier) {
-    val fillColor = MaterialTheme.colorScheme.surface
-    val borderColor = MaterialTheme.colorScheme.outlineVariant
-    val strokeWidth = with(LocalDensity.current) { 1.dp.toPx() }
-    Box(
-        modifier = modifier
-            .size(9.dp)
-            .rotate(45f)
-            .drawBehind {
-                drawRect(color = fillColor)
-                drawLine(
-                    color = borderColor,
-                    start = Offset(0f, size.height),
-                    end = Offset(0f, 0f),
-                    strokeWidth = strokeWidth
+private fun AnchoredPopover(
+    anchorBounds: Rect,
+    windowWidthPx: Int,
+    visibleState: MutableTransitionState<Boolean>,
+    cardWidth: Dp,
+    onDismiss: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val density = LocalDensity.current
+    val cardWidthPx = with(density) { cardWidth.roundToPx() }
+    val marginPx = with(density) { POPUP_MIN_MARGIN.roundToPx() }
+    val anchorBiasPx = with(density) { POPUP_ANCHOR_BIAS.roundToPx() }
+    val arrowRoomPx = with(density) { POPUP_ARROW_ROOM.roundToPx() }
+    val arrowHalfPx = with(density) { (POPUP_ARROW_SIZE / 2).roundToPx() }
+    val gapPx = with(density) { POPUP_GAP_FROM_HOT_ZONE.roundToPx() }
+
+    val maxLeftPx = (windowWidthPx - marginPx - cardWidthPx).coerceAtLeast(marginPx)
+    val cardLeftPx = (anchorBounds.center.x + anchorBiasPx - cardWidthPx)
+        .roundToInt()
+        .coerceIn(marginPx, maxLeftPx)
+    // 箭头中心始终对准入口中心；卡片被推回安全区时箭头跟着平移
+    val arrowCenterPx = (anchorBounds.center.x - cardLeftPx).roundToInt()
+    val transformOriginX = if (cardWidthPx <= 0) {
+        1f
+    } else {
+        (arrowCenterPx.toFloat() / cardWidthPx).coerceIn(0f, 1f)
+    }
+
+    Popup(
+        // 注意：此处 alignment/offset 以「入口组件左上角」为原点（非窗口原点），故要减去锚点坐标
+        alignment = Alignment.TopStart,
+        offset = IntOffset(
+            x = cardLeftPx - anchorBounds.left.roundToInt(),
+            y = (anchorBounds.height + gapPx - arrowRoomPx).roundToInt()
+        ),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(tween(POPUP_FADE_ANIM_MS)) +
+                scaleIn(
+                    initialScale = POPUP_SCALE,
+                    transformOrigin = TransformOrigin(transformOriginX, 0f),
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f)
+                ),
+            exit = fadeOut(tween(POPUP_FADE_ANIM_MS)) +
+                scaleOut(
+                    targetScale = POPUP_SCALE,
+                    transformOrigin = TransformOrigin(transformOriginX, 0f),
+                    animationSpec = tween(POPUP_EXIT_ANIM_MS, easing = FastOutLinearInEasing)
                 )
-                drawLine(
-                    color = borderColor,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = strokeWidth
+        ) {
+            Box(modifier = Modifier.padding(top = POPUP_ARROW_ROOM)) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 14.dp,
+                    modifier = Modifier.width(cardWidth)
+                ) {
+                    Box(content = content)
+                }
+                // 指回入口的箭头：10dp 实心小方块旋转 45°，与平台浮层保持同一形态
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset {
+                            // 从卡片右沿往左推，使方块中心落在入口中心（arrowCenterPx）上
+                            IntOffset(
+                                x = arrowCenterPx + arrowHalfPx - cardWidthPx,
+                                y = -arrowHalfPx
+                            )
+                        }
+                        .size(POPUP_ARROW_SIZE)
+                        .rotate(45f)
+                        .background(MaterialTheme.colorScheme.surface)
                 )
             }
-    )
+        }
+    }
 }
 
 /**
