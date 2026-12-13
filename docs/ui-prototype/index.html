@@ -1398,25 +1398,7 @@
       gap: 10px;
       cursor: pointer;
     }
-    .mini-vinyl {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background:
-        radial-gradient(circle at center, #26272B 0%, #141518 62%, #2B2D33 78%, #101114 100%);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-      will-change: transform;
-    }
-    .mini-cover {
-      width: 32px;
-      height: 32px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-    }
+    .mini-vinyl { width: 48px; height: 48px; flex-shrink: 0; }
     .mini-single-line {
       display: flex;
       align-items: center;
@@ -1636,18 +1618,14 @@
     /* 两页共用同一格，转场时可同时测量起点和终点。 */
     .fp-pages { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; }
     .fp-pages > div { grid-area: 1 / 1; min-width: 0; }
-    .fp-pages.switching .fp-cover-stage,
-    .fp-pages.switching .fp-lyrics-stage { display: flex; }
-    .fp-pages.switching .fp-cover-stage { z-index: 1; pointer-events: none; }
     #fp-mini-cover { width: 44px; height: 44px; border-radius: 50%; cursor: pointer; padding: 0; }
     .fp-cover-stage {
       display: flex;
       flex-direction: column;
       justify-content: space-evenly;
       min-height: 0;
-      transition: opacity 0.22s ease, transform 0.22s ease;
     }
-    .fp-cover-stage.hidden { display: none; }
+    .fp-cover-stage.hidden { visibility: hidden; }
     .fp-vinyl-stage {
       position: relative;
       display: flex;
@@ -1657,55 +1635,8 @@
       padding-top: 30px;
       cursor: pointer;
     }
-    .fp-tonearm {
-      position: absolute;
-      top: 0;
-      left: 50%;
-      margin-left: -10px;
-      width: 112px;
-      height: 82px;
-      transform-origin: 12px 12px;
-      transform: rotate(-24deg);
-      transition: transform 0.36s var(--ease-emphasized);
-      z-index: 3;
-      pointer-events: none;
-    }
-    .fp-tonearm.playing { transform: rotate(0deg); }
-    .fp-vinyl-halo {
-      width: 272px;
-      height: 272px;
-      border-radius: 50%;
-      padding: 9px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid var(--color-outline-variant);
-      box-shadow: var(--shadow-cover);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    [data-theme="light"] .fp-vinyl-halo {
-      background: rgba(18, 19, 22, 0.06);
-    }
-    .fp-vinyl-disc {
-      width: 254px;
-      height: 254px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background:
-        repeating-radial-gradient(circle at center, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 1px, transparent 1px, transparent 5px),
-        radial-gradient(circle at center, #28292F 0%, #141518 58%, #262830 78%, #101114 100%);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      will-change: transform;
-    }
-    .fp-big-cover {
-      width: 172px;
-      height: 172px;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-    }
+    .fp-tonearm { width: 112px; height: 82px; transform: rotate(-24deg); pointer-events: none; }
+    .fp-vinyl-halo { width: 272px; height: 272px; }
     .fp-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .fp-song-title { font-size: 22px; line-height: 28px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fp-song-artist { font-size: 15px; color: var(--color-on-surface-variant); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1714,8 +1645,8 @@
     .fp-lyric-curr { font-size: 15px; font-weight: 600; color: var(--color-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fp-lyric-next { font-size: 13px; color: var(--color-on-surface-variant); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    .fp-lyrics-stage { position: relative; flex: 1; display: none; flex-direction: column; min-height: 0; }
-    .fp-lyrics-stage.active { display: flex; }
+    .fp-lyrics-stage { position: relative; flex: 1; display: flex; visibility: hidden; flex-direction: column; min-height: 0; }
+    .fp-lyrics-stage.active { visibility: inherit; }
     .fp-mini-header { display: flex; align-items: center; gap: 8px; padding: 8px 0 12px; }
     .lyrics-scroll {
       flex: 1;
@@ -1886,11 +1817,89 @@
     }
     .shared-cover-ghost svg { width: 42%; height: 42%; opacity: 0.88; }
 
-    .in-flight { opacity: 0; }
-    .player-flight { position: absolute; inset: 0; z-index: 35; pointer-events: none; }
-    .player-flight > * { position: absolute; }
-    .player-flight > .cover { padding: 0; border-radius: 50%; }
-    .player-flight > div:not(.cover) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    /* 真实按钮保留原来的命中区域和无障碍语义，共享层只绘制一次。 */
+    .mini-player, .fp-topbar, .fp-cover-stage, .fp-mini-header {
+      touch-action: pan-x;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .mini-vinyl, .mini-single-line, .mini-player > button, .fp-vinyl-halo,
+    #fp-title, #fp-artist, #fp-mini-cover, #fp-mini-title, #fp-mini-artist,
+    .transport-row .play-fab, .transport-row button:nth-last-child(-n+2) { opacity: 0; }
+    .player-art {
+      position: absolute; inset: 0; z-index: 31; pointer-events: none;
+      color: var(--color-on-surface);
+    }
+    .player-art.docked { z-index: 18; }
+    .phone-frame:not(.mini-visible) .player-art.docked { visibility: hidden; }
+    .player-art > * { position: absolute; top: 0; left: 0; }
+    .shared-record, .shared-record > * { border-radius: 50%; }
+    .shared-record {
+      width: 254px; height: 254px;
+      background: radial-gradient(circle, #28292f, #141518 58%, #262830 78%, #101114);
+      box-shadow: 0 4px 18px #0003;
+    }
+    .record-grooves {
+      position: absolute; inset: 0;
+      background:
+        repeating-radial-gradient(circle, #ffffff0d 0 1px, transparent 1px 5px),
+        conic-gradient(from 16deg, transparent, #ffffff12 12%, transparent 23%, transparent 50%, #ffffff12 62%, transparent 73%);
+      border: 1px solid #ffffff17;
+    }
+    .shared-halo {
+      width: 272px; height: 272px; border-radius: 50%;
+      background: var(--color-outline-variant); box-shadow: var(--shadow-cover);
+    }
+    .shared-sleeve { width: 172px; height: 172px; border-radius: 50%; }
+    .shared-sleeve .cover {
+      width: 100%; height: 100%; border-radius: inherit;
+      border: 2px solid #ffffff29; box-shadow: 0 4px 16px #0003;
+    }
+    .player-art .fp-tonearm { transform-origin: 12px 12px; filter: drop-shadow(0 2px 3px #0002); }
+    [data-theme="dark"] .fp-tonearm path { stroke: var(--color-on-surface); }
+    [data-theme="dark"] .fp-tonearm :is(rect, circle:first-child) { fill: var(--color-on-surface); }
+    .shared-label {
+      white-space: nowrap; overflow: hidden; line-height: 1.3;
+      transform-origin: left center; font-size: 22px; font-weight: 700;
+    }
+    .shared-label.clipped { mask-image: linear-gradient(to left, transparent, black 24px); }
+    .shared-artist, .shared-separator { color: var(--color-on-surface-variant); font-weight: 400; }
+    .shared-artist { font-size: 15px; }
+    .shared-separator { white-space: pre; font-size: 13px; line-height: 20px; }
+    .shared-control { display: grid; place-items: center; width: 40px; height: 40px; }
+    .shared-control svg { display: block; grid-area: 1 / 1; }
+    .shared-play { width: 64px; height: 64px; border-radius: 50%; }
+    .shared-play::before {
+      content: ""; position: absolute; inset: 0; border-radius: 50%;
+      background: var(--color-primary); box-shadow: 0 8px 20px var(--color-primary-glow);
+      opacity: var(--fill); transform: scale(var(--diameter));
+    }
+    .shared-play .play-symbol { position: relative; color: color-mix(in srgb, var(--color-on-primary) var(--ink), var(--color-on-surface)); }
+    .fp-pages.switching .fp-lyrics-stage:not(.active) { visibility: visible; pointer-events: none; }
+    .fp-pages.switching .fp-cover-stage.hidden { visibility: visible; pointer-events: none; }
+    .fp-pages.switching .fp-lyrics-stage.active { z-index: 2; }
+    .phone-frame.dragging { cursor: grabbing; }
+    .player-art.moving :is(.shared-record, .shared-sleeve, .shared-control) {
+      pointer-events: auto;
+      touch-action: pan-x;
+      cursor: pointer;
+    }
+    .mini-player > button:focus-visible, .transport-row button:focus-visible {
+      opacity: 1;
+      outline: 2px solid var(--color-primary);
+    }
+    .player-demo { display: none; }
+    .motion-preview .player-demo { display: block; }
+    @media (min-width: 521px) {
+      .motion-preview .phone-frame { height: clamp(640px, calc(100dvh - 56px), 915px); }
+    }
+    @media (max-width: 520px) {
+      .motion-preview .stage { padding: 0; gap: 18px; }
+      .motion-preview .phone-frame {
+        width: 100%; height: 100svh; min-height: 640px; border-radius: 0; box-shadow: none;
+      }
+      .motion-preview .console { max-width: 100%; position: static; }
+    }
 
     /* ============================================================
        底部弹窗与对话框（带淡入与弹性滑入动画）
@@ -2244,18 +2253,12 @@
       <div class="bottom-dock">
         <div class="mini-player-wrap">
           <div id="mini-playback-notice" class="playback-notice" role="status" hidden></div>
-          <div class="mini-player" onclick="openFullPlayer(false)">
-            <div id="mini-vinyl" class="mini-vinyl spinning">
-              <div id="mini-cover" class="cover mini-cover"></div>
-            </div>
+          <div class="mini-player" onclick="showPlayer(lastDetail)">
+            <div id="mini-vinyl" class="mini-vinyl"></div>
             <div class="mini-single-line">
               <span id="mini-title" class="mini-title">晴天 (Live)</span><span class="mini-separator"> - </span><span id="mini-artist" class="mini-artist">周杰伦</span>
             </div>
             <button class="mini-ring-btn" onclick="event.stopPropagation(); togglePlay()" aria-label="播放/暂停">
-              <svg class="mini-ring-svg" width="34" height="34" viewBox="0 0 34 34">
-                <circle cx="17" cy="17" r="14.2" fill="none" stroke="var(--color-ring-track)" stroke-width="2.2"/>
-                <circle id="mini-ring-progress" cx="17" cy="17" r="14.2" fill="none" stroke="var(--color-on-surface)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="89.22" stroke-dashoffset="51.75"/>
-              </svg>
               <span class="mini-ring-center">
                 <svg id="mini-play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="2.1"/><rect x="13.8" y="5" width="4.2" height="14" rx="2.1"/></svg>
               </span>
@@ -2310,17 +2313,7 @@
         <div class="fp-pages">
         <div id="fp-cover-stage" class="fp-cover-stage">
           <div class="fp-vinyl-stage" onclick="toggleLyricsView(true)">
-            <svg id="fp-tonearm" class="fp-tonearm playing" viewBox="0 0 112 82" fill="none">
-              <circle cx="12" cy="12" r="9" fill="var(--color-surface)" opacity="0.92"/>
-              <circle cx="12" cy="12" r="4" fill="var(--color-on-surface-variant)"/>
-              <path d="M15 16l34 40c2 2.4 4.8 4 7.8 4.8l31 8" stroke="var(--color-surface)" stroke-width="4.5" stroke-linecap="round" opacity="0.95"/>
-              <rect x="85" y="64" width="16" height="10" rx="3" transform="rotate(14 85 64)" fill="var(--color-surface)" opacity="0.96"/>
-            </svg>
-            <div class="fp-vinyl-halo">
-              <div id="fp-vinyl-disc" class="fp-vinyl-disc spinning">
-                <div id="fp-big-cover" class="cover fp-big-cover"></div>
-              </div>
-            </div>
+            <div class="fp-vinyl-halo"></div>
           </div>
           <div>
             <div class="fp-meta-row">
@@ -2386,6 +2379,31 @@
         </div>
       </section>
 
+      <!-- 三个页面共用这一组可见元素，实际交互与读屏由各自的布局节点负责。 -->
+      <div id="player-art" class="player-art docked" aria-hidden="true">
+        <div class="shared-halo"></div>
+        <div class="shared-record"><div class="record-grooves"></div></div>
+        <div class="shared-sleeve"><div id="shared-cover" class="cover"></div></div>
+        <svg id="fp-tonearm" class="fp-tonearm" viewBox="0 0 112 82" fill="none">
+          <circle cx="12" cy="12" r="9" fill="var(--color-surface)" opacity="0.92"/>
+          <circle cx="12" cy="12" r="4" fill="var(--color-on-surface-variant)"/>
+          <path d="M15 16l34 40c2 2.4 4.8 4 7.8 4.8l31 8" stroke="var(--color-surface)" stroke-width="4.5" stroke-linecap="round" opacity="0.95"/>
+          <rect x="85" y="64" width="16" height="10" rx="3" transform="rotate(14 85 64)" fill="var(--color-surface)" opacity="0.96"/>
+        </svg>
+        <div class="shared-label shared-title"><span></span></div>
+        <div class="shared-separator"> - </div>
+        <div class="shared-label shared-artist"><span></span><span></span></div>
+        <div class="shared-control shared-play">
+          <svg class="mini-ring-svg" width="34" height="34" viewBox="0 0 34 34">
+            <circle cx="17" cy="17" r="14.2" fill="none" stroke="var(--color-ring-track)" stroke-width="2.2"/>
+            <circle id="mini-ring-progress" cx="17" cy="17" r="14.2" fill="none" stroke="var(--color-on-surface)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="89.22" stroke-dashoffset="51.75"/>
+          </svg>
+          <svg class="play-symbol" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"></svg>
+        </div>
+        <div class="shared-control shared-next"></div>
+        <div class="shared-control shared-queue"></div>
+      </div>
+
       <!-- 首次启动许可协议（未同意前阻断全部使用） -->
       <section id="first-launch" class="first-launch"></section>
 
@@ -2441,6 +2459,17 @@
           <h1 class="console-title">XMusic UI 重设计原型 v2</h1>
           <p class="console-sub" style="margin-bottom:0;">清爽流媒体极简风 × Material 3<br />切换下方主题色可实时预览 Logo 配色</p>
         </div>
+      </div>
+
+      <div class="ctrl-group player-demo">
+        <span class="ctrl-label">播放器转场</span>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn" onclick="showPlayer('mini')">迷你</button>
+          <button class="ctrl-btn" onclick="showPlayer('cover')">封面</button>
+          <button class="ctrl-btn" onclick="showPlayer('lyrics')">歌词</button>
+          <button class="ctrl-btn" onclick="replayPlayerDemo()">重播六段</button>
+        </div>
+        <p class="console-caption">上滑迷你栏展开，下拉唱片或歌词页顶部收起。试试拖到一半再反向，或在转场时直接点另一个页面。</p>
       </div>
 
       <div class="ctrl-group">
@@ -2534,7 +2563,7 @@
       </div>
 
       <div class="console-tip">
-        <strong>动效验证提示：</strong>点迷你播放条展开封面，点唱片进入歌词页，点左上角「▾」从任一页收起。封面、歌名和歌手随页面一起移动，播放中封面保持旋转。进入「设置 → 显示设置」可直接调整列数与主题色。
+        <strong>动效验证提示：</strong>点击或上滑迷你播放条返回最近的详情页，点唱片进入歌词页，点小封面返回。下拉唱片或详情页顶部收起，拖动中可反向，松手时根据距离和速度决定去向。歌词正文保留滚动与点按跳转。进入「设置 → 显示设置」可直接调整列数与主题色。
       </div>
 
       <div class="console-tip">
@@ -4218,23 +4247,18 @@
     }
 
     function renderMiniAndFullPlayer() {
-      if (playerMotion && playerMotion.trackId !== state.currentTrackId) playerMotion.finish();
       const t = TRACKS.find(x => x.id === state.currentTrackId) || TRACKS[0];
       const grad = COVER_GRADIENTS[t.grad % COVER_GRADIENTS.length];
       const noteSvg = `<svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
 
-      document.getElementById('mini-cover').style.background = grad;
-      document.getElementById('mini-cover').innerHTML = noteSvg;
+      shared.cover.style.background = grad;
+      if (!shared.cover.firstChild) shared.cover.innerHTML = noteSvg;
+      shared.title.firstElementChild.textContent = maybeLong(t.name);
+      shared.artist.firstElementChild.textContent = t.artist;
+      shared.artist.lastElementChild.textContent = ` · ${t.album}`;
       document.getElementById('mini-title').textContent = maybeLong(t.name);
       document.getElementById('mini-artist').textContent = t.artist;
       renderPlaybackNotice();
-      document.getElementById('fp-tonearm').classList.toggle('playing', state.isPlaying);
-
-      document.getElementById('fp-big-cover').style.background = grad;
-      document.getElementById('fp-big-cover').innerHTML = noteSvg;
-      document.getElementById('fp-mini-cover').style.background = grad;
-      document.getElementById('fp-mini-cover').innerHTML = noteSvg;
-
       document.getElementById('fp-title').textContent = maybeLong(t.name);
       const album = document.createElement('span');
       album.textContent = ` · ${t.album}`;
@@ -4253,6 +4277,8 @@
       const playPath = '<path d="M8.5 6.8v10.4c0 .95 1.05 1.52 1.84 1l7.9-5.2a1.2 1.2 0 0 0 0-2l-7.9-5.2c-.79-.52-1.84.05-1.84 1z"/>';
       document.getElementById('mini-play-icon').innerHTML = state.isPlaying ? pausePath : playPath;
       document.getElementById('fp-play-icon').innerHTML = state.isPlaying ? pausePath : playPath;
+      shared.symbol.innerHTML = state.isPlaying ? pausePath : playPath;
+      layoutPlayer();
     }
 
     function renderQueueSheet() {
@@ -4285,241 +4311,392 @@
       `;
     }
 
-    /* ============================================================
-       全局单一黑胶旋转相位角（消除共享元素转场角度跳变）
-       ============================================================ */
-    const lyricCover = document.getElementById('fp-mini-cover');
-    let vinylAngle = 0;
-    let lastFrameTime = performance.now();
-    let activeGhost = null;
-
-    function tickVinylRotation(now) {
-      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
-      lastFrameTime = now;
-      if (state.isPlaying) {
-        vinylAngle = (vinylAngle + dt * 15) % 360;
-      }
-      const rot = `rotate(${vinylAngle.toFixed(2)}deg)`;
-      const miniVinyl = document.getElementById('mini-vinyl');
-      const fpDisc = document.getElementById('fp-vinyl-disc');
-      if (miniVinyl) miniVinyl.style.transform = rot;
-      if (fpDisc) fpDisc.style.transform = rot;
-      lyricCover.style.transform = rot;
-      if (activeGhost) activeGhost.style.transform = rot;
-      requestAnimationFrame(tickVinylRotation);
-      playerMotion?.tick(now);
-    }
-    requestAnimationFrame(tickVinylRotation);
-
-    /* 三个页面使用同一组共享元素，固定顺序定义轨迹，返回时反向播放。 */
-    const playerSlots = {
-      mini: ['mini-cover', 'mini-title', 'mini-artist'],
-      cover: ['fp-big-cover', 'fp-title', 'fp-artist'],
-      lyrics: ['fp-mini-cover', 'fp-mini-title', 'fp-mini-artist']
+    /* 共享元素始终留在手机容器里。页面只提供布局锚点，不在转场时克隆和交接。 */
+    const phoneFrame = document.getElementById('phone');
+    const fullPlayer = document.getElementById('full-player');
+    const playerArt = document.getElementById('player-art');
+    const part = selector => playerArt.querySelector(selector);
+    const shared = {
+      disc: part('.shared-record'), grooves: part('.record-grooves'), halo: part('.shared-halo'),
+      sleeve: part('.shared-sleeve'), cover: part('#shared-cover'), arm: part('.fp-tonearm'),
+      title: part('.shared-title'), artist: part('.shared-artist'), separator: part('.shared-separator'),
+      play: part('.shared-play'), symbol: part('.play-symbol'), ring: part('.mini-ring-svg'),
+      next: part('.shared-next'), queue: part('.shared-queue')
     };
-    let playerMotion = null;
-
-    function animatePlayer(from, to) {
-      const phone = document.getElementById('phone');
-      const fp = document.getElementById('full-player');
-      const pages = fp.querySelector('.fp-pages');
-      const dock = from === 'mini' || to === 'mini';
-      const start = dock ? 'mini' : 'cover';
-      const end = start === from ? to : from;
-      const timing = {
-        duration: dock && end === 'cover' ? 400 : 460,
-        easing: 'cubic-bezier(.36, 0, .12, 1)', fill: 'both'
-      };
-      const animations = [];
-      // 不让各元素独立播放。所有关键帧都由唱片的绘制循环设置同一个时间。
-      function move(el, frames) {
-        const effect = new KeyframeEffect(el, frames, timing);
-        animations.push(new Animation(effect, null));
-      }
-      const layer = document.createElement('div');
-      layer.className = 'player-flight';
-      layer.setAttribute('aria-hidden', 'true');
-      phone.appendChild(layer);
-      if (!dock) pages.classList.add('switching');
-      fp.classList.add('active');
-
-      // 先测量再隐藏。旋转只改变外接矩形，圆心和实际直径仍可直接取得。
-      const origin = phone.getBoundingClientRect();
-      function measure(id, index) {
-        const el = document.getElementById(id);
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        const x = rect.left - origin.left;
-        const y = rect.top - origin.top;
-        if (index === 0) {
-          const size = el.offsetWidth;
-          return {
-            left: x + (rect.width - size) / 2 + 'px', top: y + (rect.height - size) / 2 + 'px',
-            width: size + 'px', height: size + 'px', boxShadow: style.boxShadow,
-            borderWidth: style.borderTopWidth, borderColor: style.borderTopColor
-          };
-        }
-        return {
-          left: x + 'px', top: y + 'px', width: rect.width + 'px',
-          lineHeight: rect.height + 'px', fontSize: style.fontSize,
-          fontWeight: style.fontWeight, color: style.color
-        };
-      }
-      const a = playerSlots[start].map(measure);
-      const b = playerSlots[end].map(measure);
-      const cover = document.createElement('div');
-      cover.className = 'cover';
-      cover.style.background = lyricCover.style.background;
-      cover.innerHTML = lyricCover.innerHTML;
-      cover.style.transform = `rotate(${vinylAngle.toFixed(2)}deg)`;
-      layer.appendChild(cover);
-      activeGhost = cover;
-      move(cover, [a[0], b[0]]);
-
-      const track = currentTrack();
-      const title = document.createElement('div');
-      const artist = document.createElement('div');
-      title.textContent = maybeLong(track.name);
-      artist.textContent = track.artist;
-      layer.append(title, artist);
-      if (end === 'cover' || !dock) {
-        const album = document.createElement('span');
-        album.textContent = ' · ' + track.album;
-        // 透明的专辑名仍会占据宽度，迷你栏过渡时先将它移出排版。
-        if (dock) move(album, [{ display: 'none' }, { display: 'inline', offset: .68 }, { display: 'inline' }]);
-        artist.appendChild(album);
-        move(album, dock
-          ? [{ opacity: 0 }, { opacity: 0, offset: .75 }, { opacity: 1 }]
-          : [{ opacity: 1 }, { opacity: 0, offset: .45 }, { opacity: 0 }]);
-      }
-
-      if (dock) {
-        // 迷你栏的两段文字先上下错开，再从单行过渡到两行。
-        if (end === 'cover') {
-          // 位移与全局旋转分开，圆形封面先离开单行标题，再向唱片中心靠拢。
-          move(cover, [{ translate: '0 0' }, { translate: '0 -24px', offset: .16 }, { translate: '0 0' }]);
-        }
-        move(title, [a[1], b[1]]);
-        move(artist, [a[2], b[2]]);
-        move(phone.querySelector('.mini-separator'), [{ opacity: 1 }, { opacity: 0, offset: .08 }, { opacity: 0 }]);
-        move(artist, [
-          { transform: 'none' },
-          { transform: 'translate(18px, 20px)', offset: .18 },
-          { transform: 'none' }
-        ]);
-        // 先分离两个页面的背景，避免相同位置的两套按钮和文字同时可见。
-        move(fp, [{ opacity: 0 }, { opacity: 1, offset: .18 }, { opacity: 1 }]);
-        for (const el of fp.querySelectorAll('.fp-topbar, .fp-controls, .fp-vinyl-stage, #fp-fav-btn, .fp-lyric-actions')) {
-          move(el, [{ opacity: 0 }, { opacity: 0, offset: .18 }, { opacity: 1, offset: .84 }, { opacity: 1 }]);
-        }
-        if (end === 'lyrics') {
-          move(fp.querySelector('.lyrics-scroll'), [
-            { clipPath: 'inset(100% 0 0)' }, { clipPath: 'inset(100% 0 0)', offset: .16 },
-            { clipPath: 'inset(0% 0 0)' }
-          ]);
-        } else {
-          move(fp.querySelector('.fp-lyric-preview'), [{ opacity: 0 }, { opacity: 0, offset: .72 }, { opacity: 1 }]);
-        }
-      } else {
-        for (const [index, text] of [[1, title], [2, artist]]) {
-          move(text, [a[index], b[index]]);
-          move(text, [{ transform: 'none' }, { transform: 'translateX(54px)', offset: .8 }, { transform: 'none' }]);
-        }
-        for (const el of pages.querySelectorAll('.fp-vinyl-stage, #fp-fav-btn, .fp-lyric-preview')) {
-          move(el, [{ opacity: 1 }, { opacity: 0, offset: .48 }, { opacity: 0 }]);
-        }
-        move(pages.querySelector('.fp-lyric-actions'), [{ opacity: 0 }, { opacity: 0, offset: .58 }, { opacity: 1 }]);
-        move(pages.querySelector('.lyrics-scroll'), [
-          { opacity: 0, clipPath: 'inset(200px 0 0)' },
-          { opacity: 0, clipPath: 'inset(200px 0 0)', offset: .58 },
-          { opacity: 1, clipPath: 'inset(0px 0 0)' }
-        ]);
-      }
-      const originals = [...playerSlots[start], ...playerSlots[end]].map(id => document.getElementById(id));
-      for (const el of originals) el.classList.add('in-flight');
-      let direction = from === start ? 1 : -1;
-      let position = direction > 0 ? 0 : timing.duration;
-      let previous = performance.now();
-      function tick(now) {
-        const elapsed = Math.max(0, now - previous);
-        previous = Math.max(previous, now);
-        position += direction * elapsed;
-        if (direction > 0 ? position >= timing.duration : position <= 0) {
-          finish();
-          return;
-        }
-        for (const animation of animations) animation.currentTime = position;
-      }
-
-      function finish() {
-        if (playerMotion?.layer !== layer) return;
-        for (const animation of animations) animation.cancel();
-        for (const el of originals) el.classList.remove('in-flight');
-        pages.classList.remove('switching');
-        fp.classList.toggle('active', state.isFullPlayerOpen);
-        layer.remove();
-        activeGhost = null;
-        const pending = playerMotion.pending;
-        playerMotion = null;
-        if (pending) showPlayer(pending);
-      }
-      playerMotion = {
-        layer, start, end, trackId: track.id, tick, finish,
-        reverse() { direction *= -1; }
-      };
-      tick(previous);
+    const miniButtons = [...phoneFrame.querySelectorAll('.mini-player > button')];
+    const transport = [...fullPlayer.querySelectorAll('.transport-row button')];
+    const fullButtons = transport.slice(2);
+    shared.next.append(fullButtons[1].querySelector('svg').cloneNode(true));
+    shared.queue.append(fullButtons[2].querySelector('svg').cloneNode(true));
+    const coverStage = document.getElementById('fp-cover-stage');
+    const lyricStage = document.getElementById('fp-lyrics-stage');
+    const pages = fullPlayer.querySelector('.fp-pages');
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const clamp01 = v => Math.max(0, Math.min(1, v));
+    const mix = (a, b, t) => a + (b - a) * t;
+    function smooth(lo, hi, value) {
+      const t = clamp01((value - lo) / (hi - lo));
+      return t * t * (3 - 2 * t);
     }
 
-    // 后台标签页会暂停绘制，离开前直接落到最后请求的页面。
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) playerMotion?.finish();
-    });
+    // 坐标由迷你、封面、歌词三个布局的权重决定，第三个目标也能从当前帧接续。
+    const poses = { mini: [1, 0, 0], cover: [0, 1, 0], lyrics: [0, 0, 1] };
+    const travelMs = {
+      mini: { cover: 420, lyrics: 380 },
+      cover: { mini: 340, lyrics: 380 },
+      lyrics: { mini: 320, cover: 420 }
+    };
+    const zero = [0, 0, 0];
+    let playerPage = 'mini', lastDetail = 'cover';
+    let weights = poses.mini, artistWeights = poses.mini;
+    let velocity = zero, artistVelocity = zero;
+    let playerMotion = null, drag = null;
+    let anchors, vinylAngle = 0, lastFrameTime = performance.now();
+    let armDown = 0;
+    const blend = (v, m, c, l) => v[0] * m + v[1] * c + v[2] * l;
 
-    function showPlayer(target, instant = false) {
-      const fp = document.getElementById('full-player');
-      const lyrics = document.getElementById('fp-lyrics-stage');
-      const current = !state.isFullPlayerOpen ? 'mini' : lyrics.classList.contains('active') ? 'lyrics' : 'cover';
-      const dock = target === 'mini' || current === 'mini';
-      const skip = instant || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        (dock && !document.getElementById('phone').classList.contains('mini-visible'));
-      if (playerMotion) {
-        playerMotion.pending = null;
-        if (skip) playerMotion.finish();
-        else if (target !== playerMotion.start && target !== playerMotion.end) {
-          // 快速连续操作时先落到当前目标，再接续第三页，避免中途重建封面。
-          playerMotion.pending = target;
-          return;
-        }
+    function layoutPlayer() {
+      const origin = phoneFrame.getBoundingClientRect();
+      function box(node) {
+        const el = typeof node === 'string' ? phoneFrame.querySelector(node) : node;
+        const r = el.getBoundingClientRect();
+        return { x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height,
+          cx: r.left - origin.left + r.width / 2, cy: r.top - origin.top + r.height / 2 };
       }
-      if (current === target) return;
+      anchors = {
+        art: ['#mini-vinyl', '.fp-vinyl-halo', '#fp-mini-cover'].map(box),
+        title: ['#mini-title', '#fp-title', '#fp-mini-title'].map(box),
+        artist: ['#mini-artist', '#fp-artist', '#fp-mini-artist'].map(box),
+        separator: box('.mini-separator'), mini: miniButtons.map(box), full: fullButtons.map(box),
+        titleWidth: shared.title.firstElementChild.offsetWidth, artistWidth: shared.artist.firstElementChild.offsetWidth,
+        albumWidth: shared.artist.lastElementChild.offsetWidth,
+        width: origin.width, actions: box('.fp-lyric-actions')
+      };
+      drawPlayer();
+    }
+
+    function place(el, x, y, diameter, base) {
+      el.style.transform = `translate3d(${x - base / 2}px,${y - base / 2}px,0) scale(${diameter / base})`;
+    }
+    const coord = (boxes, key, v) => blend(v, boxes[0][key], boxes[1][key], boxes[2][key]);
+
+    function drawRecord() {
+      const [mini, cover, lyrics] = weights;
+      const art = anchors.art;
+      // 两段弧线分别绕过下方歌名和左上角的歌词标题，圆心始终重合。
+      const arcX = cover * (mini * (art[1].cx - art[0].cx) * .76 + lyrics * (art[1].cx - art[2].cx));
+      const y = coord(art, 'cy', weights) - cover * (mini * 212 + lyrics * 118);
+      const image = blend(weights, 32, 172, 44);
+      const disc = image + 16 * mini + 82 * cover;
+      const x = Math.max(disc / 2 + 5, coord(art, 'cx', weights) - arcX);
+      place(shared.halo, x, y, disc + cover * 18, 272);
+      place(shared.disc, x, y, disc, 254);
+      place(shared.sleeve, x, y, image, 172);
+      shared.halo.style.opacity = smooth(.15, .96, cover);
+      shared.disc.style.opacity = 1 - smooth(.86, 1, lyrics);
+      shared.grooves.style.opacity = smooth(.05, .9, cover);
+      shared.arm.style.opacity = smooth(.62, .9, cover);
+      shared.arm.style.translate = `${art[1].cx - 10}px ${art[1].cy - 166}px`;
+    }
+
+    function drawLabels() {
+      const [mini, cover, lyrics] = weights;
+      const labels = anchors.title;
+      const byline = anchors.artist;
+      const expansion = 1 - mini;
+      const arc = cover * lyrics * (anchors.art[1].w - anchors.art[2].w);
+      const titleY = coord(labels, 'cy', weights);
+      const titleX = coord(labels, 'x', weights) + arc;
+      const size = blend(weights, 14, 22, 15);
+      // 在单行与双行之间先分开基线。歌手有独立的延迟，反向时限制最小行距。
+      const stagger = smooth(0, .24, expansion) * (1 - expansion);
+      const artistPath = coord(byline, 'x', artistWeights) + arc + 24 * stagger;
+      const baseline = coord(byline, 'cy', weights);
+      const artistY = baseline + Math.max(20 * stagger,
+        Math.min(10, coord(byline, 'cy', artistWeights) - baseline));
+      function label(el, x, cy, width, scale, natural) {
+        const limit = Math.min(width, anchors.width - x - 16) / scale;
+        el.style.transform = `translate3d(${x}px,calc(${cy}px - 50%),0) scale(${scale})`;
+        el.style.width = Math.max(0, limit) + 'px';
+        el.classList.toggle('clipped', natural > limit + .5);
+      }
+      shared.title.style.fontWeight = Math.round(700 - mini * 100);
+      // 长标题沿实际可用宽度渐隐，避免合行时盖住歌手、进入歌词标题栏时盖住工具按钮。
+      const titleWidth = coord(labels, 'w', weights);
+      const rowGap = artistY - titleY;
+      const singleLine = (1 - smooth(22, 34, rowGap)) * (1 - smooth(.21, .33, expansion));
+      const artistX = mix(artistPath, Math.max(artistPath, titleX + labels[0].w + 7), singleLine);
+      const beforeArtist = Math.min(titleWidth, artistX - titleX - 6);
+      const beforeTools = Math.min(titleWidth, anchors.actions.x - titleX - 8);
+      const yFromTools = titleY - anchors.actions.y - anchors.actions.h;
+      const available = Math.min(mix(titleWidth, beforeArtist, singleLine),
+        mix(beforeTools, titleWidth, smooth(15, 50, yFromTools)));
+      label(shared.title, titleX, titleY, available, size / 22, anchors.titleWidth);
+      const album = shared.artist.lastElementChild;
+      album.style.opacity = smooth(.72, .98, artistWeights[1]);
+      const artistScale = blend(artistWeights, 13, 15, 12) / 15;
+      label(shared.artist, artistX, artistY, coord(byline, 'w', artistWeights), artistScale,
+        anchors.artistWidth + (artistWeights[1] > .72 ? anchors.albumWidth : 0));
+      shared.separator.style.transform = `translate(${anchors.separator.x}px,${anchors.separator.y}px)`;
+      shared.separator.style.opacity = 1 - smooth(0, .025, expansion);
+    }
+
+    function drawControls(expansion) {
+      const fill = smooth(.32, .65, expansion);
+      [shared.play, shared.next, shared.queue].forEach((node, i) => {
+        const a = anchors.mini[i], b = anchors.full[i];
+        const x = mix(a.cx, b.cx, expansion), y = mix(a.cy, b.cy, expansion);
+        if (i === 0) {
+          place(node, x, y, 64, 64);
+          node.style.setProperty('--fill', fill);
+          node.style.setProperty('--diameter', mix(.5, 1, expansion));
+          node.style.setProperty('--ink', fill * 100 + '%');
+          shared.symbol.style.transform = `scale(${mix(16 / 30, 1, expansion)})`;
+          shared.ring.style.opacity = 1 - smooth(.14, .54, expansion);
+        } else {
+          const ratio = i === 1 ? 24 / 28 : 24 / 22;
+          place(node, x, y, 40 * mix(ratio, 1, expansion), 40);
+          node.style.color = expansion > .55 ? 'var(--color-on-surface-variant)' : 'var(--color-on-surface)';
+        }
+      });
+    }
+
+    const fades = {
+      top: fullPlayer.querySelector('.fp-topbar'),
+      other: transport.slice(0, 2), time: fullPlayer.querySelector('.time-row'),
+      progress: fullPlayer.querySelector('.slider-bar'), preview: fullPlayer.querySelector('.fp-lyric-preview'),
+      favorite: document.getElementById('fp-fav-btn'), actions: fullPlayer.querySelector('.fp-lyric-actions'),
+      text: document.getElementById('lyrics-scroll')
+    };
+    function drawPlayer() {
+      const [mini, cover, lyrics] = weights;
+      const expansion = 1 - mini;
+      drawRecord();
+      drawLabels();
+      drawControls(expansion);
+      fullPlayer.style.opacity = smooth(0, .16, expansion);
+      const tools = smooth(.32, .94, expansion);
+      for (const el of [fades.top, ...fades.other, fades.time]) el.style.opacity = tools;
+      fades.progress.style.opacity = smooth(.32, .87, expansion);
+      fades.progress.style.transform = `scaleX(${mix(.35, 1, smooth(.2, 1, expansion))})`;
+      fades.preview.style.opacity = smooth(.74, 1, cover);
+      fades.favorite.style.opacity = smooth(.52, 1, cover);
+      fades.actions.style.opacity = smooth(.56, 1, lyrics);
+      fades.text.style.opacity = smooth(.35, .98, lyrics);
+      const inset = Math.min(100, mini * 126 + cover * 86);
+      fades.text.style.clipPath = lyrics === 1 ? 'none' : `inset(${inset}% 0 0)`;
+    }
+    // 三次 Hermite 插值保留切换目标或松手瞬间的速度，终点速度为零。
+    function samplePath(from, speed, to, elapsed, duration) {
+      const t = clamp01(elapsed / duration);
+      const ease = t * t * (3 - 2 * t);
+      const tangent = t * (1 - t) ** 2;
+      const values = from.map((v, i) => mix(v, to[i], ease) + duration * speed[i] * tangent);
+      const rates = from.map((v, i) => (to[i] - v) * 6 * t * (1 - t) / duration + speed[i] * (1 - t) * (1 - 3 * t));
+      return [values, rates];
+    }
+
+    function setPlayerTarget(target) {
+      if (target !== 'mini') lastDetail = target;
+      if (!state.isFullPlayerOpen && target !== 'mini') updateSleepTimer();
+      playerPage = target;
       state.isFullPlayerOpen = target !== 'mini';
-      if (state.isFullPlayerOpen) {
-        const showLyrics = target === 'lyrics';
-        lyrics.classList.toggle('active', showLyrics);
-        document.getElementById('fp-cover-stage').classList.toggle('hidden', showLyrics);
-        if (showLyrics) {
+      fullPlayer.classList.add('active');
+      playerArt.classList.remove('docked');
+      playerArt.classList.add('moving');
+      pages.classList.add('switching');
+      if (target !== 'mini') {
+        const lyrics = target === 'lyrics';
+        const entering = lyrics && !lyricStage.classList.contains('active');
+        coverStage.classList.toggle('hidden', lyrics);
+        lyricStage.classList.toggle('active', lyrics);
+        if (entering) {
           lastHighlightedLyricIndex = null;
           updatePlaybackUi();
         }
       }
-      if (skip) fp.classList.toggle('active', state.isFullPlayerOpen);
-      else if (playerMotion) playerMotion.reverse();
-      else animatePlayer(current, target);
+    }
+
+    function settlePlayer() {
+      playerMotion = null;
+      velocity = artistVelocity = zero;
+      weights = artistWeights = poses[playerPage];
+      pages.classList.remove('switching');
+      fullPlayer.classList.toggle('active', state.isFullPlayerOpen);
+      playerArt.classList.remove('moving');
+      playerArt.classList.toggle('docked', !state.isFullPlayerOpen);
+      drawPlayer();
+    }
+
+    function showPlayer(target, instant = false) {
+      const from = playerPage;
+      const dock = target === 'mini' || from === 'mini';
+      const skip = instant || document.hidden || reduceMotion.matches ||
+        (dock && !phoneFrame.classList.contains('mini-visible'));
+      if (!skip && !drag && target === from && (playerMotion || weights === poses[target])) return;
+      if (drag) clearDrag();
+      setPlayerTarget(target);
+      layoutPlayer();
+      if (skip || (weights === poses[target] && artistWeights === poses[target])) {
+        settlePlayer();
+        return;
+      }
+
+      const to = poses[target];
+      const distance = Math.max(...weights.map((v, i) => Math.abs(v - to[i])));
+      const duration = (travelMs[from][target] || (target === 'mini' ? 340 : 420)) * Math.sqrt(Math.max(.09, distance));
+      // 到达边界时限制惯性，避免快速反向造成黑胶过冲或文字越界。
+      function limitSpeed(v, rates) {
+        const factor = Math.min(1, ...rates.map((r, i) => !r ? 1 :
+          3 * (r > 0 ? 1 - v[i] : v[i]) / (duration * Math.abs(r))));
+        return rates.map(r => r * Math.max(0, factor));
+      }
+      playerMotion = {
+        started: performance.now(), duration, to, from: weights, artistFrom: artistWeights,
+        speed: limitSpeed(weights, velocity), artistSpeed: limitSpeed(artistWeights, artistVelocity),
+        lag: artistVelocity.some(v => Math.abs(v) > .00001) ? 0 : Math.min(28, duration * .12)
+      };
+    }
+
+    function tickPlayer(now) {
+      requestAnimationFrame(tickPlayer);
+      const dt = Math.max(0, Math.min(now - lastFrameTime, 100));
+      lastFrameTime = now;
+      if (state.isPlaying && !reduceMotion.matches) {
+        vinylAngle = (vinylAngle + dt * .015) % 360;
+        shared.cover.style.transform = `rotate(${vinylAngle}deg)`;
+      }
+      if (playerMotion) {
+        const m = playerMotion, elapsed = now - m.started;
+        if (elapsed >= m.duration) settlePlayer();
+        else {
+          [weights, velocity] = samplePath(m.from, m.speed, m.to, elapsed, m.duration);
+          [artistWeights, artistVelocity] = samplePath(m.artistFrom, m.artistSpeed, m.to, elapsed - m.lag, m.duration - m.lag);
+          drawPlayer();
+        }
+      }
+      // 唱针只在唱片到位、正在播放时落下，暂停和离开唱片页都抬起。
+      const goal = state.isPlaying ? smooth(.73, 1, weights[1]) : 0;
+      if (armDown !== goal) {
+        armDown = reduceMotion.matches ? goal : armDown + Math.sign(goal - armDown) * Math.min(Math.abs(goal - armDown), dt / 210);
+        shared.arm.style.transform = `rotate(${-24 * (1 - armDown)}deg)`;
+      }
     }
 
     function openFullPlayer(lyricsMode, instant = false) {
-      updateSleepTimer();
       showPlayer(lyricsMode ? 'lyrics' : 'cover', instant);
     }
-
-    function closeFullPlayer(instant = false) {
-      showPlayer('mini', instant);
-    }
-
+    function closeFullPlayer(instant = false) { showPlayer('mini', instant); }
     function toggleLyricsView(force) {
-      const show = force ?? !document.getElementById('fp-lyrics-stage').classList.contains('active');
+      const show = force ?? (playerPage !== 'lyrics');
       showPlayer(show ? 'lyrics' : 'cover');
     }
+
+    // 移动途中的可见唱片和图标也可直接点按，不必等布局锚点到位。
+    playerArt.addEventListener('click', event => {
+      if (event.target.closest('.shared-control')) {
+        const button = event.target.closest('.shared-control');
+        if (button === shared.play) togglePlay();
+        else if (button === shared.next) nextTrack();
+        else openQueueSheet();
+      } else if (event.target.closest('.shared-record, .shared-sleeve')) {
+        if (playerPage === 'mini') showPlayer(lastDetail);
+        else toggleLyricsView();
+      }
+    });
+    // 只从迷你栏、封面或详情标题区起拖，歌词正文的纵向滚动交给浏览器。
+    let suppressClick = false;
+    function clearDrag() {
+      const previous = drag;
+      drag = null;
+      phoneFrame.classList.remove('dragging');
+      if (previous && phoneFrame.hasPointerCapture(previous.id)) phoneFrame.releasePointerCapture(previous.id);
+    }
+    phoneFrame.addEventListener('pointerdown', event => {
+      suppressClick = false;
+      if (!event.isPrimary || event.button !== 0 || drag || reduceMotion.matches ||
+          !phoneFrame.classList.contains('mini-visible') || event.target.closest('button, input, .scrim, .lyrics-scroll')) return;
+      const mini = event.target.closest('.mini-player');
+      if (!mini && !event.target.closest('.fp-topbar, .fp-cover-stage, .fp-mini-header, .shared-record, .shared-sleeve')) return;
+      const detail = lastDetail;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, start: playerPage, detail,
+        time: event.timeStamp, lastY: event.clientY, speed: 0, active: false };
+    });
+    phoneFrame.addEventListener('pointermove', event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const dy = event.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.abs(dy) < 6) return;
+        if (Math.abs(dy) < Math.abs(event.clientX - drag.x) ||
+            (weights[0] === 1 && dy > 0) || (weights[0] === 0 && dy < 0)) { clearDrag(); return; }
+        phoneFrame.setPointerCapture(event.pointerId);
+        drag.active = true;
+        suppressClick = true;
+        playerMotion = null;
+        phoneFrame.classList.add('dragging');
+        drag.distance = Math.max(220, phoneFrame.clientHeight * .48);
+        drag.initial = weights;
+        drag.artist = artistWeights;
+        setPlayerTarget(drag.detail);
+        layoutPlayer();
+      }
+      const delta = event.timeStamp - drag.time;
+      if (delta > 0) drag.speed = mix(drag.speed, (event.clientY - drag.lastY) / delta, .72);
+      drag.lastY = event.clientY;
+      drag.time = event.timeStamp;
+      const initial = drag.initial[0];
+      const m = clamp01(initial + dy / drag.distance);
+      // 中途接手时保留两页当前的混合比例，拖回起点仍能回到原画面。
+      function scrub(base) {
+        if (m === initial) return base;
+        const down = m > initial;
+        const t = down ? (m - initial) / (1 - initial) : (initial - m) / initial;
+        const end = down ? poses.mini : poses[drag.detail];
+        return base.map((v, i) => mix(v, end[i], t));
+      }
+      weights = scrub(drag.initial);
+      artistWeights = scrub(drag.artist);
+      drawPlayer();
+    });
+
+    function releaseDrag(event) {
+      // 触屏默认由按下的子元素捕获指针。转交给外框时，子元素先发出一次丢失事件。
+      if (event.type === 'lostpointercapture' && event.target !== phoneFrame) return;
+      if (!drag || drag.id !== event.pointerId) return;
+      const d = drag;
+      if (!d.active) { clearDrag(); return; }
+      const speed = event.timeStamp - d.time > 90 ? 0 : d.speed;
+      const projected = weights[0] + speed * 135 / d.distance;
+      const cancelled = event.type !== 'pointerup';
+      const flick = Math.abs(speed) >= .5 && Math.abs(d.lastY - d.y) >= 24;
+      const collapse = flick ? speed > 0 : projected >= .5;
+      const target = cancelled ? d.start : (collapse ? 'mini' : d.detail);
+      const v = cancelled ? 0 : Math.max(-.005, Math.min(.005, speed / d.distance));
+      velocity = artistVelocity = [v, d.detail === 'cover' ? -v : 0, d.detail === 'lyrics' ? -v : 0];
+      showPlayer(target);
+    }
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) phoneFrame.addEventListener(type, releaseDrag);
+    phoneFrame.addEventListener('click', event => {
+      if (!suppressClick || event.detail === 0) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      suppressClick = false;
+    }, true);
+
+    function finishPlayerInteraction() {
+      if (drag) showPlayer(drag.start, true);
+      else if (playerMotion) settlePlayer();
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) finishPlayerInteraction(); });
+    reduceMotion.addEventListener('change', finishPlayerInteraction);
+    window.addEventListener('blur', finishPlayerInteraction);
+    new ResizeObserver(layoutPlayer).observe(phoneFrame);
+    // 迷你栏与导航栏的高度会随二级页开合变化。
+    const dockObserver = new ResizeObserver(() => {
+      if (playerPage === 'mini' || playerMotion) layoutPlayer();
+    });
+    dockObserver.observe(phoneFrame.querySelector('.bottom-dock'));
+    requestAnimationFrame(tickPlayer);
 
     /* ============================================================
        交互控制
@@ -4934,6 +5111,7 @@
 
     function updatePlaybackUi() {
       const position = clampMs(state.playbackMs);
+      document.getElementById('mini-ring-progress').style.strokeDashoffset = 89.22 * (1 - position / TRACK_DURATION_MS);
       const fill = document.getElementById('fp-progress-fill');
       if (fill) fill.style.width = `${(position / TRACK_DURATION_MS) * 100}%`;
       const currentTime = document.getElementById('fp-time-current');
@@ -5698,6 +5876,8 @@
       if (target !== 'agreement') {
         // 原型控制台便捷跳转：离开首启协议页时不再阻断浏览。
         state.firstLaunchVisible = false;
+        renderFirstLaunch();
+        syncChromeVisibility();
       }
       if (target === 'playlist' || target === 'leaderboard' || target === 'search' || target === 'mine') {
         switchTab(target);
@@ -5884,18 +6064,30 @@
     }
 
     // 独立预览演示三个页面之间的双向切换，用户主动操作即停止自动切换。
-    if (location.search === '?preview=player-transition') {
-      state.firstLaunchVisible = false;
-      state.isPlaying = true;
-      state.sourceImported = true;
-      renderAll();
+    let demoTimers = [];
+    function stopPlayerDemo() {
+      demoTimers.forEach(clearTimeout);
+      demoTimers = [];
+    }
+    function replayPlayerDemo() {
+      stopPlayerDemo();
+      closeQueueSheet();
+      closeLyricOffsetPopup();
+      if (alignScrim.classList.contains('active')) closeLyricAlignment();
+      closeDialog();
+      showPlayer('mini', true);
       const steps = ['cover', 'lyrics', 'mini', 'lyrics', 'cover', 'mini'];
-      const timers = steps.map((page, i) => setTimeout(() => showPlayer(page), 1100 + i * 1600));
-      function stopPreview() {
-        timers.forEach(clearTimeout);
-      }
-      document.addEventListener('pointerdown', stopPreview, { once: true });
-      document.addEventListener('keydown', stopPreview, { once: true });
+      demoTimers = steps.map((page, i) => setTimeout(() => showPlayer(page), 1100 + i * 1600));
+    }
+    if (location.search === '?preview=player-transition') {
+      document.documentElement.classList.add('motion-preview');
+      state.firstLaunchVisible = false;
+      setSourceDemo('ok');
+      state.isPlaying = true;
+      renderAll();
+      document.addEventListener('pointerdown', stopPlayerDemo, true);
+      document.addEventListener('keydown', stopPlayerDemo, true);
+      if (!reduceMotion.matches) replayPlayerDemo();
     }
   </script>
 </body>
