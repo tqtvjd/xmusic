@@ -45,6 +45,11 @@ core:script  /  core:network
 - `.\gradlew.bat :composeApp:assembleDebug`
 - UI 改动需通过原型同步检查（`.githooks/commit-msg`）
 
+### Android 真机直装与验证
+- 已获授权安装时，先用 `adb devices -l` 核对目标。单设备执行 `adb install -r composeApp/build/outputs/apk/debug/composeApp-debug.apk`，同时连接真机与模拟器时用 `adb -s <序列号> install -r <APK路径>`，后续命令也指定同一设备。
+- 使用同签名 APK 覆盖安装以保留应用数据。PLW110 实测直接安装返回 `Success`，无需手动点击安装。以实际输出和 `adb -s <序列号> shell dumpsys package com.xmusic.app` 中的安装更新时间为准；不要因签名冲突自行卸载或清数据。
+- 验证桌面小组件时区分最近任务上滑、普通进程回收和系统强停。记录播放、通知、桌面按钮及进程退出原因，测试结束恢复临时桌面改动。
+
 更多细节规则见 `.agents/rules/`，架构决策见 `docs/DECISIONS.md`，当前进度见 `docs/STATUS.md`，合规边界见 `docs/COMPLIANCE.md`。
 
 ## 6. AI 接力

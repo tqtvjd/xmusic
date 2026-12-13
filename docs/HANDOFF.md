@@ -28,6 +28,32 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-13，仅更新 docs/ui-prototype/index.html，待用户确认后再同步 Android。平台菜单、歌词偏移贴边卡片和歌词对齐共用无描边阴影及缩放动画。播放详情调整音质、封面、定时、偏移入口，歌词对齐默认左对齐并在本机记忆。Edge 已验证 128k 切换、三种对齐、刷新恢复、偏移与归零。Debug 单测、构建和原型检查通过，未验证 Android 真机阴影。
+
+2026-12-13，工作区改动已按业务线拆成 6 笔提交并推送：音源会话就绪（`a2c6ce0`）、统一播控与恢复时限（`5099fa0`）、搜索历史单条删除（`ae8d9a9`）、迷你播放条下一首（`b6def03`）、桌面挂件自愈与设置入口（`938b999`）、文档。提交前 `testDebugUnitTest`（310 项、0 失败）与 `:composeApp:assembleDebug` 均通过。App.kt、XMusicApplication.kt、XMusicPlaybackService.kt、PlaybackWidgetProvider.kt 同时涉及播控与挂件两条线，按文件并入挂件笔；`docs/ui-prototype/index.html` 按业务拆成多个 hunk 分别随三笔 UI 提交，以满足原型门禁。
+
+2026-12-13，已按确认方案拆分桌面播放和暂停指令，接收器和服务均校验实时会话，旧版混用序号 2 只刷新。移除心跳及全局显示状态读写，保留任务移除校正与会话监听。已同步 HTML 原型和回归说明。全项目 Debug 单测、构建和原型门禁通过，小组件状态测试 6 项通过。未安装或真机复测，后续按 docs/PLAYBACK_REGRESSION.md 验证双挂件和升级场景。
+
+2026-12-13，静态复核小组件播放状态自愈改动，未改业务代码。发现无会话重绘后仍沿用旧播放标记，可能吞掉首次播放点击；播放与暂停共用同一 PendingIntent，延迟点击可能反向执行。旧图标首次点击只校正的行为与 PLW110 既有单击恢复记录不同。Debug 单测和构建通过（Gradle 判定任务均为最新），未做本轮真机复测。
+
+2026-12-13，已将搜索历史单条删除、迷你播放器下一首、桌面播放挂件真实绑定状态与两种尺寸、后台自启动入口、窄屏 4×1 标题同步至 Android。单测、Debug 构建、原型门禁、签名验证通过。PLW110 已直装 build/XMusic-controls-widget-20261213-arm64-debug.apk。[回归结果](PLAYBACK_REGRESSION.md#plw110-搜索历史迷你播放器与挂件设置)记录系统添加页自动关闭及自启动权限限制，真机通过系统桌面手动添加两种挂件验证状态，已清理临时记录和挂件。
+
+2026-12-13，仅调整 HTML 原型。设置和弹窗统一使用“允许后台自启动”，弹窗箭头与文字垂直居中。playback-widget.html 中 4×1 的 250×72 上下排列展示“标题 - 歌手名”，其余尺寸不变。已检查浏览器渲染和原型门禁，未同步 Android。
+
+2026-12-13，用户确认本轮只保留 HTML 原型。docs/ui-prototype/index.html 的设置列表和添加桌面小组件弹窗共用自启动跳转演示，预览参数分别为 ?preview=background-playback 和 ?preview=background-playback#widget。未同步 Compose 或修改 APK。PLW110 的 StartupAppListActivity 和 OptimizationAutoStartActivity 均要求签名权限 oplus.permission.OPLUS_COMPONENT_SAFE。后续实际接入需考虑无法直达时的引导，iQOO 尚未验证。
+
+2026-12-13，AGENTS.md 已记录 adb install -r 直装。桌面指令先校正队列和媒体会话，应用、页面、桌面入口及播放器实际播放变化触发重绘。移除校正闹钟，采用 15 秒心跳、60 秒过期和系统更新。PLW110 [单击恢复、暂停与打开应用校正](PLAYBACK_REGRESSION.md#plw110-入口校正与单击恢复)通过，划掉到首次唤起前仍可能残留图标。单测、Debug、签名与原型检查通过，产物 build/XMusic-widget-sync-20261213-arm64-debug.apk。设置入口及尺寸弹窗在 docs/ui-prototype/index.html，预览参数 ?preview=background-playback#widget，待用户确认后同步 Compose。
+
+2026-12-13，按用户要求直接 adb install -r 覆盖安装 PLW110 真机成功，未弹确认。4×1 冷启动和旧按钮断点续播通过，最近任务上滑两次均复现图标残留，第二次 77 秒后仍显示暂停，校正闹钟消失，系统记录 o-kill(40)。已移除临时小组件，保留新版 APK 安装，音量未改。详见[真机验证](PLAYBACK_REGRESSION.md#plw110-真机上滑验证)。本轮未修改业务逻辑。
+
+2026-12-13，用户补充 iQOO 最近任务上滑后音乐和通知消失，桌面仍显示播放。任务移除时同步下发暂停态，1.5 秒后若进程存活则读取 ExoPlayer 实况校正，定时检查也重新下发视图。仅测 Android 16 隔离模拟器，未验证 iQOO 是否发送回调。单测、Debug、签名通过，交付 build/XMusic-task-dismiss-20261213-arm64-debug.apk。[回归记录](PLAYBACK_REGRESSION.md#最近任务上滑移除)
+
+2026-12-13，用户补充反馈其他设备播放中清理应用后桌面长期不更新。复核发现 recheck 在观察协程活跃时只续约，没有核实实际播放。建议先区分最近任务划掉、普通进程死亡和包强停，再以 Media3 实际状态校正并验证桌面刷新。未改实现，故障设备型号及清理方式待确认。
+
+2026-12-13，修复冷启动初始化失败后跳过 JS 重载和加载期间进程退出导致桌面失联。Android 16 隔离模拟器完成修复前后对照，单测、Debug 构建和 APK 签名校验通过。[验证记录](PLAYBACK_REGRESSION.md#冷启动脚本与进程回收)。用户反馈来自另一台设备，未操作真机安装。交付 build/XMusic-widget-fix-20261213-arm64-debug.apk，未提交。本次未改布局，系统设置强停与普通回收需分开验收。
+
+2026-12-12，已有改动独立提交为 `3bbf5ff`。用户随后明确保留交互，只做底层重构。已接入 PlaybackControls、共享模式轮换和恢复时限，保留 Media3 原生播放暂停及现有五键布局，撤回本轮 HTML 试改。单测、Debug 和隔离包构建通过。Android 9 验证冷启动、旧按钮续播、通知栏切歌与合成音源失败收尾，详见[统一播控回归](PLAYBACK_REGRESSION.md#统一播控底层回归)。待验 PLW110 强停及真实耳机。
+
 2026-12-12，用户同意统一播控方向，并明确纳入播放模式与当前歌曲收藏。模式轮换在队列和小组件快照路径重复定义，需共用规则。详情页和小组件已共享默认收藏读写，保留详情页长按分组，补齐切歌竞态与冷启动同步。未要求新增按钮，交互调整先确认原型。
 
 2026-12-12，核对四处播控。迷你栏与详情页共用 togglePlayback，小组件另走 handleWidgetCommand，通知栏由 Media3 会话处理并部分回调共享控制器。仅核对代码，尚未实施修复。

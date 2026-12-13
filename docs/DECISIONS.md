@@ -25,3 +25,7 @@
 ## ADR-005：Android 播放引擎选用 Jetpack Media3，UI 采用 Material 3 动态取色
 - **决策**：`:core:player` 对 `commonMain` 暴露跨平台 `AudioPlayerController` 接口，`androidMain` 使用 Jetpack Media3（`ExoPlayer` + `MediaSessionService`）实现；UI 使用 Material 3 并支持 Android 12+ 动态取色。
 - **原因**：Media3 是 Android 官方推荐的后台音频播放与系统媒体通知栏标准方案，稳定且与 Compose 状态流结合自然。
+
+## ADR-006：共享播放指令和恢复规则，保留平台会话适配
+
+2026-12-12。应用壳的 PlaybackControls 统一迷你栏、详情页与桌面的主键和切歌分发，默认收藏继续由用户偏好模块维护。未创建播放器时，模式和收藏读取断点，不因操作偏好启动服务。播放队列、预置替换和请求生命周期由 core:player 管理。系统会话保留 Media3 原生播放、暂停和恢复媒体项协议，手动切歌复用控制器规则，已有预置项按索引定位以免再次触发切歌指令。系统与桌面恢复共享断点装载、缓存选择和 25 秒时限。界面继续观察各自需要的状态投影，桌面仅临时叠加服务启动提示。
