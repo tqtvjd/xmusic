@@ -33,10 +33,10 @@ fun Modifier.xmusicFloatingShadow(
     shape: Shape,
     level: XMusicFloatingLevel = XMusicFloatingLevel.Popup
 ): Modifier {
-    val tightElevation = if (level == XMusicFloatingLevel.Popup) 3.dp else 2.dp
+    val tightElevation = 3.dp
     val softElevation = if (level == XMusicFloatingLevel.Popup) 18.dp else 16.dp
-    val tightAlpha = if (level == XMusicFloatingLevel.Popup) 0.10f else 0.12f
-    val softAlpha = if (level == XMusicFloatingLevel.Popup) 0.06f else 0.07f
+    val tightAlpha = if (level == XMusicFloatingLevel.Popup) 0.10f else 0.14f
+    val softAlpha = if (level == XMusicFloatingLevel.Popup) 0.06f else 0.09f
     return this
         .shadow(
             elevation = tightElevation,
