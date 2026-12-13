@@ -217,7 +217,7 @@ fun SettingsScreen(
                     SettingsStatusRow(
                         icon = XMusicIcons.Power,
                         title = "允许后台自启动",
-                        subtitle = "未允许时划掉即停止，小组件会在下次交互时纠正；开启后开机或系统恢复自动校正",
+                        subtitle = "未允许时划掉即停止，小组件会在下次交互时纠正",
                         enabled = allowBackgroundAutoStart,
                         actionLabel = "去配置",
                         onClick = onOpenAutoStart
