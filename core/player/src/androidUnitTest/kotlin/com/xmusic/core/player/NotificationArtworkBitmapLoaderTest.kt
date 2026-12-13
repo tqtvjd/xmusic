@@ -1,7 +1,14 @@
 package com.xmusic.core.player
 
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.SettableFuture
+import java.io.IOException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class NotificationArtworkBitmapLoaderTest {
 
@@ -47,6 +54,63 @@ class NotificationArtworkBitmapLoaderTest {
         assertEquals(301f, transform.mapX(900f))
         assertEquals(19f, transform.mapY(0f))
         assertEquals(301f, transform.mapY(720f))
+    }
+
+    @Test
+    fun `同一 key 的并发加载只解码一次并共享结果`() {
+        val decodeCount = AtomicInteger()
+        val pending = SettableFuture.create<String>()
+        val loads = InFlightArtworkLoads<String, String> {
+            decodeCount.incrementAndGet()
+            pending
+        }
+
+        val first = loads.load("cover")
+        val second = loads.load("cover")
+        val third = loads.load("cover")
+
+        assertEquals(1, decodeCount.get())
+        assertSame(first, second)
+        assertSame(first, third)
+        pending.set("完成")
+        assertEquals("完成", first.get())
+    }
+
+    @Test
+    fun `加载完成后同一 key 可以重新解码`() {
+        val decodeCount = AtomicInteger()
+        val loads = InFlightArtworkLoads<String, String> {
+            decodeCount.incrementAndGet()
+            Futures.immediateFuture("封面")
+        }
+
+        loads.load("cover")
+        loads.load("cover")
+
+        assertEquals(2, decodeCount.get())
+    }
+
+    @Test
+    fun `失败结果传播给所有等待者并可重试`() {
+        val decodeCount = AtomicInteger()
+        val pending = SettableFuture.create<String>()
+        val loads = InFlightArtworkLoads<String, String> {
+            decodeCount.incrementAndGet()
+            pending
+        }
+        val first = loads.load("cover")
+        val second = loads.load("cover")
+        pending.setException(IOException("网络失败"))
+
+        val firstError = runCatching { first.get() }.exceptionOrNull()
+        val secondError = runCatching { second.get() }.exceptionOrNull()
+        assertTrue(firstError is ExecutionException)
+        assertTrue(secondError is ExecutionException)
+        assertTrue(firstError?.cause is IOException)
+        assertTrue(secondError?.cause is IOException)
+
+        loads.load("cover")
+        assertEquals(2, decodeCount.get())
     }
 
     private fun ArtworkSquareTransform.mapX(sourceX: Float): Float = sourceX * scale + translateX

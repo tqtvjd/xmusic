@@ -34,7 +34,7 @@ import java.util.concurrent.Executors
  * 3. 四周预留透明内边距，保证在任何尺寸的容器里都不贴边。
  *
  * 解码长边限制在 [ARTWORK_DECODE_LIMIT] 像素，封面超过该尺寸时由 `inSampleSize` 采样，避免超大图整幅
- * 解码造成 OOM；结果按 URI 缓存在进程内，通知频繁刷新时不会重复请求网络。
+ * 解码造成 OOM；结果按 URI 缓存在进程内，同一 URI 的并发加载合并为一次解码，通知频繁刷新时不会重复请求网络。
  */
 @OptIn(UnstableApi::class)
 internal class NotificationArtworkBitmapLoader(
@@ -51,17 +51,21 @@ internal class NotificationArtworkBitmapLoader(
 
     private val placeholderArtwork: Bitmap by lazy { createPlaceholderArtwork() }
 
+    /** 通知一次刷新会并发触发多次同一 URI 的加载，合并为一次解码，其余等待同一结果。 */
+    private val inFlightLoads = InFlightArtworkLoads<Uri, Bitmap> { uri ->
+        decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
+    }
+
     override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
         decorate(delegate.decodeBitmap(data))
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        val key = uri.toString()
-        artworkCache.get(key)?.let { return Futures.immediateFuture(it) }
+        artworkCache.get(uri.toString())?.let { return Futures.immediateFuture(it) }
         // 网络异常或解码失败时退回占位封面，避免通知残留上一首的大图或只剩空白卡片。
         return Futures.catching(
-            decorate(delegate.loadBitmap(uri)) { artworkCache.put(key, it) },
+            inFlightLoads.load(uri),
             Exception::class.java,
             { placeholderArtwork },
             artworkExecutor
@@ -84,6 +88,31 @@ internal class NotificationArtworkBitmapLoader(
         },
         artworkExecutor
     )
+}
+
+/**
+ * 同一 key 的在途加载合并：首个请求真正执行 [loadOnce]，其余请求直接复用同一个 future，
+ * 因此成功或失败都会一并传播给所有等待者。完成后立即移除，后续请求重新加载
+ * （命中上层 LRU 时不会走到这里）。
+ */
+internal class InFlightArtworkLoads<K : Any, V : Any>(
+    private val loadOnce: (K) -> ListenableFuture<V>
+) {
+    private val inFlight = HashMap<K, ListenableFuture<V>>()
+
+    fun load(key: K): ListenableFuture<V> = synchronized(inFlight) {
+        inFlight[key] ?: loadOnce(key).also { future ->
+            inFlight[key] = future
+            future.addListener(
+                {
+                    synchronized(inFlight) {
+                        if (inFlight[key] === future) inFlight.remove(key)
+                    }
+                },
+                MoreExecutors.directExecutor()
+            )
+        }
+    }
 }
 
 /** 通知封面画布边长。系统卡片会放大封面，320 像素够清晰，同时让通知的 Binder 传输保持轻量。 */
