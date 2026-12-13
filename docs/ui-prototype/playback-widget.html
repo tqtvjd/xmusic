@@ -176,7 +176,7 @@ svg.s{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 <p class="note"><a class="reference-link" href="#reference">查看 4×2 深色截图示例</a> · 各档同步演示，不播放音频。每个按钮的点击区均为 48 × 48。窄屏可左右滑动查看原尺寸。</p>
 <div class="desktop"><div class="slot"></div></div>
 <p class="result" id="result" role="status"></p>
-<p class="note">4×1 主预览的曲名为 16 sp，播放圆面直径 38 dp，普通图标 22 dp。4×1 在 250 dp 宽时五键共占 240 dp，曲名移至上方，该布局需要至少 72 dp 高度。</p>
+<p class="note">4×1 主预览的曲名为 16 sp，播放圆面直径 38 dp，普通图标 22 dp。4×1 在 250 dp 宽时五键共占 240 dp，上方显示“标题 - 歌手名”，该布局需要至少 72 dp 高度。</p>
 <p class="note">4×2 手机档沿用四格宽度估算，默认高度 190 仅供预览。另保留原图 340 × 178 px 和窄档 250 × 170，曲名与歌手各占一行。此页仅供设计确认。除截图预览外，按 1 CSS px 对应 1 dp 示意，跑马灯仅模拟浏览器效果，Android 尚未同步本版。</p>
 </main>
 <template id="album">
@@ -222,7 +222,7 @@ const ICONS = {
 const byId = id => document.getElementById(id);
 const sizes = [
   [452,69,'主预览 · 截图比例'], [452,190,'手机宽度 · 高度估算','4x2'], [340,178,'原图对照','4x2'], [400,64,'宽屏'], [360,60,'标准宽度'],
-  [330,56,'紧凑宽度'], [250,72,'窄屏 · 曲名置顶'], [250,170,'窄屏 · 封面与歌手','4x2']
+  [330,56,'紧凑宽度'], [250,72,'窄屏 · 曲名与歌手置顶'], [250,170,'窄屏 · 封面与歌手','4x2']
 ];
 for (const [width,height,label,form='4x1'] of sizes) {
   const sample = byId('sample').content.cloneNode(true);
@@ -326,11 +326,12 @@ function render() {
 
   widgets.forEach(root => {
     const titleRun = root.querySelector('.title');
-    // 单行形态只有一行文字：状态文案直接占用曲名行，与 Android 侧 render() 保持一致
+    const stacked = root.matches('[data-form="4x1"][data-width="250"]');
+    const title = stacked && track.artist?.trim() ? `${track.name} - ${track.artist.trim()}` : track.name;
     setLine(titleRun, empty ? '打开 XMusic'
       : error ? '无法续播，点此打开 XMusic'
       : busy ? '正在恢复播放…'
-      : track.name);
+      : title);
 
     const artist = root.querySelector('.artist');
     if (artist) {
@@ -344,7 +345,8 @@ function render() {
     modeBtn.setAttribute('aria-description', `当前：${mode.label}`);
     modeBtn.disabled = locked;
 
-    const playBtn = root.querySelector('[data-action="play"]');
+    const playBtn = root.querySelector('[data-action="play"], [data-action="pause"]');
+    playBtn.dataset.action = playing ? 'pause' : 'play';
     playBtn.querySelector('[data-icon-play]').hidden = playing;
     playBtn.querySelector('[data-icon-pause]').hidden = !playing;
     playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
@@ -403,13 +405,12 @@ document.addEventListener('click', event => {
     favorite = !favorite;
     byId('result').textContent = favorite ? '已加入默认收藏' : '已从默认收藏移除';
     render();
+  } else if (action === 'pause') {
+    if (state === 'playing') state = 'ready';
+    render();
   } else if (action === 'play') {
-    if (state === 'playing') {
-      state = 'ready';
-      render();
-    } else {
-      startPlayback();
-    }
+    if (state === 'ready' || state === 'error') startPlayback();
+    else render();
   } else if (action === 'prev') {
     trackIndex = (trackIndex + tracks.length - 1) % tracks.length;
     startPlayback();

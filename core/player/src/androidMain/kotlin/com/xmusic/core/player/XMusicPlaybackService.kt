@@ -130,20 +130,12 @@ class XMusicPlaybackService : MediaLibraryService() {
             override fun hasPreviousMediaItem(): Boolean = true
 
             override fun seekToNext() {
-                // 已预置下一项时交给播放器内部切换，避免重建媒体项导致进入 IDLE。
-                if (exoPlayer.hasNextMediaItem()) {
-                    super.seekToNext()
-                } else {
-                    MediaActionBridge.onSkipNext?.invoke()
-                }
+                // 与应用内手动切歌共用队列规则，特别是单曲循环时需要跳过预置的同一首。
+                MediaActionBridge.onSkipNext?.invoke() ?: super.seekToNext()
             }
 
             override fun seekToNextMediaItem() {
-                if (exoPlayer.hasNextMediaItem()) {
-                    super.seekToNextMediaItem()
-                } else {
-                    MediaActionBridge.onSkipNext?.invoke()
-                }
+                MediaActionBridge.onSkipNext?.invoke() ?: super.seekToNextMediaItem()
             }
 
             override fun seekToPrevious() {
@@ -291,6 +283,20 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setCustomLayout(listOf(stopButton))
             .apply { sessionActivity?.let(::setSessionActivity) }
             .build()
+        // 控制器可能先于播放器发出暂停，必须再按播放器最终结果重绘。
+        exoPlayer.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                widgetPlaybackChanged?.invoke()
+            }
+        })
+        widgetServiceCreated?.invoke { exoPlayer.isPlaying }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 部分系统在最近任务移除后直接回收进程，不保证执行服务销毁回调。
+        Log.d("XMusicWidget", "最近任务已移除，实际播放=${mediaSession?.player?.isPlaying}")
+        widgetTaskRemoved?.invoke()
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun canBrowseRecent(controller: MediaSession.ControllerInfo): Boolean =
@@ -342,11 +348,20 @@ class XMusicPlaybackService : MediaLibraryService() {
             if (widgetCommandStarts.receive(startId)) {
                 serviceScope.launch {
                     try {
-                        widgetCommandHandler?.invoke(widgetCommand)
+                        val player = checkNotNull(mediaSession).player
+                        val session = PlaybackSessionSnapshot(
+                            mediaId = player.currentMediaItem?.mediaId,
+                            positionMs = player.currentPosition,
+                            prepared = player.playbackState == Player.STATE_READY ||
+                                player.playbackState == Player.STATE_BUFFERING,
+                            playing = player.isPlaying
+                        )
+                        widgetCommandHandler?.invoke(widgetCommand, session)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         Log.w("XMusicPlaybackService", "桌面播放控制失败", error)
+                        widgetStartupFailure?.invoke()
                     } finally {
                         finishResumeForeground()
                         val stopId = widgetCommandStarts.finish()
@@ -447,6 +462,7 @@ class XMusicPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         finishResumeForeground()
         serviceScope.cancel()
+        widgetServiceDestroyed?.invoke()
         MediaActionBridge.onSkipNext = null
         MediaActionBridge.onSkipPrevious = null
         MediaActionBridge.onStopPlayback = null
@@ -475,7 +491,11 @@ class XMusicPlaybackService : MediaLibraryService() {
     companion object {
         var sessionActivity: PendingIntent? = null
         var recentTrack: (() -> Track?)? = null
-        var widgetCommandHandler: (suspend (PlaybackWidgetCommand) -> Unit)? = null
+        var widgetServiceCreated: ((() -> Boolean) -> Unit)? = null
+        var widgetPlaybackChanged: (() -> Unit)? = null
+        var widgetTaskRemoved: (() -> Unit)? = null
+        var widgetServiceDestroyed: (() -> Unit)? = null
+        var widgetCommandHandler: (suspend (PlaybackWidgetCommand, PlaybackSessionSnapshot) -> Unit)? = null
         var widgetStartupFailure: (() -> Unit)? = null
 
         /**

@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".XMusicApplication"
@@ -67,6 +68,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/playback_widget_expanded_info" />
+        </receiver>
+
+        <!-- 默认关闭，用户在设置里声明允许后台自启动后才打开，用于开机/更新后校正挂件。 -->
+        <receiver
+            android:name=".widget.WidgetMaintenanceReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
         </receiver>
 
     </application>

@@ -1095,6 +1095,15 @@
       font-size: 14px;
       cursor: pointer;
     }
+    .autostart-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 42px;
+      padding: 0;
+      line-height: 20px;
+    }
+    .autostart-link svg { display: block; }
     .settings-dialog-action:hover { background: var(--color-surface-container); }
     .settings-dialog-action:disabled { opacity: 0.35; cursor: default; }
 
@@ -2884,6 +2893,7 @@
       offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
       quality: 'FLAC',
       autoPlayOnLaunch: false,
+      allowBackgroundAutoStart: false,
       cacheLimit: '512 MB',
       cacheUsedMb: 128, // 用于演示清空缓存的示例用量。
       webDav: { serverUrl: '', username: '', password: '', remoteDir: '/XMusic', includeScripts: false },
@@ -2898,6 +2908,7 @@
       selectedDetailPlaylist: null,
       showFavoritesOverlay: false,
       showHistoryOverlay: false,
+      widgetAdded: false,
       showSettingsOverlay: false,
       showDisplayOverlay: false,
       showSourceOverlay: false,
@@ -3704,6 +3715,26 @@
               <span class="track-sub">已用 ${state.cacheUsedMb} MB · 上限 ${state.cacheLimit === '关闭' ? '已关闭' : state.cacheLimit}</span>
             </span>
             ${ICONS.chevronRight}
+          </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openWidgetDialog()">
+            <span class="settings-icon-box">${ICONS.plusRounded}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">桌面播放挂件</span>
+              <span class="track-sub">4×1 紧凑版 · 4×2 展开版</span>
+            </span>
+            <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${state.widgetAdded ? 'primary' : 'on-surface-variant'})">${state.widgetAdded ? '已添加' : '未添加'}</span>
+            ${ICONS.chevronRight}
+          </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row settings-switch-row" role="switch" aria-checked="${state.allowBackgroundAutoStart}" onclick="toggleSettingsSwitch(this, state, 'allowBackgroundAutoStart')">
+            <span class="settings-icon-box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9M6 6a9 9 0 1 0 12 0"/></svg></span>
+            <span class="settings-row-copy">
+              <span class="track-title">允许后台自启动</span>
+              <span class="track-sub">未允许时划掉即停止，小组件会在下次交互时纠正；开启后开机或系统恢复自动校正</span>
+            </span>
+            <span class="settings-caption" style="flex-shrink:0;color:var(--color-primary)" onclick="event.stopPropagation();previewAutoStart()">去配置</span>
+            <span class="m3-switch ${state.allowBackgroundAutoStart ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>
         </div>
 
@@ -4917,6 +4948,39 @@
       card.querySelector('input:checked').focus();
     }
 
+    function previewAutoStart() {
+      window.alert('将打开系统自启动管理，请为 XMusic 开启后台自启动。若无法直达，请在系统设置中搜索“自启动”。');
+    }
+
+    function openWidgetDialog(size = '4×1') {
+      showSettingsDialog('桌面播放挂件', `
+        <div class="cache-option-grid" style="grid-template-columns:1fr 1fr;margin:16px 0" role="radiogroup" aria-label="小组件尺寸">
+          ${['4×1', '4×2'].map((value, i) => `
+            <label class="quality-option-card ${size === value ? 'active' : ''}">
+              <input type="radio" name="widget-size" value="${value}" ${size === value ? 'checked' : ''} onchange="openWidgetDialog(this.value)">
+              <span class="quality-option-title">${value} ${i ? '展开版' : '紧凑版'}</span>
+            </label>`).join('')}
+        </div>
+        <p class="settings-caption">部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。想继续播放，可尝试在最近任务中锁定 XMusic，并允许后台运行。</p>
+        <button type="button" class="settings-dialog-action autostart-link" onclick="previewAutoStart()"><span>去配置允许后台自启动</span>${ICONS.chevronRight}</button>
+        <div class="settings-dialog-actions" style="justify-content:flex-end;gap:16px">
+          <button class="settings-dialog-action" onclick="closeDialog()">取消</button>
+          <button class="btn-primary-pill" style="padding:0 16px;height:40px" onclick="closeDialog();showSettingsDialogPreview('${size}')">添加到桌面</button>
+        </div>
+      `);
+    }
+
+    function showSettingsDialogPreview(size) {
+      document.getElementById('dialog-card').innerHTML = `
+        <h3 class="settings-dialog-title">添加 ${size} 桌面播放挂件</h3>
+        <p class="settings-caption">确认将 XMusic 播放挂件添加到桌面？如果系统不支持，请长按桌面空白处，在小组件中找到 XMusic。</p>
+        <div class="settings-dialog-actions">
+          <button type="button" class="settings-dialog-action" onclick="closeDialog()">取消</button>
+          <button type="button" class="settings-dialog-action" onclick="state.widgetAdded = true; closeDialog(); renderSettings()">确认添加</button>
+        </div>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+    }
+
     function openCacheDialog() {
       showSettingsDialog('本地音频缓存设置', `
         <button type="button" class="icon-btn cache-dialog-close" onclick="closeDialog()" aria-label="关闭弹窗">${ICONS.closeRounded}</button>
@@ -5555,7 +5619,21 @@
     }
 
     applyThemeTokens();
+    if (location.search === '?preview=background-playback') {
+      state.firstLaunchVisible = false;
+      state.showSettingsOverlay = true;
+      document.getElementById('overlay-settings').style.transition = 'none';
+    }
     renderAll();
+    if (location.search === '?preview=background-playback') {
+      document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 210;
+      if (location.hash === '#widget') {
+        const style = document.createElement('style');
+        style.textContent = '#dialog-scrim, #dialog-scrim * {transition:none!important;animation:none!important}';
+        document.head.appendChild(style);
+        openWidgetDialog("4×2");
+      }
+    }
     applyLyricOffsetVariant();
     startPlaybackTicker();
   </script>

@@ -10,17 +10,21 @@ import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppResult
-import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.player.cachedQuality
+import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.PlaybackResumeRequest
 import com.xmusic.core.player.PlaybackResumptionProvider
 import com.xmusic.core.player.PlaybackWidgetCommand
+import com.xmusic.core.player.PlaybackSessionSnapshot
+import com.xmusic.core.player.reconcileSession
 import com.xmusic.core.player.XMusicPlaybackService
-import com.xmusic.core.source.MusicSourceRepository
-import com.xmusic.feature.source.SourceViewModel
-import kotlinx.coroutines.flow.first
+import com.xmusic.core.player.PlayUrlResolver
+import android.util.Log
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
@@ -43,7 +47,7 @@ class XMusicApplication : Application(), KoinComponent {
     }
 
     internal val playbackWidget by lazy {
-        PlaybackWidget(this, get(), get(), { get<AudioPlayerController>() }, get(), playerEntry)
+        PlaybackWidget(this, get(), get(), playerEntry)
     }
 
     override fun onCreate() {
@@ -56,7 +60,15 @@ class XMusicApplication : Application(), KoinComponent {
         XMusicPlaybackService.sessionActivity = playerEntry
         XMusicPlaybackService.widgetCommandHandler = ::handleWidgetCommand
         XMusicPlaybackService.widgetStartupFailure = { playbackWidget.reportStartupFailure() }
+        XMusicPlaybackService.widgetServiceCreated = { isPlaying ->
+            playbackWidget.onServiceCreated(isPlaying)
+        }
+        XMusicPlaybackService.widgetPlaybackChanged = { playbackWidget.reconcile() }
+        XMusicPlaybackService.widgetTaskRemoved = { playbackWidget.onTaskRemoved() }
+        XMusicPlaybackService.widgetServiceDestroyed = { playbackWidget.onServiceDestroyed() }
         registerPlaybackResumption()
+        // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
+        playbackWidget.reconcile()
     }
 
     /**
@@ -75,7 +87,7 @@ class XMusicApplication : Application(), KoinComponent {
             }
         }
         XMusicPlaybackService.resumptionProvider = PlaybackResumptionProvider {
-            resumeFromSnapshot()
+            withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { resumeFromSnapshot() }
         }
     }
 
@@ -84,63 +96,56 @@ class XMusicApplication : Application(), KoinComponent {
         if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return null
         val controller = get<AudioPlayerController>()
         playbackWidget.attach(controller)
-        val initial = controller.captureSnapshot()
-        val snapshot = initial.takeIf { it.queue.isNotEmpty() }
-            ?: prefs.loadPlaybackSnapshot() ?: return null
+        val controls = get<PlaybackControls>()
+        controls.restoreIfEmpty(controller)
+        val initial = controller.requestId
+        val snapshot = controller.captureSnapshot()
         if (snapshot.queue.isEmpty()) return null
         val index = snapshot.currentIndex.coerceIn(0, snapshot.queue.lastIndex)
         val track = snapshot.queue[index]
-        get<SourceViewModel>().restoreSavedScriptsSuspend()
-        val resolved = get<MusicSourceRepository>().resolvePlayUrl(track, snapshot.preferredQuality)
+        val resolved = get<PlayUrlResolver>().resolve(track, snapshot.preferredQuality)
         val request = if (resolved is AppResult.Success) {
             PlaybackResumeRequest(track, resolved.data.quality, resolved.data.url, snapshot.positionMs)
         } else {
             val cache = get<AudioCacheManager>()
-            val cached = (listOf(snapshot.preferredQuality) + AudioQuality.entries).distinct().firstOrNull {
-                cache.isTrackFullyCached(track.id, track.platform.id, it.lxKey)
-            } ?: return null
+            val cached = cache.cachedQuality(track, snapshot.preferredQuality) ?: return null
             PlaybackResumeRequest(track, cached, null, snapshot.positionMs)
         }
+        currentCoroutineContext().ensureActive()
         val latest = controller.captureSnapshot()
-        if (latest != initial && latest != snapshot.copy(savedAtEpochMs = latest.savedAtEpochMs)) return null
-        controller.adoptResumedSnapshot(snapshot.copy(currentIndex = index, preferredQuality = request.quality))
+        if (controller.requestId != initial || latest.copy(playbackMode = snapshot.playbackMode) != snapshot) return null
+        controller.adoptResumedSnapshot(latest.copy(currentIndex = index, preferredQuality = request.quality))
         return request.copy(positionMs = request.positionMs.coerceAtLeast(0L))
     }
 
-    private suspend fun handleWidgetCommand(command: PlaybackWidgetCommand) {
+    private suspend fun handleWidgetCommand(command: PlaybackWidgetCommand, session: PlaybackSessionSnapshot) {
+        playbackWidget.reconcile()
         val prefs = get<UserPreferencesStorage>()
         if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return
+        if (!command.shouldExecute(session.playing, playbackWidget.busy)) return
         val controller = get<AudioPlayerController>()
-        playbackWidget.attach(controller)
-        if (command == PlaybackWidgetCommand.PAUSE) {
-            if (controller.state.value.currentTrack != null) controller.pause()
-            return
+        val controls = get<PlaybackControls>()
+        // 命令执行前先对齐真实会话与持久化断点：被强停后 controller 为空，
+        // 这里用与系统恢复同一份快照补齐队列与位置（reconcileSession 内部即 adoptResumedSnapshot），
+        // 再按真实播放状态执行，避免按过期图标反向操作。
+        val restored = controller.state.value.queue.isEmpty()
+        controls.restoreIfEmpty(controller)
+        controller.reconcileSession(session, restored)
+        playbackWidget.reconcile()
+        val action = when (command) {
+            PlaybackWidgetCommand.PLAY -> PlaybackControls.Action.PLAY
+            PlaybackWidgetCommand.PAUSE -> return controller.pause()
+            PlaybackWidgetCommand.PREVIOUS -> PlaybackControls.Action.PREVIOUS
+            PlaybackWidgetCommand.NEXT -> PlaybackControls.Action.NEXT
         }
         playbackWidget.setStartupStatus(PlaybackStatus.LOADING)
         val played = try {
-            withTimeoutOrNull(25_000L) {
-                if (controller.state.value.queue.isEmpty()) {
-                    val snapshot = prefs.loadPlaybackSnapshot() ?: return@withTimeoutOrNull false
-                    controller.restoreSnapshot(snapshot, autoPlay = false)
-                }
-                if (controller.state.value.currentTrack == null) return@withTimeoutOrNull false
-                get<SourceViewModel>().restoreSavedScriptsSuspend()
-                when (command) {
-                    PlaybackWidgetCommand.PLAY -> controller.resumeCurrentTrack()
-                    PlaybackWidgetCommand.PREVIOUS -> controller.skipToPrevious()
-                    PlaybackWidgetCommand.NEXT -> controller.skipToNext()
-                    PlaybackWidgetCommand.PAUSE -> Unit
-                }
-                controller.state.first {
-                    it.status == PlaybackStatus.PLAYING || it.status == PlaybackStatus.ERROR
-                }.status == PlaybackStatus.PLAYING
-            } == true
+            Log.d("XMusicWidget", "开始处理桌面指令 $action")
+            controls.dispatchAndAwaitStart(controller, action)
         } finally {
             playbackWidget.setStartupStatus(null)
         }
-        if (!played) {
-            controller.pause()
-            playbackWidget.reportStartupFailure()
-        }
+        Log.d("XMusicWidget", "桌面指令结束，状态=${controller.state.value.status}，完成=$played")
+        if (!played) playbackWidget.reportStartupFailure()
     }
 }

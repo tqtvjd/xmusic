@@ -110,6 +110,11 @@ private enum class MainTab(val title: String, val icon: ImageVector) {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(
+    widgetAdded: Boolean = false,
+    onPinWidget: (Boolean) -> Unit = {},
+    onOpenAutoStart: () -> Unit = {},
+    allowBackgroundAutoStart: Boolean = false,
+    onToggleBackgroundAutoStart: (Boolean) -> Unit = {},
     onPickLocalScriptFile: ((String) -> Unit) -> Unit = {},
     showFullPlayer: Boolean = false,
     allowAutoPlayOnLaunch: Boolean = true,
@@ -163,6 +168,7 @@ fun App(
     val searchViewModel: SearchViewModel = koinInject()
     val playerViewModel: PlayerViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
+    val controls: PlaybackControls = koinInject()
     val sleepTimer: SleepTimer = koinInject()
     val audioCacheManager: AudioCacheManager = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
@@ -218,11 +224,12 @@ fun App(
         if (!showSourceManager) sourceImportHighlightToken = 0L
     }
 
+    val skipToNext: () -> Unit = { playWithSource { controls.dispatch(PlaybackControls.Action.NEXT) } }
     val togglePlayback: () -> Unit = {
         when (playerController.state.value.status) {
             PlaybackStatus.PLAYING, PlaybackStatus.LOADING, PlaybackStatus.BUFFERING ->
-                playerViewModel.togglePlayPause()
-            else -> playWithSource(playerViewModel::togglePlayPause)
+                controls.dispatch(PlaybackControls.Action.TOGGLE)
+            else -> playWithSource { controls.dispatch(PlaybackControls.Action.TOGGLE) }
         }
     }
 
@@ -244,14 +251,8 @@ fun App(
     }
 
     LaunchedEffect(Unit) {
-        val snapshot = userPrefsStorage.loadPlaybackSnapshot()
         onPlaybackControllerReady(playerController)
-        if (snapshot != null && snapshot.queue.isNotEmpty() && playerController.state.value.queue.isEmpty()) {
-            playerController.restoreSnapshot(
-                snapshot = snapshot,
-                autoPlay = false
-            )
-        }
+        controls.restoreIfEmpty(playerController)
         songListViewModel.ensureLoaded()
         sourceViewModel.restoreSavedScriptsSuspend()
         sourcesRestored = true
@@ -259,7 +260,7 @@ fun App(
             sourceViewModel.state.value.scripts.isNotEmpty() &&
             playerController.state.value.queue.isNotEmpty()
         ) {
-            playerController.play()
+            playerController.resumeCurrentTrack()
         }
     }
 
@@ -354,16 +355,16 @@ fun App(
                             ),
                             onCollapse = { onShowFullPlayerChange(false) },
                             onTogglePlayPause = togglePlayback,
-                            onSkipToNext = { playWithSource(playerViewModel::skipToNext) },
-                            onSkipToPrevious = { playWithSource(playerViewModel::skipToPrevious) },
+                            onSkipToNext = skipToNext,
+                            onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
                             onSeekTo = playerViewModel::seekTo,
                             onSeekToLyricLine = playerViewModel::seekToLyricLine,
                             onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
                             onResetLyricOffset = playerViewModel::resetLyricOffset,
-                            onCyclePlaybackMode = playerViewModel::cyclePlaybackMode,
+                            onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,
-                            onToggleFavorite = userPrefsViewModel::toggleFavorite,
+                            onToggleFavorite = controls::toggleFavorite,
                             onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
                             onOpenQueue = { showQueueSheet = true }
                         )
@@ -479,6 +480,7 @@ fun App(
                                                         onKeywordChange = searchViewModel::onKeywordChange,
                                                         onSearchFocused = searchViewModel::showHistory,
                                                         onClearHistory = searchViewModel::clearHistory,
+                                                        onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
                                                         onSearchHistoryEntry = { entry ->
                                                             searchViewModel.searchHistoryEntry(entry)
                                                             userPrefsViewModel.setLastSearchPlatform(entry.platform)
@@ -622,6 +624,11 @@ fun App(
                                     fadeOut(tween(200))
                             ) {
                                 SettingsScreen(
+                                    widgetAdded = widgetAdded,
+                                    onPinWidget = onPinWidget,
+                                    onOpenAutoStart = onOpenAutoStart,
+                                    allowBackgroundAutoStart = allowBackgroundAutoStart,
+                                    onToggleBackgroundAutoStart = onToggleBackgroundAutoStart,
                                     appVersionName = appVersionName,
                                     activeSourceName = sourceState.activeScript?.name,
                                     currentQuality = playerState.playback.currentQuality,
@@ -792,6 +799,7 @@ fun App(
                                         },
                                         onOpenFullPlayer = { onShowFullPlayerChange(true) },
                                         onTogglePlayPause = togglePlayback,
+                                        onSkipToNext = skipToNext,
                                         onOpenQueue = { showQueueSheet = true }
                                     )
                                     PlaybackErrorBar(playerState.playbackNotice, Modifier.padding(horizontal = 14.dp))

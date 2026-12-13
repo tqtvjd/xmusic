@@ -8,6 +8,13 @@ import java.util.UUID
 enum class PlaybackWidgetCommand {
     PLAY, PAUSE, PREVIOUS, NEXT;
 
+    /** 接收器和服务分别采样，避免派发期间的状态变化导致反向操作。 */
+    fun shouldExecute(playing: Boolean, busy: Boolean = false): Boolean = when (this) {
+        PLAY -> !playing && !busy
+        PAUSE -> playing
+        PREVIOUS, NEXT -> true
+    }
+
     private val action: String get() = "com.xmusic.app.widget.$name"
 
     fun asServiceIntent(context: Context): Intent =

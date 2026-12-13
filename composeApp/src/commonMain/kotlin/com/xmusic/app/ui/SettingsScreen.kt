@@ -25,6 +25,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +66,9 @@ import com.xmusic.core.model.PlaybackPreferences
  */
 @Composable
 fun SettingsScreen(
+    widgetAdded: Boolean,
+    onPinWidget: (Boolean) -> Unit,
+    onOpenAutoStart: () -> Unit,
     appVersionName: String?,
     activeSourceName: String?,
     currentQuality: AudioQuality,
@@ -76,6 +81,8 @@ fun SettingsScreen(
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
+    allowBackgroundAutoStart: Boolean = false,
+    onToggleBackgroundAutoStart: (Boolean) -> Unit = {},
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
@@ -83,6 +90,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showWidgetDialog by rememberSaveable { mutableStateOf(false) }
     var showCacheDialog by remember { mutableStateOf(false) }
 
     val appTitle = if (appVersionName.isNullOrBlank()) AppInfo.NAME else "${AppInfo.NAME} v$appVersionName"
@@ -196,6 +204,30 @@ fun SettingsScreen(
                         subtitle = cacheSummary,
                         onClick = { showCacheDialog = true }
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg))
+                    SettingsRow(
+                        icon = XMusicIcons.Add,
+                        title = "桌面播放挂件",
+                        subtitle = "4×1 紧凑版 · 4×2 展开版",
+                        widgetAdded = widgetAdded,
+                        onClick = { showWidgetDialog = true }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg))
+                    SettingsSwitchRow(
+                        icon = XMusicIcons.Power,
+                        title = "允许后台自启动",
+                        subtitle = if (allowBackgroundAutoStart) {
+                            "开机或系统恢复后自动校正挂件；点击前往系统设置开启自启动权限"
+                        } else {
+                            "未允许后台自启动时，划掉即停止，小组件会在下次交互时纠正"
+                        },
+                        checked = allowBackgroundAutoStart,
+                        onCheckedChange = onToggleBackgroundAutoStart,
+                        subtitleMaxLines = 2,
+                        onRowClick = onOpenAutoStart
+                    )
                 }
 
                 SettingsGroupLabel("云端同步")
@@ -246,6 +278,16 @@ fun SettingsScreen(
         )
     }
 
+    if (showWidgetDialog) {
+        PlaybackWidgetDialog(
+            onOpenAutoStart = onOpenAutoStart,
+            onDismiss = { showWidgetDialog = false },
+            onAdd = { expanded ->
+                showWidgetDialog = false
+                onPinWidget(expanded)
+            }
+        )
+    }
     if (showCacheDialog) {
         AudioCacheDialog(
             currentUsage = formatByteSize(currentCacheSizeBytes),
@@ -254,6 +296,47 @@ fun SettingsScreen(
             onClearCache = onClearAudioCache,
             onDismiss = { showCacheDialog = false }
         )
+    }
+}
+
+@Composable
+private fun PlaybackWidgetDialog(onOpenAutoStart: () -> Unit, onDismiss: () -> Unit, onAdd: (Boolean) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier.padding(horizontal = 20.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text("桌面播放挂件", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceCard("4×1 紧凑版", !expanded, Modifier.weight(1f)) { expanded = false }
+                    ChoiceCard("4×2 展开版", expanded, Modifier.weight(1f)) { expanded = true }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。想继续播放，可尝试在最近任务中锁定 XMusic，并允许后台运行。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    Modifier.clickable(role = Role.Button, onClick = onOpenAutoStart).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("去配置允许后台自启动", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Button(onClick = { onAdd(expanded) }) { Text("添加到桌面") }
+                }
+            }
+        }
     }
 }
 
@@ -322,7 +405,7 @@ private fun AudioCacheDialog(
                         PlaybackPreferences.CACHE_SIZE_OPTIONS.chunked(2).forEach { options ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 options.forEach { option ->
-                                    CacheLimitCard(
+                                    ChoiceCard(
                                         label = option.label,
                                         selected = option.bytes == selectedLimit,
                                         modifier = Modifier.weight(1f),
@@ -358,7 +441,7 @@ private fun AudioCacheDialog(
 }
 
 @Composable
-private fun CacheLimitCard(
+private fun ChoiceCard(
     label: String,
     selected: Boolean,
     modifier: Modifier,
@@ -443,6 +526,7 @@ private fun SettingsRow(
     title: String,
     subtitle: String,
     showArrow: Boolean = true,
+    widgetAdded: Boolean? = null,
     onClick: (() -> Unit)?
 ) {
     val rowModifier = if (onClick != null) {
@@ -482,6 +566,14 @@ private fun SettingsRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
+        if (widgetAdded != null) {
+            Text(
+                if (widgetAdded) "已添加" else "未添加",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (widgetAdded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
         if (showArrow) {
             Icon(
                 imageVector = XMusicIcons.KeyboardArrowRight,
@@ -499,12 +591,14 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitleMaxLines: Int = 1,
+    onRowClick: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable { if (onRowClick != null) onRowClick() else onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -526,7 +620,7 @@ private fun SettingsSwitchRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = subtitleMaxLines,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -535,5 +629,13 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange
         )
+        if (onRowClick != null) {
+            Icon(
+                imageVector = XMusicIcons.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }

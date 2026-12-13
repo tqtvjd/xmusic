@@ -32,13 +32,28 @@ class MainActivity : ComponentActivity() {
 
     private var playerOpenRequests by mutableStateOf(0)
 
+    override fun onResume() {
+        super.onResume()
+        (application as XMusicApplication).playbackWidget.checkAdded()
+    }
+
+    override fun onDestroy() {
+        // 任务结束时 Activity 和服务回调顺序因系统而异，旋转和普通退后台不处理。
+        if (isFinishing && !isChangingConfigurations && isTaskRoot) {
+            (application as XMusicApplication).playbackWidget.onTaskRemoved()
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        (application as XMusicApplication).playbackWidget.reconcile()
         if (intent.action == ACTION_OPEN_CURRENT_TRACK) playerOpenRequests++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (application as XMusicApplication).playbackWidget.reconcile()
         val openedFromMedia = intent.action == ACTION_OPEN_CURRENT_TRACK
         if (openedFromMedia && savedInstanceState == null) playerOpenRequests++
         enableEdgeToEdge()
@@ -124,7 +139,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val widgetAdded by (application as XMusicApplication).playbackWidget.added.collectAsState()
+            var allowBackgroundAutoStart by remember {
+                mutableStateOf(BackgroundAutoStart.isAllowed(this@MainActivity))
+            }
             App(
+                widgetAdded = widgetAdded,
+                onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
+                onOpenAutoStart = { openAutoStartSettings() },
+                allowBackgroundAutoStart = allowBackgroundAutoStart,
+                onToggleBackgroundAutoStart = { allowed ->
+                    allowBackgroundAutoStart = allowed
+                    BackgroundAutoStart.setAllowed(this@MainActivity, allowed)
+                },
                 onPickLocalScriptFile = { onContentLoaded ->
                     pendingFileCallback = onContentLoaded
                     filePickerLauncher.launch(arrayOf("*/*"))

@@ -19,8 +19,9 @@ import coil3.toBitmap
 import androidx.core.content.ContextCompat
 import com.xmusic.app.R
 import com.xmusic.app.XMusicApplication
-import com.xmusic.app.storage.UserPreferencesStorage
-import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.PlaybackControls
+import com.xmusic.app.storage.FavoriteTrackKey
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.app.storage.containsDefaultFavorite
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.PlaybackMode
@@ -29,6 +30,7 @@ import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.PlaybackWidgetCommand
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,13 +47,15 @@ private const val ENABLED_ICON_ALPHA = 255
 /**
  * 小组件内的全部点击动作。前四项转交前台播放服务，模式与收藏在进程内直接处理。
  */
-private enum class WidgetControl(val serviceCommand: PlaybackWidgetCommand?) {
+internal enum class WidgetControl(val serviceCommand: PlaybackWidgetCommand?) {
     CYCLE_MODE(null),
     PREVIOUS(PlaybackWidgetCommand.PREVIOUS),
-    PLAY(PlaybackWidgetCommand.PLAY),
+    // 旧版序号 2 同时用于播放和暂停，无法判断原图标，只刷新。
+    LEGACY_TOGGLE(null),
     PAUSE(PlaybackWidgetCommand.PAUSE),
     NEXT(PlaybackWidgetCommand.NEXT),
-    TOGGLE_FAVORITE(null)
+    TOGGLE_FAVORITE(null),
+    PLAY(PlaybackWidgetCommand.PLAY)
 }
 
 private val PlaybackMode.labelRes: Int
@@ -62,29 +66,21 @@ private val PlaybackMode.labelRes: Int
         PlaybackMode.ORDER -> R.string.playback_widget_mode_order
     }
 
-private val PlaybackMode.nextMode: PlaybackMode
-    get() = when (this) {
-        PlaybackMode.REPEAT_ALL -> PlaybackMode.REPEAT_ONE
-        PlaybackMode.REPEAT_ONE -> PlaybackMode.SHUFFLE
-        PlaybackMode.SHUFFLE -> PlaybackMode.ORDER
-        PlaybackMode.ORDER -> PlaybackMode.REPEAT_ALL
-    }
-
 class ExpandedPlaybackWidgetProvider : PlaybackWidgetProvider()
 
 open class PlaybackWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        (context.applicationContext as XMusicApplication).playbackWidget.refresh()
+        (context.applicationContext as XMusicApplication).playbackWidget.reconcile()
     }
 
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle
     ) {
-        (context.applicationContext as XMusicApplication).playbackWidget.refresh()
+        (context.applicationContext as XMusicApplication).playbackWidget.reconcile()
     }
 
     override fun onDisabled(context: Context) {
-        (context.applicationContext as XMusicApplication).playbackWidget.refresh()
+        (context.applicationContext as XMusicApplication).playbackWidget.reconcile()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -95,17 +91,27 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
         val app = context.applicationContext as XMusicApplication
         val control = WidgetControl.entries.getOrNull(intent.getIntExtra(EXTRA_WIDGET_COMMAND, -1))
             ?: return
+        val widget = app.playbackWidget
+        widget.reconcile()
         when (control) {
             // 切换播放模式与收藏不涉及播放链路，避免无谓启动前台服务。
-            WidgetControl.CYCLE_MODE -> app.playbackWidget.cyclePlaybackMode()
-            WidgetControl.TOGGLE_FAVORITE -> app.playbackWidget.toggleFavorite()
+            WidgetControl.CYCLE_MODE -> widget.cyclePlaybackMode()
+            WidgetControl.TOGGLE_FAVORITE -> {
+                val key = intent.data?.let { uri ->
+                    val platform = MusicPlatform.entries.find { it.name == uri.getQueryParameter("platform") }
+                        ?: return
+                    FavoriteTrackKey(platform, uri.getQueryParameter("id") ?: return)
+                }
+                widget.toggleFavorite(key)
+            }
             else -> {
                 val command = control.serviceCommand ?: return
+                if (!command.shouldExecute(widget.livePlaying() == true, widget.busy)) return
                 try {
                     ContextCompat.startForegroundService(context, command.asServiceIntent(context))
                 } catch (_: IllegalStateException) {
                     // 桌面启动器或系统限制启动时，保留打开播放页的入口。
-                    app.playbackWidget.reportStartupFailure()
+                    widget.reportStartupFailure()
                 }
             }
         }
@@ -114,21 +120,57 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
 
 internal class PlaybackWidget(
     private val context: Context,
-    private val preferences: UserPreferencesStorage,
-    private val favorites: UserPreferencesViewModel,
-    private val controllerProvider: () -> AudioPlayerController,
+    private val controls: PlaybackControls,
     private val scope: CoroutineScope,
     private val openPlayer: PendingIntent
 ) {
     private val manager = AppWidgetManager.getInstance(context)
     private val provider = ComponentName(context, PlaybackWidgetProvider::class.java)
     private val expandedProvider = ComponentName(context, ExpandedPlaybackWidgetProvider::class.java)
+    private val _added = MutableStateFlow(false)
+    val added: kotlinx.coroutines.flow.StateFlow<Boolean> = _added
+
+    fun checkAdded() {
+        _added.value = manager.getAppWidgetIds(provider).isNotEmpty() ||
+            manager.getAppWidgetIds(expandedProvider).isNotEmpty()
+    }
+
     private var coverJob: Job? = null
     private var coverUrl: String? = null
     private var cover: Bitmap? = null
     private val startupStatus = MutableStateFlow<PlaybackStatus?>(null)
     private var controller: AudioPlayerController? = null
     private var watchJob: Job? = null
+    var busy = false
+        private set
+
+    private var sessionPlaying: (() -> Boolean)? = null
+    private var exitCheck: Job? = null
+
+    fun onServiceCreated(isPlaying: () -> Boolean) {
+        sessionPlaying = isPlaying
+        controls.active?.let(::attach)
+    }
+
+    /** 入口都先按存活的会话或最近断点重绘，不能把上一进程留下的图标当成命令。 */
+    fun reconcile() {
+        val active = controls.active
+        if (active != null && controller !== active) attach(active) else refresh()
+    }
+
+    /** null 表示当前进程没有存活的播放会话（进程或服务已被强停）。 */
+    fun livePlaying(): Boolean? = sessionPlaying?.invoke()
+
+    fun onTaskRemoved() {
+        if (exitCheck?.isActive == true || watchJob?.isActive != true) return
+        // 在回调返回前覆盖桌面最后一帧。服务能继续运行时再按真实播放状态校正。
+        exitCheck = scope.launch {
+            delay(1_500L)
+            exitCheck = null
+            refresh()
+        }
+        refresh()
+    }
 
     fun attach(controller: AudioPlayerController) {
         if (this.controller !== controller) stop()
@@ -137,6 +179,9 @@ internal class PlaybackWidget(
     }
 
     fun stop() {
+        exitCheck?.cancel()
+        exitCheck = null
+        busy = false
         watchJob?.cancel()
         watchJob = null
         coverJob?.cancel()
@@ -145,54 +190,48 @@ internal class PlaybackWidget(
         cover = null
     }
 
+    private var failureReset: Job? = null
+
     fun reportStartupFailure() {
-        startupStatus.value = PlaybackStatus.ERROR
-        refresh()
+        setStartupStatus(PlaybackStatus.ERROR)
+        failureReset = scope.launch {
+            delay(3_000L)
+            if (startupStatus.compareAndSet(PlaybackStatus.ERROR, null)) refresh()
+        }
     }
 
     fun setStartupStatus(status: PlaybackStatus?) {
+        failureReset?.cancel()
         startupStatus.value = status
         refresh()
     }
 
-    /**
-     * 按 列表循环 → 单曲循环 → 随机 → 顺序 的既有顺序推进播放模式。
-     * 播放器尚未恢复时只改写快照，避免创建空队列状态覆盖最近播放记录。
-     */
     fun cyclePlaybackMode() {
-        val active = controllerProvider()
-        val state = active.state.value
-        if (state.currentTrack == null && state.queue.isEmpty()) {
-            preferences.loadPlaybackSnapshot()?.let { snapshot ->
-                preferences.savePlaybackSnapshot(snapshot.copy(playbackMode = snapshot.playbackMode.nextMode))
-            }
-        } else {
-            active.cyclePlaybackMode()
-        }
-        attach(active)
-    }
-
-    /** 直接切换默认收藏分组，不弹分组选择。 */
-    fun toggleFavorite() {
-        val track = currentTrack() ?: return
-        favorites.toggleFavorite(track)
+        controls.cycleMode()
         refresh()
     }
 
-    private fun currentTrack(): Track? {
-        controller?.state?.value?.currentTrack?.let { return it }
-        val snapshot = preferences.loadPlaybackSnapshot() ?: return null
-        return snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull()
+    fun toggleFavorite(key: FavoriteTrackKey?) {
+        controls.toggleFavorite(key)
+        refresh()
+    }
+
+    fun onServiceDestroyed() {
+        sessionPlaying = null
+        stop()
+        controller = null
+        setStartupStatus(null)
     }
 
     fun refresh() {
-        if (manager.getAppWidgetIds(provider).isEmpty() && manager.getAppWidgetIds(expandedProvider).isEmpty()) return stop()
+        checkAdded()
+        if (!added.value) return stop()
         val active = controller
-        render(toModel(active?.state?.value, startupStatus.value, favorites.favoriteCategories.value))
+        render(toModel(active?.state?.value, startupStatus.value, controls.categories.value))
         if (watchJob?.isActive == true) return
         if (active == null) return
         watchJob = scope.launch {
-            combine(active.state, startupStatus, favorites.favoriteCategories, ::toModel)
+            combine(active.state, startupStatus, controls.categories, ::toModel)
                 .distinctUntilChanged()
                 .collectLatest { render(it) }
         }
@@ -203,7 +242,8 @@ internal class PlaybackWidget(
         startup: PlaybackStatus?,
         categories: List<FavoriteCategory>
     ): WidgetModel {
-        val snapshot = if (state?.currentTrack == null) preferences.loadPlaybackSnapshot() else null
+        val snapshot = if (state?.currentTrack == null) controls.snapshot() else null
+        val live = sessionPlaying?.invoke()
         val queue = snapshot?.queue ?: state?.queue.orEmpty()
         val index = snapshot?.currentIndex ?: state?.currentIndex ?: -1
         val mode = snapshot?.playbackMode ?: state?.playbackMode ?: PlaybackMode.REPEAT_ALL
@@ -211,11 +251,9 @@ internal class PlaybackWidget(
         val track = state?.currentTrack ?: queue.getOrNull(index) ?: queue.firstOrNull()
         return WidgetModel(
             track = track,
-            status = if (state?.status == PlaybackStatus.PLAYING && startup == PlaybackStatus.ERROR) {
-                PlaybackStatus.PLAYING
-            } else {
-                startup ?: state?.status ?: PlaybackStatus.IDLE
-            },
+            status = widgetPlaybackStatus(
+                state?.status, startup, live == true, exitCheck != null
+            ),
             hasPrevious = queue.size > 1 && (!ordered || index > 0),
             hasNext = queue.size > 1 && (!ordered || index < queue.lastIndex),
             mode = mode,
@@ -247,6 +285,7 @@ internal class PlaybackWidget(
         val playing = model.status == PlaybackStatus.PLAYING
         val loading = model.status == PlaybackStatus.LOADING || model.status == PlaybackStatus.BUFFERING
         val failed = model.status == PlaybackStatus.ERROR
+        busy = loading
         val locked = model.track == null || loading || failed
         // 单行形态只有一行文字：曲名与状态文案共用这一行，任何状态都不额外占行。
         val title = when {
@@ -317,8 +356,12 @@ internal class PlaybackWidget(
                     views.setTextViewTextSize(R.id.playback_widget_title, TypedValue.COMPLEX_UNIT_SP, size)
                 }
             }
-            views.setTextViewText(R.id.playback_widget_title, title)
-            views.setContentDescription(R.id.playback_widget_info, title)
+            val artist = model.track?.artist?.trim()
+            val label = if (stacked && !failed && !loading && !artist.isNullOrEmpty()) {
+                "$title - $artist"
+            } else title
+            views.setTextViewText(R.id.playback_widget_title, label)
+            views.setContentDescription(R.id.playback_widget_info, label)
             views.setOnClickPendingIntent(R.id.playback_widget_info, openPlayer)
             views.setContentDescription(
                 R.id.playback_widget_mode,
@@ -336,7 +379,8 @@ internal class PlaybackWidget(
                 R.id.playback_widget_favorite,
                 WidgetControl.TOGGLE_FAVORITE,
                 !locked,
-                if (model.favorite) R.drawable.playback_widget_favorite else R.drawable.playback_widget_favorite_border
+                if (model.favorite) R.drawable.playback_widget_favorite else R.drawable.playback_widget_favorite_border,
+                favoriteTrack = model.track
             )
             views.setInt(
                 R.id.playback_widget_toggle,
@@ -354,7 +398,9 @@ internal class PlaybackWidget(
                 R.id.playback_widget_toggle,
                 if (playing) WidgetControl.PAUSE else WidgetControl.PLAY,
                 !locked,
-                if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play
+                if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play,
+                // 加载中的旧视图也要能唤起新进程。当前进程仍在加载时由接收器去重。
+                recoverable = model.track != null && (loading || failed)
             )
             bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, !locked && model.hasPrevious,
                 R.drawable.playback_widget_skip_previous)
@@ -369,7 +415,9 @@ internal class PlaybackWidget(
         viewId: Int,
         control: WidgetControl,
         enabled: Boolean,
-        icon: Int
+        icon: Int,
+        favoriteTrack: Track? = null,
+        recoverable: Boolean = false
     ) {
         views.setImageViewResource(viewId, icon)
         views.setInt(
@@ -377,11 +425,16 @@ internal class PlaybackWidget(
             "setImageAlpha",
             if (enabled) ENABLED_ICON_ALPHA else DISABLED_ICON_ALPHA
         )
-        val click = if (enabled) {
+        val click = if (enabled || recoverable) {
             val intent = Intent(context, PlaybackWidgetProvider::class.java)
                 .setAction(ACTION_WIDGET_CONTROL)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra(EXTRA_WIDGET_COMMAND, control.ordinal)
+            if (favoriteTrack != null) {
+                intent.data = android.net.Uri.Builder().scheme("xmusic").authority("favorite")
+                    .appendQueryParameter("platform", favoriteTrack.platform.name)
+                    .appendQueryParameter("id", favoriteTrack.id).build()
+            }
             PendingIntent.getBroadcast(context, control.ordinal, intent, PendingIntent.FLAG_IMMUTABLE)
         } else {
             null
@@ -397,4 +450,20 @@ internal class PlaybackWidget(
         val mode: PlaybackMode,
         val favorite: Boolean
     )
+}
+
+/** 主线程调用。保留原有加载和错误提示，播放图标以播放器实时信号为准。 */
+internal fun widgetPlaybackStatus(
+    status: PlaybackStatus?,
+    startup: PlaybackStatus?,
+    playing: Boolean,
+    leavingTask: Boolean
+): PlaybackStatus = when {
+    leavingTask -> PlaybackStatus.PAUSED
+    startup == PlaybackStatus.LOADING -> startup
+    status == PlaybackStatus.LOADING -> status
+    playing -> PlaybackStatus.PLAYING
+    startup != null -> startup
+    status == PlaybackStatus.PLAYING -> PlaybackStatus.PAUSED
+    else -> status ?: PlaybackStatus.IDLE
 }

@@ -35,6 +35,13 @@ object XMusicIcons {
         )
     }
 
+    val Power: ImageVector by lazy {
+        icon(
+            "Power",
+            Shape("M12 3v9M6 6a9 9 0 1 0 12 0", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
     val Agreement: ImageVector by lazy {
         icon(
             "Agreement",
