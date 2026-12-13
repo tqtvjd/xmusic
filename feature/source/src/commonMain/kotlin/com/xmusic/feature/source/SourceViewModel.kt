@@ -36,7 +36,6 @@ class SourceViewModel(
     private val _state = MutableStateFlow(SourceUiState())
     val state: StateFlow<SourceUiState> = _state.asStateFlow()
 
-    private var restoredOnce = false
     private val scriptMutex = Mutex()
 
     init {
@@ -57,7 +56,6 @@ class SourceViewModel(
     }
 
     fun restoreSavedScripts() {
-        if (restoredOnce) return
         scope.launch {
             restoreSavedScriptsSuspend()
         }
@@ -66,10 +64,15 @@ class SourceViewModel(
     /**
      * 挂起式恢复已保存的自定义音源脚本并激活当前选中项，便于启动流程顺序等待。
      */
-    suspend fun restoreSavedScriptsSuspend() = scriptMutex.withLock {
-        if (restoredOnce) return@withLock
-        reloadFromStorageLocked()
-        restoredOnce = true
+    suspend fun restoreSavedScriptsSuspend(): Boolean = scriptMutex.withLock {
+        // 读过存储不代表 JS 已就绪。失败、取消或会话被关闭后，后续播放必须重新加载。
+        if (!hasReadyScript()) reloadFromStorageLocked()
+        hasReadyScript()
+    }
+
+    private fun hasReadyScript(): Boolean {
+        val active = _state.value.activeScriptId ?: return false
+        return scriptEngine.currentInitResult?.meta?.id == active
     }
 
     /**

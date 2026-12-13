@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 class SourceViewModelTest {
 
     private class FakeEngine(
-        private val shouldFail: Boolean = false,
+        var shouldFail: Boolean = false,
         private val onLoad: suspend () -> Unit = {}
     ) : LxScriptEngine {
         var closedCount = 0
@@ -83,6 +83,42 @@ class SourceViewModelTest {
             closedCount++
             currentInitResult = null
         }
+    }
+
+    @Test
+    fun `冷启动初始化失败后下次恢复重试且就绪后不重复加载`() = runTest {
+        var calls = 0
+        val engine = FakeEngine(shouldFail = true) { calls++ }
+        val storage = InMemoryScriptStorage()
+        val saved = ScriptMeta(id = "saved", name = "测试源")
+        storage.save(saved)
+        storage.setActiveScriptId(saved.id)
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope)
+        assertEquals(false, vm.restoreSavedScriptsSuspend())
+        assertNull(vm.state.value.activeScriptId)
+        engine.shouldFail = false
+        assertTrue(vm.restoreSavedScriptsSuspend())
+        assertTrue(vm.restoreSavedScriptsSuspend())
+        assertEquals(2, calls)
+        assertEquals(saved.id, vm.state.value.activeScriptId)
+        engine.close()
+        assertTrue(vm.restoreSavedScriptsSuspend())
+        assertEquals(3, calls)
+    }
+
+    @Test
+    fun `桌面和应用并发恢复共享同一个已经就绪的会话`() = runTest {
+        var calls = 0
+        val engine = FakeEngine { calls++; delay(100) }
+        val storage = InMemoryScriptStorage()
+        storage.save(ScriptMeta(id = "saved", name = "测试源"))
+        storage.setActiveScriptId("saved")
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope)
+        val first = launch { assertTrue(vm.restoreSavedScriptsSuspend()) }
+        val second = launch { assertTrue(vm.restoreSavedScriptsSuspend()) }
+        first.join()
+        second.join()
+        assertEquals(1, calls)
     }
 
     private class FakeHttpClient(private val body: String) : NetworkHttpClient {
