@@ -33,14 +33,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
@@ -61,12 +65,14 @@ data class XMusicTabItem<T>(
  *
  * 指示器采用 `drawBehind` 直接绘制，避免每帧修改布局宽度触发重测量，确保点击跟手；
  * 在首帧尚未完成位置测量时由选中项自身背景兜底渲染，避免出现白字无底。
+ * [edgeFade] 为 true 时把滚动视口的两端渐隐：右侧 18dp 提示还有更多，滚到末端后改为左侧 16dp。
  */
 @Composable
 fun <T> XMusicSegmentedTabBar(
     items: List<XMusicTabItem<T>>,
     selectedId: T,
     isLoading: Boolean = false,
+    edgeFade: Boolean = false,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -79,6 +85,40 @@ fun <T> XMusicSegmentedTabBar(
     val indicatorOffset = remember { Animatable(0f) }
     val indicatorWidth = remember { Animatable(0f) }
     var hasInitialized by remember { mutableStateOf(false) }
+
+    // 原型只在「右侧还有内容」或「已滚到末端」二选一時做遮罩，两端口径不同（18dp / 16dp）
+    val fadeRight = edgeFade && scrollState.canScrollForward
+    val fadeLeft = edgeFade && !scrollState.canScrollForward && scrollState.canScrollBackward
+    val fadeModifier = if (fadeRight || fadeLeft) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (fadeRight) {
+                    val fade = 18.dp.toPx()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                            startX = size.width - fade,
+                            endX = size.width
+                        ),
+                        blendMode = BlendMode.DstOut
+                    )
+                }
+                if (fadeLeft) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Black, Color.Transparent),
+                            startX = 0f,
+                            endX = 16.dp.toPx()
+                        ),
+                        blendMode = BlendMode.DstOut
+                    )
+                }
+            }
+    } else {
+        Modifier
+    }
 
     LaunchedEffect(selectedId, selectedBounds) {
         val target = selectedBounds ?: return@LaunchedEffect
@@ -112,7 +152,9 @@ fun <T> XMusicSegmentedTabBar(
     val primaryColor = MaterialTheme.colorScheme.primary
 
     Box(
-        modifier = modifier.horizontalScroll(scrollState)
+        modifier = modifier
+            .then(fadeModifier)
+            .horizontalScroll(scrollState)
     ) {
         Box(
             modifier = Modifier

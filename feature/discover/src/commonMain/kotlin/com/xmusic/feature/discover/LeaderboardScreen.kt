@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,9 +28,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +75,10 @@ fun LeaderboardScreen(
 ) {
     val selectedBoard = state.boards.firstOrNull { it.bangId == state.selectedBoardId }
         ?: state.boards.firstOrNull()
+    val listState = rememberLazyListState()
+    var showBoardSheet by remember { mutableStateOf(false) }
+    // 换榜后回到榜单顶部，避免停在上一张榜单的中段位置
+    LaunchedEffect(state.selectedBoardId) { listState.scrollToItem(0) }
 
     Column(
         modifier = modifier
@@ -92,13 +105,27 @@ fun LeaderboardScreen(
         }
 
         if (state.boards.isNotEmpty()) {
-            XMusicSegmentedTabBar(
-                items = state.boards.map { XMusicTabItem(id = it.bangId, label = it.name) },
-                selectedId = state.selectedBoardId ?: state.boards.first().bangId,
-                isLoading = state.isLoading,
-                onSelect = onSelectBoard,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                XMusicSegmentedTabBar(
+                    items = state.boards.map { XMusicTabItem(id = it.bangId, label = it.name) },
+                    selectedId = state.selectedBoardId ?: state.boards.first().bangId,
+                    isLoading = state.isLoading,
+                    edgeFade = true,
+                    onSelect = onSelectBoard,
+                    modifier = Modifier.weight(1f)
+                )
+                // 榜单超过 4 个时，横向芯片不足以快速定位，固定入口改为分组抽屉
+                if (state.boards.size > 4) {
+                    BoardAllEntry(
+                        count = state.boards.size,
+                        onClick = { showBoardSheet = true }
+                    )
+                }
+            }
         }
 
         if (selectedBoard != null) {
@@ -174,6 +201,7 @@ fun LeaderboardScreen(
                 Spacer(modifier = Modifier.height(8.dp))
             }
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -193,5 +221,54 @@ fun LeaderboardScreen(
                 }
             }
         }
+    }
+
+    if (showBoardSheet) {
+        LeaderboardBoardSheet(
+            platform = state.selectedPlatform,
+            boards = state.boards,
+            selectedBoardId = state.selectedBoardId,
+            onSelectBoard = { bangId ->
+                showBoardSheet = false
+                onSelectBoard(bangId)
+            },
+            onDismiss = { showBoardSheet = false }
+        )
+    }
+}
+
+/**
+ * 「全部」入口：无背景容器、36dp 高度的胶囊按钮，打开分组榜单抽屉。
+ */
+@Composable
+private fun BoardAllEntry(
+    count: Int,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "全部榜单，共 $count 个" }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = XMusicIcons.GridView,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = "全部",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
