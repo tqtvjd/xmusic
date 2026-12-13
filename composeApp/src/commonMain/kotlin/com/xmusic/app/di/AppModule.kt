@@ -1,9 +1,13 @@
 package com.xmusic.app.di
 
+import com.xmusic.app.PlaybackControls
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.currentEpochMillis
 import com.xmusic.app.sync.WebDavSyncViewModel
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.AppResult
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.network.WebDavClient
@@ -59,9 +63,16 @@ val commonAppModule = module {
     }
     single<PlayUrlResolver> {
         PlayUrlResolver { track, quality ->
-            get<MusicSourceRepository>().resolvePlayUrl(track, preferredQuality = quality)
+            // 将初始化放在实际解析入口，冷启动、会话重连和前台播放都不能绕过。
+            if (get<SourceViewModel>().restoreSavedScriptsSuspend()) {
+                get<MusicSourceRepository>().resolvePlayUrl(track, preferredQuality = quality)
+            } else {
+                get<AppLogger>().w("PlaybackSource", "没有已就绪的脚本，检查完整本地缓存")
+                AppResult.Failure(AppError.ScriptInitFailed("音源尚未就绪"))
+            }
         }
     }
+    single { PlaybackControls(get(), get()) }
     single<AudioPlayerController> {
         val prefsStorage: UserPreferencesStorage = get()
         DefaultAudioPlayerController(
@@ -75,7 +86,7 @@ val commonAppModule = module {
                     snapshot.copy(savedAtEpochMs = currentEpochMillis())
                 )
             }
-        )
+        ).also { get<PlaybackControls>().attach(it) }
     }
     single { SleepTimer(controller = get(), scope = get()) }
     single {

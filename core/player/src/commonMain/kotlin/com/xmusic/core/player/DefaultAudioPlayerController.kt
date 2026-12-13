@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -41,6 +43,8 @@ class DefaultAudioPlayerController(
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
+    override var requestId: Long = 0L
+        private set
     private var resolveJob: Job? = null
     private var prefetchJob: Job? = null
     private var isResolving: Boolean = false
@@ -68,6 +72,7 @@ class DefaultAudioPlayerController(
             onStop = ::pause
         )
         engine.setOnSessionReconnectedListener {
+            if (isResolving || !hasPreparedCurrentTrack) return@setOnSessionReconnectedListener
             val track = queueManager.currentTrack ?: return@setOnSessionReconnectedListener
             val wasPlaying = _state.value.status == PlaybackStatus.PLAYING ||
                 _state.value.status == PlaybackStatus.BUFFERING
@@ -177,22 +182,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun togglePlayPause() {
-        when (_state.value.status) {
-            PlaybackStatus.PLAYING -> pause()
-            PlaybackStatus.PAUSED -> play()
-            PlaybackStatus.IDLE,
-            PlaybackStatus.ENDED,
-            PlaybackStatus.ERROR -> {
-                if (queueManager.currentTrack != null) {
-                    loadAndPlayCurrentTrack(
-                        startPositionMs = pendingRestorePositionMs ?: 0L,
-                        playWhenReady = true
-                    )
-                }
-            }
-            PlaybackStatus.LOADING,
-            PlaybackStatus.BUFFERING -> Unit
-        }
+        if (_state.value.status == PlaybackStatus.PLAYING) pause() else resumeCurrentTrack()
     }
 
     override fun play() {
@@ -225,9 +215,30 @@ class DefaultAudioPlayerController(
                 resumeFailurePositionMs = failurePosition
             )
         } else {
+            requestId++
             resumePositionUntilPlaying = failurePosition
             engine.play()
         }
+    }
+
+    override fun cancelPendingPlayback() {
+        if (_state.value.status == PlaybackStatus.PLAYING) return
+        requestId++
+        val position = resumePositionUntilPlaying ?: _state.value.positionMs
+        resolveJob?.cancel()
+        prefetchJob?.cancel()
+        clearPreloadedState()
+        isResolving = false
+        playAfterResolve = false
+        hasPreparedCurrentTrack = false
+        resumePositionUntilPlaying = null
+        pendingRestorePositionMs = position
+        engine.stop()
+        _state.update {
+            it.copy(status = if (it.currentTrack == null) PlaybackStatus.IDLE else PlaybackStatus.PAUSED,
+                positionMs = position, error = null)
+        }
+        persistSnapshot(force = true)
     }
 
     override fun pause() {
@@ -284,15 +295,20 @@ class DefaultAudioPlayerController(
     }
 
     override fun setPlaybackMode(mode: PlaybackMode) {
+        if (mode == queueManager.playbackMode) return
+        prefetchJob?.cancel()
+        clearPreloadedState()
         queueManager.setPlaybackMode(mode)
         _state.update { it.copy(playbackMode = mode) }
+        if (hasPreparedCurrentTrack) {
+            engine.clearUpcoming()
+            prefetchNextTrack(_state.value.currentQuality)
+        }
         persistSnapshot(force = true)
     }
 
     override fun cyclePlaybackMode() {
-        val nextMode = queueManager.cyclePlaybackMode()
-        _state.update { it.copy(playbackMode = nextMode) }
-        persistSnapshot(force = true)
+        setPlaybackMode(queueManager.playbackMode.nextMode)
     }
 
     override fun setPreferredQuality(quality: AudioQuality) {
@@ -353,6 +369,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun clearQueue() {
+        requestId++
         resolveJob?.cancel()
         prefetchJob?.cancel()
         isResolving = false
@@ -387,6 +404,7 @@ class DefaultAudioPlayerController(
 
     override fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {
         if (snapshot.queue.isEmpty()) return
+        requestId++
         resolveJob?.cancel()
         prefetchJob?.cancel()
         isResolving = false
@@ -508,6 +526,7 @@ class DefaultAudioPlayerController(
         resumeFailurePositionMs: Long? = null
     ) {
         val track = queueManager.currentTrack ?: return
+        requestId++
         resolveJob?.cancel()
         prefetchJob?.cancel()
         clearPreloadedState()
@@ -536,7 +555,16 @@ class DefaultAudioPlayerController(
 
         resolveJob = scope.launch {
             val resolveStartMark = TimeSource.Monotonic.markNow()
-            val result = urlResolver.resolve(track, quality)
+            val result = try {
+                withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { urlResolver.resolve(track, quality) }
+                    ?: AppResult.Failure(AppError.PlaybackError("播放链接解析超时"))
+            } catch (error: CancellationException) {
+                ensureActive()
+                AppResult.Failure(AppError.PlaybackError("播放链接解析中断"))
+            } catch (error: Exception) {
+                logger.e(TAG, "播放链接解析异常", error)
+                AppResult.Failure(AppError.PlaybackError("播放链接解析失败"))
+            }
             ensureActive()
             when (result) {
                 is AppResult.Success -> {
@@ -588,9 +616,13 @@ class DefaultAudioPlayerController(
 
     private suspend fun findFullyCachedQuality(track: Track, preferredQuality: AudioQuality): AudioQuality? {
         val cacheManager = audioCacheManager ?: return null
-        val candidates = listOf(preferredQuality) + AudioQuality.entries.filterNot { it == preferredQuality }
-        return candidates.firstOrNull { quality ->
-            cacheManager.isTrackFullyCached(track.id, track.platform.id, quality.lxKey)
+        return try {
+            cacheManager.cachedQuality(track, preferredQuality)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.w(TAG, "无法读取本地缓存，继续处理原播放请求：${error.message}")
+            null
         }
     }
 
@@ -628,7 +660,8 @@ class DefaultAudioPlayerController(
             add(firstIndex)
             // 顺序与列表循环保留顺延能力；随机与单曲循环不做顺延，保持切歌目标可预期。
             when (queueManager.playbackMode) {
-                PlaybackMode.ORDER, PlaybackMode.REPEAT_ALL -> {
+                PlaybackMode.ORDER -> addAll((firstIndex + 1)..queue.lastIndex)
+                PlaybackMode.REPEAT_ALL -> {
                     var idx = firstIndex
                     repeat(queue.size - 1) {
                         idx = (idx + 1) % queue.size
@@ -643,6 +676,7 @@ class DefaultAudioPlayerController(
             for (index in candidates) {
                 val candidate = queue.getOrNull(index) ?: continue
                 val cachedQuality = findFullyCachedQuality(candidate, quality)
+                ensureActive()
                 if (cachedQuality != null &&
                     engine.appendCachedToPlaylist(candidate, cachedQuality)
                 ) {
@@ -655,6 +689,7 @@ class DefaultAudioPlayerController(
                     logger.d(TAG, "后台预解析并预置下一首: ${candidate.name} (${quality.lxKey})")
                     when (val res = urlResolver.resolve(candidate, quality)) {
                         is AppResult.Success -> {
+                            ensureActive()
                             if (engine.appendToPlaylist(candidate, res.data)) {
                                 preloadedTrackId = candidate.id
                                 preloadedIndex = index

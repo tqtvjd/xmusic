@@ -1,0 +1,80 @@
+package com.xmusic.app
+
+import com.xmusic.app.storage.FavoriteTrackKey
+import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.storage.favoriteTrackKey
+import com.xmusic.core.model.PlaybackSnapshot
+import com.xmusic.core.model.Track
+import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.nextMode
+import com.xmusic.core.player.awaitPlaybackStart
+
+/** 在应用主线程协调播控。仅修改快照或收藏时无需实例化 Media3。 */
+internal class PlaybackControls(
+    private val storage: UserPreferencesStorage,
+    private val preferences: UserPreferencesViewModel
+) {
+    val categories get() = preferences.favoriteCategories
+    var active: AudioPlayerController? = null
+        private set
+
+    fun attach(controller: AudioPlayerController) {
+        active = controller
+    }
+
+    fun snapshot(): PlaybackSnapshot? =
+        active?.takeIf { it.state.value.queue.isNotEmpty() }?.captureSnapshot()
+            ?: storage.loadPlaybackSnapshot()
+
+    fun restoreIfEmpty(controller: AudioPlayerController) {
+        if (controller.state.value.queue.isEmpty()) {
+            storage.loadPlaybackSnapshot()?.let { controller.restoreSnapshot(it, autoPlay = false) }
+        }
+    }
+
+    fun cycleMode() {
+        val controller = active
+        if (controller != null && controller.state.value.queue.isNotEmpty()) {
+            controller.cyclePlaybackMode()
+        } else {
+            storage.withRestoreLock {
+                storage.loadPlaybackSnapshot()?.let {
+                    storage.savePlaybackSnapshot(it.copy(playbackMode = it.playbackMode.nextMode))
+                }
+            }
+        }
+    }
+
+    fun toggleFavorite(track: Track) = toggleFavorite(track.favoriteTrackKey())
+
+    /** 桌面旧按钮或页面旧回调只能操作当时展示的歌曲。 */
+    fun toggleFavorite(expected: FavoriteTrackKey?) {
+        val snapshot = snapshot() ?: return
+        val track = snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull() ?: return
+        if (expected == null || track.favoriteTrackKey() == expected) preferences.toggleFavorite(track)
+    }
+
+    enum class Action { TOGGLE, PLAY, PREVIOUS, NEXT }
+
+    fun dispatch(action: Action) {
+        val controller = active ?: return
+        when (action) {
+            Action.TOGGLE -> controller.togglePlayPause()
+            Action.PLAY -> controller.resumeCurrentTrack()
+            Action.PREVIOUS -> controller.skipToPrevious()
+            Action.NEXT -> controller.skipToNext()
+        }
+    }
+
+    /** 服务入口只等待自己发起的请求，不能因旧请求超时中断新的播放。 */
+    suspend fun dispatchAndAwaitStart(
+        controller: AudioPlayerController,
+        action: Action
+    ): Boolean {
+        if (controller.state.value.currentTrack == null) return false
+        return controller.awaitPlaybackStart {
+            dispatch(action)
+        }
+    }
+}

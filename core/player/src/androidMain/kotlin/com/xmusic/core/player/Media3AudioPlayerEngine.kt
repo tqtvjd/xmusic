@@ -301,7 +301,15 @@ class Media3AudioPlayerEngine(
         val controller = mediaController ?: return false
         val currentIndex = controller.currentMediaItemIndex
         if (currentIndex < 0 || currentIndex >= controller.mediaItemCount - 1) return false
-        mainExecutor.execute { mediaController?.seekToNextMediaItem() }
+        // 业务层已经选定预置项，直接定位，避免再次进入会话的“下一首”回调。
+        withControllerOnMain {
+            if (it === controller && it.currentMediaItemIndex == currentIndex &&
+                currentIndex + 1 < it.mediaItemCount
+            ) {
+                it.seekTo(currentIndex + 1, 0L)
+                it.play()
+            }
+        }
         return true
     }
 
@@ -350,7 +358,19 @@ class Media3AudioPlayerEngine(
         }
     }
 
+    override fun clearUpcoming() {
+        withControllerOnMain { controller ->
+            val first = controller.currentMediaItemIndex + 1
+            if (first > 0 && first < controller.mediaItemCount) {
+                controller.removeMediaItems(first, controller.mediaItemCount)
+            }
+        }
+    }
+
     override fun stop() {
+        // 会话尚未连接时，不能在重连后重放已经取消的准备、播放或预置命令。
+        commandGeneration++
+        pendingActions.clear()
         prepareStartMark = null
         stopProgressPolling()
         withControllerOnMain { controller ->
@@ -403,8 +423,12 @@ class Media3AudioPlayerEngine(
         XMusicPlaybackService.MediaActionBridge.onStopPlayback = onStop
     }
 
+    private var commandGeneration = 0L
+
     private fun withControllerOnMain(action: (MediaController) -> Unit) {
+        val generation = commandGeneration
         mainExecutor.execute {
+            if (generation != commandGeneration || isReleased) return@execute
             val controller = mediaController
             if (controller != null) {
                 action(controller)

@@ -42,6 +42,8 @@ interface AudioPlayerEngine {
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
+    /** 清除预置的后续媒体项，保留当前曲目和进度。 */
+    fun clearUpcoming() {}
     fun stop()
     fun release()
 

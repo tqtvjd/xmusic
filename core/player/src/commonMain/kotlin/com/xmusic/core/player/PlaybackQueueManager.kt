@@ -89,12 +89,7 @@ class PlaybackQueueManager(
     }
 
     fun cyclePlaybackMode(): PlaybackMode {
-        val nextMode = when (playbackMode) {
-            PlaybackMode.REPEAT_ALL -> PlaybackMode.REPEAT_ONE
-            PlaybackMode.REPEAT_ONE -> PlaybackMode.SHUFFLE
-            PlaybackMode.SHUFFLE -> PlaybackMode.ORDER
-            PlaybackMode.ORDER -> PlaybackMode.REPEAT_ALL
-        }
+        val nextMode = playbackMode.nextMode
         playbackMode = nextMode
         return nextMode
     }
@@ -150,3 +145,12 @@ class PlaybackQueueManager(
         setQueue(snapshot.queue, snapshot.currentIndex)
     }
 }
+
+/** 前台队列与未启动播放器时的快照共用同一轮换顺序。 */
+val PlaybackMode.nextMode: PlaybackMode
+    get() = when (this) {
+        PlaybackMode.REPEAT_ALL -> PlaybackMode.REPEAT_ONE
+        PlaybackMode.REPEAT_ONE -> PlaybackMode.SHUFFLE
+        PlaybackMode.SHUFFLE -> PlaybackMode.ORDER
+        PlaybackMode.ORDER -> PlaybackMode.REPEAT_ALL
+    }

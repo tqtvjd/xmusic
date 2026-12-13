@@ -1,5 +1,8 @@
 package com.xmusic.app.storage
 
+import com.xmusic.app.PlaybackControls
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.app.ui.FavoriteTrackEdit
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.FavoriteCategory
@@ -73,6 +76,25 @@ class FavoriteManagementTest {
         assertEquals(initial, storage.flat)
     }
 
+    @Test
+    fun `未创建播放器时轮换模式不改断点且忽略切歌前的收藏事件`() {
+        val source = PlaybackSnapshot(listOf(first, sameId), 1, 38_000)
+        val storage = MemoryStorage().apply { snapshot = source }
+        val controls = PlaybackControls(storage, UserPreferencesViewModel(storage))
+        for (mode in listOf(PlaybackMode.REPEAT_ONE, PlaybackMode.SHUFFLE, PlaybackMode.ORDER, PlaybackMode.REPEAT_ALL)) {
+            controls.cycleMode()
+            assertEquals(source.copy(playbackMode = mode), storage.snapshot)
+        }
+        controls.toggleFavorite(first)
+        assertTrue(storage.flat.isEmpty())
+        controls.toggleFavorite(sameId)
+        assertTrue(controls.categories.value.containsDefaultFavorite(sameId))
+        assertFalse(controls.categories.value.containsDefaultFavorite(first))
+        controls.toggleFavorite(sameId)
+        assertTrue(storage.flat.isEmpty())
+        assertEquals(null, controls.active)
+    }
+
     private fun track(id: String, platform: MusicPlatform = MusicPlatform.KW) =
         Track(id = id, songMid = id, name = "合成曲目 $id", artist = "本地验收", platform = platform)
 
@@ -80,6 +102,9 @@ class FavoriteManagementTest {
         var flat: List<Track> = emptyList(),
         var categories: List<FavoriteCategory> = emptyList()
     ) : UserPreferencesStorage {
+        var snapshot: PlaybackSnapshot? = null
+        override fun loadPlaybackSnapshot() = snapshot
+        override fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) { this.snapshot = snapshot }
         var rejectWrites = false
         override fun loadDisplayPreferences() = DisplayPreferences()
         override fun saveDisplayPreferences(preferences: DisplayPreferences) = Unit

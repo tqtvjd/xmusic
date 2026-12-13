@@ -11,6 +11,7 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,6 +87,11 @@ class DefaultAudioPlayerControllerTest {
 
         override fun seekTo(positionMs: Long) {
             _engineState.value = _engineState.value.copy(positionMs = positionMs)
+        }
+
+        override fun clearUpcoming() {
+            playlist.clear()
+            appendedTracks.clear()
         }
 
         override fun stop() {
@@ -169,6 +175,141 @@ class DefaultAudioPlayerControllerTest {
         override suspend fun clearCache() = Unit
         override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String) =
             hasCompleteAudio(trackId, platformId, qualityKey)
+    }
+
+    @Test
+    fun `切到单曲循环会替换已预置的下一首且手动切歌仍然前进`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"))
+        controller.playQueue(songs)
+        runCurrent()
+        assertEquals(songs.last(), engine.appendedTracks.single().first)
+        controller.cyclePlaybackMode()
+        runCurrent()
+        assertEquals(PlaybackMode.REPEAT_ONE, controller.captureSnapshot().playbackMode)
+        assertEquals(songs.first(), engine.appendedTracks.single().first)
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs.last(), controller.state.value.currentTrack)
+    }
+
+    @Test
+    fun `取消恢复后旧解析不能起播且保留断点供下一次播放`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val pending = CompletableDeferred<Unit>()
+        val controller = createController(engine) { song, quality ->
+            pending.await()
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        controller.restoreSnapshot(PlaybackSnapshot(listOf(track("1")), 0, 38_000), false)
+        controller.togglePlayPause()
+        runCurrent()
+        val old = controller.requestId
+        controller.cancelPendingPlayback()
+        pending.complete(Unit)
+        runCurrent()
+        assertTrue(controller.requestId != old)
+        assertTrue(engine.preparedTracks.isEmpty())
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(38_000L, engine.preparedStartPositions.single())
+    }
+
+    @Test
+    fun `解析挂起超时与异常均结束加载且不切走原曲`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var attempts = 0
+        val controller = createController(engine) { _, _ ->
+            if (attempts++ == 0) delay(60_000)
+            error("模拟解析异常")
+        }
+        val snapshot = PlaybackSnapshot(listOf(track("1"), track("2")), 1, 38_000)
+        controller.restoreSnapshot(snapshot, false)
+        controller.togglePlayPause()
+        runCurrent()
+        advanceTimeBy(25_001)
+        runCurrent()
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        controller.togglePlayPause()
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(snapshot, controller.captureSnapshot())
+    }
+
+    @Test
+    fun `恢复总时限包含音源初始化且超时会取消尚未完成的解析`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            delay(10_000) // 模拟初始化
+            delay(20_000) // 模拟直链解析
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val snapshot = PlaybackSnapshot(listOf(track("1")), 0, 38_000)
+        controller.restoreSnapshot(snapshot, false)
+        val result = async {
+            controller.awaitPlaybackStart(controller::togglePlayPause)
+        }
+        advanceTimeBy(25_001)
+        runCurrent()
+        assertEquals(false, result.await())
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        advanceTimeBy(10_000)
+        assertTrue(engine.preparedTracks.isEmpty())
+        assertEquals(snapshot, controller.captureSnapshot())
+    }
+
+    @Test
+    fun `旧恢复任务结束时不会取消新曲目的解析`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            delay(if (song == track("1")) 30_000 else 10_000)
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        controller.restoreSnapshot(PlaybackSnapshot(listOf(track("1"), track("2")), 0, 38_000), false)
+        val old = async {
+            controller.awaitPlaybackStart(controller::togglePlayPause)
+        }
+        advanceTimeBy(21_000)
+        controller.skipToNext()
+        runCurrent()
+        advanceTimeBy(10_001)
+        runCurrent()
+        assertTrue(old.await())
+        assertEquals(track("2"), engine.preparedTracks.single().first)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `会话消失时清除旧播放状态并允许重新准备`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        controller.playQueue(listOf(track("1")))
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        controller.reconcileSession(PlaybackSessionSnapshot(null, 0, false, false), false)
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(2, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `冷启动接管真实会话的曲目且不重复解析`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { _, _ -> error("不应解析") }
+        controller.restoreSnapshot(PlaybackSnapshot(listOf(track("1"), track("2")), 0, 38000L), false)
+        controller.reconcileSession(PlaybackSessionSnapshot(track("2").id, 17000, true, false), true)
+        assertEquals(1, controller.state.value.currentIndex)
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertTrue(engine.preparedTracks.isEmpty())
     }
 
     private fun track(id: String) = Track(

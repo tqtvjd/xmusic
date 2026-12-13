@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
 interface AudioPlayerController {
     val state: StateFlow<PlaybackState>
 
+    /** 标识当前播放请求，避免旧恢复任务超时后停止用户刚发起的播放。 */
+    val requestId: Long get() = 0L
+    fun cancelPendingPlayback() = pause()
+
     fun playTrack(track: Track, queue: List<Track> = listOf(track))
     fun playQueue(queue: List<Track>, startIndex: Int = 0)
     fun togglePlayPause()
