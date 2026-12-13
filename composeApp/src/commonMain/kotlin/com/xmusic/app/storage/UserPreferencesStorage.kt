@@ -4,6 +4,7 @@ import com.xmusic.app.sync.RestorePlan
 import com.xmusic.app.sync.WebDavRestorePayload
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.FavoriteCategory
+import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackPreferences
 import com.xmusic.core.model.PlaybackSnapshot
@@ -136,6 +137,10 @@ class UserPreferencesViewModel(
 
     fun setLastSearchPlatform(platform: MusicPlatform?) {
         updateDisplay { it.copy(lastSearchPlatform = platform) }
+    }
+
+    fun setLyricTextAlign(align: LyricTextAlign) {
+        updateDisplay { it.copy(lyricTextAlign = align) }
     }
 
     fun setAutoPlayOnLaunch(enabled: Boolean) {

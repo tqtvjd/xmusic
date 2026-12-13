@@ -66,6 +66,15 @@ object XMusicIcons {
         )
     }
 
+    /** 睡眠定时入口：月亮 + Z。 */
+    val Bedtime: ImageVector by lazy {
+        icon(
+            "Bedtime",
+            Shape("M20.8 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 11 10.9Z", fillAlpha = 0f, strokeWidth = 1.8f),
+            Shape("M14 4h6l-6 6h6", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
     val Check: ImageVector by lazy {
         icon(
             "Check",
@@ -345,6 +354,38 @@ object XMusicIcons {
         )
     }
 
+    /** 歌词左对齐：四条横线，后两条从左起排。 */
+    val LyricAlignLeft: ImageVector by lazy {
+        icon(
+            "LyricAlignLeft",
+            Shape("M3 5h18M3 10h12M3 15h18M3 20h12", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
+    /** 歌词居中：四条横线，后两条居中。 */
+    val LyricAlignCenter: ImageVector by lazy {
+        icon(
+            "LyricAlignCenter",
+            Shape("M3 5h18M6 10h12M3 15h18M6 20h12", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
+    /** 歌词右对齐：四条横线，后两条从右起排。 */
+    val LyricAlignRight: ImageVector by lazy {
+        icon(
+            "LyricAlignRight",
+            Shape("M3 5h18M9 10h12M3 15h18M9 20h12", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
+    /** 歌词偏移入口：波形调节图标。 */
+    val LyricOffset: ImageVector by lazy {
+        icon(
+            "LyricOffset",
+            Shape("M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
     val MoreVert: ImageVector by lazy {
         icon(
             "MoreVert",
@@ -550,16 +591,6 @@ object XMusicIcons {
             Shape("M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z", fillAlpha = 0f, strokeWidth = 1.8f),
             Shape("M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z", fillAlpha = 0f, strokeWidth = 1.8f),
             Shape("M3 3l18 18", fillAlpha = 0f, strokeWidth = 1.8f)
-        )
-    }
-
-    /** 歌词偏移入口：滑杆调节图标。 */
-    val Tune: ImageVector by lazy {
-        icon(
-            "Tune",
-            Shape("M4 8h8M18 8h2M4 16h2M10 16h10", fillAlpha = 0f, strokeWidth = 2f),
-            Shape("M15 5.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4Z", fillAlpha = 0f, strokeWidth = 2f),
-            Shape("M7 13.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0 -4.4Z", fillAlpha = 0f, strokeWidth = 2f)
         )
     }
 

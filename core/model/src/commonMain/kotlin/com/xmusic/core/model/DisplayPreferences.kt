@@ -16,6 +16,16 @@ enum class ThemePreset(val displayName: String) {
 }
 
 /**
+ * 歌词正文对齐方式。
+ */
+@Serializable
+enum class LyricTextAlign(val displayName: String) {
+    LEFT("左对齐"),
+    CENTER("居中"),
+    RIGHT("右对齐")
+}
+
+/**
  * 用户外观与显示偏好设置。
  */
 @Serializable
@@ -27,7 +37,8 @@ data class DisplayPreferences(
     val showOriginalPlatformName: Boolean = false,
     val lastSongListPlatform: MusicPlatform = MusicPlatform.WY,
     val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
-    val lastSearchPlatform: MusicPlatform? = null
+    val lastSearchPlatform: MusicPlatform? = null,
+    val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT
 ) {
     /**
      * 规范化字段边界，确保歌单列数始终在 2..4 之间。

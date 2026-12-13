@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.SleepTimerPreset
 import com.xmusic.core.player.SleepTimerState
@@ -74,6 +75,8 @@ fun FullPlayerScreen(
     onSeekToLyricLine: (Int) -> Unit,
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
+    lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
+    onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleLyricsView: () -> Unit,
@@ -186,11 +189,13 @@ fun FullPlayerScreen(
                     lyricLines = state.lyricLines,
                     activeLyricIndex = state.activeLyricIndex,
                     lyricOffsetMs = state.lyricOffsetMs,
+                    lyricTextAlign = lyricTextAlign,
                     isLyricLoading = state.isLyricLoading,
                     lyricError = state.lyricError,
                     onSeekToLyricLine = onSeekToLyricLine,
                     onNudgeLyricOffset = onNudgeLyricOffset,
                     onResetLyricOffset = onResetLyricOffset,
+                    onSelectLyricTextAlign = onSelectLyricTextAlign,
                     onSwitchToVinyl = onToggleLyricsView
                 )
             }

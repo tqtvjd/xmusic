@@ -753,6 +753,8 @@ fun App(
                             onSeekToLyricLine = playerViewModel::seekToLyricLine,
                             onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
                             onResetLyricOffset = playerViewModel::resetLyricOffset,
+                            lyricTextAlign = displayPrefs.lyricTextAlign,
+                            onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,

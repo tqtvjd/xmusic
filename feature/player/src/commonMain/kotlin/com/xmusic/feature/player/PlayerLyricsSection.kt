@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,6 +53,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -68,6 +70,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.model.LyricLine
+import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
 import kotlin.math.roundToInt
 
@@ -106,11 +109,13 @@ fun PlayerLyricsSection(
     lyricLines: List<LyricLine>,
     activeLyricIndex: Int,
     lyricOffsetMs: Long,
+    lyricTextAlign: LyricTextAlign,
     isLyricLoading: Boolean,
     lyricError: String?,
     onSeekToLyricLine: (Int) -> Unit,
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
+    onSelectLyricTextAlign: (LyricTextAlign) -> Unit,
     onSwitchToVinyl: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -119,15 +124,26 @@ fun PlayerLyricsSection(
     val trackKey = track.lyricOffsetKey()
     var offsetPopupTrackKey by remember { mutableStateOf<String?>(null) }
     val showOffsetPopup = selected && offsetPopupTrackKey == trackKey
-    LaunchedEffect(selected) { if (!selected) offsetPopupTrackKey = null }
+    var showAlignPopup by remember { mutableStateOf(false) }
+    LaunchedEffect(selected) {
+        if (!selected) {
+            offsetPopupTrackKey = null
+            showAlignPopup = false
+        }
+    }
     val offsetPopupTransition = remember { MutableTransitionState(false) }
+    val alignPopupTransition = remember { MutableTransitionState(false) }
     var offsetEntryBounds by remember { mutableStateOf(Rect.Zero) }
+    var alignEntryBounds by remember { mutableStateOf(Rect.Zero) }
     var sectionBounds by remember { mutableStateOf(Rect.Zero) }
     // 外层左右留白对称，用容器自身的窗口坐标反推窗口宽度，供浮层夹进屏幕安全区
     val windowWidthPx = (sectionBounds.left + sectionBounds.right).roundToInt()
 
     LaunchedEffect(showOffsetPopup) {
         offsetPopupTransition.targetState = showOffsetPopup
+    }
+    LaunchedEffect(showAlignPopup) {
+        alignPopupTransition.targetState = showAlignPopup
     }
 
     LaunchedEffect(selected, activeLyricIndex, lyricLines.size) {
@@ -148,7 +164,8 @@ fun PlayerLyricsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(transition.drag)
-                .padding(vertical = 10.dp),
+                // 上 6 + 下 10 配合 48dp 热区，让 44dp 封面落在原型 8..52 的位置，整行仍为 64dp
+                .padding(top = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onSwitchToVinyl)
@@ -156,14 +173,42 @@ fun PlayerLyricsSection(
             Spacer(Modifier.width(8.dp))
             Spacer(Modifier.weight(1f).height(36.dp)
                 .then(transition.anchor(PlayerSlot.LyricText, "${track.name} · ${track.artist}")))
-            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                // 记录入口的窗口坐标：浮层贴到屏幕边缘时据此把卡片推回安全区，并让箭头继续指向图标
+                modifier = transition.fade(PlayerFade.LyricTools)
+                    .onGloballyPositioned { alignEntryBounds = it.boundsInWindow() }
+            ) {
+                LyricAlignEntryButton(
+                    align = lyricTextAlign,
+                    expanded = showAlignPopup,
+                    onClick = {
+                        offsetPopupTrackKey = null
+                        showAlignPopup = true
+                    }
+                )
+                // 关闭后继续保留 Popup 组合，直到退场动画播完，避免卡片瞬间消失
+                if (showAlignPopup || alignPopupTransition.currentState) {
+                    LyricAlignPopup(
+                        current = lyricTextAlign,
+                        anchorBounds = alignEntryBounds,
+                        windowWidthPx = windowWidthPx,
+                        visibleState = alignPopupTransition,
+                        onSelect = onSelectLyricTextAlign,
+                        onDismiss = { showAlignPopup = false }
+                    )
+                }
+            }
             Box(
                 // 记录入口的窗口坐标：浮层贴到屏幕左缘时据此把卡片推回安全区，并让箭头继续指向图标
                 modifier = transition.fade(PlayerFade.LyricTools).onGloballyPositioned { offsetEntryBounds = it.boundsInWindow() }
             ) {
                 LyricOffsetEntryButton(
                     offsetMs = lyricOffsetMs,
-                    onClick = { offsetPopupTrackKey = trackKey }
+                    expanded = showOffsetPopup,
+                    onClick = {
+                        showAlignPopup = false
+                        offsetPopupTrackKey = trackKey
+                    }
                 )
                 // 关闭后继续保留 Popup 组合，直到退场动画播完，避免卡片瞬间消失
                 if (showOffsetPopup || offsetPopupTransition.currentState) {
@@ -178,23 +223,8 @@ fun PlayerLyricsSection(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .height(32.dp)
-                    .then(transition.fade(PlayerFade.LyricTools))
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable(onClick = onSwitchToVinyl)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "封面",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            Box(modifier = transition.fade(PlayerFade.LyricTools)) {
+                LyricBackToCoverButton(onClick = onSwitchToVinyl)
             }
         }
 
@@ -235,6 +265,11 @@ fun PlayerLyricsSection(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                             },
+                            textAlign = when (lyricTextAlign) {
+                                LyricTextAlign.LEFT -> TextAlign.Start
+                                LyricTextAlign.CENTER -> TextAlign.Center
+                                LyricTextAlign.RIGHT -> TextAlign.End
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(XMusicRadius.sm))
@@ -249,14 +284,73 @@ fun PlayerLyricsSection(
 }
 
 /**
- * 歌词偏移入口：视觉 32dp，热区补到 48dp；偏移非零时图标使用主题色。
+ * 歌词对齐入口：图标随当前对齐方式变化；浮层展开时铺令牌容器底色。
+ */
+@Composable
+private fun LyricAlignEntryButton(
+    align: LyricTextAlign,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    LyricToolsButton(
+        icon = when (align) {
+            LyricTextAlign.LEFT -> XMusicIcons.LyricAlignLeft
+            LyricTextAlign.CENTER -> XMusicIcons.LyricAlignCenter
+            LyricTextAlign.RIGHT -> XMusicIcons.LyricAlignRight
+        },
+        contentDescription = "歌词对齐，当前${align.displayName}",
+        tint = if (expanded) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        expanded = expanded,
+        iconSize = 20.dp,
+        onClick = onClick
+    )
+}
+
+/**
+ * 歌词偏移入口：波形图标；偏移非零时图标使用主题色。
  */
 @Composable
 private fun LyricOffsetEntryButton(
     offsetMs: Long,
+    expanded: Boolean,
     onClick: () -> Unit
 ) {
     val hasOffset = offsetMs != 0L
+    LyricToolsButton(
+        icon = XMusicIcons.LyricOffset,
+        contentDescription = if (hasOffset) {
+            "调整歌词偏移，当前 ${formatLyricOffset(offsetMs)}"
+        } else {
+            "调整歌词偏移，未调整"
+        },
+        // 偏移生效时主题色优先，与原型里 id 选择器压过展开态配色一致
+        tint = when {
+            hasOffset -> MaterialTheme.colorScheme.primary
+            expanded -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        expanded = expanded,
+        iconSize = 21.dp,
+        onClick = onClick
+    )
+}
+
+/**
+ * 标题行图标入口：视觉 40dp、热区补到 48dp；浮层展开时铺 primaryContainer 圆底。
+ */
+@Composable
+private fun LyricToolsButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    expanded: Boolean,
+    iconSize: Dp,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -265,23 +359,137 @@ private fun LyricOffsetEntryButton(
         contentAlignment = Alignment.Center
     ) {
         Box(
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(
+                    if (expanded) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = XMusicIcons.Tune,
-                contentDescription = if (hasOffset) {
-                    "调整歌词偏移，当前 ${formatLyricOffset(offsetMs)}"
-                } else {
-                    "调整歌词偏移，未调整"
-                },
-                tint = if (hasOffset) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(20.dp)
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
             )
+        }
+    }
+}
+
+/**
+ * 返回封面：无底色的纯文字按钮，视觉最小宽 44dp、热区 48dp。
+ */
+@Composable
+private fun LyricBackToCoverButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .widthIn(min = 44.dp)
+                .clip(CircleShape)
+                .padding(horizontal = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "封面",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * 歌词对齐浮层：三个等宽选项，图标与文案上下排列，选中项铺 primaryContainer 底色。
+ */
+@Composable
+private fun LyricAlignPopup(
+    current: LyricTextAlign,
+    anchorBounds: Rect,
+    windowWidthPx: Int,
+    visibleState: MutableTransitionState<Boolean>,
+    onSelect: (LyricTextAlign) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // 字号放大时卡片按比例加宽（上限约 269dp），保证三个选项的图标与文案不被挤压
+    val cardWidth = 232.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.16f)
+    AnchoredPopover(
+        anchorBounds = anchorBounds,
+        windowWidthPx = windowWidthPx,
+        visibleState = visibleState,
+        cardWidth = cardWidth,
+        onDismiss = onDismiss
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "歌词对齐",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                LyricTextAlign.entries.forEach { align ->
+                    val selected = align == current
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                            .clickable(role = Role.RadioButton) { onSelect(align) }
+                            .padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = when (align) {
+                                LyricTextAlign.LEFT -> XMusicIcons.LyricAlignLeft
+                                LyricTextAlign.CENTER -> XMusicIcons.LyricAlignCenter
+                                LyricTextAlign.RIGHT -> XMusicIcons.LyricAlignRight
+                            },
+                            contentDescription = null,
+                            tint = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = align.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
