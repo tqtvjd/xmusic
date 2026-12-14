@@ -1,6 +1,5 @@
 package com.xmusic.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +39,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.ThemePreset
 
@@ -136,23 +136,7 @@ fun DisplaySettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        }
-                                    )
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
+                                    .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
                                     .clickable { onSelectColumns(cols) }
                                     .padding(vertical = 12.dp, horizontal = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -309,23 +293,7 @@ fun DisplaySettingsScreen(
                                     Row(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(
-                                                if (selected) {
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                                }
-                                            )
-                                            .border(
-                                                width = 1.5.dp,
-                                                color = if (selected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.outlineVariant
-                                                },
-                                                shape = RoundedCornerShape(12.dp)
-                                            )
+                                            .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
                                             .clickable { onSelectThemePreset(preset) }
                                             .padding(horizontal = 8.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -371,7 +339,6 @@ private fun DisplayCard(content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)

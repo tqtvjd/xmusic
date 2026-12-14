@@ -1,8 +1,6 @@
 package com.xmusic.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,8 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +52,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AppInfo
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.DisplayPreferences
@@ -150,7 +147,7 @@ fun SettingsScreen(
                     text = "设置",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
                 )
 
                 SettingsGroupLabel("外观与显示")
@@ -171,20 +168,14 @@ fun SettingsScreen(
                         subtitle = activeSourceName?.let { "当前启用：$it" } ?: "未导入音源（点击导入 .js 脚本）",
                         onClick = onOpenSourceManager
                     )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                    )
+                    SettingsDivider()
                     SettingsRow(
                         icon = XMusicIcons.GraphicEq,
                         title = "偏好音质",
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
                     )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                    )
+                    SettingsDivider()
                     SettingsSwitchRow(
                         icon = XMusicIcons.PlayCircleOutline,
                         title = "下次进入自动播放",
@@ -192,18 +183,14 @@ fun SettingsScreen(
                         checked = playbackPreferences.autoPlayOnLaunch,
                         onCheckedChange = onToggleAutoPlayOnLaunch
                     )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                    )
+                    SettingsDivider()
                     SettingsRow(
                         icon = XMusicIcons.Storage,
                         title = "本地音频缓存",
                         subtitle = cacheSummary,
                         onClick = { showCacheDialog = true }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg))
+                    SettingsDivider()
                     SettingsRow(
                         icon = XMusicIcons.Add,
                         title = "桌面播放挂件",
@@ -236,10 +223,7 @@ fun SettingsScreen(
                         showArrow = false,
                         onClick = null
                     )
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                    )
+                    SettingsDivider()
                     SettingsRow(
                         icon = XMusicIcons.Agreement,
                         title = "用户许可协议",
@@ -341,8 +325,7 @@ private fun AudioCacheDialog(
                 modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 color = colors.surface,
-                border = BorderStroke(1.dp, colors.outlineVariant),
-                shadowElevation = 16.dp
+                shadowElevation = 8.dp
             ) {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState())
@@ -435,9 +418,7 @@ private fun ChoiceCard(
     Row(
         modifier = modifier
             .heightIn(min = 50.dp)
-            .clip(shape)
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainer)
-            .border(1.5.dp, if (selected) colors.primary else Color.Transparent, shape)
+            .xmusicChoice(selected, shape, colors)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -485,7 +466,16 @@ private fun SettingsGroupLabel(text: String) {
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp)
+        modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    HorizontalDivider(
+        color = line.copy(alpha = line.alpha * 0.65f),
+        modifier = Modifier.padding(start = 62.dp, end = XMusicSpacing.lg)
     )
 }
 
@@ -494,7 +484,6 @@ private fun SettingsGroupCard(content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {

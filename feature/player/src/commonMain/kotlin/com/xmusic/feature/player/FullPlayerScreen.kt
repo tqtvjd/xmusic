@@ -2,7 +2,6 @@ package com.xmusic.feature.player
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.LyricTextAlign
@@ -378,9 +378,7 @@ private fun SleepTimerOptionCard(
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
-            .border(1.dp, if (selected) colors.primary else Color.Transparent, shape)
+            .xmusicChoice(selected, shape, colors)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

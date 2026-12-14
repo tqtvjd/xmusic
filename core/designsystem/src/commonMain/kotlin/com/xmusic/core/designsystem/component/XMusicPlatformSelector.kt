@@ -11,9 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,9 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -56,12 +52,14 @@ import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicShadows
+import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.localizedName
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.MusicPlatform
 
 /**
- * 统一平台切换胶囊（32.dp 高、全圆角）+ 锚定下方带指向小三角与弹簧缩放的 2 列卡片 Popup。
+ * 歌单和排行榜共用的文字入口，浮层尖角指向下拉箭头。
  */
 @Composable
 fun XMusicPlatformSelector(
@@ -80,36 +78,35 @@ fun XMusicPlatformSelector(
         label = "platformArrowRotation"
     )
     val density = LocalDensity.current
-    val offsetYPx = with(density) { 36.dp.roundToPx() }
+    val triggerHeight = 40.dp
+    val offsetYPx = with(density) { triggerHeight.roundToPx() }
     // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
     val shadowRoomPx = with(density) { XMusicShadows.room.roundToPx() }
 
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
-                .height(32.dp)
+                .height(triggerHeight)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 .clickable { expanded = !expanded }
-                .padding(start = 12.dp, end = 8.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = selectedPlatform.localizedName(),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false
             )
-            Spacer(modifier = Modifier.width(2.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Icon(
                 imageVector = XMusicIcons.KeyboardArrowDown,
                 contentDescription = "切换平台",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .size(16.dp)
+                    .size(14.dp)
                     .graphicsLayer { rotationZ = arrowRotation }
             )
         }
@@ -143,12 +140,13 @@ fun XMusicPlatformSelector(
                             items = platforms.map { it to it.localizedName() },
                             selectedId = selectedPlatform,
                             caretAlignment = Alignment.End,
-                            caretOffset = 18.dp,
+                            // 右内边距 8 + 箭头半宽 7 - 尖角半宽 5。
+                            caretOffset = 10.dp,
                             onSelect = { platform ->
                                 expanded = false
                                 onSelectPlatform(platform)
                             },
-                            modifier = Modifier.width(256.dp)
+                            modifier = Modifier.width(264.dp)
                         )
                     }
                 }
@@ -170,14 +168,13 @@ fun <T> XMusicPlatformPopupGrid(
     caretAlignment: Alignment.Horizontal = Alignment.End,
     caretOffset: Dp = 18.dp
 ) {
-    val surfaceColor = MaterialTheme.colorScheme.surface
+    val surfaceColor = MaterialTheme.colorScheme.floatingSurface
     val cardShape = RoundedCornerShape(18.dp)
 
     Box(modifier = modifier) {
         Surface(
             shape = cardShape,
             color = surfaceColor,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
@@ -219,25 +216,9 @@ fun <T> XMusicPlatformPopupGrid(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(40.dp)
-                                        .clip(cardShape)
-                                        .background(
-                                            if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            }
-                                        )
-                                        .border(
-                                            width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                Color.Transparent
-                                            },
-                                            shape = cardShape
-                                        )
+                                        .xmusicChoice(selected, cardShape, MaterialTheme.colorScheme)
                                         .clickable { onSelect(id) }
-                                        .padding(horizontal = 12.dp),
+                                        .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {

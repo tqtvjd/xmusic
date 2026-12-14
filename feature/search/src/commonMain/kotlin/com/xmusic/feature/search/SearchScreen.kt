@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -76,7 +78,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 
 /**
- * 音乐搜索页面：大标题 + 46.dp 全圆角胶囊搜索框 + 平台芯片 + 封面结果列表。
+ * 音乐搜索页，输入框聚焦时以主题色描边标示搜索范围。
  */
 @Composable
 fun SearchScreen(
@@ -113,6 +115,12 @@ fun SearchScreen(
             modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
         )
 
+        var inputFocused by remember { mutableStateOf(false) }
+        val focusAlpha by animateFloatAsState(
+            targetValue = if (inputFocused) 1f else 0f,
+            animationSpec = tween(160),
+            label = "搜索框焦点描边"
+        )
         var platformMenuExpanded by remember { mutableStateOf(false) }
         val transitionState = remember { MutableTransitionState(false) }
         transitionState.targetState = platformMenuExpanded
@@ -122,7 +130,9 @@ fun SearchScreen(
             label = "searchPlatformChevron"
         )
         val density = LocalDensity.current
-        val popupOffsetY = with(density) { 46.dp.roundToPx() }
+        var searchWidthPx by remember { mutableIntStateOf(0) }
+        val popupOffsetY = with(density) { 42.dp.roundToPx() }
+        val popupInsetPx = with(density) { (XMusicSpacing.lg + 6.dp).roundToPx() }
         // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
         val shadowRoomPx = with(density) { XMusicShadows.room.roundToPx() }
         val selectedLabel = state.selectedPlatform?.localizedName()?.removeSuffix("音乐") ?: "聚合"
@@ -137,10 +147,11 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
+                .onSizeChanged { searchWidthPx = it.width }
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                .padding(start = 6.dp, end = 6.dp),
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = focusAlpha), CircleShape)
+                .padding(start = 6.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
@@ -149,7 +160,7 @@ fun SearchScreen(
                         .height(34.dp)
                         .clip(CircleShape)
                         .clickable { platformMenuExpanded = !platformMenuExpanded }
-                        .padding(horizontal = 10.dp),
+                        .padding(start = 10.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -158,13 +169,13 @@ fun SearchScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Icon(
                         imageVector = XMusicIcons.KeyboardArrowDown,
                         contentDescription = "切换搜索平台",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(14.dp)
                             .graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
@@ -172,12 +183,12 @@ fun SearchScreen(
                 if (transitionState.currentState || transitionState.targetState) {
                     Popup(
                         alignment = Alignment.TopStart,
-                        // 顶部对齐：内容左侧留出阴影空间，锚点偏移相应左移，卡片左沿仍贴住平台入口
-                        offset = IntOffset(-shadowRoomPx, popupOffsetY - shadowRoomPx),
+                        // 补偿入口内边距和阴影留白，卡片两端与搜索框对齐。
+                        offset = IntOffset(-popupInsetPx, popupOffsetY - shadowRoomPx),
                         onDismissRequest = { platformMenuExpanded = false },
                         properties = PopupProperties(focusable = true)
                     ) {
-                        Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                        Box(modifier = Modifier.padding(horizontal = XMusicSpacing.lg, vertical = XMusicShadows.room)) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visibleState = transitionState,
                                 enter = fadeIn(tween(140)) + scaleIn(
@@ -199,25 +210,19 @@ fun SearchScreen(
                                     items = popupItems,
                                     selectedId = state.selectedPlatform,
                                     caretAlignment = Alignment.Start,
-                                    caretOffset = 18.dp,
+                                    caretOffset = 29.dp,
                                     onSelect = { platform ->
                                         platformMenuExpanded = false
                                         onSelectPlatform(platform)
                                     },
-                                    modifier = Modifier.width(256.dp)
+                                    modifier = Modifier.width(with(density) { searchWidthPx.toDp() })
                                 )
                             }
                         }
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 6.dp)
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
+            Spacer(modifier = Modifier.width(8.dp))
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
@@ -240,14 +245,16 @@ fun SearchScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        inputFocused = it.isFocused
                         if (it.isFocused) onSearchFocused()
                     }
                 )
             }
             if (state.keyword.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = { onKeywordChange("") },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = XMusicIcons.Close,
@@ -257,9 +264,10 @@ fun SearchScreen(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(8.dp))
             IconButton(
                 onClick = submit,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     imageVector = XMusicIcons.Search,

@@ -1,6 +1,5 @@
 package com.xmusic.feature.discover
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,11 +25,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListTag
 import com.xmusic.core.model.SongListTags
@@ -158,14 +157,7 @@ private fun TagChip(
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                }
-            )
+            .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -175,7 +167,7 @@ private fun TagChip(
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }

@@ -1,7 +1,6 @@
 package com.xmusic.feature.source
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,7 +172,7 @@ private fun SourceRuntimeSection(diagnostic: SourceDiagnostics) {
         SourceCheckRow("脚本初始化", SourceCheckResult(
             initialization, runtime?.initElapsedMs, initFailure != null || diagnostic.loadStatus == SourceLoadStatus.FAILED
         ))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         val requestFailure = runtime?.failure?.takeIf { it.stage == LxScriptFailureStage.REQUEST }
         val resolution = when {
             requestFailure != null -> requestFailure.kind.label
@@ -186,7 +185,7 @@ private fun SourceRuntimeSection(diagnostic: SourceDiagnostics) {
 
 @Composable
 private fun Modifier.diagnosticsSection(): Modifier = fillMaxWidth()
-    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(XMusicRadius.md))
+    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(XMusicRadius.md))
     .padding(horizontal = 12.dp, vertical = 10.dp)
 
 @Composable

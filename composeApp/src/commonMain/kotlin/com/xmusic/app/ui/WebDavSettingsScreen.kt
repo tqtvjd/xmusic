@@ -55,6 +55,7 @@ import com.xmusic.app.sync.WebDavSyncUiState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.WebDavRestoreMode
 
 /**
@@ -169,7 +170,6 @@ fun WebDavSettingsScreen(
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(XMusicRadius.md),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -332,7 +332,7 @@ fun WebDavSettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .xmusicChoice(selected, RoundedCornerShape(10.dp), MaterialTheme.colorScheme)
                                 .clickable { selectedRestoreMode = mode }
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically

@@ -1,5 +1,6 @@
 package com.xmusic.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,6 +65,8 @@ import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.floatingSurface
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
@@ -399,6 +402,7 @@ internal fun FavoritesScreen(
                                     }
                                     DropdownMenu(
                                         expanded = menuExpanded,
+                                        containerColor = MaterialTheme.colorScheme.floatingSurface,
                                         onDismissRequest = { menuExpanded = false }
                                     ) {
                                         DropdownMenuItem(
@@ -721,7 +725,8 @@ private fun FavoriteTrackEditRow(
     val trackLabel = "${track.name}，${track.artist}，${track.platform.displayName}"
     Surface(
         shape = RoundedCornerShape(XMusicRadius.sm),
-        color = if (selected) scheme.primaryContainer else scheme.surface
+        color = scheme.surface,
+        border = if (selected) BorderStroke(1.5.dp, scheme.primary) else null
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             val showArtwork = !sorting || maxWidth >= 310.dp
@@ -858,14 +863,7 @@ private fun CategoryChip(
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                }
-            )
+            .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -875,7 +873,7 @@ private fun CategoryChip(
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },

@@ -1,11 +1,17 @@
 package com.xmusic.core.designsystem.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** 浅色浮层用白色表面，深色浮层提高一档亮度。 */
+val ColorScheme.floatingSurface: Color
+    get() = if (surface.luminance() < 0.5f) surfaceContainerHigh else surface
 
 /** 浮动元素层级：决定投影强度，浮层与迷你条共用同一套双层阴影。 */
 enum class XMusicFloatingLevel { Popup, MiniBar }
@@ -34,9 +40,9 @@ fun Modifier.xmusicFloatingShadow(
     level: XMusicFloatingLevel = XMusicFloatingLevel.Popup
 ): Modifier {
     val tightElevation = 3.dp
-    val softElevation = if (level == XMusicFloatingLevel.Popup) 18.dp else 16.dp
-    val tightAlpha = if (level == XMusicFloatingLevel.Popup) 0.10f else 0.14f
-    val softAlpha = if (level == XMusicFloatingLevel.Popup) 0.06f else 0.09f
+    val softElevation = if (level == XMusicFloatingLevel.Popup) 16.dp else 10.dp
+    val tightAlpha = if (level == XMusicFloatingLevel.Popup) 0.08f else 0.06f
+    val softAlpha = if (level == XMusicFloatingLevel.Popup) 0.10f else 0.08f
     return this
         .shadow(
             elevation = tightElevation,

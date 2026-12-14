@@ -44,7 +44,7 @@ expect fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
 
 /**
  * 标准歌曲列表行：支持序号模式（可开启 Top 3 主色高亮）或 46.dp 封面模式，
- * 正在播放时显示 primaryContainer 底色与主色播放指示，内含镂空音质徽标。
+ * 正在播放时显示 primaryContainer 底色与主色播放指示，内含填充式音质徽标。
  */
 @Composable
 fun XMusicTrackRow(
@@ -148,7 +148,7 @@ fun XMusicTrackRow(
                     XMusicPlatformTag(platform = track.platform)
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                XMusicTrackQualityBadge(qualities = track.availableQualities)
+                XMusicTrackQualityBadge(qualities = track.availableQualities, isCurrent = isCurrent)
                 if (track.availableQualities.any {
                         it == com.xmusic.core.model.AudioQuality.FLAC_24BIT ||
                             it == com.xmusic.core.model.AudioQuality.FLAC ||

@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -72,6 +71,8 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicShadows
+import com.xmusic.core.designsystem.theme.floatingSurface
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricTextAlign
@@ -416,7 +417,7 @@ private fun LyricBackToCoverButton(onClick: () -> Unit) {
 }
 
 /**
- * 歌词对齐浮层：三个等宽选项，图标与文案上下排列，选中项铺 primaryContainer 底色。
+ * 歌词对齐浮层：三个等宽选项，图标与文案上下排列，选中项绘制主题色边框。
  */
 @Composable
 private fun LyricAlignPopup(
@@ -456,14 +457,7 @@ private fun LyricAlignPopup(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
+                            .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
                             .clickable(role = Role.RadioButton) { onSelect(align) }
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -706,8 +700,7 @@ internal fun AnchoredPopover(
                     val cardShape = RoundedCornerShape(18.dp)
                     Surface(
                         shape = cardShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        color = MaterialTheme.colorScheme.floatingSurface,
                         modifier = Modifier
                             .width(cardWidth)
                             .xmusicFloatingShadow(cardShape, XMusicFloatingLevel.Popup)
@@ -767,10 +760,13 @@ private fun OffsetStepButton(
                 .size(32.dp)
                 .clip(CircleShape)
                 .background(
-                    if (enabled) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f)
+                    with(MaterialTheme.colorScheme) {
+                        val fill = if (floatingSurface == surfaceContainerHigh) {
+                            onSurface.copy(alpha = 0.12f)
+                        } else {
+                            surfaceContainerHigh
+                        }
+                        fill.copy(alpha = if (enabled) fill.alpha else fill.alpha * 0.4f)
                     }
                 ),
             contentAlignment = Alignment.Center

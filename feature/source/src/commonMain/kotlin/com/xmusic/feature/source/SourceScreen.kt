@@ -138,7 +138,7 @@ fun SourceScreen(
                     top = 4.dp,
                     bottom = 28.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -313,7 +313,7 @@ private fun ImportTile(
 ) {
     val colors = MaterialTheme.colorScheme
     val borderColor by animateColorAsState(
-        targetValue = if (highlighted) colors.primary else colors.outlineVariant,
+        targetValue = if (highlighted) colors.primary else colors.primary.copy(alpha = 0f),
         label = "importTileBorder"
     )
     val containerColor by animateColorAsState(
@@ -323,7 +323,7 @@ private fun ImportTile(
     Surface(
         color = containerColor,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = BorderStroke(if (highlighted) 1.5.dp else 1.dp, borderColor),
+        border = BorderStroke(1.5.dp, borderColor),
         modifier = modifier
             .clip(RoundedCornerShape(XMusicRadius.md))
             .clickable(onClick = onClick)
@@ -363,14 +363,7 @@ private fun SourceScriptCard(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = BorderStroke(
-            width = if (isActive) 1.5.dp else 1.dp,
-            color = if (isActive) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outlineVariant
-            }
-        ),
+        border = if (isActive) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(XMusicRadius.md))

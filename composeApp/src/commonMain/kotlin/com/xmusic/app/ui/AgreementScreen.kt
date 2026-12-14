@@ -1,6 +1,5 @@
 package com.xmusic.app.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -105,7 +104,6 @@ fun AgreementGateScreen(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.surface,
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, colors.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(
@@ -234,7 +232,6 @@ fun AgreementDocumentScreen(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.surface,
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, colors.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(

@@ -1,6 +1,5 @@
 package com.xmusic.feature.discover
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.MusicPlatform
 
@@ -175,8 +175,7 @@ private fun BoardChoice(
     Box(
         modifier = modifier
             .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary else colors.surfaceContainer)
+            .xmusicChoice(selected, RoundedCornerShape(12.dp), colors)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
@@ -186,7 +185,7 @@ private fun BoardChoice(
             fontSize = 13.sp,
             lineHeight = 18.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
             textAlign = TextAlign.Center
         )
     }

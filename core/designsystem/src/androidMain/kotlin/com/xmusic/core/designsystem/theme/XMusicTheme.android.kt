@@ -19,7 +19,12 @@ actual fun platformColorScheme(
 ): ColorScheme {
     return if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val scheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        // 系统取色的背景和表面通常同色，给无描边卡片留出一档明度差。
+        scheme.copy(
+            surface = if (darkTheme) scheme.surfaceContainerLow else scheme.surfaceContainerLowest,
+            background = if (darkTheme) scheme.background else scheme.surfaceContainerLow
+        )
     } else {
         xMusicPresetColorScheme(preset = themePreset, darkTheme = darkTheme)
     }

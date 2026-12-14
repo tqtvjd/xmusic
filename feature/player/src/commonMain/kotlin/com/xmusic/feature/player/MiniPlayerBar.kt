@@ -1,6 +1,5 @@
 package com.xmusic.feature.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -20,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
+import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
@@ -70,9 +70,7 @@ fun MiniPlayerBar(
     Surface(
         onClick = onOpenFullPlayer,
         shape = CircleShape,
-        // 动态取色下页面背景与 surface 同色，改用高一档的色调层 + 发丝描边才能看出浮起
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.floatingSurface,
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp).height(48.dp)
             .then(transition.drag)
             .xmusicFloatingShadow(CircleShape, XMusicFloatingLevel.MiniBar)

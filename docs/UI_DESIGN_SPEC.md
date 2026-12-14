@@ -17,7 +17,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `--color-bg` | `background` | `#F1F2F6` | `#111215` | 页面主背景（浅色带轻微灰度，深色采用温润炭灰） |
 | `--color-surface` | `surface` | `#FFFFFF` | `#1A1B20` | 卡片、弹窗、摘要区底色 |
-| `--color-surface-container` | `surfaceContainerLow` | `#E7E9F0` | `#22242B` | 搜索框、平台胶囊、分段控件底色 |
+| `--color-surface-container` | `surfaceContainerLow` | `#E7E9F0` | `#22242B` | 分段控件底色 |
 | `--color-surface-container-high` | `surfaceContainerHigh` | `#DFE2EB` | `#2C2F38` | 次级按钮、中性徽标底色 |
 | `--color-on-surface` | `onSurface` | `#121316` | `#F4F5F8` | 主标题、歌名、正文 |
 | `--color-on-surface-variant` | `onSurfaceVariant` | `#646773` | `#9EA2B0` | 歌手/专辑副标题、次要图标、时间戳 |
@@ -56,14 +56,16 @@
 
 ### 2.3 图标、音质徽标与进度条圆润规范
 - **全应用圆润图标规范**：Compose 端所有系统/操作/导航/播控图标统一使用 `Icons.Rounded.*`（如 `PlayArrow`、`Pause`、`SkipNext`、`SkipPrevious`、`QueueMusic`、`Search`、`Settings` 等），播放量小角标等自定义小图标采用 `StrokeJoin.Round` / `StrokeCap.Round`，**禁止使用尖锐直角图标或硬编码 `▶` 字符**。
-- **音质徽标 (`XMusicQualityBadge`)**：**无实心底色**，统一采用透明背景 + 与字体同色的 `1.dp` 外边框线，圆角 `5.dp`，高度 `17.dp`，水平内边距 `5.dp`；`SQ` / `24bit` 使用 `primary`，`HQ` 与次级能力标签使用 `onSurfaceVariant`。
+- **音质徽标 (`XMusicQualityBadge`)** 使用无描边色块，圆角 `5.dp`，高度 `17.dp`，水平内边距 `5.dp`。`SQ` / `24bit` 使用主题容器配色，当前歌曲加深色差，`HQ` 和能力标签使用中性色。
+- **容器与浮层** 普通卡片、弹窗、底部浮层、Mini 播放器和 Popup 不绘制外围装饰线。设置分组间距 `24.dp`，分割线从文字左侧开始。Popup 和尖角共用底色，浅色使用 `surface`，深色使用 `surfaceContainerHigh`。保留封面防融底、焦点和错误描边。
+- **选择状态** 音源、分类、弹窗和 Popup 选项使用 `1.5.dp` 主题色边框，保留已有勾选或状态胶囊。当前播放行仍使用主题容器底色，导航和分段标签沿用原有指示器。参见[浅深色对比原型](ui-prototype/outline-comparison.html)。
 - **进度条两端全圆角与环形进度规范**：`MiniPlayerBar` 采用 **34.dp 环形进度包裹播放/暂停键**（`2.2.dp` 描边、`StrokeCap.Round`，底轨 `onSurface.copy(alpha = 0.14f)`，进度弧 `onSurface`），`FullPlayerScreen` 进度条保持全圆角细轨（`CircleShape`）。
 
 ### 2.4 卡片式选择项
 
 - 弹窗或设置页展示少量离散选项时，优先使用可整卡点击的选择卡片。参考平台选择弹窗。短标签可排成两列，长标签可换行，卡片随文字增高。
 - 默认卡片采用 `12.dp` 圆角、`8.dp` 间距、`12.dp` 水平内边距。用于定时档位等独立选项时，最小触控高度为 `48.dp`。
-- 未选中卡片用 `surfaceContainerLow` 底色和 `onSurface` 文字。选中卡片用 `primaryContainer` 底色、`onPrimaryContainer` 文字、`1.dp` 主色描边和右侧 `16.dp` 圆形勾选标记，辅助技术应能读出选中状态。
+- 未选中卡片用 `surfaceContainer` 底色和 `onSurface` 文字。选中卡片用 `surface` 底色、`onPrimaryContainer` 文字、`1.5.dp` 主色描边和右侧 `16.dp` 圆形勾选标记，辅助技术应能读出选中状态。
 - 睡眠定时按两列展示「15 分钟」、「30 分钟」、「60 分钟」和「播完当前曲目」。点选立即生效，剩余时间与选中档位在弹窗内同步更新。
 
 ---
@@ -102,8 +104,8 @@
    - 悬浮黑胶胶囊迷你条（`MiniPlayerBar`）：高 `48.dp`，全圆角胶囊（`CircleShape`），左右外边距固定 `14.dp`（隐藏与显示水平内边距保持一致，防止横向位移）。左侧 `48.dp` 黑胶唱片外环 + `32.dp` 圆形专辑内芯（与全屏黑胶共享同一旋转相位角）；中间单行 `歌名`（`14.sp SemiBold`）+ ` - 歌手`（`13.sp Normal`）；右侧 **34.dp 环形进度播放/暂停键**（居中 `16.dp` 圆润图标）+ **24.dp 圆润三线带播放标队列图标**。设置 / 显示设置 / 音源管理全屏二级页自动隐藏；「我的」主页、歌单详情与「我的收藏」保留悬浮。无迷你条时列表底部留白 `84.dp`，有迷你条时留白 `140.dp`（二级页全屏时 `24.dp` / `84.dp`）。
 2. **歌单广场**（`SongListScreen.kt`）：支持 2 / 3 / 4 列自适应网格 + 骨架屏 + 空态重试。
 3. **歌单详情页**（`SongListDetailScreen.kt`）：右侧滑入、`132×132` 封面头图、主色「播放全部」胶囊、`XMusicTrackRow` 列表。
-4. **排行榜**（`LeaderboardScreen.kt`）：平台胶囊 + 横向榜单芯片 + 摘要卡片 + Top 3 序号高亮列表。
-5. **搜索页**（`SearchScreen.kt`）：`46.dp` 胶囊搜索框 + 平台芯片 + 带 `46×46` 封面结果行。
+4. **排行榜**（`LeaderboardScreen.kt`）与歌单页共用平台文字按钮，高 `40.dp`，无常驻底色和边框。`13.sp Medium` 平台名称与 `14.dp` 下箭头间距 `4.dp`，展开时箭头旋转 180°。保留横向榜单芯片、摘要卡片与前三名序号高亮。
+5. **搜索页**（`SearchScreen.kt`）使用高 `46.dp` 的圆角搜索框，底色为 `surface`。平台入口沿用同款箭头，与输入区之间留白 `8.dp`，无竖分割线。仅输入聚焦时显示 `1.5.dp` 主题色描边，底色不变。搜索结果行封面为 `46×46.dp`。
 6. **全屏播放页**（`FullPlayerScreen.kt` 拆分为封面/歌词/播控子组件）：氛围渐变背景 + 顶部落针/抬针动画唱针（`360ms`）+ `254.dp` 黑胶旋转唱盘（外包 `272.dp` 柔和半透明光环）+ `172.dp` 正圆共享元素专辑内芯（点击唱盘或双行歌词预览切换歌词态）+ 细轨进度条 + **5 键均分主控栏**（循环模式 / 上一曲 / `64.dp` 播放暂停 / 下一曲 / 播放队列，队列图标与迷你条完全一致，无独立歌词切换按钮）。
 7. **播放队列弹窗**（`PlayQueueSheet.kt`）：高圆角底部弹窗 + 清空 + 当前高亮与单行移除。
 8. **「我的」主页**（`MineScreen.kt`，**第 4 Tab**）：大标题「我的」+ 分组圆角卡片，包含「我的收藏（展示收藏数，点击进入全屏二级页）」与「设置（展示当前摘要，点击进入全屏二级页）」。

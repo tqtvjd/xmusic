@@ -28,9 +28,19 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14，统一整理 H5 原型、Compose 组件和设计规范，作为独立的 UI 提交接在自启动适配 `897ffdb` 之后。主原型入口为 [index.html](ui-prototype/index.html)，原对比地址仅作跳转。后续真机重点核对动态取色、搜索焦点与 Popup 定位。
+
+2026-12-14，已将[统一 H5 原型](ui-prototype/index.html)的平台文字入口和搜索框同步到 Compose。歌单、排行榜共用无底色文字按钮，搜索框去掉竖线，聚焦时仅显示 1.5dp 主题色描边。单元测试、Debug 构建、差异及原型同步检查通过。尚未在 Android 设备核对焦点变化与浮层定位。旧对比页已改为跳转主原型。
+
+2026-12-14，用户确认新版后已同步 Compose。普通卡片、弹窗和 Popup 去除装饰描边，选项共用 `xmusicChoice` 的 1.5dp 主题色边框，保留播放行底色、焦点和错误提示。同步音源状态、设置分组、音质徽标、Mini 播放器、搜索浮层宽度及动态取色色阶。主原型默认加载新版，保留[九场景对比](ui-prototype/outline-comparison.html)。单元测试、Debug 构建、原型同步门禁及差异检查通过。Edge 已检查原型，Android 真机上的动态配色、浮层阴影与定位尚未验证。未改动既有自启适配工作。
+
+2026-12-14，[描边与色阶对比](ui-prototype/outline-comparison.html) 新增平台、搜索和歌词偏移三种锚定 Popup，默认展示平台菜单。新版取消浮层及尖角描边，选中项保留主题色边框和勾选。Edge 已核对浅深色、菜单选择和歌词步进。仅改原型，待确认。
+
+2026-12-14，[描边与色阶对比](ui-prototype/outline-comparison.html) 默认展示音源管理，新版仅已启用卡片保留约 1.5px 主题色边框和状态胶囊。新增音质弹窗与播放队列浅深色对照。Edge 已核对截图、切换音源及重开弹窗，原型同步检查、单元测试及 Debug 构建通过。仅调整 HTML 原型，待确认。
+
 2026-12-14，把「开启后台自启并去系统配置」的跳转改成多渠道适配（未提交）。新增 `composeApp/src/androidMain/kotlin/com/xmusic/app/AutoStartSettings.kt`：`AutoStartChannels.candidates(manufacturer, brand)` 按 OPPO/realme/一加（oplus、coloros、oneplus 四个候选）、小米/红米/POCO（`AutoStartManagementActivity` + 隐式 `miui.intent.action.OP_AUTO_START`）、荣耀、华为、vivo/iQOO、魅族、三星的顺序生成候选，品牌命中组提前、其余渠道继续兜底；`AutoStartChannels.firstLaunchable(candidates, open)` 逐个尝试，单渠道抛异常只当未命中，全部失败返回 null。`Activity.openAutoStartSettings()` 保留原有回退：应用详情页 → 系统设置 → Toast「无法直达，请在系统设置中搜索"自启动"」。原实现已从 `PlaybackWidgetSettings.kt` 移除（连同 `tryOpenSettings`），入口仍是 MainActivity 里「桌面播放挂件」弹窗那一个。新增 `composeApp/src/androidUnitTest/kotlin/com/xmusic/app/AutoStartChannelsTest.kt` 9 项，用 lambda 充当假 PackageManager，覆盖品牌命中顺序、大小写、第二渠道命中、首个渠道抛异常继续、全缺失、全抛异常、未知品牌覆盖全渠道不重复、组件格式。门禁 `testDebugUnitTest`（33 项 composeApp 测试全绿）与 `:composeApp:assembleDebug` 通过；按用户说明未做真机验证（仅 PLW110 一台，ColorOS 仍会因签名权限回退到应用详情页）。后续按真机反馈调整候选只需改 `roms` 列表。
 
-2026-12-14，讨论弱化页面描边，建议先在设置页原型对比色阶分组效果。方案待确认，未改原型或 Compose。
+2026-12-14，新增 [描边与色阶对比](ui-prototype/outline-comparison.html)，复用 index.html 的设置、音源、收藏歌曲和歌单页，便于浅深色对照。新版样式仅在对比模式加载。Edge 已检查桌面和手机宽度，单元测试及 Debug 构建通过。待用户确认后再同步 Compose 和设计规范。
 
 2026-12-14，整理播放器动效、显示偏好、测试及配套 H5 一并提交，单元测试和 Debug 构建通过。暂停时仍沿用隐藏动效的行为，未增加独立预览。自启动相关未提交工作单独保留。
 
