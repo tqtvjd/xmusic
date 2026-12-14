@@ -172,9 +172,9 @@ class MainActivity : ComponentActivity() {
                 showAgreementDocument = showAgreementDocument,
                 onShowAgreementDocumentChange = { showAgreementDocument = it },
                 appVersionName = appVersionName,
-                updateDialog = { release, dismiss, skip ->
-                    UpdateDialog(release, appVersionName.orEmpty(), dismiss, skip) {
-                        openRelease(release.apk.url, dismiss)
+                updateDialog = { state, dismiss, skip, select, retry ->
+                    UpdateDialog(state, appVersionName.orEmpty(), dismiss, skip, select, retry) { url ->
+                        openRelease(url, dismiss)
                     }
                 },
                 onExitApp = { finish() }

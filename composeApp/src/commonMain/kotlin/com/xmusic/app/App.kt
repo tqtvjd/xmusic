@@ -72,7 +72,7 @@ import com.xmusic.app.ui.SettingsScreen
 import com.xmusic.app.ui.WebDavSettingsScreen
 import com.xmusic.core.designsystem.theme.LocalShowOriginalPlatformName
 import com.xmusic.core.designsystem.theme.XMusicTheme
-import com.xmusic.core.network.ReleaseUpdate
+import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
@@ -134,7 +134,7 @@ fun App(
     showAgreementDocument: Boolean = false,
     onShowAgreementDocumentChange: (Boolean) -> Unit = {},
     appVersionName: String? = null,
-    updateDialog: @Composable (ReleaseUpdate, () -> Unit, () -> Unit) -> Unit,
+    updateDialog: @Composable (UpdateUiState, () -> Unit, () -> Unit, (UpdateRoute) -> Unit, () -> Unit) -> Unit,
     onExitApp: () -> Unit = {}
 ) {
     val userPrefsStorage: UserPreferencesStorage = koinInject()
@@ -301,7 +301,11 @@ fun App(
         dynamicColor = displayPrefs.dynamicColorEnabled,
         themePreset = displayPrefs.themePreset
     ) {
-        updateState.prompt?.let { updateDialog(it, updates::dismiss, updates::skip) }
+        if (updateState.prompt != null || updateState.invalidSignature) {
+            updateDialog(updateState, updates::dismiss, updates::skip, updates::selectRoute) {
+                updates.check(manual = true)
+            }
+        }
         CompositionLocalProvider(
             LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName
         ) {

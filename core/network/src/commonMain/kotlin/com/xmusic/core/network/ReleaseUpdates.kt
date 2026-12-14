@@ -2,6 +2,10 @@ package com.xmusic.core.network
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -34,7 +38,8 @@ data class ReleaseUpdate(
 data class UpdatePolicy(
     val enabled: Boolean = true,
     val lastAttemptMs: Long? = null,
-    val skippedCode: Int? = null
+    val skippedCode: Int? = null,
+    val route: UpdateRoute = UpdateRoute.FAST
 ) {
     fun shouldCheck(nowMs: Long, manual: Boolean): Boolean =
         manual || (enabled && (lastAttemptMs == null || nowMs < lastAttemptMs ||
@@ -44,27 +49,86 @@ data class UpdatePolicy(
         remoteCode > installedCode && (manual || remoteCode != skippedCode)
 }
 
-/** 调用方复用同一实例，使用支持 GitHub 重定向的客户端。 */
+/** 下载地址只能由内置前缀与已校验的官方地址组成。 */
+enum class UpdateRoute(val host: String, val label: String) {
+    FAST("ghfast.top", "加速线路一"),
+    BACKUP("gh-proxy.org", "加速线路二"),
+    OFFICIAL("github.com", "GitHub 官方直连");
+
+    fun url(official: String): String {
+        require(official.startsWith("$RELEASES/"))
+        return if (this == OFFICIAL) official else "https://$host/$official"
+    }
+
+    companion object {
+        fun fromHost(host: String?) = entries.firstOrNull { it.host == host } ?: FAST
+    }
+}
+
+fun interface ManifestVerifier {
+    fun verify(payload: String, signature: String): Boolean
+}
+
+@Serializable
+private data class SignedManifest(val signedPayload: String, val signature: String)
+
+/** 官方先发，慢请求由两个镜像依次并发补位。无效响应不能抢先结束检查。 */
 class ReleaseUpdates(
-    private val client: NetworkHttpClient = KtorNetworkHttpClient(maxResponseBytes = 65536)
+    private val verifier: ManifestVerifier,
+    private val client: NetworkHttpClient = KtorNetworkHttpClient(maxResponseBytes = 65536),
+    private val installedCode: Int = 0
 ) {
-    suspend fun fetch(): AppResult<ReleaseUpdate> {
-        val request = HttpRequestSpec("$RELEASES/latest/download/update.json")
-        return when (val result = client.execute(request)) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> {
-                val response = result.data
-                if (response.statusCode != 200) {
-                    return AppResult.Failure(AppError.Network("无法获取版本信息", response.statusCode))
-                }
-                try {
-                    val update = manifestJson.decodeFromString<ReleaseUpdate>(response.body)
-                    update.validate()
-                    AppResult.Success(update)
-                } catch (error: IllegalArgumentException) {
-                    AppResult.Failure(AppError.ParseError("版本信息无效", error))
+    suspend fun fetch(): AppResult<ReleaseUpdate> = coroutineScope {
+        val routes = listOf(UpdateRoute.OFFICIAL, UpdateRoute.FAST, UpdateRoute.BACKUP)
+        val responses = Channel<Pair<UpdateRoute, AppResult<ReleaseUpdate>>>(routes.size)
+        val jobs = routes.mapIndexed { index, route ->
+            launch {
+                delay(index * 1500L)
+                val request = HttpRequestSpec(route.url("$RELEASES/latest/download/update.json"))
+                responses.send(route to when (val result = client.execute(request)) {
+                    is AppResult.Failure -> result
+                    is AppResult.Success -> decode(result.data)
+                })
+            }
+        }
+        var failure: AppResult.Failure? = null
+        var current: AppResult.Success<ReleaseUpdate>? = null
+        try {
+            repeat(routes.size) {
+                val (source, result) = responses.receive()
+                when (result) {
+                    is AppResult.Success -> {
+                        // 旧缓存不能盖过其他线路上的新版本。
+                        if (result.data.versionCode > installedCode ||
+                            (source == UpdateRoute.OFFICIAL && result.data.versionCode == installedCode)
+                        ) return@coroutineScope result
+                        if (result.data.versionCode == installedCode) current = result
+                    }
+                    is AppResult.Failure -> {
+                        if (failure == null || result.error is AppError.ParseError) failure = result
+                    }
                 }
             }
+            current ?: failure ?: AppResult.Failure(AppError.Network("版本清单已过期"))
+        } finally {
+            jobs.forEach { it.cancel() }
+            responses.cancel()
+        }
+    }
+
+    private fun decode(response: HttpResponseData): AppResult<ReleaseUpdate> {
+        if (response.statusCode != 200) {
+            return AppResult.Failure(AppError.Network("无法获取版本信息", response.statusCode))
+        }
+        return try {
+            val envelope = manifestJson.decodeFromString<SignedManifest>(response.body)
+            require(verifier.verify(envelope.signedPayload, envelope.signature))
+            val update = manifestJson.decodeFromString<ReleaseUpdate>(envelope.signedPayload)
+            require(update == manifestJson.decodeFromString<ReleaseUpdate>(response.body))
+            update.validate()
+            AppResult.Success(update)
+        } catch (error: IllegalArgumentException) {
+            AppResult.Failure(AppError.ParseError("版本清单验签失败", error))
         }
     }
 }

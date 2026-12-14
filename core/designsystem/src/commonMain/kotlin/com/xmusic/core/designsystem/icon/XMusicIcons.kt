@@ -94,6 +94,13 @@ object XMusicIcons {
         )
     }
 
+    val VerifiedManifest: ImageVector by lazy {
+        icon(
+            "VerifiedManifest",
+            Shape("M12 2L4 5v6q0 7 8 11 8-4 8-11V5Z M8 11l3 3 5-5", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
     val CheckUpdate: ImageVector by lazy {
         icon(
             "CheckUpdate",

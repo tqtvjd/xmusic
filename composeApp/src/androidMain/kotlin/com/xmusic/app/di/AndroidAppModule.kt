@@ -3,6 +3,8 @@ package com.xmusic.app.di
 import android.util.Log
 import android.content.Context
 import com.xmusic.app.UpdateViewModel
+import com.xmusic.core.network.AndroidManifestVerifier
+import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.network.ReleaseUpdates
 import com.xmusic.core.network.UpdatePolicy
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
@@ -59,19 +61,22 @@ val androidAppModule = module {
         val prefs = context.getSharedPreferences("release_updates", Context.MODE_PRIVATE)
         @Suppress("DEPRECATION")
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val releases = ReleaseUpdates()
+        @Suppress("DEPRECATION")
+        val releases = ReleaseUpdates(AndroidManifestVerifier, installedCode = info.versionCode)
         @Suppress("DEPRECATION")
         UpdateViewModel(
             scope = get(),
             installedCode = info.versionCode,
             installedName = info.versionName.orEmpty(),
             initial = UpdatePolicy(
+                route = UpdateRoute.fromHost(prefs.getString("downloadHost", null)),
                 enabled = prefs.getBoolean("enabled", true),
                 lastAttemptMs = prefs.getLong("lastAttempt", -1L).takeIf { it >= 0 },
                 skippedCode = prefs.getInt("skipped", 0).takeIf { it > 0 }
             ),
             save = { policy ->
                 prefs.edit().putBoolean("enabled", policy.enabled)
+                    .putString("downloadHost", policy.route.host)
                     .putLong("lastAttempt", policy.lastAttemptMs ?: -1L)
                     .putInt("skipped", policy.skippedCode ?: 0).apply()
             },

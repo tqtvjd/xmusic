@@ -3,6 +3,7 @@ package com.xmusic.core.network
 import com.xmusic.core.model.AppResult
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import kotlinx.serialization.json.JsonPrimitive
 
 class ReleaseUpdatesTest {
     @Test
@@ -26,16 +27,22 @@ class ReleaseUpdatesTest {
             "changelog":"修复播放问题","apk":{"abi":"arm64-v8a","size":42,
             "sha256":"${"a".repeat(64)}",
             "url":"https://github.com/tqtvjd/xmusic/releases/download/v1.0.1/xmusic-v1.0.1-arm64-v8a.apk"}}"""
-        suspend fun fetch(text: String, status: Int = 200) = ReleaseUpdates(object : NetworkHttpClient {
-            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
-                assertEquals("https://github.com/tqtvjd/xmusic/releases/latest/download/update.json", request.url)
-                return AppResult.Success(HttpResponseData(status, emptyMap(), text))
+        val envelope = body.dropLast(1) + ""","signedPayload":${JsonPrimitive(body)},"signature":"test"}"""
+        suspend fun fetch(text: String, status: Int = 200) = ReleaseUpdates(
+            ManifestVerifier { payload, signature -> payload == body && signature == "test" },
+            object : NetworkHttpClient {
+                override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                    assertTrue(request.url.endsWith("github.com/tqtvjd/xmusic/releases/latest/download/update.json"))
+                    return AppResult.Success(HttpResponseData(status, emptyMap(), text))
+                }
             }
-        }).fetch()
-        assertEquals("1.0.1", assertIs<AppResult.Success<ReleaseUpdate>>(fetch(body)).data.versionName)
-        assertIs<AppResult.Failure>(fetch(body, 404))
+        ).fetch()
+        assertEquals("1.0.1", assertIs<AppResult.Success<ReleaseUpdate>>(fetch(envelope)).data.versionName)
+        assertIs<AppResult.Failure>(fetch(body))
+        assertIs<AppResult.Failure>(fetch(envelope, 404))
         assertIs<AppResult.Failure>(fetch("无效"))
-        assertIs<AppResult.Failure>(fetch(body.replace("stable", "preview")))
-        assertIs<AppResult.Failure>(fetch(body.replace("github.com", "example.org")))
+        assertIs<AppResult.Failure>(fetch(envelope.replaceFirst("stable", "preview")))
+        assertIs<AppResult.Failure>(fetch(envelope.replaceFirst("github.com", "example.org")))
+        assertIs<AppResult.Failure>(fetch(envelope.replace("test", "invalid")))
     }
 }

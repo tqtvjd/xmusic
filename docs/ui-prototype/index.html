@@ -1140,6 +1140,24 @@
       font-size: 14px;
       cursor: pointer;
     }
+    .update-prompt { max-height: min(76vh, 660px); overflow-y:auto; }
+    .update-prompt h3 { outline:none; margin-bottom:4px; }
+    .update-notes, .update-explanation { font-size:14px; line-height:1.8; margin:14px 0 10px; }
+    .update-notes { padding-left:20px; }
+    .update-verified { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-on-surface-variant); }
+    .update-verified svg, .update-route svg { color:var(--color-primary); }
+    .update-label { font-size:13px; font-weight:600; margin:18px 0 7px; }
+    #update-routes { border:1px solid var(--color-outline-variant); border-radius:16px; overflow:hidden; }
+    .update-route { display:flex; width:100%; padding:10px 14px; align-items:center; justify-content:space-between; border:0; font:inherit; font-size:14px; text-align:left; color:inherit; background:transparent; cursor:pointer; }
+    .update-route:focus-visible { outline:2px solid var(--color-primary); outline-offset:-3px; }
+    .update-route:hover { background:var(--color-surface-container); }
+    .update-route[aria-pressed=true], .update-route[aria-expanded] { background:var(--color-primary-container); color:var(--color-on-primary-container); }
+    .update-route small { font-size:11px; font-weight:600; margin-left:4px; }
+    .update-route .settings-caption { display:block; margin-top:2px; }
+    #route-hint { margin-top:8px; }
+    .update-actions { flex-wrap:wrap; align-items:center; gap:0; }
+    .update-actions button:first-child { margin-right:auto; padding:0 4px; color:var(--color-on-surface-variant); }
+    .settings-dialog-action.update-primary { background:var(--color-primary); color:var(--color-on-primary); }
     .autostart-link {
       display: inline-flex;
       align-items: center;
@@ -2533,6 +2551,8 @@
         <div class="ctrl-label">版本更新演示</div>
         <div class="ctrl-pills">
           <button class="ctrl-btn" onclick="previewUpdate('available')">发现新版</button>
+          <button class="ctrl-btn" onclick="previewUpdate('routes')">选择线路</button>
+          <button class="ctrl-btn" onclick="previewUpdate('invalid')">验签失败</button>
           <button class="ctrl-btn" onclick="previewUpdate('latest')">已是最新</button>
           <button class="ctrl-btn" onclick="previewUpdate('error')">检查失败</button>
         </div>
@@ -2953,8 +2973,8 @@
     const state = {
       tab: 'playlist',
       autoUpdate: true,
-      updateStatus: '当前版本 v1.0.0',
-      appVersionName: '1.0.0', // 原型示例值，Android 端读取已安装 APK 的版本名。
+      updateStatus: '当前版本 v1.0.1',
+      appVersionName: '1.0.1', // 原型示例值，Android 端读取已安装 APK 的版本名。
       themeMode: 'light',
       themePreset: 'coral',
       dynamicColor: false,
@@ -5403,6 +5423,18 @@
     function closeQueueSheet() { document.getElementById('queue-scrim').classList.remove('active'); }
 
     let updateTimer;
+    const downloadRoutes = [
+      {host:'ghfast.top', label:'加速线路一', tag:'推荐'},
+      {host:'gh-proxy.org', label:'加速线路二', tag:'备用'},
+      {host:'github.com', label:'GitHub 官方直连', tag:''}
+    ];
+    const routeKey = 'xmusic.prototype.downloadHost';
+    let selectedRoute = downloadRoutes[0];
+    try {
+      const host = localStorage.getItem(routeKey);
+      selectedRoute = downloadRoutes.find(route => route.host === host) || selectedRoute;
+    } catch { /* 浏览器禁用存储时，只记住本次预览的选择。 */ }
+
     function previewUpdate(result) {
       closeDialog();
       jumpTo('settings');
@@ -5413,36 +5445,86 @@
       state.updateStatus = message;
       document.getElementById('update-status').textContent = message;
     }
+    function renderRoutePicker(expanded, focus = true) {
+      const picker = document.getElementById('update-routes');
+      const rows = expanded ? downloadRoutes : [selectedRoute];
+      picker.innerHTML = rows.map(route => {
+        const checked = route === selectedRoute;
+        const action = expanded ? `chooseRoute(${downloadRoutes.indexOf(route)})` : 'renderRoutePicker(true)';
+        const attr = expanded ? `aria-pressed="${checked}"` : 'aria-expanded="false"';
+        return `<button class="update-route" ${attr} onclick="${action}">
+          <span><strong>${route.label}</strong> ${route.tag ? `<small>${route.tag}</small>` : ''}
+          <span class="settings-caption">${route.host}</span></span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            ${expanded ? (checked ? '<path d="m5 12 4 4L19 6"/>' : '') : '<path d="m6 9 6 6 6-6"/>'}
+          </svg>
+        </button>`;
+      }).join('');
+      document.getElementById('route-hint').textContent = selectedRoute.host === 'github.com'
+        ? '将在浏览器中从 GitHub 直接下载' : '将在浏览器中通过第三方加速服务下载';
+      if (focus) picker.querySelector('[aria-pressed="true"], [aria-expanded]').focus({preventScroll:true});
+    }
+    function chooseRoute(index) {
+      selectedRoute = downloadRoutes[index];
+      try { localStorage.setItem(routeKey, selectedRoute.host); }
+      catch { /* 当前页面仍保留选择。 */ }
+      renderRoutePicker(false);
+    }
+    function updateKey(event) {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      if (document.querySelector('#update-routes [aria-pressed]')) renderRoutePicker(false);
+      else closeDialog();
+    }
+    function showUpdatePrompt(content) {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `<div class="update-prompt" role="dialog" aria-modal="true" aria-labelledby="update-title" onkeydown="updateKey(event)">${content}</div>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('h3').focus({preventScroll:true});
+    }
+    // 仅模拟可信清单、签名异常和网络失败。原型不发起真实下载。
     function checkUpdate(result = 'available') {
       clearTimeout(updateTimer);
       updateStatus('正在检查更新…');
       document.getElementById('check-update').disabled = true;
       updateTimer = setTimeout(() => {
         document.getElementById('check-update').disabled = false;
-        if (result === 'latest') return updateStatus('已是最新版本 · v1.0.0');
+        if (result === 'latest') return updateStatus('已是最新版本 · v1.0.1');
         if (result === 'error') return updateStatus('检查失败，请检查网络后点击重试');
-        updateStatus('发现新版本 v1.1.0');
-        if (!state.showSettingsOverlay) return;
-        const card = document.getElementById('dialog-card');
-        card.innerHTML = `
-          <div role="dialog" aria-modal="true" aria-labelledby="update-title" onkeydown="if(event.key === 'Escape') closeDialog()">
-            <h3 class="settings-dialog-title" id="update-title" style="margin-bottom:4px;outline:none">发现新版本 v1.1.0</h3>
-            <p class="settings-caption">当前 v1.0.0 · 安装包 4.2 MB</p>
-            <ul style="font-size:14px;line-height:1.8;padding-left:20px;max-height:28vh;overflow:auto">
-              <li>支持在设置中检查版本更新</li>
-              <li>优化播放队列的滚动体验</li>
-              <li>修复部分设备的歌词显示问题</li>
-            </ul>
-            <p class="settings-caption">将在浏览器中从 GitHub 下载安装包</p>
-            <div class="settings-dialog-actions" style="gap:0;flex-wrap:wrap;align-items:center">
-              <button class="settings-dialog-action" style="margin-right:auto;padding:0 4px;color:var(--color-on-surface-variant)" onclick="updateStatus('已跳过 v1.1.0，点击可重新查看');closeDialog()">跳过此版本</button>
-              <button class="settings-dialog-action" onclick="closeDialog()">稍后提醒</button>
-              <button class="settings-dialog-action" style="background:var(--color-primary);color:var(--color-on-primary)" onclick="updateStatus('原型演示 · 已模拟打开浏览器');closeDialog()">立即更新</button>
-            </div>
-          </div>`;
-        document.getElementById('dialog-scrim').classList.add('active');
-        card.querySelector('h3').tabIndex = -1;
-        card.querySelector('h3').focus({preventScroll:true});
+        if (!state.showSettingsOverlay) return updateStatus('当前版本 v1.0.1');
+        if (result === 'invalid') {
+          updateStatus('版本清单验签失败，点击重试');
+          return showUpdatePrompt(`
+            <h3 class="settings-dialog-title" id="update-title" tabindex="-1">无法验证更新来源</h3>
+            <p class="update-explanation">版本清单的签名缺失或无效，已停止本次更新。请稍后重试。</p>
+            <div class="settings-dialog-actions">
+              <button class="settings-dialog-action" onclick="closeDialog()">关闭</button>
+              <button class="settings-dialog-action update-primary" onclick="closeDialog();checkUpdate()">重新检查</button>
+            </div>`);
+        }
+        updateStatus('发现新版本 v1.0.2');
+        showUpdatePrompt(`
+          <h3 class="settings-dialog-title" id="update-title" tabindex="-1">发现新版本 v1.0.2</h3>
+          <p class="settings-caption">当前 v1.0.1 · 安装包 4.0 MB</p>
+          <ul class="update-notes">
+            <li>新增两条加速线路，保留 GitHub 直连</li>
+            <li>自动记住上次选择的下载线路</li>
+            <li>检查更新时验证版本清单签名</li>
+          </ul>
+          <div class="update-verified">
+            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 11 3 3 5-5"/>
+            </svg>版本清单签名已验证
+          </div>
+          <div class="update-label" id="route-label">下载线路</div>
+          <div id="update-routes" role="group" aria-labelledby="route-label"></div>
+          <p class="settings-caption" id="route-hint" aria-live="polite"></p>
+          <div class="settings-dialog-actions update-actions">
+            <button class="settings-dialog-action" onclick="updateStatus('已跳过 v1.0.2，点击可重新查看');closeDialog()">跳过此版本</button>
+            <button class="settings-dialog-action" onclick="closeDialog()">稍后提醒</button>
+            <button class="settings-dialog-action update-primary" onclick="updateStatus('模拟下载 · '+selectedRoute.host);closeDialog()">立即更新</button>
+          </div>`);
+        renderRoutePicker(result === 'routes', false);
       }, 650);
     }
 
@@ -6147,7 +6229,7 @@
       document.getElementById('dialog-scrim').style.transition = 'none';
       document.getElementById('dialog-card').style.transition = 'none';
       document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 100000;
-      checkUpdate();
+      checkUpdate(previewParams.get('result') || 'available');
     }
     if (isBackgroundPlaybackPreview) {
       document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 210;

@@ -38,7 +38,7 @@ val gitTag: String? = runCatching {
 
 // 源码压缩包或无标签的浅克隆使用当前正式版。
 val projectVersionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
-    ?: gitTag?.removePrefix("v") ?: "1.0.1"
+    ?: gitTag?.removePrefix("v") ?: "1.0.2"
 
 kotlin {
     androidTarget {

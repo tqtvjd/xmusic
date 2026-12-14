@@ -1,0 +1,14 @@
+{
+  "versionName": "1.0.1",
+  "versionCode": 10001999,
+  "channel": "stable",
+  "changelog": "• 在「我的 → 设置 → 关于」中手动检查更新。\n• 启动时自动检查，每 24 小时最多一次，可随时关闭。\n• 发现新版时可查看更新说明、跳过此版本或在浏览器中下载 APK。",
+  "apk": {
+    "abi": "arm64-v8a",
+    "url": "https://github.com/tqtvjd/xmusic/releases/download/v1.0.1/xmusic-v1.0.1-arm64-v8a.apk",
+    "size": 4175259,
+    "sha256": "1ffdf197945b608c36a7ef29b447ec2745f9002ba8ea81bee0c8d9a790dcd7f9"
+  },
+  "signedPayload": "{\"versionName\":\"1.0.1\",\"versionCode\":10001999,\"channel\":\"stable\",\"changelog\":\"• 在「我的 → 设置 → 关于」中手动检查更新。\\n• 启动时自动检查，每 24 小时最多一次，可随时关闭。\\n• 发现新版时可查看更新说明、跳过此版本或在浏览器中下载 APK。\",\"apk\":{\"abi\":\"arm64-v8a\",\"url\":\"https://github.com/tqtvjd/xmusic/releases/download/v1.0.1/xmusic-v1.0.1-arm64-v8a.apk\",\"size\":4175259,\"sha256\":\"1ffdf197945b608c36a7ef29b447ec2745f9002ba8ea81bee0c8d9a790dcd7f9\"}}",
+  "signature": "faP51szb66owE9kZ1o0/L9I4Trx1zrqXm5pfYcOh38T4gQB9kZN5znUzz17h1/45qG8wKxdZPW+CwG4DFcGlpLCHVrCiGEZZdUOps++sUc1c01UV5l7zxXb9RpOVxWA+iEG9n+rofX9QWGMdFHW4vj9rKRTftMDYR8EsFhXerX0JWv71zmAgzUHu7Gj1ZP/cnxnsmQ+bg+LazE9Q3uQPbYWJ2EngycCjH7/GUiI3XDPLIRM+EaOVvr+VZC6o8rI6f0vJjBSCYxPEllZC7RGqfH1EEsMXfOW163DsnHZ4F28ida5SIoZAlHE48URnGUjMibKW7qRGU/3B+v1j/jQzttnY6jJ0i7UmdJi7Ipu5X1kZYSQOC3b225+DQCcDxHApP7clqnKk7GQbbWqzNVqMCV347CrzQG0CdnWbIdDinDA/18VmTCJioeFjPsQpc5rSCPaHt2FvPf2OlwcD6C+YRyM4su7PDYqfLoaipcnR1xtGFyPLYq95y+Bl7uxPQPNr"
+}

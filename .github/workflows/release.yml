@@ -40,7 +40,42 @@ jobs:
       - name: 运行单元测试并构建 Debug APK
         run: bash ./gradlew testDebugUnitTest :composeApp:assembleDebug --no-daemon
 
-      - name: 签名并验证 Release APK
+      - name: 准备版本说明
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 免责声明置顶，正文接 GitHub 自动生成的变更说明
+          notes="$RUNNER_TEMP/xmusic-notes.md"
+          cat > "$notes" <<'EOF'
+          > **免责声明**
+          >
+          > - 本软件是开源、免费、非商业的个人学习与技术交流项目，采用“空壳播放器”模式，**不内置、不提供、不分发**任何音源脚本或音频直链。
+          > - 播放能力依赖用户自行导入的第三方 JS 脚本，其合法性、可用性与安全性由使用者自行负责，请遵守所在地法律法规及各平台服务条款。
+          > - 播放产生的音频缓存可能涉及版权数据，**请在 24 小时内自行清除**（设置 → 本地音频缓存）。
+          > - 因使用本软件或第三方脚本导致的任何直接或间接损失、纠纷与法律责任，作者与贡献者不承担责任。
+          > - 若权利人认为内容侵权，请通过仓库 Issue 联系，我们会在核实后及时处理。
+
+          ---
+
+          EOF
+          changes="$RUNNER_TEMP/changes.md"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$GITHUB_REF_NAME" \
+            -f target_commitish="$GITHUB_SHA" \
+            --jq .body > "$changes"
+          summary="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$summary" ]]; then
+            cat "$summary" >> "$notes"
+            printf '\n\n' >> "$notes"
+          fi
+          cat "$changes" >> "$notes"
+          if [[ -f "$summary" ]]; then
+            changes="$summary"
+          fi
+          printf 'XMUSIC_CHANGES=%s\n' "$changes" >> "$GITHUB_ENV"
+
+      - name: 签名并验证 Release APK 和版本清单
         shell: bash
         env:
           XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -68,6 +103,8 @@ jobs:
           cp -- "$apk" "$asset"
           printf 'XMUSIC_RELEASE_ASSET=%s\n' "$asset" >> "$GITHUB_ENV"
 
+          python3 scripts/release-manifest.py "$asset" "$XMUSIC_CHANGES"
+
       - name: 发布到 GitHub Releases
         shell: bash
         env:
@@ -78,36 +115,6 @@ jobs:
             release_flags+=(--prerelease)
           fi
 
-          # 免责声明置顶，正文接 GitHub 自动生成的变更说明
-          notes="$(mktemp "$RUNNER_TEMP/xmusic-notes.XXXXXX.md")"
-          trap 'rm -f -- "$notes"' EXIT
-          cat > "$notes" <<'EOF'
-          > **免责声明**
-          >
-          > - 本软件是开源、免费、非商业的个人学习与技术交流项目，采用“空壳播放器”模式，**不内置、不提供、不分发**任何音源脚本或音频直链。
-          > - 播放能力依赖用户自行导入的第三方 JS 脚本，其合法性、可用性与安全性由使用者自行负责，请遵守所在地法律法规及各平台服务条款。
-          > - 播放产生的音频缓存可能涉及版权数据，**请在 24 小时内自行清除**（设置 → 本地音频缓存）。
-          > - 因使用本软件或第三方脚本导致的任何直接或间接损失、纠纷与法律责任，作者与贡献者不承担责任。
-          > - 若权利人认为内容侵权，请通过仓库 Issue 联系，我们会在核实后及时处理。
-
-          ---
-
-          EOF
-          changes="$RUNNER_TEMP/changes.md"
-          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$GITHUB_REF_NAME" \
-            -f target_commitish="$GITHUB_SHA" \
-            --jq .body > "$changes"
-          summary="docs/releases/$GITHUB_REF_NAME.md"
-          if [[ -f "$summary" ]]; then
-            cat "$summary" >> "$notes"
-            printf '\n\n' >> "$notes"
-          fi
-          cat "$changes" >> "$notes"
-          if [[ -f "$summary" ]]; then
-            changes="$summary"
-          fi
-          python3 scripts/release-manifest.py "$XMUSIC_RELEASE_ASSET" "$changes"
-
+          notes="$RUNNER_TEMP/xmusic-notes.md"
           gh release create "$GITHUB_REF_NAME" "$XMUSIC_RELEASE_ASSET" update.json \
             --verify-tag --notes-file "$notes" "${release_flags[@]}"

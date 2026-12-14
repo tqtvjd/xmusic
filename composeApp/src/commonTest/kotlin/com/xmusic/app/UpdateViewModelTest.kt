@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.network.ReleaseUpdate
 import com.xmusic.core.network.UpdatePolicy
+import com.xmusic.core.network.UpdateRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,5 +76,31 @@ class UpdateViewModelTest {
         current.check(true)
         assertEquals("已是最新版本 · v1.0.0", current.state.value.status)
         assertNull(current.state.value.prompt)
+    }
+
+    @Test
+    fun 记住已选线路且未知域名回退到默认线路() {
+        val vm = model { AppResult.Success(next) }
+        assertEquals(UpdateRoute.FAST, vm.state.value.route)
+        vm.selectRoute(UpdateRoute.BACKUP)
+        assertEquals(UpdateRoute.BACKUP, model { AppResult.Success(next) }.state.value.route)
+        assertEquals(UpdateRoute.OFFICIAL, UpdateRoute.fromHost("github.com"))
+        assertEquals(UpdateRoute.FAST, UpdateRoute.fromHost("github.com.example.org"))
+    }
+
+    @Test
+    fun 自动验签失败静默而手动阻止下载且允许重试() {
+        val vm = model {
+            if (requests < 3) AppResult.Failure(AppError.ParseError("签名无效"))
+            else AppResult.Success(next)
+        }
+        vm.check(false)
+        assertFalse(vm.state.value.invalidSignature)
+        vm.check(true)
+        assertTrue(vm.state.value.invalidSignature)
+        assertNull(vm.state.value.prompt)
+        vm.check(true)
+        assertFalse(vm.state.value.invalidSignature)
+        assertEquals(next, vm.state.value.prompt)
     }
 }
