@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14，把「开启后台自启并去系统配置」的跳转改成多渠道适配（未提交）。新增 `composeApp/src/androidMain/kotlin/com/xmusic/app/AutoStartSettings.kt`：`AutoStartChannels.candidates(manufacturer, brand)` 按 OPPO/realme/一加（oplus、coloros、oneplus 四个候选）、小米/红米/POCO（`AutoStartManagementActivity` + 隐式 `miui.intent.action.OP_AUTO_START`）、荣耀、华为、vivo/iQOO、魅族、三星的顺序生成候选，品牌命中组提前、其余渠道继续兜底；`AutoStartChannels.firstLaunchable(candidates, open)` 逐个尝试，单渠道抛异常只当未命中，全部失败返回 null。`Activity.openAutoStartSettings()` 保留原有回退：应用详情页 → 系统设置 → Toast「无法直达，请在系统设置中搜索"自启动"」。原实现已从 `PlaybackWidgetSettings.kt` 移除（连同 `tryOpenSettings`），入口仍是 MainActivity 里「桌面播放挂件」弹窗那一个。新增 `composeApp/src/androidUnitTest/kotlin/com/xmusic/app/AutoStartChannelsTest.kt` 9 项，用 lambda 充当假 PackageManager，覆盖品牌命中顺序、大小写、第二渠道命中、首个渠道抛异常继续、全缺失、全抛异常、未知品牌覆盖全渠道不重复、组件格式。门禁 `testDebugUnitTest`（33 项 composeApp 测试全绿）与 `:composeApp:assembleDebug` 通过；按用户说明未做真机验证（仅 PLW110 一台，ColorOS 仍会因签名权限回退到应用详情页）。后续按真机反馈调整候选只需改 `roms` 列表。
+
 2026-12-14，讨论弱化页面描边，建议先在设置页原型对比色阶分组效果。方案待确认，未改原型或 Compose。
 
 2026-12-14，整理播放器动效、显示偏好、测试及配套 H5 一并提交，单元测试和 Debug 构建通过。暂停时仍沿用隐藏动效的行为，未增加独立预览。自启动相关未提交工作单独保留。

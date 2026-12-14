@@ -2,14 +2,9 @@ package com.xmusic.app
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import com.xmusic.app.widget.ExpandedPlaybackWidgetProvider
 import com.xmusic.app.widget.PlaybackWidgetProvider
@@ -88,40 +83,4 @@ internal fun Activity.requestPlaybackWidget(expanded: Boolean) {
 
 private fun Activity.showManualWidgetHint() {
     Toast.makeText(this, "若未弹出添加窗口，请长按桌面空白处，在卡片或小组件中找到 XMusic", Toast.LENGTH_LONG).show()
-}
-
-private fun Activity.tryOpenSettings(intent: Intent): Boolean = try {
-    startActivity(intent)
-    true
-} catch (_: ActivityNotFoundException) {
-    false
-} catch (_: SecurityException) {
-    false
-}
-
-/** 部分系统只允许签名应用打开自启动管理，此时提供手动配置路径。 */
-internal fun Activity.openAutoStartSettings() {
-    val brands = setOf(Build.MANUFACTURER.lowercase(), Build.BRAND.lowercase())
-    val pages = when {
-        brands.any { it == "vivo" || it == "iqoo" } -> listOf(
-            "com.vivo.permissionmanager/com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
-            "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"
-        )
-        brands.any { it in setOf("oppo", "realme", "oneplus") } -> listOf(
-            "com.oplus.battery/com.oplus.startupapp.view.StartupAppListActivity",
-            "com.coloros.safecenter/com.coloros.safecenter.startupapp.StartupAppListActivity"
-        )
-        brands.any { it in setOf("xiaomi", "redmi", "poco") } -> listOf(
-            "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity"
-        )
-        else -> emptyList()
-    }
-    for (page in pages) {
-        val target = ComponentName.unflattenFromString(page) ?: continue
-        if (tryOpenSettings(Intent().setComponent(target))) return
-    }
-    if (!tryOpenSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))) {
-        tryOpenSettings(Intent(Settings.ACTION_SETTINGS))
-    }
-    Toast.makeText(this, "无法直达，请在系统设置中搜索“自启动”，允许 XMusic 后台自启动", Toast.LENGTH_LONG).show()
 }
