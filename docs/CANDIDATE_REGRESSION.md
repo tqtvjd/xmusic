@@ -4,7 +4,7 @@
 
 2026-12-12 Android 9 模拟器预验通过。旧隔离 Debug 包（版本编号 1）通过 v2 测试签名覆盖安装升级为 x86_64 R8 Release 隔离包（版本编号 9001，SHA-256 `66C68BB3EFFD88F193B6F53D3A35E96606EA670E48FD0D1D650CD512EF82B669`）。覆盖前后 UID 和首次安装时间一致。冷启动当前曲目页显示合成音 A、12 秒断点及收藏标记。媒体音量回读为 0 后，播放状态为 `PLAYING`，A 从约 12.5 秒起播，下一首 B 正常起播。旧版收藏分组全量、WebDAV、部分缓存、双源迟到结果及正式签名均继续按矩阵验收。记录在本地 `build/candidate-after.png`、`build/candidate-playing.txt`、`build/candidate-next.txt`。
 
-复跑时用 [隔离构建参数](../scripts/candidate-verify.init.gradle) 执行 `$env:XMUSIC_RELEASE_VERSION_CODE='9001'` 与 `.\gradlew.bat -I scripts/candidate-verify.init.gradle :composeApp:assembleRelease`，产物位于 `build/candidate-verify/composeApp/outputs/apk/release/`。在任何 adb 写入前选定独立 x86_64 模拟器，准备同测试证书签名且版本编号较低的 `com.xmusic.app.sessionverify` Debug 包。本次使用本地 `build/session-widget-final-test.apk`。
+复跑时用 [隔离构建参数](../scripts/candidate-verify.init.gradle) 执行 `$env:XMUSIC_RELEASE_VERSION_NAME='1.0.1-rc01'` 与 `.\gradlew.bat -I scripts/candidate-verify.init.gradle :composeApp:assembleRelease`，产物位于 `build/candidate-verify/composeApp/outputs/apk/release/`。在任何 adb 写入前选定独立 x86_64 模拟器，准备同测试证书签名且版本编号较低的 `com.xmusic.app.sessionverify` Debug 包。本次使用本地 `build/session-widget-final-test.apk`。
 
 从仓库根目录执行 `node scripts/candidate-fixture.cjs`，保持本地合成音频服务运行。设置测试包停止后，通过 `adb reverse tcp:38742 tcp:38742` 连入服务。将 `build/candidate-fixture-prefs.xml` 和 `build/candidate-fixture-scripts.json` 推到 `/data/local/tmp/`，用旧 Debug 包的 `run-as` 分别拷贝到 `shared_prefs/xmusic_user_prefs.xml` 与 `files/xmusic_scripts/scripts.json`。核对两个 APK 签名后执行 `adb install --no-streaming -r <隔离 Release APK>`。打开 `com.xmusic.app.action.OPEN_CURRENT_TRACK`，检查曲目和断点，再将媒体音量设为 0 并回读，点击播放、下一首并核对 `dumpsys media_session`。ADB 命令均加 `-s <模拟器序列号>`。完成后停止服务、移除对应端口映射和隔离包。
 

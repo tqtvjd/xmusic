@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14 · 发布 v1.0.1（10001999）。已接入 Android 更新检测，启动检查须先通过许可，支持手动检查、跳过和浏览器下载。发布工作流随 APK 上传 update.json，优先使用 docs/releases/ 下的同名版本说明。全量单测、Debug 构建、原型门禁通过。已获准在 PLW110 上本地迁移签名保留数据，发布后验证。
+
 2026-12-14，准备 XMusic 首个正式版 `v1.0.0`，应用版本名、无标签构建默认值与 H5 关于页统一为 `1.0.0`。推送标签触发签名发布工作流，Release 的 `versionCode` 继续由 GitHub Actions 运行序号提供。
 
 2026-12-14，统一整理 H5 原型、Compose 组件和设计规范，作为独立的 UI 提交接在自启动适配 `897ffdb` 之后。主原型入口为 [index.html](ui-prototype/index.html)，原对比地址仅作跳转。后续真机重点核对动态取色、搜索焦点与 Popup 定位。

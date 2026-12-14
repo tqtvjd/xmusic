@@ -2530,6 +2530,14 @@
       </div>
 
       <div class="ctrl-group">
+        <div class="ctrl-label">版本更新演示</div>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn" onclick="previewUpdate('available')">发现新版</button>
+          <button class="ctrl-btn" onclick="previewUpdate('latest')">已是最新</button>
+          <button class="ctrl-btn" onclick="previewUpdate('error')">检查失败</button>
+        </div>
+      </div>
+      <div class="ctrl-group">
         <span class="ctrl-label">页面状态矩阵</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn active" data-ctrl="state" data-val="normal" onclick="setViewState('normal', this)">正常态</button>
@@ -2944,6 +2952,8 @@
 
     const state = {
       tab: 'playlist',
+      autoUpdate: true,
+      updateStatus: '当前版本 v1.0.0',
       appVersionName: '1.0.0', // 原型示例值，Android 端读取已安装 APK 的版本名。
       themeMode: 'light',
       themePreset: 'coral',
@@ -3911,6 +3921,28 @@
               <div class="track-sub">KMP + Compose Multiplatform · 空壳本地沙箱播放器</div>
             </div>
           </div>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" id="check-update" onclick="checkUpdate()">
+            <span class="settings-icon-box">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v8m-3-3 3 3 3-3"/>
+              </svg>
+            </span>
+            <span class="settings-row-copy">
+              <span class="track-title">检查更新</span>
+              <span class="track-sub" role="status" id="update-status">${state.updateStatus}</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row settings-switch-row" role="switch" aria-label="自动检查更新" aria-checked="${state.autoUpdate}" onclick="toggleSettingsSwitch(this, state, 'autoUpdate')">
+            <span class="settings-icon-box">${ICONS.clock(26)}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">自动检查更新</span>
+              <span class="track-sub">启动时检查，每 24 小时最多一次</span>
+            </span>
+            <span class="m3-switch ${state.autoUpdate ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+          </button>
           <div class="settings-divider"></div>
           <button type="button" class="settings-row" onclick="openAgreementOverlay()">
             <span class="settings-icon-box">${ICONS.agreement}</span>
@@ -5370,6 +5402,50 @@
     function openQueueSheet() { renderQueueSheet(); document.getElementById('queue-scrim').classList.add('active'); }
     function closeQueueSheet() { document.getElementById('queue-scrim').classList.remove('active'); }
 
+    let updateTimer;
+    function previewUpdate(result) {
+      closeDialog();
+      jumpTo('settings');
+      document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 100000;
+      checkUpdate(result);
+    }
+    function updateStatus(message) {
+      state.updateStatus = message;
+      document.getElementById('update-status').textContent = message;
+    }
+    function checkUpdate(result = 'available') {
+      clearTimeout(updateTimer);
+      updateStatus('正在检查更新…');
+      document.getElementById('check-update').disabled = true;
+      updateTimer = setTimeout(() => {
+        document.getElementById('check-update').disabled = false;
+        if (result === 'latest') return updateStatus('已是最新版本 · v1.0.0');
+        if (result === 'error') return updateStatus('检查失败，请检查网络后点击重试');
+        updateStatus('发现新版本 v1.1.0');
+        if (!state.showSettingsOverlay) return;
+        const card = document.getElementById('dialog-card');
+        card.innerHTML = `
+          <div role="dialog" aria-modal="true" aria-labelledby="update-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+            <h3 class="settings-dialog-title" id="update-title" style="margin-bottom:4px;outline:none">发现新版本 v1.1.0</h3>
+            <p class="settings-caption">当前 v1.0.0 · 安装包 4.2 MB</p>
+            <ul style="font-size:14px;line-height:1.8;padding-left:20px;max-height:28vh;overflow:auto">
+              <li>支持在设置中检查版本更新</li>
+              <li>优化播放队列的滚动体验</li>
+              <li>修复部分设备的歌词显示问题</li>
+            </ul>
+            <p class="settings-caption">将在浏览器中从 GitHub 下载安装包</p>
+            <div class="settings-dialog-actions" style="gap:0;flex-wrap:wrap;align-items:center">
+              <button class="settings-dialog-action" style="margin-right:auto;padding:0 4px;color:var(--color-on-surface-variant)" onclick="updateStatus('已跳过 v1.1.0，点击可重新查看');closeDialog()">跳过此版本</button>
+              <button class="settings-dialog-action" onclick="closeDialog()">稍后提醒</button>
+              <button class="settings-dialog-action" style="background:var(--color-primary);color:var(--color-on-primary)" onclick="updateStatus('原型演示 · 已模拟打开浏览器');closeDialog()">立即更新</button>
+            </div>
+          </div>`;
+        document.getElementById('dialog-scrim').classList.add('active');
+        card.querySelector('h3').tabIndex = -1;
+        card.querySelector('h3').focus({preventScroll:true});
+      }, 650);
+    }
+
     function showSettingsDialog(title, content) {
       const card = document.getElementById('dialog-card');
       card.innerHTML = `
@@ -6060,12 +6136,19 @@
     applyThemeTokens();
     const previewParams = new URLSearchParams(location.search);
     const isBackgroundPlaybackPreview = previewParams.get('preview') === 'background-playback';
-    if (isBackgroundPlaybackPreview) {
+    const updatePreview = previewParams.get('preview') === 'update';
+    if (isBackgroundPlaybackPreview || updatePreview) {
       state.firstLaunchVisible = false;
       state.showSettingsOverlay = true;
       document.getElementById('overlay-settings').style.transition = 'none';
     }
     renderAll();
+    if (updatePreview) {
+      document.getElementById('dialog-scrim').style.transition = 'none';
+      document.getElementById('dialog-card').style.transition = 'none';
+      document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 100000;
+      checkUpdate();
+    }
     if (isBackgroundPlaybackPreview) {
       document.querySelector('#overlay-settings .overlay-scroll').scrollTop = 210;
       if (location.hash === '#widget') {

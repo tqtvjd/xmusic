@@ -8,16 +8,21 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
-/**
- * 从最近的 Git 标签解析 versionCode，标签形如 v0.1.0-alpha03。
- * 预发布标签取末尾序号（alpha03 -> 3），正式标签按主、次、修订号编码。
- */
-fun versionCodeFromTag(tag: String): Int {
-    val match = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z]+(\d+))?$""").matchEntire(tag)
-        ?: return 1
-    val (major, minor, patch) = match.destructured
-    return match.groupValues[4].toIntOrNull()
-        ?: (major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt())
+/** 每个补丁版本预留 1000 个编号，正式版排在所有预发布之后。 */
+fun versionCodeFor(name: String): Int {
+    val parts = Regex("""(0|[1-9]\d{0,2})\.(0|[1-9]\d?)\.(0|[1-9]\d?)(?:-(alpha|beta|rc)(\d{1,2}))?""")
+        .matchEntire(name)?.groupValues ?: error("版本名须类似 1.2.3 或 1.2.3-rc01")
+    val major = parts[1].toInt()
+    require(major <= 209) { "主版本号不能超过 209" }
+    val serial = parts[5].toIntOrNull() ?: 0
+    require(parts[4].isEmpty() || serial > 0) { "预发布序号须为 1 至 99" }
+    val stage = when (parts[4]) {
+        "alpha" -> serial
+        "beta" -> 100 + serial
+        "rc" -> 200 + serial
+        else -> 999
+    }
+    return ((major * 100 + parts[2].toInt()) * 100 + parts[3].toInt()) * 1000 + stage
 }
 
 /**
@@ -32,7 +37,8 @@ val gitTag: String? = runCatching {
 }.getOrNull()?.takeIf { it.isNotEmpty() }
 
 // 源码压缩包或无标签的浅克隆使用当前正式版。
-val projectVersionName = gitTag?.removePrefix("v") ?: "1.0.0"
+val projectVersionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
+    ?: gitTag?.removePrefix("v") ?: "1.0.1"
 
 kotlin {
     androidTarget {
@@ -92,10 +98,8 @@ android {
         applicationId = "com.xmusic.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = providers.environmentVariable("XMUSIC_RELEASE_VERSION_CODE").orNull?.toInt()
-            ?: versionCodeFromTag(projectVersionName)
-        versionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
-            ?: projectVersionName
+        versionCode = versionCodeFor(projectVersionName)
+        versionName = projectVersionName
 
         // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
         ndk {

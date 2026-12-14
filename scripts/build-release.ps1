@@ -6,15 +6,13 @@
 默认使用当前 Windows 用户保存的加密凭据。成品写入 _reference/release。
 省略版本参数时，由 Gradle 按项目规则决定版本。
 .EXAMPLE
-pwsh -NoProfile -File .\scripts\build-release.ps1 -VersionName 0.1.0-alpha02 -VersionCode 2
+pwsh -NoProfile -File .\scripts\build-release.ps1 -VersionName 0.1.0-alpha02
 #>
 [CmdletBinding()]
 param(
     [string]$KeystorePath = 'D:\AndroidDev\Cert\XMusic\xmusic-release.p12',
     [string]$CredentialPath = 'D:\AndroidDev\Cert\XMusic\xmusic-release-password.clixml',
     [string]$VersionName,
-    [ValidateRange(1, 2100000000)]
-    [int]$VersionCode,
     [switch]$Offline
 )
 
@@ -47,9 +45,6 @@ $buildEnvironment = @{
 }
 if ($PSBoundParameters.ContainsKey('VersionName')) {
     $buildEnvironment.XMUSIC_RELEASE_VERSION_NAME = $VersionName
-}
-if ($PSBoundParameters.ContainsKey('VersionCode')) {
-    $buildEnvironment.XMUSIC_RELEASE_VERSION_CODE = [string]$VersionCode
 }
 
 $originalEnvironment = @{}

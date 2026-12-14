@@ -22,7 +22,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)[0-9]{1,2})?$ ]]; then
             echo "::error::发布标签须类似 v0.1.0 或 v0.1.0-alpha01"
             exit 1
           fi
@@ -44,7 +44,6 @@ jobs:
         shell: bash
         env:
           XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          XMUSIC_RELEASE_VERSION_CODE: ${{ github.run_number }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -94,10 +93,21 @@ jobs:
           ---
 
           EOF
+          changes="$RUNNER_TEMP/changes.md"
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="$GITHUB_REF_NAME" \
             -f target_commitish="$GITHUB_SHA" \
-            --jq .body >> "$notes"
+            --jq .body > "$changes"
+          summary="docs/releases/$GITHUB_REF_NAME.md"
+          if [[ -f "$summary" ]]; then
+            cat "$summary" >> "$notes"
+            printf '\n\n' >> "$notes"
+          fi
+          cat "$changes" >> "$notes"
+          if [[ -f "$summary" ]]; then
+            changes="$summary"
+          fi
+          python3 scripts/release-manifest.py "$XMUSIC_RELEASE_ASSET" "$changes"
 
-          gh release create "$GITHUB_REF_NAME" "$XMUSIC_RELEASE_ASSET" \
+          gh release create "$GITHUB_REF_NAME" "$XMUSIC_RELEASE_ASSET" update.json \
             --verify-tag --notes-file "$notes" "${release_flags[@]}"

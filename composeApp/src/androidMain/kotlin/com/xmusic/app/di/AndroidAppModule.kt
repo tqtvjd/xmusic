@@ -1,6 +1,10 @@
 package com.xmusic.app.di
 
 import android.util.Log
+import android.content.Context
+import com.xmusic.app.UpdateViewModel
+import com.xmusic.core.network.ReleaseUpdates
+import com.xmusic.core.network.UpdatePolicy
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
 import com.xmusic.app.storage.AndroidLyricOffsetStorage
 import com.xmusic.app.storage.AndroidMediaMetadataCacheStorage
@@ -50,6 +54,32 @@ private class AndroidAppLogger : AppLogger {
  * Android 平台专属 Koin 依赖注入模块。
  */
 val androidAppModule = module {
+    single {
+        val context = androidContext()
+        val prefs = context.getSharedPreferences("release_updates", Context.MODE_PRIVATE)
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val releases = ReleaseUpdates()
+        @Suppress("DEPRECATION")
+        UpdateViewModel(
+            scope = get(),
+            installedCode = info.versionCode,
+            installedName = info.versionName.orEmpty(),
+            initial = UpdatePolicy(
+                enabled = prefs.getBoolean("enabled", true),
+                lastAttemptMs = prefs.getLong("lastAttempt", -1L).takeIf { it >= 0 },
+                skippedCode = prefs.getInt("skipped", 0).takeIf { it > 0 }
+            ),
+            save = { policy ->
+                prefs.edit().putBoolean("enabled", policy.enabled)
+                    .putLong("lastAttempt", policy.lastAttemptMs ?: -1L)
+                    .putInt("skipped", policy.skippedCode ?: 0).apply()
+            },
+            now = System::currentTimeMillis,
+            fetch = releases::fetch,
+            logger = get()
+        )
+    }
     single<AppLogger> { AndroidAppLogger() }
     single<CoroutineScope> {
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

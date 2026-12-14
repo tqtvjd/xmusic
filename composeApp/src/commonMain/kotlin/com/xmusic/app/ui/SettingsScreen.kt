@@ -1,5 +1,6 @@
 package com.xmusic.app.ui
 
+import com.xmusic.app.UpdateUiState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,9 @@ fun SettingsScreen(
     onPinWidget: (Boolean) -> Unit,
     onOpenAutoStart: () -> Unit,
     appVersionName: String?,
+    updateState: UpdateUiState,
+    onCheckUpdate: () -> Unit,
+    onAutoUpdateChange: (Boolean) -> Unit,
     activeSourceName: String?,
     currentQuality: AudioQuality,
     displayPreferences: DisplayPreferences,
@@ -222,6 +226,21 @@ fun SettingsScreen(
                         subtitle = "KMP + Compose Multiplatform · 空壳本地沙箱播放器",
                         showArrow = false,
                         onClick = null
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = XMusicIcons.CheckUpdate,
+                        title = "检查更新",
+                        subtitle = updateState.status,
+                        onClick = onCheckUpdate
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = XMusicIcons.History,
+                        title = "自动检查更新",
+                        subtitle = "启动时检查，每 24 小时最多一次",
+                        checked = updateState.enabled,
+                        onCheckedChange = onAutoUpdateChange
                     )
                     SettingsDivider()
                     SettingsRow(

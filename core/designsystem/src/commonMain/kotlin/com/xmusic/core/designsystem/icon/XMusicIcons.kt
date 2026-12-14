@@ -94,6 +94,13 @@ object XMusicIcons {
         )
     }
 
+    val CheckUpdate: ImageVector by lazy {
+        icon(
+            "CheckUpdate",
+            Shape("M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v8m-3-3 3 3 3-3", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
     val CloudDownload: ImageVector by lazy {
         icon(
             "CloudDownload",

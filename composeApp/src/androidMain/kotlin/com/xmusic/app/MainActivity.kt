@@ -1,6 +1,7 @@
 package com.xmusic.app
 
 import android.Manifest
+import com.xmusic.app.ui.UpdateDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -171,8 +172,25 @@ class MainActivity : ComponentActivity() {
                 showAgreementDocument = showAgreementDocument,
                 onShowAgreementDocumentChange = { showAgreementDocument = it },
                 appVersionName = appVersionName,
+                updateDialog = { release, dismiss, skip ->
+                    UpdateDialog(release, appVersionName.orEmpty(), dismiss, skip) {
+                        openRelease(release.apk.url, dismiss)
+                    }
+                },
                 onExitApp = { finish() }
             )
+        }
+    }
+
+    private fun openRelease(url: String, dismiss: () -> Unit) {
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            startActivity(intent)
+            dismiss()
+        } catch (error: RuntimeException) {
+            if (error !is android.content.ActivityNotFoundException && error !is SecurityException) throw error
+            android.widget.Toast.makeText(this, "无法打开浏览器，请检查浏览器设置", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
