@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14，讨论弱化页面描边，建议先在设置页原型对比色阶分组效果。方案待确认，未改原型或 Compose。
+
 2026-12-14，整理播放器动效、显示偏好、测试及配套 H5 一并提交，单元测试和 Debug 构建通过。暂停时仍沿用隐藏动效的行为，未增加独立预览。自启动相关未提交工作单独保留。
 
 2026-12-14，排查 PLW110 封面动效不可见。检查时播放器未播放，双线和背景均已开启；实际播放后截图确认两者可见，已恢复暂停。当前仅 PLAYING 时绘制，暂停时浮层没有独立预览。本轮仅排查，未修改应用或提交 Git。
@@ -48,9 +50,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 2026-12-14，按已确认的 `docs/ui-prototype/wave-motion.html` 同步 Android 三种音波。队列、歌单详情、排行榜使用序号音柱，搜索、收藏、试听记录封面叠加白色音柱，播放器唱盘页使用 E 背景音波。列表以平台和歌曲 ID 匹配，队列按索引匹配。仅 PLAYING 时模拟律动，暂停或缓冲回落，跟随系统动画开关。未新增依赖或录音权限。单测、Debug 构建、工作区原型同步检查、差异检查均通过。未安装或实机验收，未提交，提交时须包含独立原型与新增的 XMusicPlaybackWave.android.kt，注意保留 App.kt 等已有自启动相关改动。
 
+2026-12-14，更正上一轮的取舍：设置页那行保持删除，但「允许后台自启动」能力保留，入口改由「桌面播放挂件」弹窗承担（原型与 Android 同步，未提交）。`onOpenAutoStart` 现在先 `BackgroundAutoStart.allow()`（写入 `allow_background_auto_start` + 把 `WidgetMaintenanceReceiver` 置 `COMPONENT_ENABLED_STATE_ENABLED`）再 `openAutoStartSettings()` 跳系统自启动页；receiver 恢复 `isAllowed` 前置判断，manifest 保持默认启用（这样 `DEFAULT` 才等于启用）。新增 `BackgroundAutoStart.resetReceiverState()` 迁移，在 `XMusicApplication.onCreate` 里把组件状态从旧版本显式写入的 `DISABLED` 重置为 `COMPONENT_ENABLED_STATE_DEFAULT`（已是 DEFAULT 时跳过写包状态），避免升级后一直收不到开机/更新广播。弹窗文案改为「开启后台自启并去系统配置」并说明会同时开启应用内自愈，原型 `previewAutoStart()` 提示同步。门禁 `testDebugUnitTest` / `:composeApp:assembleDebug` 通过；按要求未提交。
+
 2026-12-14，按截图精简独立原型 `docs/ui-prototype/wave-motion.html`。序号音柱用于播放队列、歌单详情、排行榜，白色封面音柱用于搜索结果、我的收藏、试听记录，E 氛围背景音波用于全屏播放器。移除其他候选音波，仅作无声 H5 预览，未同步主原型或 Compose。
 
 2026-12-14，新增独立原型 `docs/ui-prototype/wave-motion.html`，直接打开可对比 A～E 五种模拟音波、原版和暂停态。歌曲、歌词与节奏均为演示数据，未接入音频，待用户选定后再考虑同步主原型和 Compose。未改动现有设置页相关工作。
+
+2026-12-14，按要求整行删除设置页「允许后台自启动」（原型与 Android 同步，未提交）。取舍：不保留「按需工作」的折中，直接把这条链路简化——删除 `BackgroundAutoStart` 对象（`allow_background_auto_start` 偏好与组件动态启停一并移除），`WidgetMaintenanceReceiver` 去掉 `isAllowed` 前置判断，`AndroidManifest.xml` 中该 receiver 去掉 `android:enabled="false"`（改默认启用），开机/应用更新后始终执行 `playbackWidget.reconcile()`；`SettingsScreen`/`App`/`MainActivity` 同步移除 `allowBackgroundAutoStart` 参数与偏好读取，`SettingsStatusRow` 随之删除。`onOpenAutoStart` 与 `Activity.openAutoStartSettings()` 保留，供「桌面播放挂件」弹窗的「去配置允许后台自启动」使用。注意：若某台设备曾被旧版本 `setAllowed(false)` 显式禁用过该组件，系统记录的 DISABLED 会覆盖 manifest 默认值，需要 `adb shell pm enable com.xmusic.app/.widget.WidgetMaintenanceReceiver` 或清数据才能恢复。门禁 `testDebugUnitTest` / `:composeApp:assembleDebug` 通过；按用户要求本轮未提交。
 
 2026-12-14，讨论音波动效，建议先在播放队列当前行试做四柱跳动，唱盘外圈作为备选。方案待确认，本次未修改原型或应用代码，未运行构建。
 
