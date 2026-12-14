@@ -31,8 +31,8 @@ val gitTag: String? = runCatching {
     }.standardOutput.asText.get().trim()
 }.getOrNull()?.takeIf { it.isNotEmpty() }
 
-val tagVersionName = gitTag?.removePrefix("v")
-val tagVersionCode = gitTag?.let(::versionCodeFromTag)
+// 源码压缩包或无标签的浅克隆使用当前正式版。
+val projectVersionName = gitTag?.removePrefix("v") ?: "1.0.0"
 
 kotlin {
     androidTarget {
@@ -93,11 +93,9 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = providers.environmentVariable("XMUSIC_RELEASE_VERSION_CODE").orNull?.toInt()
-            ?: tagVersionCode
-            ?: 1
+            ?: versionCodeFromTag(projectVersionName)
         versionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
-            ?: tagVersionName
-            ?: "0.0.0-dev"
+            ?: projectVersionName
 
         // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
         ndk {

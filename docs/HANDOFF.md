@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14，准备 XMusic 首个正式版 `v1.0.0`，应用版本名、无标签构建默认值与 H5 关于页统一为 `1.0.0`。推送标签触发签名发布工作流，Release 的 `versionCode` 继续由 GitHub Actions 运行序号提供。
+
 2026-12-14，统一整理 H5 原型、Compose 组件和设计规范，作为独立的 UI 提交接在自启动适配 `897ffdb` 之后。主原型入口为 [index.html](ui-prototype/index.html)，原对比地址仅作跳转。后续真机重点核对动态取色、搜索焦点与 Popup 定位。
 
 2026-12-14，已将[统一 H5 原型](ui-prototype/index.html)的平台文字入口和搜索框同步到 Compose。歌单、排行榜共用无底色文字按钮，搜索框去掉竖线，聚焦时仅显示 1.5dp 主题色描边。单元测试、Debug 构建、差异及原型同步检查通过。尚未在 Android 设备核对焦点变化与浮层定位。旧对比页已改为跳转主原型。
