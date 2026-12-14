@@ -2965,7 +2965,6 @@
       offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
       quality: 'FLAC',
       autoPlayOnLaunch: false,
-      allowBackgroundAutoStart: false,
       cacheLimit: '512 MB',
       cacheUsedMb: 128, // 用于演示清空缓存的示例用量。
       webDav: { serverUrl: '', username: '', password: '', remoteDir: '/XMusic', includeScripts: false },
@@ -3871,16 +3870,6 @@
             </span>
             <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${state.widgetAdded ? 'primary' : 'on-surface-variant'})">${state.widgetAdded ? '已添加' : '未添加'}</span>
             ${ICONS.chevronRight}
-          </button>
-          <div class="settings-divider"></div>
-          <button type="button" class="settings-row" onclick="previewAutoStart()">
-            <span class="settings-icon-box"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9M6 6a9 9 0 1 0 12 0"/></svg></span>
-            <span class="settings-row-copy">
-              <span class="track-title">允许后台自启动</span>
-              <span class="track-sub">未允许时划掉即停止，小组件会在下次交互时纠正</span>
-            </span>
-            <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${state.allowBackgroundAutoStart ? 'primary' : 'on-surface-variant'})">${state.allowBackgroundAutoStart ? '已开启' : '未开启'}</span>
-            <span class="settings-caption" style="flex-shrink:0;color:var(--color-primary)">去配置</span>
           </button>
         </div>
 
@@ -5383,7 +5372,7 @@
     }
 
     function previewAutoStart() {
-      window.alert('将打开系统自启动管理，请为 XMusic 开启后台自启动。若无法直达，请在系统设置中搜索“自启动”。');
+      window.alert('已开启挂件自愈：开机或应用更新后自动校正桌面小组件。接下来打开系统自启动管理，请为 XMusic 允许后台自启动。若无法直达，请在系统设置中搜索“自启动”。');
     }
 
     function openWidgetDialog(size = '4×1') {
@@ -5395,8 +5384,8 @@
               <span class="quality-option-title">${value} ${i ? '展开版' : '紧凑版'}</span>
             </label>`).join('')}
         </div>
-        <p class="settings-caption">部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。想继续播放，可尝试在最近任务中锁定 XMusic，并允许后台运行。</p>
-        <button type="button" class="settings-dialog-action autostart-link" onclick="previewAutoStart()"><span>去配置允许后台自启动</span>${ICONS.chevronRight}</button>
+        <p class="settings-caption">部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。点下方入口会同时开启应用内的挂件自愈（开机、应用更新后自动校正），并打开系统自启动设置。</p>
+        <button type="button" class="settings-dialog-action autostart-link" onclick="previewAutoStart()"><span>开启后台自启并去系统配置</span>${ICONS.chevronRight}</button>
         <div class="settings-dialog-actions" style="justify-content:flex-end;gap:16px">
           <button class="settings-dialog-action" onclick="closeDialog()">取消</button>
           <button class="btn-primary-pill" style="padding:0 16px;height:40px" onclick="closeDialog();showSettingsDialogPreview('${size}')">添加到桌面</button>
@@ -6056,11 +6045,7 @@
     }
 
     applyThemeTokens();
-    // 自启动行是只读状态，?autostart=on 用于对照「已开启」展示。
     const previewParams = new URLSearchParams(location.search);
-    if (previewParams.get('autostart') === 'on') {
-      state.allowBackgroundAutoStart = true;
-    }
     const isBackgroundPlaybackPreview = previewParams.get('preview') === 'background-playback';
     if (isBackgroundPlaybackPreview) {
       state.firstLaunchVisible = false;

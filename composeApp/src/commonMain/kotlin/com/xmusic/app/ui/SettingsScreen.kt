@@ -81,7 +81,6 @@ fun SettingsScreen(
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
-    allowBackgroundAutoStart: Boolean = false,
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
@@ -212,16 +211,6 @@ fun SettingsScreen(
                         widgetAdded = widgetAdded,
                         onClick = { showWidgetDialog = true }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = XMusicSpacing.lg))
-                    SettingsStatusRow(
-                        icon = XMusicIcons.Power,
-                        title = "允许后台自启动",
-                        subtitle = "未允许时划掉即停止，小组件会在下次交互时纠正",
-                        enabled = allowBackgroundAutoStart,
-                        actionLabel = "去配置",
-                        onClick = onOpenAutoStart
-                    )
                 }
 
                 SettingsGroupLabel("云端同步")
@@ -311,7 +300,7 @@ private fun PlaybackWidgetDialog(onOpenAutoStart: () -> Unit, onDismiss: () -> U
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    "部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。想继续播放，可尝试在最近任务中锁定 XMusic，并允许后台运行。",
+                    "部分手机划掉 XMusic 后会停止播放，桌面小组件会在下次操作时同步。点下方入口会同时开启应用内的挂件自愈（开机、应用更新后自动校正），并打开系统自启动设置。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -319,7 +308,7 @@ private fun PlaybackWidgetDialog(onOpenAutoStart: () -> Unit, onDismiss: () -> U
                     Modifier.clickable(role = Role.Button, onClick = onOpenAutoStart).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("去配置允许后台自启动", style = MaterialTheme.typography.labelLarge,
+                    Text("开启后台自启并去系统配置", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                     Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(18.dp),
@@ -620,66 +609,6 @@ private fun SettingsSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange
-        )
-    }
-}
-
-/**
- * 只读状态行：系统自启动权限无法读取，这里只展示应用记录的状态，配置入口统一跳系统设置。
- */
-@Composable
-private fun SettingsStatusRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    enabled: Boolean,
-    actionLabel: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(32.dp).padding(2.dp)
-        )
-        Spacer(modifier = Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = if (enabled) "已开启" else "未开启",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = actionLabel,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary
         )
     }
 }
