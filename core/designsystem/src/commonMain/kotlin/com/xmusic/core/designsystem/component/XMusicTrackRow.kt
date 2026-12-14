@@ -31,7 +31,16 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
+
+/** 列表只订阅当前歌曲标识和状态，不随播放进度重组。 */
+data class TrackRowPlayback(val platform: MusicPlatform, val id: String, val status: PlaybackStatus)
+
+enum class WaveStyle { Index, Cover, Background, Ring, ColorRing }
+
+@Composable
+expect fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier = Modifier)
 
 /**
  * 标准歌曲列表行：支持序号模式（可开启 Top 3 主色高亮）或 46.dp 封面模式，
@@ -40,7 +49,7 @@ import com.xmusic.core.model.Track
 @Composable
 fun XMusicTrackRow(
     track: Track,
-    isPlaying: Boolean,
+    playback: TrackRowPlayback?,
     onClick: () -> Unit,
     onAddToQueue: (() -> Unit)? = null,
     index: Int? = null,
@@ -50,7 +59,9 @@ fun XMusicTrackRow(
     trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val rowBg = if (isPlaying) {
+    val isCurrent = playback?.platform == track.platform && playback.id == track.id
+    val active = playback?.status == PlaybackStatus.PLAYING
+    val rowBg = if (isCurrent) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     } else {
         Color.Transparent
@@ -68,34 +79,37 @@ fun XMusicTrackRow(
     ) {
         if (showCover) {
             val coverShape = RoundedCornerShape(XMusicRadius.sm)
-            XMusicCoverImage(
-                coverUrl = track.coverUrl,
-                contentDescription = track.name,
-                shape = coverShape,
-                placeholderIconSize = 20.dp,
-                borderWidth = 0.dp,
-                modifier = Modifier
-                    .size(46.dp)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = coverShape,
-                        ambientColor = Color.Black.copy(alpha = 0.22f),
-                        spotColor = Color.Black.copy(alpha = 0.26f)
+            Box {
+                XMusicCoverImage(
+                    coverUrl = track.coverUrl,
+                    contentDescription = track.name,
+                    shape = coverShape,
+                    placeholderIconSize = 20.dp,
+                    borderWidth = 0.dp,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(
+                            elevation = 6.dp,
+                            shape = coverShape,
+                            ambientColor = Color.Black.copy(alpha = 0.22f),
+                            spotColor = Color.Black.copy(alpha = 0.26f)
+                        )
+                )
+                if (isCurrent) {
+                    XMusicPlaybackWave(
+                        active, WaveStyle.Cover,
+                        Modifier.matchParentSize().clip(coverShape).background(Color.Black.copy(alpha = 0.4f))
                     )
-            )
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
         } else if (index != null) {
             Box(
                 modifier = Modifier.width(28.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (isPlaying) {
-                    Icon(
-                        imageVector = XMusicIcons.PlayArrow,
-                        contentDescription = "正在播放",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                if (isCurrent) {
+                    XMusicPlaybackWave(active, WaveStyle.Index, Modifier.size(20.dp))
                 } else {
                     val isTop3 = highlightTop3 && index in 1..3
                     Text(
@@ -118,9 +132,9 @@ fun XMusicTrackRow(
             Text(
                 text = track.name,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (isPlaying) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
                 ),
-                color = if (isPlaying) {
+                color = if (isCurrent) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurface

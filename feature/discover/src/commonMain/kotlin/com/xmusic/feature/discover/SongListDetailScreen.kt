@@ -35,6 +35,7 @@ import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.SongListItem
@@ -46,7 +47,7 @@ import com.xmusic.core.model.Track
 @Composable
 fun SongListDetailScreen(
     state: SongListDetailUiState,
-    currentPlayingTrackId: String?,
+    rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 24.dp,
     coverModifier: Modifier = Modifier,
     isFavoriteSongList: Boolean = false,
@@ -233,7 +234,7 @@ fun SongListDetailScreen(
                         XMusicTrackRow(
                             track = track,
                             index = index + 1,
-                            isPlaying = track.id == currentPlayingTrackId,
+                            playback = rowPlayback,
                             onClick = { onTrackClick(track) },
                             onAddToQueue = { onAddToQueue(track) }
                         )

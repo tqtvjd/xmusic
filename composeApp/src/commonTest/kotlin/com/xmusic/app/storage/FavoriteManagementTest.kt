@@ -5,6 +5,9 @@ import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.app.ui.FavoriteTrackEdit
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.CoverEffects
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
@@ -95,6 +98,25 @@ class FavoriteManagementTest {
         assertEquals(null, controls.active)
     }
 
+    @Test
+    fun `旧显示偏好升级后重建仍能恢复全部封面动效组合`() {
+        val storage = MemoryStorage()
+        val initial = UserPreferencesViewModel(storage).displayPreferences.value
+        assertEquals(CoverEffects(ring = true, ambient = false, colorful = true), initial.coverEffects)
+        assertEquals(4, initial.playlistColumns)
+        for (bits in 0..7) {
+            val effects = CoverEffects(
+                ring = bits and 1 != 0,
+                ambient = bits and 2 != 0,
+                colorful = bits and 4 != 0
+            )
+            val model = UserPreferencesViewModel(storage)
+            model.setCoverEffects(effects)
+            assertEquals(effects, model.displayPreferences.value.coverEffects)
+            assertEquals(initial.copy(coverEffects = effects), UserPreferencesViewModel(storage).displayPreferences.value)
+        }
+    }
+
     private fun track(id: String, platform: MusicPlatform = MusicPlatform.KW) =
         Track(id = id, songMid = id, name = "合成曲目 $id", artist = "本地验收", platform = platform)
 
@@ -106,8 +128,11 @@ class FavoriteManagementTest {
         override fun loadPlaybackSnapshot() = snapshot
         override fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) { this.snapshot = snapshot }
         var rejectWrites = false
-        override fun loadDisplayPreferences() = DisplayPreferences()
-        override fun saveDisplayPreferences(preferences: DisplayPreferences) = Unit
+        private var displayJson = """{"playlistColumns":4}"""
+        override fun loadDisplayPreferences() = Json.decodeFromString<DisplayPreferences>(displayJson)
+        override fun saveDisplayPreferences(preferences: DisplayPreferences) {
+            displayJson = Json.encodeToString(preferences)
+        }
         override fun loadFavoriteTracks() = flat
         override fun saveFavoriteTracks(tracks: List<Track>) { flat = tracks }
         override fun loadFavoriteCategories() = categories

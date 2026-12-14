@@ -73,6 +73,7 @@ import com.xmusic.app.ui.WebDavSettingsScreen
 import com.xmusic.core.designsystem.theme.LocalShowOriginalPlatformName
 import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
@@ -270,6 +271,9 @@ fun App(
     val songListGridState = rememberLazyGridState()
 
     val currentTrack = playerState.playback.currentTrack
+    val rowPlayback = currentTrack?.let {
+        TrackRowPlayback(it.platform, it.id, playerState.playback.status)
+    }
     LaunchedEffect(currentTrack?.platform, currentTrack?.id) {
         if (currentTrack != null) {
             userPrefsViewModel.recordListeningHistory(currentTrack)
@@ -328,7 +332,7 @@ fun App(
                                     }
                                     SongListDetailScreen(
                                         state = activeDetail,
-                                        currentPlayingTrackId = currentTrack?.id,
+                                        rowPlayback = rowPlayback,
                                         bottomContentPadding = overlayBottomPadding,
                                         coverModifier = if (detailInfo != null) {
                                             Modifier.sharedElement(
@@ -401,7 +405,7 @@ fun App(
                                                     )
                                                     MainTab.LEADERBOARD -> LeaderboardScreen(
                                                         state = leaderboardState,
-                                                        currentPlayingTrackId = currentTrack?.id,
+                                                        rowPlayback = rowPlayback,
                                                         bottomContentPadding = tabBottomPadding,
                                                         onSelectPlatform = { platform ->
                                                             userPrefsViewModel.setLastLeaderboardPlatform(platform)
@@ -415,7 +419,7 @@ fun App(
                                                     )
                                                     MainTab.SEARCH -> SearchScreen(
                                                         state = searchState,
-                                                        currentPlayingTrackId = currentTrack?.id,
+                                                        rowPlayback = rowPlayback,
                                                         bottomContentPadding = tabBottomPadding,
                                                         onKeywordChange = searchViewModel::onKeywordChange,
                                                         onSearchFocused = searchViewModel::showHistory,
@@ -496,7 +500,7 @@ fun App(
                                 FavoritesScreen(
                                     categories = favoriteCategories,
                                     favoriteSongLists = favoriteSongLists,
-                                    currentPlayingTrackId = currentTrack?.id,
+                                    rowPlayback = rowPlayback,
                                     bottomContentPadding = overlayBottomPadding,
                                     onBack = { onShowFavoritesChange(false) },
                                     onPlayAll = { tracks ->
@@ -536,7 +540,7 @@ fun App(
                             ) {
                                 ListeningHistoryScreen(
                                     historyTracks = listeningHistory,
-                                    currentPlayingTrackId = currentTrack?.id,
+                                    rowPlayback = rowPlayback,
                                     bottomContentPadding = overlayBottomPadding,
                                     onBack = { onShowHistoryChange(false) },
                                     onPlayAll = {
@@ -752,6 +756,8 @@ fun App(
                             onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
                             onResetLyricOffset = playerViewModel::resetLyricOffset,
                             lyricTextAlign = displayPrefs.lyricTextAlign,
+                            coverEffects = displayPrefs.coverEffects,
+                            onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
                             onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,

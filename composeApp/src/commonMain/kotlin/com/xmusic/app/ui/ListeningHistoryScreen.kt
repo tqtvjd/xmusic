@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.Track
 
@@ -48,7 +49,7 @@ import com.xmusic.core.model.Track
 @Composable
 fun ListeningHistoryScreen(
     historyTracks: List<Track>,
-    currentPlayingTrackId: String?,
+    rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 96.dp,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
@@ -171,7 +172,7 @@ fun ListeningHistoryScreen(
                         XMusicTrackRow(
                             track = track,
                             showCover = true,
-                            isPlaying = track.id == currentPlayingTrackId,
+                            playback = rowPlayback,
                             onClick = { onTrackClick(track) },
                             onAddToQueue = { onAddToQueue(track) }
                         )

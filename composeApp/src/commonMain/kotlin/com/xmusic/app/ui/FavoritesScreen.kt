@@ -61,6 +61,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.FavoriteCategory
@@ -74,7 +75,7 @@ import com.xmusic.core.model.Track
 internal fun FavoritesScreen(
     categories: List<FavoriteCategory>,
     favoriteSongLists: List<SongListItem> = emptyList(),
-    currentPlayingTrackId: String?,
+    rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
     onBack: () -> Unit,
     onPlayAll: (List<Track>) -> Unit,
@@ -381,7 +382,7 @@ internal fun FavoritesScreen(
                         XMusicTrackRow(
                             track = track,
                             showCover = true,
-                            isPlaying = track.id == currentPlayingTrackId,
+                            playback = rowPlayback,
                             onClick = { onTrackClick(track, activeTracks) },
                             trailingContent = {
                                 Box {

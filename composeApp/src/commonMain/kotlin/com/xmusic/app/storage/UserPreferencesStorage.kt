@@ -3,6 +3,7 @@ package com.xmusic.app.storage
 import com.xmusic.app.sync.RestorePlan
 import com.xmusic.app.sync.WebDavRestorePayload
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.MusicPlatform
@@ -137,6 +138,10 @@ class UserPreferencesViewModel(
 
     fun setLastSearchPlatform(platform: MusicPlatform?) {
         updateDisplay { it.copy(lastSearchPlatform = platform) }
+    }
+
+    fun setCoverEffects(effects: CoverEffects) {
+        updateDisplay { it.copy(coverEffects = effects) }
     }
 
     fun setLyricTextAlign(align: LyricTextAlign) {

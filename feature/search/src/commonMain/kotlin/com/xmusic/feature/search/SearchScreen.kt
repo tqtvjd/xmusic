@@ -67,6 +67,7 @@ import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicPlatformPopupGrid
 import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -80,7 +81,7 @@ import com.xmusic.core.model.Track
 @Composable
 fun SearchScreen(
     state: SearchUiState,
-    currentPlayingTrackId: String?,
+    rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
     onKeywordChange: (String) -> Unit,
     onSearchFocused: () -> Unit,
@@ -373,7 +374,7 @@ fun SearchScreen(
                         XMusicTrackRow(
                             track = track,
                             showCover = true,
-                            isPlaying = track.id == currentPlayingTrackId,
+                            playback = rowPlayback,
                             onClick = { onTrackClick(track) },
                             onAddToQueue = { onAddToQueue(track) }
                         )

@@ -645,18 +645,19 @@ private fun LyricOffsetPopup(
  * [windowWidthPx] 由调用方以容器左右留白对称反推，仅用于贴边保护。
  */
 @Composable
-private fun AnchoredPopover(
+internal fun AnchoredPopover(
     anchorBounds: Rect,
     windowWidthPx: Int,
     visibleState: MutableTransitionState<Boolean>,
     cardWidth: Dp,
     onDismiss: () -> Unit,
+    anchorBias: Dp = POPUP_ANCHOR_BIAS,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
     val cardWidthPx = with(density) { cardWidth.roundToPx() }
     val marginPx = with(density) { POPUP_MIN_MARGIN.roundToPx() }
-    val anchorBiasPx = with(density) { POPUP_ANCHOR_BIAS.roundToPx() }
+    val anchorBiasPx = with(density) { anchorBias.roundToPx() }
     val arrowRoomPx = with(density) { POPUP_ARROW_ROOM.roundToPx() }
     val arrowHalfPx = with(density) { (POPUP_ARROW_SIZE / 2).roundToPx() }
     val gapPx = with(density) { POPUP_GAP_FROM_HOT_ZONE.roundToPx() }

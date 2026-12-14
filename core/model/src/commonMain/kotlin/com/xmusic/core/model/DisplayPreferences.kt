@@ -25,9 +25,15 @@ enum class LyricTextAlign(val displayName: String) {
     RIGHT("右对齐")
 }
 
-/**
- * 用户外观与显示偏好设置。
- */
+/** 封面动效互相独立，关闭双线时仍保留配色选择。 */
+@Serializable
+data class CoverEffects(
+    val ring: Boolean = true,
+    val ambient: Boolean = false,
+    val colorful: Boolean = true
+)
+
+/** 用户外观与显示偏好设置。 */
 @Serializable
 data class DisplayPreferences(
     val playlistColumns: Int = 2,
@@ -38,7 +44,8 @@ data class DisplayPreferences(
     val lastSongListPlatform: MusicPlatform = MusicPlatform.WY,
     val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
     val lastSearchPlatform: MusicPlatform? = null,
-    val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT
+    val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
+    val coverEffects: CoverEffects = CoverEffects()
 ) {
     /**
      * 规范化字段边界，确保歌单列数始终在 2..4 之间。

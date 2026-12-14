@@ -38,6 +38,9 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.PlaybackState
+import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.designsystem.component.WaveStyle
+import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 
 /**
  * 播放队列底部弹窗（24.dp 顶部圆角 + 当前播放高亮 + 清空与单行移除）。
@@ -137,11 +140,10 @@ fun PlayQueueSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isCurrent) {
-                                    Icon(
-                                        imageVector = XMusicIcons.PlayArrow,
-                                        contentDescription = "正在播放",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
+                                    XMusicPlaybackWave(
+                                        active = playback.status == PlaybackStatus.PLAYING,
+                                        style = WaveStyle.Index,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 } else {
                                     Text(

@@ -51,6 +51,7 @@ import com.xmusic.core.designsystem.component.XMusicPlatformSelector
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.XMusicTrackRow
+import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -63,7 +64,7 @@ import com.xmusic.core.model.Track
 @Composable
 fun LeaderboardScreen(
     state: LeaderboardUiState,
-    currentPlayingTrackId: String?,
+    rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSelectBoard: (String) -> Unit,
@@ -214,7 +215,7 @@ fun LeaderboardScreen(
                         track = track,
                         index = index + 1,
                         highlightTop3 = true,
-                        isPlaying = track.id == currentPlayingTrackId,
+                        playback = rowPlayback,
                         onClick = { onTrackClick(track) },
                         onAddToQueue = { onAddToQueue(track) }
                     )

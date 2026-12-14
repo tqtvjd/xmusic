@@ -1,0 +1,138 @@
+package com.xmusic.core.designsystem.component
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** 与原型共用模拟节奏，不读取音频。相位只在绘制阶段读取，停止时不再请求帧。 */
+@Composable
+actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier) {
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val moving = active && scale > 0f
+    val phase = remember { mutableFloatStateOf(0f) }
+    val gain = animateFloatAsState(if (moving) 1f else 0f, tween(250), label = "音波幅度")
+    LaunchedEffect(moving, scale) {
+        if (!moving) return@LaunchedEffect
+        var previous = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                phase.floatValue += (now - previous).coerceAtMost(50_000_000L) / 1e9f / scale
+                previous = now
+            }
+        }
+    }
+
+    val primary = MaterialTheme.colorScheme.primary
+    if (style == WaveStyle.Ring || style == WaveStyle.ColorRing) {
+        val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val brushes = remember(style, primary, dark) {
+            val palette = if (dark) {
+                listOf(0xff5ee8ff, 0xff818dff, 0xffc08bff, 0xffff77ba, 0xffffad6b, 0xff49e5bc)
+            } else {
+                listOf(0xff008fc7, 0xff3658fa, 0xff9342ec, 0xffe42a86, 0xffef7727, 0xff009e82)
+            }
+            List(2) { line ->
+                if (style == WaveStyle.Ring) SolidColor(primary)
+                else Brush.sweepGradient(List(7) { Color(palette[(it + 1 - line) % 6]) })
+            }
+        }
+        val path = remember { Path() }
+        // 画布以光环为中心扩展，不改变共享唱片的布局锚点。
+        Canvas(modifier.graphicsLayer { scaleX = 336f / 272f; scaleY = scaleX }) {
+            val amplitude = gain.value
+            if (amplitude <= 0f) return@Canvas
+            val t = phase.floatValue
+            val stroke = Stroke(width = size.width * .005f)
+            brushes.forEachIndexed { line, brush ->
+                path.rewind()
+                for (i in 0 until RING_SAMPLES) {
+                    val a = angles[i]
+                    val wave = .56f * sin(10 * a - 3 * t + line * 2.8f) +
+                        .29f * sin(15 * a + 4 * t - line * 2) +
+                        .15f * cos(23 * a - 5 * t + line)
+                    // 只移动局部波峰，整圈半径不跟随节拍缩放。
+                    val crest = (1 + wave) / 2
+                    val radius = size.width * (.403f + .089f * crest * crest)
+                    val x = center.x + radius * unitX[i]
+                    val y = center.y + radius * unitY[i]
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                val opacity = when {
+                    line == 0 -> .91f
+                    style == WaveStyle.ColorRing -> .72f
+                    else -> .48f
+                }
+                drawPath(path, brush, alpha = opacity * amplitude, style = stroke)
+            }
+        }
+        return
+    }
+    if (style == WaveStyle.Background) {
+        val path = remember { Path() }
+        Canvas(modifier) {
+            val alpha = gain.value * 0.15f
+            if (alpha <= 0f) return@Canvas
+            val t = phase.floatValue
+            val stroke = Stroke(width = 1.35.dp.toPx())
+            repeat(19) { j ->
+                path.rewind()
+                for (step in 0..90) {
+                    val u = step / 90f
+                    val y = 0.345f + 0.006f * j +
+                        0.067f * sin(u * 6 + t * 1.5f + j * 0.17f) +
+                        0.027f * cos(u * 12 - t - j * 0.12f)
+                    if (step == 0) path.moveTo(0f, size.height * y)
+                    else path.lineTo(size.width * u, size.height * y)
+                }
+                drawPath(path, primary, alpha = alpha, style = stroke)
+            }
+        }
+        return
+    }
+
+    val color = if (style == WaveStyle.Cover) Color.White else primary
+    Canvas(modifier.semantics { contentDescription = if (active) "正在播放" else "当前歌曲" }) {
+        val t = phase.floatValue
+        val width = 3.dp.toPx()
+        val bottom = center.y + 8.5.dp.toPx()
+        repeat(4) { i ->
+            val pulse = 0.5f + 0.31f * sin(t * 7 + i * 2.3f) + 0.19f * cos(t * (4 + i % 3) - i * 0.7f)
+            val height = 17.dp.toPx() * gain.value * pulse
+            val x = center.x + (i - 1.5f) * 5.dp.toPx()
+            if (height < 0.5f) {
+                drawCircle(color, width / 2, Offset(x, bottom))
+            } else {
+                drawLine(color, Offset(x, bottom), Offset(x, bottom - height), width, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+private const val RING_SAMPLES = 480
+private val angles = FloatArray(RING_SAMPLES) { (2 * kotlin.math.PI * it / RING_SAMPLES).toFloat() }
+private val unitX = FloatArray(RING_SAMPLES) { cos(angles[it]) }
+private val unitY = FloatArray(RING_SAMPLES) { sin(angles[it]) }

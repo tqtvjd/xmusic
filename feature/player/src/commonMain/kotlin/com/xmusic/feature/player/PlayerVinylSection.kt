@@ -34,12 +34,26 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.CoverEffects
+import com.xmusic.core.designsystem.component.WaveStyle
+import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+
+@Composable
+internal expect fun CoverEffectsButton(
+    effects: CoverEffects,
+    onChange: (CoverEffects) -> Unit,
+    modifier: Modifier
+)
 
 /**
  * 全屏播放页黑胶唱盘视图：极简落针唱针 + 272.dp 光环 + 254.dp 黑胶旋转盘 + 172.dp 共享正圆封面 + 双行歌词预览。
  */
 @Composable
 fun PlayerVinylSection(
+    selected: Boolean,
+    playing: Boolean,
+    effects: CoverEffects,
+    onEffectsChange: (CoverEffects) -> Unit,
     track: Track,
     transition: PlayerTransition,
     isFavorite: Boolean,
@@ -67,8 +81,19 @@ fun PlayerVinylSection(
             contentAlignment = Alignment.TopCenter
         ) {
             // 先为曲目信息和歌词留出空间，唱盘在剩余区域内按原比例绘制。
-            val haloSize = minOf(272.dp, maxWidth, (maxHeight - 30.dp).coerceAtLeast(0.dp))
-            Spacer(Modifier.padding(top = 30.dp).size(haloSize).then(transition.anchor(PlayerSlot.Disc)))
+            // 固定预留波峰空间，切换动效时唱盘和浮层锚点不跳动。
+            val clearance = 30.dp
+            val haloSize = minOf(272.dp, maxWidth, (maxHeight - 30.dp - clearance).coerceAtLeast(0.dp))
+            Box(Modifier.padding(top = 30.dp, bottom = clearance).size(haloSize)) {
+                Spacer(Modifier.matchParentSize().then(transition.anchor(PlayerSlot.Disc)))
+                if (selected && effects.ring) {
+                    XMusicPlaybackWave(
+                        active = playing,
+                        style = if (effects.colorful) WaveStyle.ColorRing else WaveStyle.Ring,
+                        modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Favorite))
+                    )
+                }
+            }
         }
 
         // 歌曲标题 / 歌手 + 收藏爱心按钮
@@ -79,6 +104,11 @@ fun PlayerVinylSection(
             Spacer(Modifier.weight(1f).height(50.dp).then(
                 transition.anchor(PlayerSlot.CoverText, "${track.name} · ${track.artist} · ${track.album.orEmpty()}")
             ))
+            if (selected) {
+                CoverEffectsButton(effects, onEffectsChange, transition.fade(PlayerFade.Favorite))
+            } else {
+                Spacer(Modifier.size(44.dp))
+            }
             @OptIn(ExperimentalFoundationApi::class)
             Box(
                 modifier = Modifier

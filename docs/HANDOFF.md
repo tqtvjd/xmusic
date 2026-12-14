@@ -28,6 +28,32 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-14，整理播放器动效、显示偏好、测试及配套 H5 一并提交，单元测试和 Debug 构建通过。暂停时仍沿用隐藏动效的行为，未增加独立预览。自启动相关未提交工作单独保留。
+
+2026-12-14，排查 PLW110 封面动效不可见。检查时播放器未播放，双线和背景均已开启；实际播放后截图确认两者可见，已恢复暂停。当前仅 PLAYING 时绘制，暂停时浮层没有独立预览。本轮仅排查，未修改应用或提交 Git。
+
+2026-12-14，PLW110 真机覆盖安装最新 Debug APK 返回 Success，安装更新时间从 11:04:32 变为 11:05:39。MainActivity 启动成功，留给用户体验封面动效。未清数据，未提交 Git。
+
+2026-12-14，已按独立 H5 同步 Android 封面双线交织与闪光入口。复用 AnchoredPopover，双线和背景独立勾选，允许全关，关闭双线仍记住配色。DisplayPreferences.coverEffects 沿用显示偏好 JSON 存储，旧配置默认彩色双线开启、背景关闭。模拟波形仅播放时运行，未新增依赖或权限。已通过 testDebugUnitTest、:composeApp:assembleDebug、原型门禁与差异检查，新增测试覆盖旧配置和全部 8 种组合的序列化与重建。未安装验机，未提交。后续提交需包含独立原型、XMusicPlaybackWave.android.kt 和 CoverEffectsButton.android.kt，保留原有自启动工作。
+
+2026-12-14，仅调整独立 H5 的封面动效入口，将原先与歌词偏移相同的波形换成四角星闪光，位置和浮层交互不变。歌词偏移保留原图标，未同步 Android。
+
+2026-12-14，独立 H5 播放封面在收藏左侧加入动效按钮，锚定浮层支持双线交织、氛围背景音波单独启用、叠加与全关，双线彩色渐变独立可选。仅作预览，选择在当前页面会话内生效，未改 Android。
+
+2026-12-14，独立 H5 双线交织默认采用错位环形渐变，点击「彩色」可切换原色，保持波形与节奏。已验证浅深色预览和 E 叠加，未同步 Android。
+
+2026-12-14，独立 H5 的黑胶波形仅保留双线交织，固定整圈平均半径并增大局部波峰。E 背景叠加及已有动效保留。桌面、手机宽度预览及平均半径采样通过，未同步 Android。
+
+2026-12-14，仅在 `docs/ui-prototype/wave-motion.html` 增加黑胶外围连续波形对比（单线、双线、渐变波带），支持叠加 E 背景，原有三种效果与七个界面通过「已有动效」保留。无声模拟，待用户选择，未改 Android。
+
+2026-12-14，按已确认的 `docs/ui-prototype/wave-motion.html` 同步 Android 三种音波。队列、歌单详情、排行榜使用序号音柱，搜索、收藏、试听记录封面叠加白色音柱，播放器唱盘页使用 E 背景音波。列表以平台和歌曲 ID 匹配，队列按索引匹配。仅 PLAYING 时模拟律动，暂停或缓冲回落，跟随系统动画开关。未新增依赖或录音权限。单测、Debug 构建、工作区原型同步检查、差异检查均通过。未安装或实机验收，未提交，提交时须包含独立原型与新增的 XMusicPlaybackWave.android.kt，注意保留 App.kt 等已有自启动相关改动。
+
+2026-12-14，按截图精简独立原型 `docs/ui-prototype/wave-motion.html`。序号音柱用于播放队列、歌单详情、排行榜，白色封面音柱用于搜索结果、我的收藏、试听记录，E 氛围背景音波用于全屏播放器。移除其他候选音波，仅作无声 H5 预览，未同步主原型或 Compose。
+
+2026-12-14，新增独立原型 `docs/ui-prototype/wave-motion.html`，直接打开可对比 A～E 五种模拟音波、原版和暂停态。歌曲、歌词与节奏均为演示数据，未接入音频，待用户选定后再考虑同步主原型和 Compose。未改动现有设置页相关工作。
+
+2026-12-14，讨论音波动效，建议先在播放队列当前行试做四柱跳动，唱盘外圈作为备选。方案待确认，本次未修改原型或应用代码，未运行构建。
+
 2026-12-13，处理三个 UI 问题，原型与代码同笔提交：浮层阴影断层（`c46ed04`、`1715a98`）、迷你播放条层次太浅（`0714076`）、自启动开关改只读（`de8bd57`、`5ae1855`）。阴影断层的根因是 Popup 窗口按内容尺寸裁切：`Surface(shadowElevation)` 的阴影画到卡片外就被窗口切出硬边，沿圆角看就是一圈渐变环。新增 `XMusicShadows`（`core:designsystem/theme`）提供双层投影 `xmusicFloatingShadow`（3dp 贴边层 + 16/18dp 低透明扩散层，等效原型的三层负扩展）与 `room = 24dp`；平台选择浮层、搜索页「聚合」浮层、歌词偏移/对齐浮层统一改用该投影 + 1dp `outlineVariant` 描边，Popup 内容按 `room` 留透明边、锚点偏移同步回补（TopStart 要减 room，TopEnd 加 room）。卡片描边后箭头会露断口，新增 `XMusicPopupCaret`（45° 方块只描外沿两条边）。迷你条改 `surfaceContainerHigh` + 描边 + MiniBar 档投影（动态取色下 `surface` 与 `background` 同色，只靠阴影分不出层次）。设置页「允许后台自启动」去掉 Switch，改为只读「已开启/未开启」+「去配置」，`onToggleBackgroundAutoStart` 从 App/MainActivity 移除，状态仍读 `BackgroundAutoStart.isAllowed`。门禁 `testDebugUnitTest` / `:composeApp:assembleDebug` 通过；PLW110 覆盖安装后截图核对（`.trae/ui-shadow-verify/`）：聚合浮层、平台浮层、歌词偏移与对齐浮层（浅/深）、迷你条在搜索页与「我的」页（浅/深）、自启动行两种状态。验证后已把 `widget_state.xml` 的 `allow_background_auto_start` 恢复为 false。遗留：自启动开关移除后应用内已无写入该偏好的入口，未开启状态下挂件自愈广播保持关闭，若需保留写入路径需另定交互；`c46ed04` 主题行带一个意外 BOM（内容无影响）。
 
 2026-12-13，通知栏播放封面改为「正方形 + 圆角 + 内边距」，未提交。定位结论：封面由 Media3 `DefaultMediaNotificationProvider` 直接取 `mediaSession.bitmapLoader` 解码 `artworkUri` 后 `setLargeIcon`，不做任何比例或尺寸规整，原图（144 方图、竖图、横幅大图）原样交给系统；系统容器由 ROM 决定。新增 `NotificationArtworkBitmapLoader`（`core/player` androidMain）作为 `MediaLibrarySession` 的 `BitmapLoader`：解码长边限 1024（`DataSourceBitmapLoader.maximumOutputDimension` 走 `inSampleSize`）→ 短边居中裁成正方形（`BitmapShader` + 矩阵变换，等价 `centerCrop`）→ 320 画布上绘 10% 圆角、四周 6% 透明内边距；按 URI 做 8 项 `LruCache`，失败或无封面回落音符占位，避免残留上一首大图。`XMusicPlaybackService` 复用音频的 `DefaultHttpDataSource.Factory`（15s 超时、跨协议 302）接入。真机（PLW110）用临时洋红填充探针确认 ColorOS 快捷设置媒体卡片与锁屏媒体控件确实使用通知 `largeIcon`（属应用可控范围，改后两处均为方图圆角带边距）；锁屏「沉浸」大图与通知栏模糊底色仍由系统自行绘制（本次实测均按方图铺满，未见拉宽）。门禁 `testDebugUnitTest`（新增 4 项裁切几何单测，全绿）与 `:composeApp:assembleDebug` 通过。前后截图见 `.trae/artwork-verify/`。第二批补 `InFlightArtworkLoads`：同一 URI 的在途加载合并为一次解码、其余等待同一 future，失败一并传播给所有等待者，完成即移除（LRU 与占位回落保留）；单测新增 3 项覆盖并发共享同一结果、完成后重新解码、失败传播与重试。遗留：非方图源只在单测覆盖几何，未找到竖版封面曲目做真机对照。

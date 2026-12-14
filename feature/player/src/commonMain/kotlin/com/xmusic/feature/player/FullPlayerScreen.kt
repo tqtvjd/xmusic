@@ -56,8 +56,12 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.designsystem.component.WaveStyle
+import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 import com.xmusic.core.player.SleepTimerPreset
 import com.xmusic.core.player.SleepTimerState
 
@@ -81,6 +85,8 @@ fun FullPlayerScreen(
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
+    coverEffects: CoverEffects,
+    onCoverEffectsChange: (CoverEffects) -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
@@ -108,11 +114,20 @@ fun FullPlayerScreen(
                     )
                 )
             )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        if (!state.showLyrics && coverEffects.ambient) {
+            XMusicPlaybackWave(
+                active = playback.status == PlaybackStatus.PLAYING,
+                style = WaveStyle.Background,
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        Column(
+            modifier = Modifier.fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 10.dp)
+        ) {
             // 顶部 44.dp 收起与音质栏
             Row(
                 modifier = Modifier
@@ -162,6 +177,10 @@ fun FullPlayerScreen(
                     .fillMaxWidth()
             ) {
                 PlayerVinylSection(
+                    selected = !state.showLyrics,
+                    playing = playback.status == PlaybackStatus.PLAYING,
+                    effects = coverEffects,
+                    onEffectsChange = onCoverEffectsChange,
                     track = track,
                     isFavorite = isFavorite,
                     lyricLines = state.lyricLines,
