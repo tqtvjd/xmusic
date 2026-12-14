@@ -67,6 +67,9 @@ class XMusicApplication : Application(), KoinComponent {
         XMusicPlaybackService.widgetTaskRemoved = { playbackWidget.onTaskRemoved() }
         XMusicPlaybackService.widgetServiceDestroyed = { playbackWidget.onServiceDestroyed() }
         registerPlaybackResumption()
+        // 旧版本关闭自启动开关时会把挂件自愈组件显式置为 DISABLED，该状态会跨版本保留，
+        // 启动时重置为 DEFAULT，让组件状态重新跟随 manifest，避免升级后一直收不到开机广播。
+        BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
     }

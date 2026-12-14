@@ -16,8 +16,8 @@ import com.xmusic.app.widget.PlaybackWidgetProvider
 import com.xmusic.app.widget.WidgetMaintenanceReceiver
 
 /**
- * 用户在本机声明的“允许后台自启动”。系统自启动权限无法直接读取，
- * 因此这里只记录用户意图，并据此开关开机/应用更新后的挂件自愈广播。
+ * 用户在本机声明的「允许后台自启动」。系统自启动权限无法直接读取，
+ * 这里记录用户意图，并据此开关开机/应用更新后的挂件自愈广播；入口在「桌面播放挂件」弹窗。
  */
 internal object BackgroundAutoStart {
     private const val PREFS_NAME = "widget_state"
@@ -26,13 +26,32 @@ internal object BackgroundAutoStart {
     fun isAllowed(context: Context): Boolean =
         prefs(context).getBoolean(KEY_ALLOWED, false)
 
-    fun setAllowed(context: Context, allowed: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ALLOWED, allowed).apply()
+    /** 挂件弹窗里点「开启并去配置」：记录意图并启用挂件自愈广播。 */
+    fun allow(context: Context) {
+        prefs(context).edit().putBoolean(KEY_ALLOWED, true).apply()
+        setReceiverState(context, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+    }
+
+    /**
+     * 迁移：旧版本在关闭开关时把组件显式置为 DISABLED，该状态会跨版本保留并覆盖 manifest 默认值。
+     * 启动时重置为 DEFAULT，让组件是否接收广播重新跟随 manifest。
+     */
+    fun resetReceiverState(context: Context) {
+        if (receiverState(context) != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+            setReceiverState(context, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        }
+    }
+
+    private fun receiverState(context: Context): Int =
+        context.packageManager.getComponentEnabledSetting(
+            ComponentName(context, WidgetMaintenanceReceiver::class.java)
+        )
+
+    private fun setReceiverState(context: Context, state: Int) {
         runCatching {
             context.packageManager.setComponentEnabledSetting(
                 ComponentName(context, WidgetMaintenanceReceiver::class.java),
-                if (allowed) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                state,
                 PackageManager.DONT_KILL_APP
             )
         }

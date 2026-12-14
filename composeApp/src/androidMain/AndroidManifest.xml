@@ -70,10 +70,9 @@
                 android:resource="@xml/playback_widget_expanded_info" />
         </receiver>
 
-        <!-- 默认关闭，用户在设置里声明允许后台自启动后才打开，用于开机/更新后校正挂件。 -->
+        <!-- 挂件自愈：开机/应用更新后拉起进程校正挂件；是否真正执行由「桌面播放挂件」弹窗里的自启动意图决定。 -->
         <receiver
             android:name=".widget.WidgetMaintenanceReceiver"
-            android:enabled="false"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

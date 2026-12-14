@@ -7,7 +7,7 @@ import com.xmusic.app.BackgroundAutoStart
 import com.xmusic.app.XMusicApplication
 
 /**
- * 仅在用户声明允许后台自启动时启用：开机或应用更新后启动进程，
+ * 用户在「桌面播放挂件」弹窗声明允许后台自启动后，开机或应用更新时启动进程，
  * 由 Application 与 [PlaybackWidget.reconcile] 把挂件校正到断点状态。
  */
 class WidgetMaintenanceReceiver : BroadcastReceiver() {
