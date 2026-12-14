@@ -2,27 +2,34 @@
 
 [English](README.en.md) | 简体中文
 
-基于 **Kotlin Multiplatform (KMP)** 与 **Compose Multiplatform (CMP)** 构建的开源空壳音乐播放器。采用“元数据适配层 + 自定义 JS 音源脚本沙箱”解耦设计，不内置任何音频直链或版权内容，由用户自行导入兼容 `globalThis.lx` v2 规范的自定义音源脚本进行播放。
+XMusic 是一款用 Kotlin Multiplatform 和 Compose Multiplatform 构建的开源 Android 音乐播放器。你可以跨平台搜索歌曲、浏览歌单和排行榜。播放时，需要自行导入兼容的 LX 自定义音源脚本。应用不内置音源脚本、音频直链或音乐资源。
+
+### 致敬洛雪音乐
+
+XMusic 的音乐解析设计参考了洛雪音乐（[LX Music](https://github.com/lyswhut/lx-music-mobile)）。我们借鉴了它将歌曲信息查询与播放地址解析分开的思路，并参考了 `globalThis.lx` 自定义音源接口。感谢洛雪音乐作者和社区把这些设计与实践开源，向先驱者致敬。
 
 ## 应用截图
 
-| 发现 | 排行榜 | 搜索 |
+以下为 PLW110 真机截图，使用珊瑚红主题和双列歌单布局。
+
+| 歌单 | 排行榜 | 搜索 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/discover.jpg" alt="发现页" width="220"> | <img src="docs/screenshots/charts.jpg" alt="排行榜页" width="220"> | <img src="docs/screenshots/search.jpg" alt="搜索页" width="220"> |
+| <img src="docs/screenshots/discover.jpg" alt="双列歌单与底部迷你播放器" width="220"> | <img src="docs/screenshots/charts.jpg" alt="排行榜页" width="220"> | <img src="docs/screenshots/search.jpg" alt="聚合搜索结果与音质标识" width="220"> |
 
 | 我的 | 设置 | 播放 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/profile.jpg" alt="我的页面" width="220"> | <img src="docs/screenshots/settings.jpg" alt="设置页" width="220"> | <img src="docs/screenshots/player.jpg" alt="播放页" width="220"> |
+| <img src="docs/screenshots/profile.jpg" alt="我的页面" width="220"> | <img src="docs/screenshots/settings.jpg" alt="设置页" width="220"> | <img src="docs/screenshots/player.jpg" alt="唱片封面与同步歌词" width="220"> |
 
 ---
 
-## 核心特性
+## XMusic 的特色
 
-- **安全沙箱音源扩展**：基于 `quickjs-kt` 运行用户导入的 LX 自定义音源脚本，仅暴露 `globalThis.lx` 白名单 API，禁止本地文件读写，强制 5s 初始化超时与 15s 请求超时熔断。
-- **多平台聚合搜索与歌单发现**：支持元数据聚合搜索、歌单广场（标签筛选与排序）、排行榜以及 LRC 歌词解析与点击跳转。
-- **后台播放与播控队列**：Android 端基于 Media3 (`MediaSessionService`) 实现后台服务、通知栏播控与队列状态机，支持音质自动降级。
-- **个人中心与数据同步**：支持收藏分类管理、播放历史记录，以及基于 WebDAV 的多端数据备份与同步。
-- **Material 3 现代设计**：Android 12+ 支持动态取色（Dynamic Color）与 Edge-to-Edge 沉浸体验。
+- **一次搜索，挑选不同版本**。聚合搜索把不同平台的结果放在一起，歌手、专辑和音质标识一目了然。也可以切换到单个平台查找。
+- **歌词跟得上，睡前听得完**。点击歌词就能跳到对应段落，遇到歌词偏快或偏慢时可以调整时间偏移。睡眠定时支持播完当前歌曲再暂停。
+- **从桌面直接控歌**。Android 后台播放接入 Media3，支持通知栏控制。桌面小组件提供 4×1 紧凑版和 4×2 展开版。
+- **按自己的习惯布置界面**。歌单列数和主题色都可以调整，Android 12 及以上还可跟随系统动态取色。
+- **自己掌握备份**。通过自己的 WebDAV 服务备份和恢复收藏分组、试听记录与播放偏好。
+- **限制脚本权限**。自定义音源在 QuickJS 沙箱内运行，不能直接读写本地文件。脚本初始化限时 5 秒，单次网络请求限时 15 秒。详见 [LX 接口兼容说明](docs/LX_SPEC_COMPAT.md)。
 
 ---
 
@@ -70,7 +77,7 @@ Linux / macOS 请将 `.\gradlew.bat` 替换为 `./gradlew`。
 
 ## 如何导入音源
 
-1. 启动应用后，进入 **音源管理** 页面。
+1. 打开 **我的 → 设置 → 自定义音源管理**。
 2. 选择导入您自行准备的、兼容 `globalThis.lx` v2 协议的自定义 JS 音源脚本。
 3. 导入并启用后即可在搜索、歌单与排行榜中正常解析播放。
 
