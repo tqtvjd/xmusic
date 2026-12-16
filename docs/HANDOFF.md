@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 沉淀全项目代码质量整改经验为长期防复发工程体系：1）新增 [05-engineering-pitfalls.md](../.agents/rules/05-engineering-pitfalls.md)，固化 Compose 性能/功耗、并发取消、主线程零阻塞、安全与沙箱、多模块分层、UI 无障碍与浮层尖角几何 6 大编码契约及 4 类对抗单测准入标准；2）在根 [build.gradle.kts](../build.gradle.kts) 注册跨平台 `checkCodeGuardrails` Gradle 门禁任务（自动拦截 7 类高危反模式）并接入 [ci.yml](../.github/workflows/ci.yml)（含 `:core:model:jvmTest`）与 [AGENTS.md](../AGENTS.md) 交付门禁；`.\gradlew.bat checkCodeGuardrails` 实测通过。
+
 2026-12-16 · 完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) 最后一项 **`CQ-3-05` `[x]`** 并同步已确认的 [index.html](ui-prototype/index.html) 原型到 Android Compose（**全部 3 个 Phase、21/21 项整改任务 100% 收口**）：
 1. **平台选择浮层尖角与圆角衔接修复**：`index.html`（`--anchor-x: calc(100% - 28px)` + 2px 顶点圆角）与 `XMusicPlatformSelector.kt`（`caretOffset = 23.dp`，中心距右缘 `28.dp` 完整落入 `18.dp` 圆角左侧直线段，并用 `remember(platforms)` 缓存列表）双端同步。
 2. **删除音源二次确认弹窗**：`SourceScreen.kt` 点击删除脚本先弹出 Material 3 `AlertDialog`（区分当前正在使用与未启用提示，错误色「删除」按钮），防止误触永久删除。

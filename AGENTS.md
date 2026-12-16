@@ -41,7 +41,8 @@ core:script  /  core:network
 
 ## 5. 交付与构建门禁
 任何阶段或功能修改完成前，必须执行并全部通过：
-- `.\gradlew.bat testDebugUnitTest`
+- `.\gradlew.bat checkCodeGuardrails`（自动化架构、KMP、并发、性能与安全红线门禁）
+- `.\gradlew.bat testDebugUnitTest :core:model:jvmTest`
 - `.\gradlew.bat :composeApp:assembleDebug`
 - UI 改动需通过原型同步检查（`.githooks/commit-msg`）
 
