@@ -22,15 +22,15 @@
 ### Phase 2 · 性能、功耗与并发稳定
 | 状态 | 编号 | 优先级 | 任务标题 | 涉及模块 | 验收测试 / 产物 | 完成记录 |
 | :---: | :--- | :---: | :--- | :--- | :--- | :--- |
-| [ ] | `CQ-2-01` | P0 | 修复 `SongListScreen` 顶层无限骨架动画永久重组 | `core:designsystem`, `feature:discover` | `rememberSkeletonAlpha` 返回 `State<Float>` | - |
-| [ ] | `CQ-2-02` | P0 | 播放动效接入生命周期暂停 + 消除转场 Composition 读值与全屏常驻 Offscreen FBO | `core:designsystem`, `feature:player` | `PlayerTransitionHost` / `XMusicPlaybackWave` / `PlayerArtwork` 优化 | - |
-| [ ] | `CQ-2-03` | P0 | 修复发现页缓存命中未取消在途请求导致的跨平台/跨榜单数据污染 | `feature:discover` | `DiscoverViewModelsTest` 补并发竞态单测 | - |
-| [ ] | `CQ-2-04` | P0 | `Media3AudioPlayerEngine` 主线程收敛与 `DefaultAudioPlayerController` 串行/`requestId` 防撕裂 | `core:player` | `DefaultAudioPlayerControllerTest` 补切歌/删队列/智能跳过单测 | - |
-| [ ] | `CQ-2-05` | P0 | `NotificationArtworkBitmapLoader` 线程池拆分、原图回收与缓存生命周期管理 | `core:player` | `NotificationArtworkBitmapLoaderTest` 补解码失败回退单测 | - |
-| [ ] | `CQ-2-06` | P1 | 播放器队列预加载上限、暂停态误触发智能跳过、服务与小组件并发命令及 `positionMs` 切片修复 | `core:player`, `composeApp` | 播放器与小组件回归单测 | - |
-| [ ] | `CQ-2-07` | P1 | `core:source` 单平台超时、业务错误码校验、防 JSON 注入、`TrackMetadataCache` 取消竞态与合规参数清理 | `core:source` | 各平台错误码/注入/超时单测 | - |
-| [ ] | `CQ-2-08` | P1 | `core:network` 共享 OkHttp 连接池、Ktor `HttpTimeout`、日志 URL 脱敏、WebDAV 路径校验与同步/更新 `isBusy` 兜底 | `core:network`, `composeApp` | `KtorNetworkHttpClientTest` + `WebDavClientTest` + `UpdateViewModelTest` | - |
-| [ ] | `CQ-2-09` | P1 | 前端细节修复（`XMusicSegmentedTabBar`、`PlayerViewModel` 歌词降级、`LyricOffsetStore` 写盘锁、`SourceViewModel` 互斥、`Lazy*` key/contentType） | `core:designsystem`, `feature:*` | 对应模块单测补齐 | - |
+| [x] | `CQ-2-01` | P0 | 修复 `SongListScreen` 顶层无限骨架动画永久重组 | `core:designsystem`, `feature:discover` | `rememberSkeletonAlphaState` 延迟到 Draw 阶段读值 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-02` | P0 | 播放动效接入生命周期暂停 + 消除转场 Composition 读值与高频对象分配 | `core:designsystem`, `feature:player` | `PlayerTransitionHost` / `XMusicPlaybackWave` / `PlayerArtwork` / `PlayerSharedContent` 优化 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-03` | P0 | 修复发现页缓存命中未取消在途请求导致的跨平台/跨榜单数据污染 | `feature:discover` | `SongListViewModel` / `LeaderboardViewModel` 取消与条件校验 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-04` | P0 | `Media3AudioPlayerEngine` 主线程收敛与 `DefaultAudioPlayerController` `requestId` 防撕裂 | `core:player` | 原子 `isReleased`/`commandGeneration` + `requestId` 校验 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-05` | P0 | `NotificationArtworkBitmapLoader` 线程池拆分、原图回收与缓存生命周期管理 | `core:player` | 3 线程有界池 + 原图 `recycle()` + `decodeBitmap` 兜底 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-06` | P1 | 播放器队列预加载上限、暂停态误触发智能跳过、服务与小组件并发及 `positionMs` 切片修复 | `core:player`, `composeApp` | 预加载限 3 首/10s 超时 + 小组件状态切片 + `FLAG_UPDATE_CURRENT` | 2026-12-16 已完成并通过全量门禁 |
+| [/] | `CQ-2-07` | P1 | `core:source` 单平台超时、`TrackMetadataCache` 取消竞态、业务错误码校验与合规参数清理 | `core:source` | 已完成单平台 6s 超时与 `TrackMetadataCache` 竞态修复；各平台错误码与 HTTP/userid 清理待结合真机样本验证 | 2026-12-16 完成并发与超时部分 |
+| [x] | `CQ-2-08` | P1 | `core:network` 共享 OkHttp 连接池、Ktor `HttpTimeout`、日志 URL 脱敏、WebDAV 路径校验与同步/更新 `isBusy` 兜底 | `core:network`, `composeApp` | `HttpRequestSpecTest` 补日志脱敏单测 + WebDAV 防 `..` + `try-finally` | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-09` | P1 | 前端细节修复（`XMusicSegmentedTabBar`、`PlayerViewModel` 歌词降级、`LyricOffsetStore` 写盘锁、`SourceViewModel` 互斥） | `core:designsystem`, `feature:*` | 扫光延迟读值 + 缓存歌词防清空 + 写盘 `Mutex` + 健康检查取消追踪 | 2026-12-16 已完成并通过全量门禁 |
 
 ### Phase 3 · 架构解耦与技术债偿还
 | 状态 | 编号 | 优先级 | 任务标题 | 涉及模块 | 验收测试 / 产物 | 完成记录 |

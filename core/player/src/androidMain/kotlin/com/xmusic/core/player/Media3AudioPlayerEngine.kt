@@ -65,7 +65,7 @@ class Media3AudioPlayerEngine(
     private var reconnectJob: Job? = null
     private var reconnectAttempt = 0
     private var hasConnectedOnce = false
-    private var isReleased = false
+    private val isReleased = java.util.concurrent.atomic.AtomicBoolean(false)
     private var progressPollingJob: Job? = null
     private var prepareStartMark: TimeMark? = null
 
@@ -145,7 +145,7 @@ class Media3AudioPlayerEngine(
      * 建立或重建与 MediaSessionService 的连接，断线后按退避间隔自动重试。
      */
     private fun connectToSession() {
-        if (isReleased) return
+        if (isReleased.get()) return
         val token = SessionToken(
             appContext,
             ComponentName(appContext, XMusicPlaybackService::class.java)
@@ -156,7 +156,7 @@ class Media3AudioPlayerEngine(
         controllerFuture = future
         future.addListener(
             {
-                if (isReleased) return@addListener
+                if (isReleased.get()) return@addListener
                 try {
                     val controller = future.get()
                     mediaController = controller
@@ -189,12 +189,12 @@ class Media3AudioPlayerEngine(
     }
 
     private fun scheduleReconnect() {
-        if (isReleased || reconnectJob?.isActive == true) return
+        if (isReleased.get() || reconnectJob?.isActive == true) return
         reconnectAttempt++
         val delayMs = (1_000L * reconnectAttempt).coerceAtMost(10_000L)
         reconnectJob = scope.launch {
             delay(delayMs)
-            if (!isReleased && mediaController == null) connectToSession()
+            if (!isReleased.get() && mediaController == null) connectToSession()
         }
     }
 
@@ -300,6 +300,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun playNextInPlaylist(): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
         val controller = mediaController ?: return false
         val currentIndex = controller.currentMediaItemIndex
         if (currentIndex < 0 || currentIndex >= controller.mediaItemCount - 1) return false
@@ -371,29 +372,38 @@ class Media3AudioPlayerEngine(
 
     override fun stop() {
         // 会话尚未连接时，不能在重连后重放已经取消的准备、播放或预置命令。
-        commandGeneration++
-        pendingActions.clear()
+        val generation = commandGeneration.incrementAndGet()
         prepareStartMark = null
         stopProgressPolling()
-        withControllerOnMain { controller ->
-            controller.stop()
-            controller.clearMediaItems()
-            _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+        mainExecutor.execute {
+            if (generation != commandGeneration.get() || isReleased.get()) return@execute
+            pendingActions.clear()
+            val controller = mediaController
+            if (controller != null) {
+                controller.stop()
+                controller.clearMediaItems()
+                _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+            } else {
+                _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+            }
         }
     }
 
     override fun release() {
-        isReleased = true
+        if (!isReleased.compareAndSet(false, true)) return
+        commandGeneration.incrementAndGet()
         prepareStartMark = null
         stopProgressPolling()
         reconnectJob?.cancel()
         reconnectJob = null
-        pendingActions.clear()
-        mediaController?.removeListener(playerListener)
-        mediaController = null
-        controllerFuture?.let { MediaController.releaseFuture(it) }
-        controllerFuture = null
         applyTransportActions(null, null, null)
+        mainExecutor.execute {
+            pendingActions.clear()
+            mediaController?.removeListener(playerListener)
+            mediaController = null
+            controllerFuture?.let { MediaController.releaseFuture(it) }
+            controllerFuture = null
+        }
     }
 
     override fun setOnTrackEndedListener(listener: () -> Unit) {
@@ -425,12 +435,12 @@ class Media3AudioPlayerEngine(
         XMusicPlaybackService.MediaActionBridge.onStopPlayback = onStop
     }
 
-    private var commandGeneration = 0L
+    private val commandGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     private fun withControllerOnMain(action: (MediaController) -> Unit) {
-        val generation = commandGeneration
+        val generation = commandGeneration.get()
         mainExecutor.execute {
-            if (generation != commandGeneration || isReleased) return@execute
+            if (generation != commandGeneration.get() || isReleased.get()) return@execute
             val controller = mediaController
             if (controller != null) {
                 action(controller)

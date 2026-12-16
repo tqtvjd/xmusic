@@ -26,12 +26,15 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import kotlinx.coroutines.flow.first
@@ -188,14 +191,19 @@ actual fun PlayerTransitionHost(
             }
         }
     }
-    // 与目标页、拖拽、播放进度刷新解耦。暂停时保留最后绘制的相位。
-    LaunchedEffect(playing) {
-        if (!playing) return@LaunchedEffect
-        var previous = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (previous != 0L) motion.angle = advanceVinyl(motion.angle, (now - previous) / 1_000_000f)
-                previous = now
+    // 与目标页、拖拽、播放进度刷新解耦；后台或静止歌词页停止旋转请求帧，暂停时保留最后绘制的相位。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val discVisible = hasTrack && (miniVisible || expanded || motion.present || motion.moving || motion.dragging)
+    val shouldSpin = playing && discVisible && !(expanded && lyrics && !motion.moving && !motion.dragging)
+    LaunchedEffect(shouldSpin, lifecycleOwner) {
+        if (!shouldSpin) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (previous != 0L) motion.angle = advanceVinyl(motion.angle, (now - previous) / 1_000_000f)
+                    previous = now
+                }
             }
         }
     }

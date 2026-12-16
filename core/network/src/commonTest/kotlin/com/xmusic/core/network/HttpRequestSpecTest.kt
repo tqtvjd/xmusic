@@ -31,4 +31,20 @@ class HttpRequestSpecTest {
         assertEquals("""{"key":"value"}""", spec.body)
         assertEquals(5_000L, spec.timeoutMs)
     }
+
+    @Test
+    fun `日志 URL 脱敏剥离凭证、查询参数与锚点`() {
+        assertEquals(
+            "https://api.example.com/v1/url",
+            KtorNetworkHttpClient.sanitizeUrlForLog("https://user:pass@api.example.com/v1/url?token=secret&id=1#frag")
+        )
+        assertEquals(
+            "https://dav.example.com:8443/xmusic/backup.json",
+            KtorNetworkHttpClient.sanitizeUrlForLog("https://alice:pwd@dav.example.com:8443/xmusic/backup.json")
+        )
+        assertEquals(
+            "https://example.com",
+            KtorNetworkHttpClient.sanitizeUrlForLog("https://example.com?key=123")
+        )
+    }
 }

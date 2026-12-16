@@ -326,6 +326,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     .build()
                 future.set(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, request.positionMs))
             } catch (error: CancellationException) {
+                finishResumeForeground()
                 throw error
             } catch (error: Exception) {
                 finishResumeForeground()
@@ -407,6 +408,9 @@ class XMusicPlaybackService : MediaLibraryService() {
             }
         } catch (error: IllegalStateException) {
             Log.w("XMusicPlaybackService", "系统限制了后台恢复播放", error)
+            return false
+        } catch (error: SecurityException) {
+            Log.w("XMusicPlaybackService", "缺少前台媒体播放权限或系统限制", error)
             return false
         }
         startingForeground = serviceScope.launch {

@@ -50,16 +50,26 @@ internal class NotificationArtworkBitmapLoader(
     )
 
     private val placeholderArtwork: Bitmap by lazy { createPlaceholderArtwork() }
+    private val artworkCache = LruCache<String, Bitmap>(ARTWORK_CACHE_ENTRIES)
 
     /** 通知一次刷新会并发触发多次同一 URI 的加载，合并为一次解码，其余等待同一结果。 */
     private val inFlightLoads = InFlightArtworkLoads<Uri, Bitmap> { uri ->
         decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
     }
 
+    fun clearCache() {
+        artworkCache.evictAll()
+    }
+
     override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
-        decorate(delegate.decodeBitmap(data))
+        Futures.catching(
+            decorate(delegate.decodeBitmap(data)),
+            Exception::class.java,
+            { placeholderArtwork },
+            artworkExecutor
+        )
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
         artworkCache.get(uri.toString())?.let { return Futures.immediateFuture(it) }
@@ -84,7 +94,11 @@ internal class NotificationArtworkBitmapLoader(
     ): ListenableFuture<Bitmap> = Futures.transform(
         source,
         { bitmap ->
-            bitmap.toSquareArtwork().also(onDecorated)
+            try {
+                bitmap.toSquareArtwork().also(onDecorated)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
         },
         artworkExecutor
     )
@@ -130,12 +144,10 @@ private const val ARTWORK_DECODE_LIMIT = 1024
 private const val ARTWORK_CACHE_ENTRIES = 8
 
 private val artworkExecutor = MoreExecutors.listeningDecorator(
-    Executors.newSingleThreadExecutor { runnable ->
+    Executors.newFixedThreadPool(3) { runnable ->
         Thread(runnable, "XMusicArtwork").apply { isDaemon = true }
     }
 )
-
-private val artworkCache = LruCache<String, Bitmap>(ARTWORK_CACHE_ENTRIES)
 
 /** 封面正方形变换：先按短边居中裁切，再缩放铺满内边距以内的区域。 */
 internal data class ArtworkSquareTransform(

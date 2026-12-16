@@ -113,17 +113,21 @@ class WebDavSyncViewModel internal constructor(
         if (!canSync()) return
         scope.launch {
             _state.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
-            when (val res = webDavClient.testConnection(config, allowInsecureHttp)) {
-                is AppResult.Success -> {
-                    _state.update {
-                        it.copy(isBusy = false, statusMessage = "连接成功，WebDAV 服务器可用")
+            try {
+                when (val res = webDavClient.testConnection(config, allowInsecureHttp)) {
+                    is AppResult.Success -> {
+                        _state.update {
+                            it.copy(isBusy = false, statusMessage = "连接成功，WebDAV 服务器可用")
+                        }
+                    }
+                    is AppResult.Failure -> {
+                        _state.update {
+                            it.copy(isBusy = false, errorMessage = res.error.message)
+                        }
                     }
                 }
-                is AppResult.Failure -> {
-                    _state.update {
-                        it.copy(isBusy = false, errorMessage = res.error.message)
-                    }
-                }
+            } finally {
+                _state.update { it.copy(isBusy = false) }
             }
         }
     }
@@ -137,57 +141,63 @@ class WebDavSyncViewModel internal constructor(
         }
         scope.launch {
             _state.update { it.copy(isBusy = true, statusMessage = null, errorMessage = null) }
-            val now = currentEpochMillis()
-            val scripts = if (config.includeScripts) scriptStorage.loadAll() else emptyList()
-            val activeId = if (config.includeScripts) scriptStorage.getActiveScriptId() else null
-            val snapshot = playerController.captureSnapshot().takeIf { it.queue.isNotEmpty() }
+            try {
+                val now = currentEpochMillis()
+                val scripts = if (config.includeScripts) scriptStorage.loadAll() else emptyList()
+                val activeId = if (config.includeScripts) scriptStorage.getActiveScriptId() else null
+                val snapshot = playerController.captureSnapshot().takeIf { it.queue.isNotEmpty() }
 
-            val payload = XMusicBackupPayload(
-                schemaVersion = XMusicBackupPayload.CURRENT_SCHEMA_VERSION,
-                exportedAtEpochMs = now,
-                displayPreferences = userPrefsViewModel.displayPreferences.value,
-                playbackPreferences = userPrefsViewModel.playbackPreferences.value,
-                favoriteCategories = userPrefsViewModel.favoriteCategories.value,
-                favoriteSongLists = userPrefsViewModel.favoriteSongLists.value,
-                listeningHistory = userPrefsViewModel.listeningHistory.value,
-                playbackSnapshot = snapshot,
-                savedScripts = scripts,
-                activeScriptId = activeId
-            )
-
-            val content = runCatching { json.encodeToString(payload) }.getOrElse { error ->
-                _state.update {
-                    it.copy(isBusy = false, errorMessage = "打包备份数据失败：${error.message}")
-                }
-                return@launch
-            }
-
-            when (
-                val res = webDavClient.uploadFile(
-                    config = config,
-                    fileName = XMusicBackupPayload.BACKUP_FILE_NAME,
-                    content = content,
-                    allowInsecureHttp = allowInsecureHttp
+                val payload = XMusicBackupPayload(
+                    schemaVersion = XMusicBackupPayload.CURRENT_SCHEMA_VERSION,
+                    exportedAtEpochMs = now,
+                    displayPreferences = userPrefsViewModel.displayPreferences.value,
+                    playbackPreferences = userPrefsViewModel.playbackPreferences.value,
+                    favoriteCategories = userPrefsViewModel.favoriteCategories.value,
+                    favoriteSongLists = userPrefsViewModel.favoriteSongLists.value,
+                    listeningHistory = userPrefsViewModel.listeningHistory.value,
+                    playbackSnapshot = snapshot,
+                    savedScripts = scripts,
+                    activeScriptId = activeId
                 )
-            ) {
-                is AppResult.Success -> {
-                    val updatedConfig = config.copy(lastBackupTimeMs = now)
-                    pendingSave?.join()
-                    val saved = prefsStorage.saveWebDavConfig(updatedConfig)
+
+                val content = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { json.encodeToString(payload) }
+                }.getOrElse { error ->
                     _state.update {
-                        it.copy(
-                            config = updatedConfig,
-                            isBusy = false,
-                            statusMessage = "备份成功：已同步收藏、偏好与进度到云端",
-                            errorMessage = if (saved) null else "无法保存本次备份时间"
-                        )
+                        it.copy(isBusy = false, errorMessage = "打包备份数据失败：${error.message}")
+                    }
+                    return@launch
+                }
+
+                when (
+                    val res = webDavClient.uploadFile(
+                        config = config,
+                        fileName = XMusicBackupPayload.BACKUP_FILE_NAME,
+                        content = content,
+                        allowInsecureHttp = allowInsecureHttp
+                    )
+                ) {
+                    is AppResult.Success -> {
+                        val updatedConfig = config.copy(lastBackupTimeMs = now)
+                        pendingSave?.join()
+                        val saved = prefsStorage.saveWebDavConfig(updatedConfig)
+                        _state.update {
+                            it.copy(
+                                config = updatedConfig,
+                                isBusy = false,
+                                statusMessage = "备份成功：已同步收藏、偏好与进度到云端",
+                                errorMessage = if (saved) null else "无法保存本次备份时间"
+                            )
+                        }
+                    }
+                    is AppResult.Failure -> {
+                        _state.update {
+                            it.copy(isBusy = false, errorMessage = res.error.message)
+                        }
                     }
                 }
-                is AppResult.Failure -> {
-                    _state.update {
-                        it.copy(isBusy = false, errorMessage = res.error.message)
-                    }
-                }
+            } finally {
+                _state.update { it.copy(isBusy = false) }
             }
         }
     }

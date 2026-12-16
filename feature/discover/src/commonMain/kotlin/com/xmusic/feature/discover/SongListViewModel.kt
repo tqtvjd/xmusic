@@ -110,17 +110,28 @@ class SongListViewModel(
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || !current.hasMore) return
         val nextPage = current.currentPage + 1
+        val expectedPlatform = current.selectedPlatform
+        val expectedSortId = current.selectedSortId
+        val expectedTagId = current.selectedTag?.id
         _state.update { it.copy(isLoadingMore = true, loadMoreError = null) }
+        listJob?.cancel()
         listJob = scope.launch {
             val res = sourceRepository.getSongLists(
-                platform = current.selectedPlatform,
+                platform = expectedPlatform,
                 sort = current.sort,
                 page = nextPage,
                 limit = PAGE_SIZE,
-                sortId = current.selectedSortId,
-                tagId = current.selectedTag?.id
+                sortId = expectedSortId,
+                tagId = expectedTagId
             )
             ensureActive()
+            val latest = _state.value
+            if (latest.selectedPlatform != expectedPlatform ||
+                latest.selectedSortId != expectedSortId ||
+                latest.selectedTag?.id != expectedTagId
+            ) {
+                return@launch
+            }
             when (res) {
                 is AppResult.Success -> {
                     _state.update {
@@ -226,45 +237,65 @@ class SongListViewModel(
                 hasLoadedOnce = useFreshCache || it.hasLoadedOnce
             )
         }
-        // 新鲜命中直接返回，不发起网络请求。
-        if (useFreshCache) return
+        // 新鲜命中时先取消旧在途请求再返回，防止旧平台/旧筛选结果覆盖当前缓存视图。
+        if (useFreshCache) {
+            listJob?.cancel()
+            listJob = null
+            return
+        }
         // 同一条件已有在途刷新时不再重复请求。
-        if (listJobs[cacheKey]?.isActive == true) return
+        val existingJob = listJobs[cacheKey]
+        if (existingJob?.isActive == true && listJob === existingJob) return
 
         listJob?.cancel()
+        val expectedPlatform = current.selectedPlatform
+        val expectedSortId = current.selectedSortId
+        val expectedTagId = current.selectedTag?.id
         val job = scope.launch {
             val res = sourceRepository.getSongLists(
-                platform = current.selectedPlatform,
+                platform = expectedPlatform,
                 sort = current.sort,
                 page = 1,
                 limit = PAGE_SIZE,
-                sortId = current.selectedSortId,
-                tagId = current.selectedTag?.id
+                sortId = expectedSortId,
+                tagId = expectedTagId
             )
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
                     val freshItems = res.data.items
                     cacheStorage.saveEntry(cacheKey, freshItems, clock())
-                    _state.update {
-                        it.copy(
-                            items = freshItems,
-                            hasMore = res.data.hasMore,
-                            currentPage = 1,
-                            isLoading = false,
-                            hasLoadedOnce = true,
-                            errorMessage = null
-                        )
+                    val latest = _state.value
+                    if (latest.selectedPlatform == expectedPlatform &&
+                        latest.selectedSortId == expectedSortId &&
+                        latest.selectedTag?.id == expectedTagId
+                    ) {
+                        _state.update {
+                            it.copy(
+                                items = freshItems,
+                                hasMore = res.data.hasMore,
+                                currentPage = 1,
+                                isLoading = false,
+                                hasLoadedOnce = true,
+                                errorMessage = null
+                            )
+                        }
                     }
                 }
                 is AppResult.Failure -> {
-                    // 刷新失败时仅保留本次条件已展示的旧数据。
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            hasLoadedOnce = true,
-                            errorMessage = res.error.message
-                        )
+                    val latest = _state.value
+                    if (latest.selectedPlatform == expectedPlatform &&
+                        latest.selectedSortId == expectedSortId &&
+                        latest.selectedTag?.id == expectedTagId
+                    ) {
+                        // 刷新失败时仅保留本次条件已展示的旧数据。
+                        _state.update {
+                            it.copy(
+                                isLoading = false,
+                                hasLoadedOnce = true,
+                                errorMessage = res.error.message
+                            )
+                        }
                     }
                 }
             }

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val ACTION_WIDGET_CONTROL = "com.xmusic.app.action.WIDGET_CONTROL"
@@ -214,6 +215,10 @@ internal class PlaybackWidget(
 
     fun setStartupStatus(status: PlaybackStatus?) {
         failureReset?.cancel()
+        if (status == PlaybackStatus.LOADING || status == PlaybackStatus.PLAYING) {
+            exitCheck?.cancel()
+            exitCheck = null
+        }
         startupStatus.value = status
         refresh()
     }
@@ -243,7 +248,30 @@ internal class PlaybackWidget(
         if (watchJob?.isActive == true) return
         if (active == null) return
         watchJob = scope.launch {
-            combine(active.state, startupStatus, controls.categories, ::toModel)
+            val widgetPlayback = active.state
+                .map { state ->
+                    WidgetPlaybackSlice(
+                        currentTrack = state.currentTrack,
+                        status = state.status,
+                        queue = state.queue,
+                        currentIndex = state.currentIndex,
+                        playbackMode = state.playbackMode
+                    )
+                }
+                .distinctUntilChanged()
+            combine(widgetPlayback, startupStatus, controls.categories) { slice, startup, categories ->
+                toModel(
+                    PlaybackState(
+                        currentTrack = slice.currentTrack,
+                        status = slice.status,
+                        queue = slice.queue,
+                        currentIndex = slice.currentIndex,
+                        playbackMode = slice.playbackMode
+                    ),
+                    startup,
+                    categories
+                )
+            }
                 .distinctUntilChanged()
                 .collectLatest { render(it) }
         }
@@ -474,12 +502,25 @@ internal class PlaybackWidget(
                     .appendQueryParameter("platform", favoriteTrack.platform.name)
                     .appendQueryParameter("id", favoriteTrack.id).build()
             }
-            PendingIntent.getBroadcast(context, control.ordinal, intent, PendingIntent.FLAG_IMMUTABLE)
+            PendingIntent.getBroadcast(
+                context,
+                control.ordinal,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
         } else {
             null
         }
         views.setOnClickPendingIntent(viewId, click)
     }
+
+    private data class WidgetPlaybackSlice(
+        val currentTrack: Track?,
+        val status: PlaybackStatus,
+        val queue: List<Track>,
+        val currentIndex: Int,
+        val playbackMode: PlaybackMode
+    )
 
     private data class WidgetModel(
         val track: Track?,

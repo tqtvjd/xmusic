@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 提交 Phase 1（`afaa24f`）并推进完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **Phase 2 主体整改（`CQ-2-01` ~ `CQ-2-06`、`CQ-2-08`、`CQ-2-09` 全部 `[x]`，`CQ-2-07` 标记 `[/]`）**：
+1. **前端性能与功耗（`CQ-2-01`、`CQ-2-02`、`CQ-2-09`）**：`XMusicStateViews` 新增 `rememberSkeletonAlphaState()` 延迟到 Draw 阶段读值，`SongListScreen` 移除顶层无条件骨架动画并补 `key`/`contentType` 与 `gridState`/`safeColumns` 依赖；`XMusicPlaybackWave` 与 `PlayerTransitionHost` 接入 `Lifecycle.State.STARTED` 后台停帧、降低波形采样并复用 `Stroke`/`Path`；`PlayerArtwork` 唱针动画与 `PlayerSharedContent` 按钮着色消除 Composition 读值；`XMusicSegmentedTabBar` 扫光延迟到 `drawBehind` 读值并补 `key(item.id)`。
+2. **发现页与前端并发（`CQ-2-03`、`CQ-2-09`）**：`SongListViewModel` / `LeaderboardViewModel` 命中新鲜缓存前取消旧在途请求并回写前校验条件；`PlayerViewModel` 网络刷新歌词失败时保留已展示缓存歌词并修正陈旧状态捕获；`LyricOffsetStore` 加 `Mutex` 串行落盘；`SourceViewModel` 为 `importFromUrl` 加互斥并为 `deleteScript` 取消运行中健康检查。
+3. **播放器、服务与小组件（`CQ-2-04`、`CQ-2-05`、`CQ-2-06`）**：`Media3AudioPlayerEngine` 将 `isReleased`/`commandGeneration` 改为原子类并将 `stop()`/`release()` 收敛至主线程；`DefaultAudioPlayerController` 补 `myRequestId` 校验、删除队列非当前项时刷新预加载、智能跳过仅在 `PLAYING` 触发、后台预加载限 3 首与单次 10s 超时；`NotificationArtworkBitmapLoader` 升级 3 线程有界池、绘制后 `recycle()` 原图并补 `decodeBitmap` 兜底；`XMusicPlaybackService` 取消恢复时清理前台通知并捕获 `SecurityException`；`PlaybackWidget` 过滤高频 `positionMs`、补 `FLAG_UPDATE_CURRENT` 并在主动播放时取消 `exitCheck`。
+4. **音源与网络（`CQ-2-07` 部分、`CQ-2-08`）**：`DefaultMusicSourceRepository` 聚合搜索与歌词兜底接入单平台 6s 超时；`TrackMetadataCache` 修复取消竞态误删新 flight；`HttpClientFactory.android.kt` 共享单一 `OkHttpClient` 连接池并安装 Ktor `HttpTimeout`；`KtorNetworkHttpClient` 动态绑定请求超时并脱敏日志 URL（补 `HttpRequestSpecTest`）；`WebDavClient` 拒绝 `..` 路径穿越并做路径段编码；`WebDavSyncViewModel` / `UpdateViewModel` 补 `try-finally` 兜底重置忙碌态。
+全量 `.\gradlew.bat testDebugUnitTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 通过（纯逻辑与性能改动，未提交 Git）。下次接力：提交 Phase 2 后，收尾 `CQ-2-07` 剩余项或直接推进 **Phase 3（`CQ-3-01` ~ `CQ-3-05`）**。
+
 2026-12-16 · 完成全项目代码质量深度审查，建立持久化整改排期与进度看板 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md)（共 3 个 Phase、21 项编号任务 `CQ-1-01`~`CQ-3-05`），并已完成 **Phase 1 全部 7 项止血修复（`CQ-1-01` ~ `CQ-1-07`）**：
 1. `core:player`：`DynamicLruCacheEvictor.evictToLimit` 跳过播放中 locked 的 `CacheSpan`，彻底消除淘汰死循环（补 `AudioCachePolicyTest`）；
 2. `core:script` & `composeApp`：`LxScriptSession` 增设 32 MiB 内存上限、512 KiB 栈上限、`close()` 幂等与活跃 HTTP（≤16）/定时器（≤64）限流；`LxBootstrapScript` 尝试清除 `__lxHost` 并冻结 `globalThis.lx`/内部回调，配合每会话随机 `hostToken` 鉴权防止脚本越权直调宿主；新增 `ScriptSandboxPolicy` 拦截非 `http/https` 音频直链、非白名单 HTTP 方法及内网/环回地址；`AppModule` 为脚本引擎注入 2 MiB 响应体上限的独立 `KtorNetworkHttpClient`（新增 `LxSandboxSecurityTest`）；

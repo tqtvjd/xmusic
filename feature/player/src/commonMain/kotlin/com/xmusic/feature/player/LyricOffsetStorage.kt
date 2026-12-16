@@ -3,6 +3,8 @@ package com.xmusic.feature.player
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 用户级歌词偏移本地持久化接口。
@@ -39,6 +41,7 @@ class LyricOffsetStore(
 
     /** 待落盘版本号，用于让后台写盘只保留最新全量快照。 */
     private var persistRevision: Int = 0
+    private val persistMutex = Mutex()
 
     /** 读取某首歌的用户偏移，没有记录时返回 0。 */
     fun offsetFor(track: Track): Long = offsets[track.lyricOffsetKey()] ?: 0L
@@ -88,11 +91,13 @@ class LyricOffsetStore(
             runCatching { storage.save(snapshot) }
             return
         }
-        // 快照是全量的：只让最新一次修改真正落盘，避免旧快照后写覆盖新值
+        // 快照是全量的：通过 Mutex 串行化并仅让最新一次修改真正落盘，避免旧快照后写覆盖新值
         val revision = ++persistRevision
         scope.launch {
-            if (revision != persistRevision) return@launch
-            runCatching { storage.save(snapshot) }
+            persistMutex.withLock {
+                if (revision != persistRevision) return@withLock
+                runCatching { storage.save(snapshot) }
+            }
         }
     }
 

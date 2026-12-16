@@ -61,7 +61,7 @@ import com.xmusic.core.designsystem.component.XMusicPlatformSelector
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
-import com.xmusic.core.designsystem.component.rememberSkeletonAlpha
+import com.xmusic.core.designsystem.component.rememberSkeletonAlphaState
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
@@ -105,7 +105,7 @@ fun SongListScreen(
         else -> 18.dp
     }
 
-    val showStickyFilter by remember {
+    val showStickyFilter by remember(gridState) {
         derivedStateOf {
             gridState.firstVisibleItemIndex > 1 ||
                 (gridState.firstVisibleItemIndex == 1 && gridState.firstVisibleItemScrollOffset > 0)
@@ -114,7 +114,7 @@ fun SongListScreen(
     val currentState by rememberUpdatedState(state)
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
 
-    LaunchedEffect(gridState) {
+    LaunchedEffect(gridState, safeColumns) {
         snapshotFlow {
             val layoutInfo = gridState.layoutInfo
             val totalCount = layoutInfo.totalItemsCount
@@ -135,7 +135,8 @@ fun SongListScreen(
             }
     }
 
-    val skeletonAlpha = rememberSkeletonAlpha()
+    val showSkeleton = (state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty() && state.errorMessage == null
+    val skeletonAlphaState = if (showSkeleton) rememberSkeletonAlphaState() else null
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -196,12 +197,16 @@ fun SongListScreen(
                 item(span = { GridItemSpan(safeColumns) }, key = "error") {
                     XMusicRequestErrorState(title = "歌单广场加载失败", onRetry = onRefresh)
                 }
-            } else if ((state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty()) {
+            } else if (showSkeleton && skeletonAlphaState != null) {
                 val skeletonCount = safeColumns * 3
-                items(skeletonCount) {
+                items(
+                    count = skeletonCount,
+                    key = { "skeleton_$it" },
+                    contentType = { "skeleton" }
+                ) {
                     XMusicGridItemSkeleton(
                         cornerRadius = coverCorner,
-                        alpha = skeletonAlpha
+                        alphaState = skeletonAlphaState
                     )
                 }
             } else if (state.items.isEmpty()) {
@@ -213,7 +218,11 @@ fun SongListScreen(
                     )
                 }
             } else {
-                items(state.items, key = { "${it.platform.id}_${it.id}" }) { item ->
+                items(
+                    items = state.items,
+                    key = { "${it.platform.id}_${it.id}" },
+                    contentType = { "songlist" }
+                ) { item ->
                     SongListGridCard(
                         item = item,
                         columns = safeColumns,

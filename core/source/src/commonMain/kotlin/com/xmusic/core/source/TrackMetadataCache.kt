@@ -92,7 +92,9 @@ internal class TrackMetadataCache<T : Any>(
             return resolved
         } finally {
             withContext(NonCancellable) {
-                mutex.withLock { flights.remove(key) }
+                mutex.withLock {
+                    if (flights[key] === flight) flights.remove(key)
+                }
                 flight.cancel()
             }
         }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -28,6 +29,7 @@ import kotlin.time.TimeSource
 private const val TAG = "DefaultMusicSourceRepo"
 private const val MIN_LYRIC_MATCH_SCORE = 4
 private const val MAX_LYRIC_FALLBACK_TRIES = 3
+private const val AGGREGATE_PLATFORM_TIMEOUT_MS = 6_000L
 
 /**
  * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
@@ -119,7 +121,9 @@ class DefaultMusicSourceRepository(
             providers.map { provider ->
                 async {
                     val outcome = try {
-                        provider.search(trimmed, page = page, limit = perPlatformLimit)
+                        withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                            provider.search(trimmed, page = page, limit = perPlatformLimit)
+                        } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 搜索超时"))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -219,7 +223,9 @@ class DefaultMusicSourceRepository(
             providers.map { provider ->
                 async {
                     val outcome = try {
-                        provider.searchSongLists(trimmed, page = page, limit = perPlatformLimit)
+                        withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                            provider.searchSongLists(trimmed, page = page, limit = perPlatformLimit)
+                        } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 歌单搜索超时"))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -329,7 +335,9 @@ class DefaultMusicSourceRepository(
             otherProviders.map { provider ->
                 async {
                     val result = try {
-                        provider.search(keyword, page = 1, limit = 10)
+                        withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                            provider.search(keyword, page = 1, limit = 10)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -348,7 +356,16 @@ class DefaultMusicSourceRepository(
         }
 
         for ((provider, candidate, _) in matches.sortedByDescending { it.third }.take(MAX_LYRIC_FALLBACK_TRIES)) {
-            when (val lyric = provider.getLyric(candidate)) {
+            val lyric = try {
+                withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                    provider.getLyric(candidate)
+                } ?: AppResult.Failure(AppError.Timeout("歌词兜底请求超时"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppResult.Failure(AppError.Unknown("歌词兜底请求异常", e))
+            }
+            when (lyric) {
                 is AppResult.Success -> if (lyric.data.lines.isNotEmpty()) return LyricFallback(result = lyric)
                 is AppResult.Failure -> completed = false
             }

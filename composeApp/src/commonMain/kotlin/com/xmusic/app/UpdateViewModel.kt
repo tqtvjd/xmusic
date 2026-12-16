@@ -61,29 +61,35 @@ class UpdateViewModel(
         save(policy)
         mutable.value = mutable.value.copy(status = "正在检查更新…", checking = true, invalidSignature = false)
         scope.launch {
-            val result = fetch()
-            val idle = mutable.value.copy(checking = false, status = current)
-            mutable.value = when {
-                result is AppResult.Failure -> {
-                    logger.w("ReleaseUpdates", result.error.message)
-                    when {
-                        !manualRequest -> idle
-                        result.error is AppError.ParseError ->
-                            idle.copy(status = "版本清单验签失败，点击重试", invalidSignature = true)
-                        else -> idle.copy(status = "检查失败，请检查网络后点击重试")
+            try {
+                val result = fetch()
+                val idle = mutable.value.copy(checking = false, status = current)
+                mutable.value = when {
+                    result is AppResult.Failure -> {
+                        logger.w("ReleaseUpdates", result.error.message)
+                        when {
+                            !manualRequest -> idle
+                            result.error is AppError.ParseError ->
+                                idle.copy(status = "版本清单验签失败，点击重试", invalidSignature = true)
+                            else -> idle.copy(status = "检查失败，请检查网络后点击重试")
+                        }
                     }
-                }
-                !manualRequest && !policy.enabled -> idle
-                result is AppResult.Success -> {
-                    val release = result.data
-                    when {
-                        policy.shouldNotify(installedCode, release.versionCode, manualRequest) ->
-                            idle.copy(status = "发现新版本 v${release.versionName}", prompt = release)
-                        manualRequest -> idle.copy(status = "已是最新版本 · v$installedName")
-                        else -> idle
+                    !manualRequest && !policy.enabled -> idle
+                    result is AppResult.Success -> {
+                        val release = result.data
+                        when {
+                            policy.shouldNotify(installedCode, release.versionCode, manualRequest) ->
+                                idle.copy(status = "发现新版本 v${release.versionName}", prompt = release)
+                            manualRequest -> idle.copy(status = "已是最新版本 · v$installedName")
+                            else -> idle
+                        }
                     }
+                    else -> idle
                 }
-                else -> idle
+            } finally {
+                if (mutable.value.checking) {
+                    mutable.value = mutable.value.copy(checking = false, status = current)
+                }
             }
         }
     }

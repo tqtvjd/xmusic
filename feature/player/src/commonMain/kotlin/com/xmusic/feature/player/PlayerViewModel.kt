@@ -196,8 +196,8 @@ class PlayerViewModel(
             it.copy(
                 lyricOffsetMs = applied,
                 activeLyricIndex = findActiveLyricIndex(
-                    current.lyricLines,
-                    current.playback.positionMs,
+                    it.lyricLines,
+                    it.playback.positionMs,
                     applied
                 )
             )
@@ -245,13 +245,18 @@ class PlayerViewModel(
                         is AppError.Timeout -> "网络请求超时，请检查网络连接后重试。"
                         else -> "请检查网络连接后重试。"
                     }
-                    _state.update {
-                        it.copy(
-                            lyricLines = emptyList(),
-                            activeLyricIndex = -1,
-                            isLyricLoading = false,
-                            lyricError = friendlyError
-                        )
+                    _state.update { current ->
+                        // 已经通过缓存展示了有效歌词时，网络刷新失败不抹除缓存歌词。
+                        if (current.lyricLines.isNotEmpty()) {
+                            current.copy(isLyricLoading = false, lyricError = null)
+                        } else {
+                            current.copy(
+                                lyricLines = emptyList(),
+                                activeLyricIndex = -1,
+                                isLyricLoading = false,
+                                lyricError = friendlyError
+                            )
+                        }
                     }
                 }
             }

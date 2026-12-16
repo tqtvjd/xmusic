@@ -194,9 +194,9 @@ fun <T> XMusicSegmentedTabBar(
         }
     }
 
-    val shimmerProgress = if (isLoading) {
+    val shimmerState = if (isLoading) {
         val transition = rememberInfiniteTransition(label = "tabShimmer")
-        val anim by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -0.6f,
             targetValue = 1.6f,
             animationSpec = infiniteRepeatable(
@@ -205,9 +205,16 @@ fun <T> XMusicSegmentedTabBar(
             ),
             label = "tabShimmerProgress"
         )
-        anim
     } else {
-        -1f
+        null
+    }
+    val pillPath = remember { Path() }
+    val shimmerColors = remember {
+        listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = 0.36f),
+            Color.Transparent
+        )
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -251,28 +258,24 @@ fun <T> XMusicSegmentedTabBar(
                         cornerRadius = cornerRadius
                     )
 
+                    val shimmerProgress = shimmerState?.value ?: -1f
                     if (isLoading && shimmerProgress >= -0.6f) {
-                        val pillPath = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    left = currentOffsetPx,
-                                    top = 0f,
-                                    right = currentOffsetPx + currentWidthPx,
-                                    bottom = size.height,
-                                    cornerRadius = cornerRadius
-                                )
+                        pillPath.rewind()
+                        pillPath.addRoundRect(
+                            RoundRect(
+                                left = currentOffsetPx,
+                                top = 0f,
+                                right = currentOffsetPx + currentWidthPx,
+                                bottom = size.height,
+                                cornerRadius = cornerRadius
                             )
-                        }
+                        )
                         clipPath(pillPath) {
                             val bandWidth = (currentWidthPx * 0.65f).coerceAtLeast(24f)
                             val startX = currentOffsetPx + (currentWidthPx + bandWidth) * shimmerProgress - bandWidth
                             drawRect(
                                 brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.White.copy(alpha = 0.36f),
-                                        Color.Transparent
-                                    ),
+                                    colors = shimmerColors,
                                     start = Offset(startX, 0f),
                                     end = Offset(startX + bandWidth, size.height)
                                 ),
@@ -284,6 +287,7 @@ fun <T> XMusicSegmentedTabBar(
                 }
             ) {
                 items.forEach { item ->
+                    androidx.compose.runtime.key(item.id) {
                     val selected = item.id == selectedId
                     val textColor by animateColorAsState(
                         targetValue = if (selected) {
@@ -329,6 +333,7 @@ fun <T> XMusicSegmentedTabBar(
                             maxLines = 1,
                             softWrap = false
                         )
+                    }
                     }
                 }
             }

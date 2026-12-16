@@ -27,6 +27,8 @@ import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
 private val PROGRESS_SAVE_INTERVAL = 5.seconds
+private const val MAX_PREFETCH_CANDIDATES = 3
+private const val PREFETCH_RESOLVE_TIMEOUT_MS = 10_000L
 /** 默认智能跳过时长差异阈值（毫秒）：实际播放时长与标称时长相差超过 30 秒时自动跳过。 */
 const val DEFAULT_SMART_SKIP_DURATION_DIFF_MS: Long = 30_000L
 
@@ -143,7 +145,7 @@ class DefaultAudioPlayerController(
                     )
                 }
                 if (hasPreparedCurrentTrack && !isResolving &&
-                    (engineState.status == PlaybackStatus.PLAYING || engineState.status == PlaybackStatus.PAUSED) &&
+                    engineState.status == PlaybackStatus.PLAYING &&
                     trySmartSkipDurationMismatch(engineState)
                 ) {
                     return@collect
@@ -376,6 +378,15 @@ class DefaultAudioPlayerController(
             consecutiveErrorCount = 0
             loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
         } else {
+            // 非当前项变更可能影响已预置的下一首索引或曲目，强制刷新预加载队列。
+            prefetchJob?.cancel()
+            preloadedTrackId = null
+            preloadedIndex = -1
+            pendingNextIndex = null
+            engine.clearUpcoming()
+            if (hasPreparedCurrentTrack && !isResolving) {
+                prefetchNextTrack(_state.value.currentQuality)
+            }
             persistSnapshot(force = true)
         }
     }
@@ -569,6 +580,7 @@ class DefaultAudioPlayerController(
         }
         persistSnapshot(force = true)
 
+        val myRequestId = requestId
         resolveJob = scope.launch {
             val resolveStartMark = TimeSource.Monotonic.markNow()
             val result = try {
@@ -582,6 +594,7 @@ class DefaultAudioPlayerController(
                 AppResult.Failure(AppError.PlaybackError("播放链接解析失败"))
             }
             ensureActive()
+            if (myRequestId != requestId) return@launch
             when (result) {
                 is AppResult.Success -> {
                     val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
@@ -599,6 +612,7 @@ class DefaultAudioPlayerController(
                 is AppResult.Failure -> {
                     val cachedQuality = findFullyCachedQuality(track, quality)
                     ensureActive()
+                    if (myRequestId != requestId) return@launch
                     isResolving = false
                     if (cachedQuality != null) {
                         hasPreparedCurrentTrack = true
@@ -723,13 +737,16 @@ class DefaultAudioPlayerController(
                 }
                 PlaybackMode.REPEAT_ONE, PlaybackMode.SHUFFLE -> Unit
             }
-        }.distinct()
+        }.distinct().take(MAX_PREFETCH_CANDIDATES)
 
+        val myRequestId = requestId
         prefetchJob = scope.launch {
             for (index in candidates) {
+                if (myRequestId != requestId) return@launch
                 val candidate = queue.getOrNull(index) ?: continue
                 val cachedQuality = findFullyCachedQuality(candidate, quality)
                 ensureActive()
+                if (myRequestId != requestId) return@launch
                 if (cachedQuality != null &&
                     engine.appendCachedToPlaylist(candidate, cachedQuality)
                 ) {
@@ -740,10 +757,14 @@ class DefaultAudioPlayerController(
                 }
                 try {
                     logger.d(TAG, "后台预解析并预置下一首: ${candidate.name} (${quality.lxKey})")
-                    when (val res = urlResolver.resolve(candidate, quality)) {
+                    val resolved = withTimeoutOrNull(PREFETCH_RESOLVE_TIMEOUT_MS) {
+                        urlResolver.resolve(candidate, quality)
+                    } ?: AppResult.Failure(AppError.Timeout("后台预解析超时"))
+                    when (resolved) {
                         is AppResult.Success -> {
                             ensureActive()
-                            if (engine.appendToPlaylist(candidate, res.data)) {
+                            if (myRequestId != requestId) return@launch
+                            if (engine.appendToPlaylist(candidate, resolved.data)) {
                                 preloadedTrackId = candidate.id
                                 preloadedIndex = index
                                 logger.d(TAG, "预解析并预置成功: ${candidate.name}")
@@ -751,7 +772,7 @@ class DefaultAudioPlayerController(
                             }
                         }
                         is AppResult.Failure -> {
-                            logger.w(TAG, "预解析失败，顺延尝试下一首 (${candidate.name}): ${res.error.message}")
+                            logger.w(TAG, "预解析失败，顺延尝试下一首 (${candidate.name}): ${resolved.error.message}")
                         }
                     }
                 } catch (e: CancellationException) {

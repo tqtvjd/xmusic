@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -58,11 +59,12 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
     val track = playback.currentTrack ?: return
     val colors = MaterialTheme.colorScheme
     val playing = playback.status == PlaybackStatus.PLAYING
-    val contact by animateFloatAsState(
+    val contactState = animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
         animationSpec = tween(210),
         label = "唱针落下"
     )
+    val armPath = remember { Path() }
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val record = motion.record(density) ?: return@Canvas
@@ -74,19 +76,20 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
             if (halo > 0f) {
                 val outer = radius + 9.dp.toPx() * p.cover
                 drawCircle(
-                    Brush.radialGradient(
-                        listOf(Color.Black.copy(alpha = .2f), Color.Transparent), center, outer * 1.32f
-                    ), outer * 1.32f, center, halo
+                    Brush.radialGradient(HALO_SHADOW_COLORS, center, outer * 1.32f),
+                    outer * 1.32f,
+                    center,
+                    halo
                 )
                 drawCircle(colors.onSurface.copy(alpha = .065f * halo), outer, center)
             }
             val opacity = 1f - smooth(.86f, 1f, p.lyrics)
             if (opacity > 0f) {
                 drawCircle(
-                    Brush.radialGradient(
-                        listOf(Color(0xff28292f), Color(0xff141518), Color(0xff262830), Color(0xff101114)),
-                        center, radius
-                    ), radius, center, opacity
+                    Brush.radialGradient(VINYL_GRADIENT_COLORS, center, radius),
+                    radius,
+                    center,
+                    opacity
                 )
                 val grooves = smooth(.05f, .9f, p.cover)
                 if (grooves > 0f) {
@@ -124,8 +127,8 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
             val metal = if (colors.background.red < .5f) colors.onSurface else colors.surface
             val unit = halo.width / 272f
             translate(halo.center.x + 2 * unit, halo.top - 18 * unit) {
-                rotate(-24f * (1 - contact * smooth(.73f, 1f, cover)), Offset.Zero) {
-                    drawArm(unit, metal.copy(alpha = opacity), colors.onSurfaceVariant.copy(alpha = opacity))
+                rotate(-24f * (1 - contactState.value * smooth(.73f, 1f, cover)), Offset.Zero) {
+                    drawArm(armPath, unit, metal.copy(alpha = opacity), colors.onSurfaceVariant.copy(alpha = opacity))
                 }
             }
         }
@@ -134,14 +137,16 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
     }
 }
 
-private fun DrawScope.drawArm(unit: Float, metal: Color, pivot: Color) {
+private val HALO_SHADOW_COLORS = listOf(Color.Black.copy(alpha = .2f), Color.Transparent)
+private val VINYL_GRADIENT_COLORS = listOf(Color(0xff28292f), Color(0xff141518), Color(0xff262830), Color(0xff101114))
+
+private fun DrawScope.drawArm(path: Path, unit: Float, metal: Color, pivot: Color) {
     drawCircle(metal, 9 * unit, Offset.Zero)
     drawCircle(pivot, 4 * unit, Offset.Zero)
-    val path = Path().apply {
-        moveTo(3 * unit, 4 * unit)
-        lineTo(38 * unit, 45 * unit)
-        lineTo(76 * unit, 55 * unit)
-    }
+    path.rewind()
+    path.moveTo(3 * unit, 4 * unit)
+    path.lineTo(38 * unit, 45 * unit)
+    path.lineTo(76 * unit, 55 * unit)
     drawPath(path, metal, style = Stroke(4.5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawLine(metal, Offset(74 * unit, 55 * unit), Offset(86 * unit, 58 * unit), 9 * unit, StrokeCap.Round)
 }

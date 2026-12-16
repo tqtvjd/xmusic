@@ -21,26 +21,32 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** 与原型共用模拟节奏，不读取音频。相位只在绘制阶段读取，停止时不再请求帧。 */
+/** 与原型共用模拟节奏，不读取音频。相位只在绘制阶段读取，停止或应用退后台时不再请求帧。 */
 @Composable
 actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier) {
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val lifecycleOwner = LocalLifecycleOwner.current
     val moving = active && scale > 0f
     val phase = remember { mutableFloatStateOf(0f) }
     val gain = animateFloatAsState(if (moving) 1f else 0f, tween(250), label = "音波幅度")
-    LaunchedEffect(moving, scale) {
+    LaunchedEffect(moving, scale, lifecycleOwner) {
         if (!moving) return@LaunchedEffect
-        var previous = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                phase.floatValue += (now - previous).coerceAtMost(50_000_000L) / 1e9f / scale
-                previous = now
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { now ->
+                    phase.floatValue += (now - previous).coerceAtMost(50_000_000L) / 1e9f / scale
+                    previous = now
+                }
             }
         }
     }
@@ -60,12 +66,18 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
             }
         }
         val path = remember { Path() }
+        val strokeCache = remember { object { var width = -1f; var stroke = Stroke(1f) } }
         // 画布以光环为中心扩展，不改变共享唱片的布局锚点。
         Canvas(modifier.graphicsLayer { scaleX = 336f / 272f; scaleY = scaleX }) {
             val amplitude = gain.value
             if (amplitude <= 0f) return@Canvas
             val t = phase.floatValue
-            val stroke = Stroke(width = size.width * .005f)
+            val strokeWidth = size.width * .005f
+            if (strokeCache.width != strokeWidth) {
+                strokeCache.width = strokeWidth
+                strokeCache.stroke = Stroke(width = strokeWidth)
+            }
+            val stroke = strokeCache.stroke
             brushes.forEachIndexed { line, brush ->
                 path.rewind()
                 for (i in 0 until RING_SAMPLES) {
@@ -93,18 +105,24 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
     }
     if (style == WaveStyle.Background) {
         val path = remember { Path() }
+        val strokeCache = remember { object { var width = -1f; var stroke = Stroke(1f) } }
         Canvas(modifier) {
             val alpha = gain.value * 0.15f
             if (alpha <= 0f) return@Canvas
             val t = phase.floatValue
-            val stroke = Stroke(width = 1.35.dp.toPx())
-            repeat(19) { j ->
+            val strokeWidth = 1.35.dp.toPx()
+            if (strokeCache.width != strokeWidth) {
+                strokeCache.width = strokeWidth
+                strokeCache.stroke = Stroke(width = strokeWidth)
+            }
+            val stroke = strokeCache.stroke
+            repeat(BG_LINES) { j ->
                 path.rewind()
-                for (step in 0..90) {
-                    val u = step / 90f
-                    val y = 0.345f + 0.006f * j +
-                        0.067f * sin(u * 6 + t * 1.5f + j * 0.17f) +
-                        0.027f * cos(u * 12 - t - j * 0.12f)
+                for (step in 0..BG_STEPS) {
+                    val u = step / BG_STEPS.toFloat()
+                    val y = 0.345f + 0.0075f * j +
+                        0.067f * sin(u * 6 + t * 1.5f + j * 0.21f) +
+                        0.027f * cos(u * 12 - t - j * 0.15f)
                     if (step == 0) path.moveTo(0f, size.height * y)
                     else path.lineTo(size.width * u, size.height * y)
                 }
@@ -132,7 +150,9 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
     }
 }
 
-private const val RING_SAMPLES = 480
+private const val RING_SAMPLES = 180
+private const val BG_LINES = 15
+private const val BG_STEPS = 54
 private val angles = FloatArray(RING_SAMPLES) { (2 * kotlin.math.PI * it / RING_SAMPLES).toFloat() }
 private val unitX = FloatArray(RING_SAMPLES) { cos(angles[it]) }
 private val unitY = FloatArray(RING_SAMPLES) { sin(angles[it]) }

@@ -154,12 +154,40 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
         }.clearAndSetSemantics {}
 
     Box(icon(PlayerSlot.MiniPlay, PlayerSlot.Play, 16f, 32f), contentAlignment = Alignment.Center) {
-        val tint = lerp(colors.onSurface, colors.onPrimary, smooth(.32f, .65f, 1 - motion.frame.position.mini))
+        // 仅在绘制阶段通过双层 alpha 交叉淡变，避免转场/拖拽每帧触发 Composition 重组。
         if (playback.status == PlaybackStatus.BUFFERING || playback.status == PlaybackStatus.LOADING) {
-            CircularProgressIndicator(Modifier.fillMaxSize(), color = tint, strokeWidth = 2.dp)
+            CircularProgressIndicator(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
+                },
+                color = colors.onSurface,
+                strokeWidth = 2.dp
+            )
+            CircularProgressIndicator(
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = smooth(.32f, .65f, 1 - motion.frame.position.mini)
+                },
+                color = colors.onPrimary,
+                strokeWidth = 2.dp
+            )
         } else {
-            Icon(if (playback.status == PlaybackStatus.PLAYING) XMusicIcons.Pause else XMusicIcons.PlayArrow,
-                null, Modifier.fillMaxSize(), tint)
+            val playIcon = if (playback.status == PlaybackStatus.PLAYING) XMusicIcons.Pause else XMusicIcons.PlayArrow
+            Icon(
+                playIcon,
+                null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
+                },
+                colors.onSurface
+            )
+            Icon(
+                playIcon,
+                null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = smooth(.32f, .65f, 1 - motion.frame.position.mini)
+                },
+                colors.onPrimary
+            )
         }
     }
     Icon(XMusicIcons.SkipNext, null, icon(PlayerSlot.MiniNext, PlayerSlot.Next, 24f, 30f), colors.onSurface)

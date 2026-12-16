@@ -3,6 +3,7 @@ package com.xmusic.core.network
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.WebDavConfig
+import io.ktor.http.encodeURLPathPart
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -157,17 +158,18 @@ class WebDavClient(
 
     private fun buildFileUrl(config: WebDavConfig, fileName: String): String? {
         val baseUrl = normalizeServerUrl(config.serverUrl)?.trimEnd('/') ?: return null
-        val dirPath = config.remoteDir
+        val dirSegments = config.remoteDir
             .split('/')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .joinToString("/")
-        val cleanFile = fileName.trimStart('/')
-        return if (dirPath.isEmpty()) {
-            "$baseUrl/$cleanFile"
-        } else {
-            "$baseUrl/$dirPath/$cleanFile"
-        }
+        if (dirSegments.any { it == "." || it == ".." }) return null
+        val fileSegments = fileName
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (fileSegments.isEmpty() || fileSegments.any { it == "." || it == ".." }) return null
+        val encodedPath = (dirSegments + fileSegments).joinToString("/") { it.encodeURLPathPart() }
+        return "$baseUrl/$encodedPath"
     }
 
     private fun mapHttpStatus(code: Int, successCodes: Set<Int>): AppResult<Unit> {

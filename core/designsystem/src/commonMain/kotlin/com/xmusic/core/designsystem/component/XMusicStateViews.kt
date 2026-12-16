@@ -30,11 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -168,12 +170,12 @@ fun XMusicErrorBanner(
 }
 
 /**
- * 呼吸骨架屏色块。
+ * 呼吸骨架屏透明度状态（返回 State 以便延迟到 Draw 阶段读取，避免每帧触发全树重组）。
  */
 @Composable
-fun rememberSkeletonAlpha(): Float {
+fun rememberSkeletonAlphaState(): State<Float> {
     val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0.45f,
         targetValue = 0.9f,
         animationSpec = infiniteRepeatable(
@@ -182,6 +184,14 @@ fun rememberSkeletonAlpha(): Float {
         ),
         label = "skeletonAlpha"
     )
+}
+
+/**
+ * 呼吸骨架屏色块。
+ */
+@Composable
+fun rememberSkeletonAlpha(): Float {
+    val alpha by rememberSkeletonAlphaState()
     return alpha
 }
 
@@ -193,11 +203,13 @@ fun XMusicTrackSkeletonList(
     count: Int = 6,
     modifier: Modifier = Modifier
 ) {
-    val alpha = rememberSkeletonAlpha()
-    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
+    val alphaState = rememberSkeletonAlphaState()
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = alphaState.value },
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         repeat(count) {
@@ -235,16 +247,16 @@ fun XMusicTrackSkeletonList(
 }
 
 /**
- * 歌单网格单格骨架屏。
+ * 歌单网格单格骨架屏（透明度仅在 Draw 阶段读取）。
  */
 @Composable
 fun XMusicGridItemSkeleton(
     cornerRadius: Dp,
-    alpha: Float,
+    alphaState: State<Float> = rememberSkeletonAlphaState(),
     modifier: Modifier = Modifier
 ) {
-    val color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha)
-    Column(modifier = modifier) {
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(modifier = modifier.graphicsLayer { alpha = alphaState.value }) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

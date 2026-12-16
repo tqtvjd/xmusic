@@ -126,10 +126,15 @@ class LeaderboardViewModel(
                 errorMessage = null
             )
         }
-        // 新鲜命中直接返回，不发起网络请求。
-        if (useFreshCache) return
+        // 新鲜命中时先取消旧在途请求再返回，避免旧榜单结果覆盖新榜单。
+        if (useFreshCache) {
+            loadJob?.cancel()
+            loadJob = null
+            return
+        }
         // 同一榜单已有在途刷新时不再重复请求。
-        if (loadJobs[cacheKey]?.isActive == true) return
+        val existingJob = loadJobs[cacheKey]
+        if (existingJob?.isActive == true && loadJob === existingJob) return
 
         loadJob?.cancel()
         val job = scope.launch {
@@ -139,23 +144,29 @@ class LeaderboardViewModel(
                 is AppResult.Success -> {
                     val freshTracks = res.data
                     cacheStorage.saveEntry(cacheKey, freshTracks, clock())
-                    _state.update {
-                        it.copy(
-                            tracks = freshTracks,
-                            isLoading = false,
-                            hasLoadedOnce = true,
-                            errorMessage = null
-                        )
+                    val latest = _state.value
+                    if (latest.selectedPlatform == platform && latest.selectedBoardId == bangId) {
+                        _state.update {
+                            it.copy(
+                                tracks = freshTracks,
+                                isLoading = false,
+                                hasLoadedOnce = true,
+                                errorMessage = null
+                            )
+                        }
                     }
                 }
                 is AppResult.Failure -> {
-                    // 刷新失败时仅保留本次榜单已展示的旧数据。
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            hasLoadedOnce = true,
-                            errorMessage = res.error.message
-                        )
+                    val latest = _state.value
+                    if (latest.selectedPlatform == platform && latest.selectedBoardId == bangId) {
+                        // 刷新失败时仅保留本次榜单已展示的旧数据。
+                        _state.update {
+                            it.copy(
+                                isLoading = false,
+                                hasLoadedOnce = true,
+                                errorMessage = res.error.message
+                            )
+                        }
                     }
                 }
             }

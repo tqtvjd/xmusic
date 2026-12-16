@@ -37,6 +37,8 @@ class SourceViewModel(
     val state: StateFlow<SourceUiState> = _state.asStateFlow()
 
     private val scriptMutex = Mutex()
+    private var importJob: kotlinx.coroutines.Job? = null
+    private val healthJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     init {
         scope.launch {
@@ -133,7 +135,8 @@ class SourceViewModel(
             _state.update { it.copy(errorMessage = "请输入以 http:// 或 https:// 开头的有效脚本链接") }
             return
         }
-        scope.launch {
+        importJob?.cancel()
+        importJob = scope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
             when (val res = httpClient.execute(HttpRequestSpec(url = trimmedUrl))) {
                 is AppResult.Failure -> {
@@ -170,6 +173,7 @@ class SourceViewModel(
     }
 
     fun deleteScript(scriptId: String) {
+        healthJobs.remove(scriptId)?.cancel()
         scope.launch {
             scriptMutex.withLock {
                 val wasActive = _state.value.activeScriptId == scriptId
@@ -191,7 +195,7 @@ class SourceViewModel(
     }
 
     fun checkHealth(scriptId: String, sampleTracks: List<Track>) {
-        scope.launch {
+        val job = scope.launch {
             val meta = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return@launch
             var pending = SourceHealthCheck()
             updateDiagnostics(scriptId) { diagnostic ->
@@ -284,6 +288,10 @@ class SourceViewModel(
                     if (diagnostic.health === pending) diagnostic.copy(health = null) else diagnostic
                 }
             }
+        }
+        healthJobs[scriptId] = job
+        job.invokeOnCompletion {
+            if (healthJobs[scriptId] === job) healthJobs.remove(scriptId)
         }
     }
 
