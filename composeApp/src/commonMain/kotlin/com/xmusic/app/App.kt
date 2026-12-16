@@ -303,8 +303,10 @@ fun App(
     val tabBottomPadding = 76.dp
     val overlayBottomPadding = 96.dp
     var cachedDetailState by remember { mutableStateOf(detailState) }
-    if (detailState.songList != null) {
-        cachedDetailState = detailState
+    LaunchedEffect(detailState) {
+        if (detailState.songList != null) {
+            cachedDetailState = detailState
+        }
     }
 
     XMusicTheme(
@@ -731,26 +733,7 @@ fun App(
                                     onIncludeScriptsChange = localBackupViewModel::setIncludeScripts,
                                     onLxIncludeHistoryChange = localBackupViewModel::setLxIncludeHistory,
                                     onExportClick = {
-                                        localBackupViewModel.clearMessage()
-                                        localBackupViewModel.setBusy(true)
-                                        val format = localBackupState.exportFormat
-                                        appScope.launch {
-                                            when (val result = localBackupViewModel.buildExportBytes()) {
-                                                is com.xmusic.core.model.AppResult.Success -> {
-                                                    val (bytes, summary) = result.data
-                                                    onSaveBackupFile(format.suggestedFileName, bytes) { saved ->
-                                                        when (saved) {
-                                                            true -> localBackupViewModel.reportExportResult(summary, null)
-                                                            false -> localBackupViewModel.reportExportResult(null, "保存文件失败，请重试")
-                                                            null -> localBackupViewModel.setBusy(false)
-                                                        }
-                                                    }
-                                                }
-                                                is com.xmusic.core.model.AppResult.Failure -> {
-                                                    localBackupViewModel.reportExportResult(null, result.error.message)
-                                                }
-                                            }
-                                        }
+                                        localBackupViewModel.exportBackup(onSaveBackupFile)
                                     },
                                     onPickImportFileClick = {
                                         localBackupViewModel.clearMessage()

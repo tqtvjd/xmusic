@@ -10,7 +10,6 @@ import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.script.DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.LxScriptMetaParser
-import com.xmusic.core.script.QuickJsLxScriptEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +30,7 @@ class SourceViewModel(
     private val httpClient: NetworkHttpClient,
     private val storage: ScriptStorage,
     private val scope: CoroutineScope,
-    private val createCheckEngine: (NetworkHttpClient) -> LxScriptEngine = { QuickJsLxScriptEngine(it) }
+    private val createCheckEngine: ((NetworkHttpClient) -> LxScriptEngine)? = null
 ) {
     private val _state = MutableStateFlow(SourceUiState())
     val state: StateFlow<SourceUiState> = _state.asStateFlow()
@@ -216,7 +215,15 @@ class SourceViewModel(
             }
 
             try {
-                val sandbox = createCheckEngine(probe).also { engine = it }
+                val factory = createCheckEngine ?: run {
+                    finish(
+                        SourceCheckResult("未配置检查引擎", failed = true),
+                        SourceCheckResult("未执行"),
+                        AppError.UnsupportedAction("当前环境未注入音源健康检查引擎").toDiagnosticError("健康检查 · 初始化")
+                    )
+                    return@launch
+                }
+                val sandbox = factory(probe).also { engine = it }
                 val init = sandbox.loadScript(meta.rawScript, scriptId = scriptId)
                 val elapsed = sandbox.diagnostics.takeIf { it.scriptId == scriptId }?.initElapsedMs
                     ?: initStart.elapsedNow().inWholeMilliseconds

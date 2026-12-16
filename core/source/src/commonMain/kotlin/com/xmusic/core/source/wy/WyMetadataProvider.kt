@@ -19,6 +19,9 @@ import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.put
 
 /**
  * 网易云音乐元数据适配器（仅提供搜索与歌词元数据）。
@@ -127,7 +130,11 @@ class WyMetadataProvider(
     }
 
     override suspend fun getCover(track: Track): AppResult<String> {
-        val ids = UrlEncoder.encodeUrlComponent("""[{"id":${track.songMid}}]""")
+        val songId = track.songMid.trim().toLongOrNull()
+            ?: return AppResult.Failure(AppError.ParseError("网易云歌曲 ID 格式无效"))
+        val ids = UrlEncoder.encodeUrlComponent(
+            buildJsonArray { addJsonObject { put("id", songId) } }.toString()
+        )
         val request = HttpRequestSpec(
             url = "https://music.163.com/api/v3/song/detail?c=$ids",
             method = "GET",

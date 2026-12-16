@@ -11,6 +11,7 @@ import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -55,13 +56,26 @@ internal object KgResponseParser {
     }
 
     fun parseLyricCandidate(rawJson: String): Pair<String, String>? {
-        return runCatching {
-            val root = json.parseToJsonElement(rawJson).jsonObject
-            val candidate = root["candidates"]?.jsonArray?.firstOrNull() as? JsonObject ?: return null
-            val id = candidate["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val accesskey = candidate["accesskey"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            if (id.isNotEmpty() && accesskey.isNotEmpty()) id to accesskey else null
-        }.getOrNull()
+        return (parseLyricCandidateResult(rawJson) as? AppResult.Success)?.data
+    }
+
+    /** 区分「响应畸形解析失败（Failure）」与「合法响应但无候选歌词（Success(null)）」，防止解析异常污染负缓存。 */
+    fun parseLyricCandidateResult(rawJson: String): AppResult<Pair<String, String>?> {
+        return try {
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("酷狗歌词搜索响应不是有效 JSON 对象"))
+            val candidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+                ?: return AppResult.Success(null)
+            val id = (candidate["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val accesskey = (candidate["accesskey"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (id.isNotEmpty() && accesskey.isNotEmpty()) {
+                AppResult.Success(id to accesskey)
+            } else {
+                AppResult.Success(null)
+            }
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("酷狗歌词搜索响应解析失败", e))
+        }
     }
 
     @OptIn(ExperimentalEncodingApi::class)

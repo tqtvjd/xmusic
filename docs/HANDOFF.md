@@ -28,6 +28,12 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 提交 Phase 3 第一批（`63c0407`）后继续推进 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md)，收口 **`CQ-2-07` `[x]`、`CQ-3-01` `[x]`** 并推进 **`CQ-3-03` `[/]`**：
+1. **`core:source` 防注入与解析容错（`CQ-2-07`）**：`TxMetadataProvider`、`KgMetadataProvider`、`WyMetadataProvider` 全部改用 `buildJsonObject` / `buildJsonArray` 构造请求体（网易云 `getCover` 强校验数字 `songMid`），酷狗 `getCover` 将硬编码 `userid:2626431536, vip:1` 归零；`KgResponseParser` 新增 `parseLyricCandidateResult` 区分畸形响应失败与合法空候选，防止解析异常污染 5 分钟歌词负缓存；新增 `SourceSafetyRegressionTest`。
+2. **`feature:source` 彻底解除具体引擎实现耦合（`CQ-3-01`）**：`SourceViewModel` 移除对 `QuickJsLxScriptEngine` 的导入与默认实例化，`createCheckEngine` 改为可选注入工厂并加兜底错误提示。
+3. **`App.kt` 消除 UI 副作用与导出忙碌态兜底（`CQ-3-03`）**：将 `App.kt` Composition 阶段直接写 `cachedDetailState` 迁入 `LaunchedEffect(detailState)`；将 `App.kt` 中内联的本地备份导出协程编排整体下沉至 `LocalBackupViewModel.exportBackup` 并加 `try-finally` 保证 `isBusy` 绝不卡死。
+全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 通过（纯逻辑与安全重构，未提交 Git）。当前 21 项整改任务已完成 **19 项**，仅余两项大型独立专项：`CQ-3-03` 物理拆模块 + 路由栈重构、`CQ-3-05` UI 部分（删除音源二次确认与 48dp 热区，须先走 HTML 原型确认）。
+
 2026-12-16 · 提交 Phase 2（`ae88feb`）并推进完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **Phase 3 第一批架构与技术债偿还（`CQ-3-02`、`CQ-3-04` `[x]`，`CQ-3-01`、`CQ-3-05` `[/]`）**：
 1. **`core:model` 净化与纯 JVM 门禁（`CQ-3-02`）**：移除 `core/model/build.gradle.kts` 无用 `kotlinx-coroutines-core` 依赖并开启 `jvm()` 编译与单测目标；为 `PlaybackMode` 补齐 `@Serializable`；重写 `WebDavConfig.toString()` 将 `password` 掩码为 `***`（新增 `WebDavModelsTest`）。
 2. **`feature:source` 依赖清理与引擎工厂解耦（`CQ-3-01`）**：移除 `feature/source/build.gradle.kts` 零引用的 `projects.core.source` 与 `kotlinx-serialization-json` 僵尸依赖；`AppModule` 显式注入 `createCheckEngine` 工厂。

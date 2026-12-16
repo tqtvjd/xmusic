@@ -28,16 +28,16 @@
 | [x] | `CQ-2-04` | P0 | `Media3AudioPlayerEngine` 主线程收敛与 `DefaultAudioPlayerController` `requestId` 防撕裂 | `core:player` | 原子 `isReleased`/`commandGeneration` + `requestId` 校验 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-05` | P0 | `NotificationArtworkBitmapLoader` 线程池拆分、原图回收与缓存生命周期管理 | `core:player` | 3 线程有界池 + 原图 `recycle()` + `decodeBitmap` 兜底 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-06` | P1 | 播放器队列预加载上限、暂停态误触发智能跳过、服务与小组件并发及 `positionMs` 切片修复 | `core:player`, `composeApp` | 预加载限 3 首/10s 超时 + 小组件状态切片 + `FLAG_UPDATE_CURRENT` | 2026-12-16 已完成并通过全量门禁 |
-| [/] | `CQ-2-07` | P1 | `core:source` 单平台超时、`TrackMetadataCache` 取消竞态、业务错误码校验与合规参数清理 | `core:source` | 已完成单平台 6s 超时与 `TrackMetadataCache` 竞态修复；各平台错误码与 HTTP/userid 清理待结合真机样本验证 | 2026-12-16 完成并发与超时部分 |
+| [x] | `CQ-2-07` | P1 | `core:source` 单平台超时、`TrackMetadataCache` 取消竞态、防 JSON 注入、酷狗歌词失败区分与合规参数清理 | `core:source` | `SourceSafetyRegressionTest`（防注入 + 畸形歌词区分）+ 6s 单源超时 + 酷狗 `userid/vip` 归零 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-08` | P1 | `core:network` 共享 OkHttp 连接池、Ktor `HttpTimeout`、日志 URL 脱敏、WebDAV 路径校验与同步/更新 `isBusy` 兜底 | `core:network`, `composeApp` | `HttpRequestSpecTest` 补日志脱敏单测 + WebDAV 防 `..` + `try-finally` | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-09` | P1 | 前端细节修复（`XMusicSegmentedTabBar`、`PlayerViewModel` 歌词降级、`LyricOffsetStore` 写盘锁、`SourceViewModel` 互斥） | `core:designsystem`, `feature:*` | 扫光延迟读值 + 缓存歌词防清空 + 写盘 `Mutex` + 健康检查取消追踪 | 2026-12-16 已完成并通过全量门禁 |
 
 ### Phase 3 · 架构解耦与技术债偿还
 | 状态 | 编号 | 优先级 | 任务标题 | 涉及模块 | 验收测试 / 产物 | 完成记录 |
 | :---: | :--- | :---: | :--- | :--- | :--- | :--- |
-| [/] | `CQ-3-01` | P1 | 解耦 `feature:source` 跨层依赖（移除僵尸依赖与引擎具体实现耦合，后续下沉领域服务至 `core:source`） | `feature:source`, `core:source`, `composeApp` | 已移除 `core:source`/`serialization` 僵尸依赖并由 `AppModule` 注入引擎工厂；领域服务下沉留作独立重构 | 2026-12-16 完成第一阶段解耦 |
+| [x] | `CQ-3-01` | P1 | 解耦 `feature:source` 跨层依赖（移除僵尸依赖与 `QuickJsLxScriptEngine` 具体实现类耦合） | `feature:source`, `composeApp` | `feature:source` 源码零引用 `QuickJsLxScriptEngine`，由 `AppModule` 注入引擎工厂 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-3-02` | P1 | 净化 `core:model`（移除协程依赖、`PlaybackMode` 注解、`WebDavConfig` 脱敏 `toString`、开启 `jvm()` 门禁） | `core:model` | `:core:model:jvmTest` + `WebDavModelsTest` 全绿 | 2026-12-16 已完成并通过全量门禁 |
-| [ ] | `CQ-3-03` | P1 | 拆分 `composeApp`（抽离 `core:storage`、`feature:mine`、`feature:settings`、`feature:sync`）与 `App.kt` 路由瘦身 | `composeApp` + 新模块 | `App.kt` < 250 行 + `rememberSaveable` 路由栈（独立专项迭代） | - |
+| [/] | `CQ-3-03` | P1 | 消除 `App.kt` UI 副作用并规划 `composeApp` 多模块拆分与路由栈重构 | `composeApp` | 已消除 Composition 阶段写 `cachedDetailState` 与 `App.kt` 内联备份导出编排（迁入 `LocalBackupViewModel.exportBackup`）；物理模块拆分与路由栈重构留作独立专项 | 2026-12-16 完成 UI 副作用清理 |
 | [x] | `CQ-3-04` | P2 | 构建与冷启动优化（`abiFilters` 移入 `release`、`resetReceiverState` 防冗余 IPC、发现页缓存存储去重） | `composeApp` | Debug 支持 x86_64 模拟器 + 抽取 `AndroidDiscoverCacheStorage<T>` | 2026-12-16 已完成并通过全量门禁 |
 | [/] | `CQ-3-05` | P2 | 算法优化、测试基建升级与无障碍/删除确认（UI 项须先走 HTML 原型） | 全模块 | 已完成 `composeApp` 接入 `kotlinx-coroutines-test`、`core:designsystem` 建 `commonTest`、`LrcParser` $O(N+M)$ 双指针、`LxScriptMetaParser` 头注释收紧；删除音源二次确认与 48dp 热区待先走原型 | 2026-12-16 完成非 UI 全部项 |
 

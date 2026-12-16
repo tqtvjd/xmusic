@@ -19,6 +19,10 @@ import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * 酷狗音乐（kg）元数据适配器：搜索、歌词、歌单广场与排行榜。
@@ -120,8 +124,12 @@ class KgMetadataProvider(
             }
         }
 
-        val (id, accesskey) = KgResponseParser.parseLyricCandidate(searchRes)
-            ?: return AppResult.Success(com.xmusic.core.source.LrcParser.parse(""))
+        val candidate = when (val parsed = KgResponseParser.parseLyricCandidateResult(searchRes)) {
+            is AppResult.Failure -> return parsed
+            is AppResult.Success -> parsed.data
+                ?: return AppResult.Success(com.xmusic.core.source.LrcParser.parse(""))
+        }
+        val (id, accesskey) = candidate
 
         val dlReq = HttpRequestSpec(
             url = "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accesskey&fmt=lrc&charset=utf8",
@@ -153,14 +161,27 @@ class KgMetadataProvider(
         val hash = track.songMid
         val albumId = track.extra["albumId"].orEmpty()
         val audioId = track.extra["audioId"].orEmpty().substringBefore('_')
-        val resourceName = jsonEscape("${track.artist} - ${track.name}.mp3")
-        val body = "{\"appid\":1001,\"area_code\":\"1\",\"behavior\":\"play\",\"clientver\":\"9020\"," +
-            "\"need_hash_offset\":1,\"relate\":1,\"resource\":[{" +
-            "\"album_audio_id\":\"${jsonEscape(audioId.ifEmpty { hash })}\"," +
-            "\"album_id\":\"${jsonEscape(albumId)}\"," +
-            "\"hash\":\"${jsonEscape(hash)}\"," +
-            "\"id\":0,\"name\":\"$resourceName\",\"type\":\"audio\"}]," +
-            "\"token\":\"\",\"userid\":2626431536,\"vip\":1}"
+        val body = buildJsonObject {
+            put("appid", 1001)
+            put("area_code", "1")
+            put("behavior", "play")
+            put("clientver", "9020")
+            put("need_hash_offset", 1)
+            put("relate", 1)
+            putJsonArray("resource") {
+                addJsonObject {
+                    put("album_audio_id", audioId.ifEmpty { hash })
+                    put("album_id", albumId)
+                    put("hash", hash)
+                    put("id", 0)
+                    put("name", "${track.artist} - ${track.name}.mp3")
+                    put("type", "audio")
+                }
+            }
+            put("token", "")
+            put("userid", 0)
+            put("vip", 0)
+        }.toString()
         val request = HttpRequestSpec(
             url = "http://media.store.kugou.com/v1/get_res_privilege",
             method = "POST",

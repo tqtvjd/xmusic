@@ -19,6 +19,9 @@ import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * QQ音乐（tx）元数据适配器：搜索、歌词、歌单广场与排行榜。
@@ -34,25 +37,24 @@ class TxMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SearchResult> {
-        val escapedKeyword = keyword.trim()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        val body = """
-            {
-              "comm": {"ct": "19", "cv": "1859", "uin": "0"},
-              "req_0": {
-                "method": "DoSearchForQQMusicDesktop",
-                "module": "music.search.SearchCgiService",
-                "param": {
-                  "grp": 1,
-                  "num_per_page": $limit,
-                  "page_num": $page,
-                  "query": "$escapedKeyword",
-                  "search_type": 0
-                }
-              }
+        val body = buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", "19")
+                put("cv", "1859")
+                put("uin", "0")
             }
-        """.trimIndent()
+            putJsonObject("req_0") {
+                put("method", "DoSearchForQQMusicDesktop")
+                put("module", "music.search.SearchCgiService")
+                putJsonObject("param") {
+                    put("grp", 1)
+                    put("num_per_page", limit)
+                    put("page_num", page)
+                    put("query", keyword.trim())
+                    put("search_type", 0)
+                }
+            }
+        }.toString()
 
         val request = HttpRequestSpec(
             url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
@@ -87,25 +89,24 @@ class TxMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SongListPage> {
-        val escapedKeyword = keyword.trim()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        val body = """
-            {
-              "comm": {"ct": "19", "cv": "1859", "uin": "0"},
-              "req_0": {
-                "method": "DoSearchForQQMusicDesktop",
-                "module": "music.search.SearchCgiService",
-                "param": {
-                  "grp": 1,
-                  "num_per_page": $limit,
-                  "page_num": $page,
-                  "query": "$escapedKeyword",
-                  "search_type": 3
-                }
-              }
+        val body = buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", "19")
+                put("cv", "1859")
+                put("uin", "0")
             }
-        """.trimIndent()
+            putJsonObject("req_0") {
+                put("method", "DoSearchForQQMusicDesktop")
+                put("module", "music.search.SearchCgiService")
+                putJsonObject("param") {
+                    put("grp", 1)
+                    put("num_per_page", limit)
+                    put("page_num", page)
+                    put("query", keyword.trim())
+                    put("search_type", 3)
+                }
+            }
+        }.toString()
 
         val request = HttpRequestSpec(
             url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
@@ -163,19 +164,21 @@ class TxMetadataProvider(
     }
 
     override suspend fun getCover(track: Track): AppResult<String> {
-        val mid = track.songMid
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        val body = """
-            {
-              "comm": {"ct": "19", "cv": "1859", "uin": "0"},
-              "req": {
-                "module": "music.pf_song_detail_svr",
-                "method": "get_song_detail_yqq",
-                "param": {"song_type": 0, "song_mid": "$mid"}
-              }
+        val body = buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", "19")
+                put("cv", "1859")
+                put("uin", "0")
             }
-        """.trimIndent()
+            putJsonObject("req") {
+                put("module", "music.pf_song_detail_svr")
+                put("method", "get_song_detail_yqq")
+                putJsonObject("param") {
+                    put("song_type", 0)
+                    put("song_mid", track.songMid)
+                }
+            }
+        }.toString()
         val request = HttpRequestSpec(
             url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
             method = "POST",

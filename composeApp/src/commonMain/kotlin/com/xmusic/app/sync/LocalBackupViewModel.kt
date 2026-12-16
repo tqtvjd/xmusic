@@ -135,6 +135,47 @@ class LocalBackupViewModel internal constructor(
     }
 
     /**
+     * 编排导出流程：在 ViewModel 协程中安全构建字节并回调平台文件保存器，异常时保证回收 isBusy。
+     */
+    fun exportBackup(
+        onSaveFile: (suggestedFileName: String, bytes: ByteArray, onSaved: (Boolean?) -> Unit) -> Unit
+    ) {
+        if (_state.value.isBusy) return
+        val format = _state.value.exportFormat
+        clearMessage()
+        setBusy(true)
+        scope.launch {
+            var handedOffToPicker = false
+            try {
+                when (val result = buildExportBytes()) {
+                    is AppResult.Success -> {
+                        val (bytes, summary) = result.data
+                        handedOffToPicker = true
+                        onSaveFile(format.suggestedFileName, bytes) { saved ->
+                            when (saved) {
+                                true -> reportExportResult(summary, null)
+                                false -> reportExportResult(null, "保存文件失败，请重试")
+                                null -> setBusy(false)
+                            }
+                        }
+                    }
+                    is AppResult.Failure -> {
+                        reportExportResult(null, result.error.message)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportExportResult(null, "导出备份失败：${e.message ?: "未知错误"}")
+            } finally {
+                if (!handedOffToPicker && _state.value.isBusy) {
+                    setBusy(false)
+                }
+            }
+        }
+    }
+
+    /**
      * 按当前选定的导出格式生成待写入的字节数组与摘要提示。
      */
     suspend fun buildExportBytes(): AppResult<Pair<ByteArray, String>> = withContext(Dispatchers.Default) {
