@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 改版中英文 README（[README.md](../README.md)、[README.en.md](../README.en.md)）并从 Android 启动图标矢量无损合成 [logo.svg](assets/logo.svg)：新增居中 Hero 首屏（LOGO、定位、4 枚动态/核心徽章：最新 Release / Android 8.0+ / arm64-v8a / Apache-2.0、快速导航）、新增「下载与安装」模块，补全歌单搜索与自动分页、本地导入导出（`.json`/`.lxmc`）、唱盘动效、智能跳过与多线路验签更新等核心特性，英文版同步补齐真机截图与致敬洛雪音乐章节。仅文档与资源改动，未改动应用代码，未提交 Git。
+
 2026-12-16 · 发布 `v1.0.3`（`versionCode = 10003999`）：更新 `composeApp/build.gradle.kts` 无标签默认版本为 `1.0.3`，新增 [v1.0.3.md](releases/v1.0.3.md) 版本说明；合并提交此前未提交的功能与 UI 迭代（歌单搜索与自动分页、本地导入导出、智能跳过与体验优化、设置页图标统一、打包脚本、排行榜分类条自动居中与双侧渐隐），并通过全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 门禁，推送分支及 `v1.0.3` 标签触发 GitHub Release 与多线路/验签升级流程验证。
 
 2026-12-16 · 按已确认的 H5 原型 [index.html](ui-prototype/index.html) 同步排行榜分类条到 Android（`XMusicSegmentedTabBar.kt`、`LeaderboardScreen.kt`）：1）`XMusicSegmentedTabBar` 新增 `centerSelected` 与 `recenterKey` 参数及 `calculateCenteredTabScrollOffset`，在点击切换榜单、点击已偏离居中的当前榜单及从「全部」抽屉选榜时自动将该分类平滑滑动至视口水平居中（首次进入直接居中定位，不干扰用户手动横滑）；2）`edgeFade` 改为左右双侧独立判定（`canScrollBackward` / `canScrollForward`），两侧统一绘制 18dp 渐隐遮罩，居中浏览时左右两侧同时渐隐。全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
