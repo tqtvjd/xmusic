@@ -103,4 +103,16 @@ class UpdateViewModelTest {
         assertFalse(vm.state.value.invalidSignature)
         assertEquals(next, vm.state.value.prompt)
     }
+
+    @Test
+    fun 下载地址白名单仅放行内置线路的HTTPS链接() {
+        assertTrue(UpdateRoute.isAllowedDownloadUrl("https://github.com/tqtvjd/xmusic/releases/download/v1.0.3/xmusic-v1.0.3-arm64-v8a.apk"))
+        assertTrue(UpdateRoute.isAllowedDownloadUrl("https://ghfast.top/https://github.com/tqtvjd/xmusic/releases/download/v1.0.3/xmusic-v1.0.3-arm64-v8a.apk"))
+        assertTrue(UpdateRoute.isAllowedDownloadUrl("https://gh-proxy.org/https://github.com/tqtvjd/xmusic/releases/download/v1.0.3/xmusic-v1.0.3-arm64-v8a.apk"))
+        assertFalse(UpdateRoute.isAllowedDownloadUrl("http://github.com/tqtvjd/xmusic/releases/download/v1.0.3/xmusic.apk"))
+        assertFalse(UpdateRoute.isAllowedDownloadUrl("file:///sdcard/Download/evil.apk"))
+        assertFalse(UpdateRoute.isAllowedDownloadUrl("intent://evil#Intent;end"))
+        assertFalse(UpdateRoute.isAllowedDownloadUrl("https://evil.example.com/xmusic.apk"))
+        assertFalse(UpdateRoute.isAllowedDownloadUrl("https://github.com@evil.example.com/xmusic.apk"))
+    }
 }

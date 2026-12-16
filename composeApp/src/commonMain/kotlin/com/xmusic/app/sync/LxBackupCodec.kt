@@ -84,48 +84,52 @@ object LxBackupCodec {
      * 支持 `allData_v2`/`allData`、`playList_v2`/`playList`、`playListPart_v2`/`playListPart`。
      */
     fun parseLxBackup(rawText: String): AppResult<LxBackupImportPreview> {
-        val root = runCatching { json.parseToJsonElement(rawText).jsonObject }.getOrNull()
-            ?: return AppResult.Failure(AppError.ParseError("文件内容不是有效的 JSON"))
+        return runCatching {
+            val root = (json.parseToJsonElement(rawText) as? JsonObject)
+                ?: return AppResult.Failure(AppError.ParseError("文件内容不是有效的 JSON"))
 
-        val type = root["type"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val data = root["data"]?.jsonObject
-            ?: return AppResult.Failure(AppError.ParseError("缺少洛雪备份 data 字段"))
+            val type = root.text("type")?.trim().orEmpty()
+            val data = root["data"] as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("缺少洛雪备份 data 字段"))
 
-        return when (type) {
-            "allData_v2", "allData" -> {
-                val playList = data["playList"]?.jsonObject
-                    ?: return AppResult.Failure(AppError.ParseError("全量备份中不包含歌单数据"))
-                parsePlayListObject(playList, "洛雪全量备份")
-            }
-            "playList_v2", "playList" -> {
-                parsePlayListObject(data, "洛雪全部列表")
-            }
-            "playListPart_v2", "playListPart" -> {
-                val listName = data["name"]?.jsonPrimitive?.contentOrNull?.trim()
-                    .takeUnless { it.isNullOrBlank() } ?: "导入歌单"
-                val listId = data["id"]?.jsonPrimitive?.contentOrNull?.trim()
-                    .takeUnless { it.isNullOrBlank() } ?: "lx_part"
-                val rawList = data["list"]?.jsonArray ?: JsonArray(emptyList())
-                val (tracks, skipped) = parseTrackArray(rawList)
-                val isLove = listId == "love"
-                val isDefaultTrial = listId == "default"
-                AppResult.Success(
-                    LxBackupImportPreview(
-                        backupTypeLabel = "洛雪单个歌单",
-                        lists = listOf(
-                            LxImportListItem(
-                                id = listId,
-                                name = if (isLove) FavoriteCategory.DEFAULT_NAME else listName,
-                                targetIsDefault = isLove,
-                                defaultSelected = !isDefaultTrial,
-                                tracks = tracks
-                            )
-                        ),
-                        skippedTrackCount = skipped
+            when (type) {
+                "allData_v2", "allData" -> {
+                    val playList = data["playList"] as? JsonObject
+                        ?: return AppResult.Failure(AppError.ParseError("全量备份中不包含歌单数据"))
+                    parsePlayListObject(playList, "洛雪全量备份")
+                }
+                "playList_v2", "playList" -> {
+                    parsePlayListObject(data, "洛雪全部列表")
+                }
+                "playListPart_v2", "playListPart" -> {
+                    val listName = data.text("name")?.trim()
+                        .takeUnless { it.isNullOrBlank() } ?: "导入歌单"
+                    val listId = data.text("id")?.trim()
+                        .takeUnless { it.isNullOrBlank() } ?: "lx_part"
+                    val rawList = data["list"] as? JsonArray ?: JsonArray(emptyList())
+                    val (tracks, skipped) = parseTrackArray(rawList)
+                    val isLove = listId == "love"
+                    val isDefaultTrial = listId == "default"
+                    AppResult.Success(
+                        LxBackupImportPreview(
+                            backupTypeLabel = "洛雪单个歌单",
+                            lists = listOf(
+                                LxImportListItem(
+                                    id = listId,
+                                    name = if (isLove) FavoriteCategory.DEFAULT_NAME else listName,
+                                    targetIsDefault = isLove,
+                                    defaultSelected = !isDefaultTrial,
+                                    tracks = tracks
+                                )
+                            ),
+                            skippedTrackCount = skipped
+                        )
                     )
-                )
+                }
+                else -> AppResult.Failure(AppError.ParseError("不支持的洛雪导出类型：$type"))
             }
-            else -> AppResult.Failure(AppError.ParseError("不支持的洛雪导出类型：$type"))
+        }.getOrElse { error ->
+            AppResult.Failure(AppError.ParseError("文件内容不是有效的洛雪备份 JSON", error))
         }
     }
 
@@ -214,11 +218,11 @@ object LxBackupCodec {
         }
 
         // 2. 用户自建歌单 -> 自定义收藏分组
-        playListObj["userList"]?.takeIf { it is JsonArray }?.jsonArray?.forEachIndexed { idx, elem ->
+        (playListObj["userList"] as? JsonArray)?.forEachIndexed { idx, elem ->
             val obj = elem as? JsonObject ?: return@forEachIndexed
-            val listName = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+            val listName = obj.text("name")?.trim()
                 .takeUnless { it.isNullOrBlank() } ?: "歌单 ${idx + 1}"
-            val listId = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()
+            val listId = obj.text("id")?.trim()
                 .takeUnless { it.isNullOrBlank() } ?: "userlist_$idx"
             val arr = obj["list"] as? JsonArray ?: JsonArray(emptyList())
             val (tracks, skipped) = parseTrackArray(arr)
@@ -235,7 +239,7 @@ object LxBackupCodec {
         }
 
         // 3. 试听列表 -> 默认不勾选的自定义分组
-        playListObj["defaultList"]?.takeIf { it is JsonArray }?.jsonArray?.let { arr ->
+        (playListObj["defaultList"] as? JsonArray)?.let { arr ->
             val (tracks, skipped) = parseTrackArray(arr)
             totalSkipped += skipped
             if (tracks.isNotEmpty()) {
@@ -277,14 +281,14 @@ object LxBackupCodec {
      * 解析单条 LX 曲目对象（同时兼容 v2 `meta` 嵌套结构与 v1 扁平结构）。
      */
     internal fun parseLxTrack(obj: JsonObject): Track? {
-        val sourceRaw = obj["source"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val sourceRaw = obj.text("source")?.trim().orEmpty()
         val platform = MusicPlatform.fromId(sourceRaw)
         if (platform == null || platform !in supportedLxPlatforms) return null
 
         val meta = obj["meta"] as? JsonObject
-        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val name = obj.text("name")?.trim().orEmpty()
         if (name.isEmpty()) return null
-        val artist = obj["singer"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val artist = obj.text("singer")?.trim().orEmpty()
 
         val rawSongId = meta?.text("songId")
             ?: obj.text("songmid")

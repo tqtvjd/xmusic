@@ -9,7 +9,7 @@
 4. [`docs/ROADMAP.md`](ROADMAP.md) — 产品目标、现状、优先级与发布条件。实施前查阅[任务与验收契约](IMPLEMENTATION_PLAN.md)
 5. [`docs/DECISIONS.md`](DECISIONS.md) — 架构决策记录（不要推翻已定决策，变更须追加 ADR）
 6. [`docs/COMPLIANCE.md`](COMPLIANCE.md) — 合规边界
-7. 按需：[`docs/UI_DESIGN_SPEC.md`](UI_DESIGN_SPEC.md)、[`docs/ui-prototype/index.html`](ui-prototype/index.html)、[`docs/LX_SPEC_COMPAT.md`](LX_SPEC_COMPAT.md)、[`docs/LOCAL_VERIFY.md`](LOCAL_VERIFY.md)、[TRAE 宝接力说明](EXTERNAL_AI_HANDOFF.md)
+7. 按需：[`docs/UI_DESIGN_SPEC.md`](UI_DESIGN_SPEC.md)、[`docs/ui-prototype/index.html`](ui-prototype/index.html)、[`docs/LX_SPEC_COMPAT.md`](LX_SPEC_COMPAT.md)、[`docs/LOCAL_VERIFY.md`](LOCAL_VERIFY.md)、[TRAE 宝接力说明](EXTERNAL_AI_HANDOFF.md)、[`docs/CODE_QUALITY_REMEDIATION.md`](CODE_QUALITY_REMEDIATION.md)（全项目代码质量审查整改排期与进度看板）
 
 ## 2. 环境与首次准备
 ```powershell
@@ -27,6 +27,14 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - 完成一个阶段：更新 `docs/STATUS.md`、`docs/ROADMAP.md`，重大决策追加 `docs/DECISIONS.md`。
 
 ## 4. 最近一次交接
+
+2026-12-16 · 完成全项目代码质量深度审查，建立持久化整改排期与进度看板 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md)（共 3 个 Phase、21 项编号任务 `CQ-1-01`~`CQ-3-05`），并已完成 **Phase 1 全部 7 项止血修复（`CQ-1-01` ~ `CQ-1-07`）**：
+1. `core:player`：`DynamicLruCacheEvictor.evictToLimit` 跳过播放中 locked 的 `CacheSpan`，彻底消除淘汰死循环（补 `AudioCachePolicyTest`）；
+2. `core:script` & `composeApp`：`LxScriptSession` 增设 32 MiB 内存上限、512 KiB 栈上限、`close()` 幂等与活跃 HTTP（≤16）/定时器（≤64）限流；`LxBootstrapScript` 尝试清除 `__lxHost` 并冻结 `globalThis.lx`/内部回调，配合每会话随机 `hostToken` 鉴权防止脚本越权直调宿主；新增 `ScriptSandboxPolicy` 拦截非 `http/https` 音频直链、非白名单 HTTP 方法及内网/环回地址；`AppModule` 为脚本引擎注入 2 MiB 响应体上限的独立 `KtorNetworkHttpClient`（新增 `LxSandboxSecurityTest`）；
+3. `composeApp`：`LxBackupCodec` 全量改用安全 JSON 转型并入口 `runCatching` 防止畸形文件崩溃；`UserPreferencesViewModel.mergeImportedFavoriteGroups` 写盘失败返回 `null`，`LocalBackupViewModel` 不再误报导入成功（补 `LxBackupCodecTest`）；
+4. `composeApp` & `core:network`：`MainActivity` 全部 SAF 读写移入 `lifecycleScope` + `Dispatchers.IO` 并为脚本导入加 2 MiB 上限；新增 `UpdateRoute.isAllowedDownloadUrl` 强校验 HTTPS 与内置线路域名白名单（补 `UpdateViewModelTest`）；
+5. `composeApp`：`PlaybackWidgetProvider` 封面加载切 IO 并补异常兜底与 `SecurityException` 捕获；`AndroidAppModule` 全局 `CoroutineScope` 挂载 `CoroutineExceptionHandler`；新增 [proguard-rules.pro](../composeApp/proguard-rules.pro) 并接入 `release` 配置、`AndroidManifest.xml` 关闭 `allowBackup`、`XMusicApplication` 移除硬编码 `Log.d`、`AndroidUserPreferencesStorage` 移除主线程同步 `commit()`。
+全量 `.\gradlew.bat testDebugUnitTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 均已通过（纯逻辑与安全改动，未改 UI，未提交 Git）。下次接力请直接从 `CODE_QUALITY_REMEDIATION.md` 的 **`CQ-2-01`**（Phase 2）继续。
 
 2026-12-16 · 改版中英文 README（[README.md](../README.md)、[README.en.md](../README.en.md)）并从 Android 启动图标矢量无损合成 [logo.svg](assets/logo.svg)：新增居中 Hero 首屏（LOGO、定位、4 枚动态/核心徽章：最新 Release / Android 8.0+ / arm64-v8a / Apache-2.0、快速导航）、新增「下载与安装」模块，补全歌单搜索与自动分页、本地导入导出（`.json`/`.lxmc`）、唱盘动效、智能跳过与多线路验签更新等核心特性，英文版同步补齐真机截图与致敬洛雪音乐章节。仅文档与资源改动，未改动应用代码，未提交 Git。
 

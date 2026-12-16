@@ -106,8 +106,9 @@ class QuickJsLxScriptEngine(
                 withTimeout(initTimeoutMs) {
                     session.evalMutex.withLock {
                         requireCurrent(session)
-                        bindHostApis(session, meta)
-                        engine.evaluate<Any?>(LxBootstrapScript.build(metaJson))
+                        val hostToken = generateHostToken()
+                        bindHostApis(session, meta, hostToken)
+                        engine.evaluate<Any?>(LxBootstrapScript.build(metaJson, hostToken))
                         engine.evaluate<Any?>(rawScript)
                     }
                     session.inited.await()
@@ -377,15 +378,24 @@ class QuickJsLxScriptEngine(
     private fun changedSession(): AppResult.Failure =
         AppResult.Failure(AppError.ScriptInitFailed("音源已变更，请重新播放"))
 
+    private fun generateHostToken(): String {
+        val chars = "0123456789abcdef"
+        return buildString(32) {
+            repeat(32) { append(chars[kotlin.random.Random.nextInt(chars.length)]) }
+        }
+    }
+
     private fun bindHostApis(
         session: LxScriptSession,
-        meta: ScriptMeta
+        meta: ScriptMeta,
+        hostToken: String
     ) {
         val engine = session.engine
         engine.define("__lxHost") {
             function("onSend") { args ->
-                val eventName = args.getOrNull(0)?.toString().orEmpty()
-                val rawData = args.getOrNull(1)?.toString().orEmpty()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val eventName = args.getOrNull(1)?.toString().orEmpty()
+                val rawData = args.getOrNull(2)?.toString().orEmpty()
                 when (eventName) {
                     "inited" -> {
                         try {
@@ -418,9 +428,10 @@ class QuickJsLxScriptEngine(
             }
 
             function("startHttpRequest") { args ->
-                val reqId = args.getOrNull(0)?.toString().orEmpty()
-                val rawReq = args.getOrNull(1)?.toString().orEmpty()
-                session.launchHttpRequest(reqId) { owner ->
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val reqId = args.getOrNull(1)?.toString().orEmpty()
+                val rawReq = args.getOrNull(2)?.toString().orEmpty()
+                val accepted = session.launchHttpRequest(reqId) { owner ->
                     val rawResult = handleBridgeHttpRequest(rawReq)
                     try {
                         val escapedReqId = json.encodeToString(reqId)
@@ -436,19 +447,37 @@ class QuickJsLxScriptEngine(
                         logger.w(TAG, "回传 JS HTTP 结果异常: reqId=$reqId", e)
                     }
                 }
+                if (!accepted) {
+                    logger.w(TAG, "脚本并发 HTTP 请求超过上限，已拒绝: reqId=$reqId")
+                    val escapedReqId = json.encodeToString(reqId)
+                    val escapedResult = json.encodeToString(
+                        json.encodeToString(BridgeHttpResponse(error = "并发网络请求超过安全上限"))
+                    )
+                    session.launchDetachedCallback { owner ->
+                        runCatching {
+                            session.evalMutex.withLock {
+                                if (runtime.value.session === session) {
+                                    session.evaluateOwned(owner, "globalThis.__lxOnHttpResult($escapedReqId, $escapedResult)")
+                                }
+                            }
+                        }
+                    }
+                }
                 Unit
             }
 
             function("cancelHttpRequest") { args ->
-                val reqId = args.getOrNull(0)?.toString().orEmpty()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val reqId = args.getOrNull(1)?.toString().orEmpty()
                 session.cancelHttpRequest(reqId)
                 Unit
             }
 
             function("startTimer") { args ->
-                val timerId = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong() ?: return@function Unit
-                val ms = args.getOrNull(1)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
-                session.launchTimer(timerId) { owner ->
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val timerId = args.getOrNull(1)?.toString()?.toDoubleOrNull()?.toLong() ?: return@function Unit
+                val ms = args.getOrNull(2)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
+                val accepted = session.launchTimer(timerId) { owner ->
                     delay(ms)
                     try {
                         session.evalMutex.withLock {
@@ -462,11 +491,15 @@ class QuickJsLxScriptEngine(
                         logger.w(TAG, "执行 JS 定时器回调异常: timerId=$timerId", e)
                     }
                 }
+                if (!accepted) {
+                    logger.w(TAG, "脚本并发定时器超过上限，已忽略: timerId=$timerId")
+                }
                 Unit
             }
 
             function("cancelTimer") { args ->
-                val timerId = args.getOrNull(0)?.toString()?.toDoubleOrNull()?.toLong()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val timerId = args.getOrNull(1)?.toString()?.toDoubleOrNull()?.toLong()
                 if (timerId != null) {
                     session.cancelTimer(timerId)
                 }
@@ -474,28 +507,31 @@ class QuickJsLxScriptEngine(
             }
 
             function("md5") { args ->
-                val input = args.getOrNull(0)?.toString().orEmpty()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function ""
+                val input = args.getOrNull(1)?.toString().orEmpty()
                 PureMd5.digestHex(input)
             }
 
             function("log") { args ->
-                if (args.size >= 2) {
-                    val level = args[0]?.toString().orEmpty().lowercase()
-                    val msg = args[1]?.toString().orEmpty()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                if (args.size >= 3) {
+                    val level = args[1]?.toString().orEmpty().lowercase()
+                    val msg = args[2]?.toString().orEmpty()
                     when (level) {
                         "warn" -> logger.w(TAG, "[JS] $msg")
                         "error" -> logger.e(TAG, "[JS] $msg")
                         else -> logger.d(TAG, "[JS] $msg")
                     }
-                } else {
-                    logger.d(TAG, "[JS] ${args.joinToString(" ") { it.toString() }}")
+                } else if (args.size >= 2) {
+                    logger.d(TAG, "[JS] ${args.drop(1).joinToString(" ") { it.toString() }}")
                 }
                 Unit
             }
 
             function("onDispatchResult") { args ->
-                val reqId = args.getOrNull(0)?.toString().orEmpty()
-                val rawResult = args.getOrNull(1)?.toString().orEmpty()
+                if (args.getOrNull(0)?.toString() != hostToken) return@function Unit
+                val reqId = args.getOrNull(1)?.toString().orEmpty()
+                val rawResult = args.getOrNull(2)?.toString().orEmpty()
                 session.completeDispatch(reqId, rawResult)
                 Unit
             }
@@ -506,9 +542,14 @@ class QuickJsLxScriptEngine(
         val startMark = TimeSource.Monotonic.markNow()
         return try {
             val req = json.decodeFromString<BridgeHttpRequest>(rawReq)
+            val rejection = ScriptSandboxPolicy.validateHttpRequest(req.url, req.method)
+            if (rejection != null) {
+                logger.w(TAG, "拦截非法脚本网络请求: $rejection")
+                return json.encodeToString(BridgeHttpResponse(error = rejection))
+            }
             val spec = HttpRequestSpec(
-                url = req.url,
-                method = req.method,
+                url = req.url.trim(),
+                method = req.method.trim().uppercase(),
                 headers = req.headers,
                 body = req.body,
                 timeoutMs = (req.timeout ?: DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS)
@@ -564,9 +605,13 @@ class QuickJsLxScriptEngine(
         }
 
         val dataElement = root["data"]
-        val url = extractUrl(dataElement)
+        val url = extractUrl(dataElement)?.trim()
         if (url.isNullOrBlank()) {
             return AppResult.Failure(AppError.ScriptExecutionFailed("脚本未返回有效的音频直链"))
+        }
+        if (!ScriptSandboxPolicy.isAllowedAudioUrl(url)) {
+            logger.w(TAG, "拦截非 HTTP/HTTPS 音频直链协议")
+            return AppResult.Failure(AppError.ScriptExecutionFailed("脚本返回了不受支持的音频链接协议"))
         }
 
         return AppResult.Success(

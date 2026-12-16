@@ -20,7 +20,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.xmusic.core.network.UpdateRoute
 import com.xmusic.feature.discover.SongListViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
@@ -29,6 +34,7 @@ import com.xmusic.core.player.AudioPlayerController
 import org.koin.android.ext.android.get
 
 internal const val ACTION_OPEN_CURRENT_TRACK = "com.xmusic.app.action.OPEN_CURRENT_TRACK"
+private const val MAX_SCRIPT_FILE_BYTES = 2 * 1024 * 1024
 
 class MainActivity : ComponentActivity() {
 
@@ -109,13 +115,35 @@ class MainActivity : ComponentActivity() {
                 val callback = pendingFileCallback
                 pendingFileCallback = null
                 if (uri != null && callback != null) {
-                    val content = runCatching {
-                        contentResolver.openInputStream(uri)?.use { stream ->
-                            stream.bufferedReader(Charsets.UTF_8).readText()
+                    lifecycleScope.launch {
+                        val content = withContext(Dispatchers.IO) {
+                            runCatching {
+                                contentResolver.openInputStream(uri)?.use { stream ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(8192)
+                                    var total = 0
+                                    while (true) {
+                                        val read = stream.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        if (total > MAX_SCRIPT_FILE_BYTES) {
+                                            return@use null
+                                        }
+                                        output.write(buffer, 0, read)
+                                    }
+                                    output.toByteArray().toString(Charsets.UTF_8)
+                                }
+                            }.getOrNull()
                         }
-                    }.getOrNull()
-                    if (!content.isNullOrBlank()) {
-                        callback(content)
+                        if (content == null) {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "读取脚本失败或文件超过 2 MB 上限",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        } else if (content.isNotBlank()) {
+                            callback(content)
+                        }
                     }
                 }
             }
@@ -126,24 +154,28 @@ class MainActivity : ComponentActivity() {
                 val callback = pendingBackupImportCallback
                 pendingBackupImportCallback = null
                 if (uri != null && callback != null) {
-                    val bytes = runCatching {
-                        contentResolver.openInputStream(uri)?.use { stream ->
-                            val output = java.io.ByteArrayOutputStream()
-                            val buffer = ByteArray(8192)
-                            var total = 0
-                            while (true) {
-                                val read = stream.read(buffer)
-                                if (read < 0) break
-                                total += read
-                                output.write(buffer, 0, read)
-                                // 读满上限 + 1 字节即提前截断，交由上层提示超限，避免大文件 OOM
-                                if (total > MAX_IMPORT_RAW_BYTES) break
-                            }
-                            output.toByteArray()
+                    lifecycleScope.launch {
+                        val bytes = withContext(Dispatchers.IO) {
+                            runCatching {
+                                contentResolver.openInputStream(uri)?.use { stream ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(8192)
+                                    var total = 0
+                                    while (true) {
+                                        val read = stream.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        output.write(buffer, 0, read)
+                                        // 读满上限 + 1 字节即提前截断，交由上层提示超限，避免大文件 OOM
+                                        if (total > MAX_IMPORT_RAW_BYTES) break
+                                    }
+                                    output.toByteArray()
+                                }
+                            }.getOrNull()
                         }
-                    }.getOrNull()
-                    if (bytes != null) {
-                        callback(bytes)
+                        if (bytes != null) {
+                            callback(bytes)
+                        }
                     }
                 }
             }
@@ -159,14 +191,18 @@ class MainActivity : ComponentActivity() {
                     onResult(null)
                     return@rememberLauncherForActivityResult
                 }
-                val saved = runCatching {
-                    contentResolver.openOutputStream(uri)?.use { output ->
-                        output.write(bytes)
-                        output.flush()
-                        true
-                    } ?: false
-                }.getOrDefault(false)
-                onResult(saved)
+                lifecycleScope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.use { output ->
+                                output.write(bytes)
+                                output.flush()
+                                true
+                            } ?: false
+                        }.getOrDefault(false)
+                    }
+                    onResult(saved)
+                }
             }
 
             val hasOverlay = showFullPlayer ||
@@ -248,6 +284,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openRelease(url: String, dismiss: () -> Unit) {
+        if (!UpdateRoute.isAllowedDownloadUrl(url)) {
+            android.widget.Toast.makeText(this, "下载地址未通过安全校验", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
             .addCategory(Intent.CATEGORY_BROWSABLE)
         try {

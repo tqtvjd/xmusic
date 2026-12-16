@@ -137,7 +137,7 @@ class AndroidAudioCacheManager private constructor(
  * 支持运行时动态调整上限的 LRU 缓存淘汰器。
  */
 @OptIn(UnstableApi::class)
-private class DynamicLruCacheEvictor(
+internal class DynamicLruCacheEvictor(
     private val maxBytesRef: AtomicLong
 ) : CacheEvictor {
 
@@ -187,16 +187,22 @@ private class DynamicLruCacheEvictor(
     fun evictToLimit(cache: Cache, requiredSpace: Long) {
         val limit = maxBytesRef.get()
         if (limit < 0L) return // -1 表示不限容量
+        val skipped = HashSet<CacheSpan>()
         while (true) {
             val candidate: CacheSpan? = synchronized(this) {
-                if (currentSize + requiredSpace > limit && leastRecentlyUsed.isNotEmpty()) {
-                    leastRecentlyUsed.first()
-                } else {
+                if (currentSize + requiredSpace <= limit || leastRecentlyUsed.isEmpty()) {
                     null
+                } else {
+                    leastRecentlyUsed.firstOrNull { it !in skipped }
                 }
             }
             if (candidate == null) break
             cache.removeSpan(candidate)
+            val stillPresent = synchronized(this) { candidate in leastRecentlyUsed }
+            if (stillPresent) {
+                // 正在播放中的 CacheSpan 处于 locked 状态，removeSpan 会静默跳过，避免死循环
+                skipped.add(candidate)
+            }
         }
     }
 }

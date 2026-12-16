@@ -62,6 +62,17 @@ enum class UpdateRoute(val host: String, val label: String) {
 
     companion object {
         fun fromHost(host: String?) = entries.firstOrNull { it.host == host } ?: FAST
+
+        /** 校验更新下载跳转链接，仅放行内置线路允许的 HTTPS 地址。 */
+        fun isAllowedDownloadUrl(rawUrl: String): Boolean {
+            val url = rawUrl.trim()
+            if (!url.startsWith("https://", ignoreCase = true)) return false
+            val afterScheme = url.substring("https://".length)
+            val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+            if (authority.isEmpty() || '@' in authority) return false
+            val host = authority.substringBefore(':').lowercase()
+            return entries.any { it.host.equals(host, ignoreCase = true) }
+        }
     }
 }
 

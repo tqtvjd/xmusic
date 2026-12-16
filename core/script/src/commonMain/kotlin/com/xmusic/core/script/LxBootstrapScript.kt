@@ -1,12 +1,32 @@
 package com.xmusic.core.script
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
 /**
  * 生成注入到 QuickJS 全局环境的 globalThis.lx v2 引导脚本。
  */
 internal object LxBootstrapScript {
 
-    fun build(metaJson: String): String = """
+    fun build(metaJson: String, hostToken: String): String {
+        val escapedMetaJson = Json.encodeToString(metaJson)
+        val escapedToken = Json.encodeToString(hostToken)
+        return """
         (function() {
+          const host = globalThis.__lxHost;
+          const hostToken = $escapedToken;
+          try { delete globalThis.__lxHost; } catch (_) {}
+          if (typeof globalThis.__lxHost !== 'undefined') {
+            try { globalThis.__lxHost = undefined; } catch (_) {}
+          }
+          function lockGlobal(name, value) {
+            Object.defineProperty(globalThis, name, {
+              value: value,
+              writable: false,
+              configurable: false,
+              enumerable: false
+            });
+          }
           const listeners = {};
           const EVENT_NAMES = {
             inited: 'inited',
@@ -135,10 +155,10 @@ internal object LxBootstrapScript {
 
           const cryptoUtils = {
             md5(str) {
-              return __lxHost.md5(String(str == null ? '' : str));
+              return host.md5(hostToken, String(str == null ? '' : str));
             },
             randomBytes(size) {
-              const len = Math.max(0, Number(size) || 0);
+              const len = Math.min(65536, Math.max(0, Number(size) || 0));
               const bytes = new Uint8Array(len);
               for (let i = 0; i < len; i++) {
                 bytes[i] = Math.floor(Math.random() * 256);
@@ -190,11 +210,11 @@ internal object LxBootstrapScript {
 
           if (typeof globalThis.console === 'undefined') {
             globalThis.console = {
-              log: function(...args) { __lxHost.log('log', args.map(formatLogArg).join(' ')); },
-              info: function(...args) { __lxHost.log('info', args.map(formatLogArg).join(' ')); },
-              warn: function(...args) { __lxHost.log('warn', args.map(formatLogArg).join(' ')); },
-              error: function(...args) { __lxHost.log('error', args.map(formatLogArg).join(' ')); },
-              debug: function(...args) { __lxHost.log('debug', args.map(formatLogArg).join(' ')); }
+              log: function(...args) { host.log(hostToken, 'log', args.map(formatLogArg).join(' ')); },
+              info: function(...args) { host.log(hostToken, 'info', args.map(formatLogArg).join(' ')); },
+              warn: function(...args) { host.log(hostToken, 'warn', args.map(formatLogArg).join(' ')); },
+              error: function(...args) { host.log(hostToken, 'error', args.map(formatLogArg).join(' ')); },
+              debug: function(...args) { host.log(hostToken, 'debug', args.map(formatLogArg).join(' ')); }
             };
           }
 
@@ -210,7 +230,7 @@ internal object LxBootstrapScript {
                   fn(...args);
                 }
               };
-              __lxHost.startTimer(id, delayMs);
+              host.startTimer(hostToken, id, delayMs);
               return id;
             };
           }
@@ -218,16 +238,16 @@ internal object LxBootstrapScript {
           if (typeof globalThis.clearTimeout === 'undefined') {
             globalThis.clearTimeout = function(id) {
               delete timerCallbacks[id];
-              __lxHost.cancelTimer(id);
+              host.cancelTimer(hostToken, id);
             };
           }
 
-          globalThis.__lxOnTimer = function(id) {
+          lockGlobal('__lxOnTimer', function(id) {
             const cb = timerCallbacks[id];
             if (!cb) return;
             delete timerCallbacks[id];
             cb();
-          };
+          });
 
           if (typeof globalThis.btoa === 'undefined') {
             globalThis.btoa = function(str) {
@@ -299,10 +319,10 @@ internal object LxBootstrapScript {
           let nextHttpId = 1;
           const pendingHttpCallbacks = Object.create(null);
 
-          globalThis.__lxForgetCallbacks = function(httpIds, timerIds) {
+          lockGlobal('__lxForgetCallbacks', function(httpIds, timerIds) {
             httpIds.forEach(id => { delete pendingHttpCallbacks[id]; });
             timerIds.forEach(id => { delete timerCallbacks[id]; });
-          };
+          });
 
           function request(url, optionsOrCallback, maybeCallback) {
             let options = {};
@@ -338,15 +358,15 @@ internal object LxBootstrapScript {
               timeout: typeof options.timeout === 'number' ? options.timeout : null
             });
 
-            __lxHost.startHttpRequest(reqId, payload);
+            host.startHttpRequest(hostToken, reqId, payload);
 
             return function cancel() {
               delete pendingHttpCallbacks[reqId];
-              __lxHost.cancelHttpRequest(reqId);
+              host.cancelHttpRequest(hostToken, reqId);
             };
           }
 
-          globalThis.__lxOnHttpResult = function(reqId, rawResult) {
+          lockGlobal('__lxOnHttpResult', function(reqId, rawResult) {
             const callback = pendingHttpCallbacks[reqId];
             delete pendingHttpCallbacks[reqId];
             if (typeof callback !== 'function') return;
@@ -367,29 +387,31 @@ internal object LxBootstrapScript {
             } catch (err) {
               callback(err instanceof Error ? err : new Error(String(err)), null, null);
             }
-          };
+          });
 
-          globalThis.lx = {
+          const frozenUtils = Object.freeze({
+            buffer: Object.freeze(bufferUtils),
+            crypto: Object.freeze(cryptoUtils)
+          });
+
+          globalThis.lx = Object.freeze({
             version: '2.0.0',
             env: 'mobile',
-            currentScriptInfo: $metaJson,
-            EVENT_NAMES: EVENT_NAMES,
+            currentScriptInfo: JSON.parse($escapedMetaJson),
+            EVENT_NAMES: Object.freeze(EVENT_NAMES),
             on: function(eventName, handler) {
               if (typeof handler !== 'function') return;
               if (!listeners[eventName]) listeners[eventName] = [];
               listeners[eventName].push(handler);
             },
             send: function(eventName, data) {
-              __lxHost.onSend(String(eventName), JSON.stringify(data || {}));
+              host.onSend(hostToken, String(eventName), JSON.stringify(data || {}));
             },
             request: request,
-            utils: {
-              buffer: bufferUtils,
-              crypto: cryptoUtils
-            }
-          };
+            utils: frozenUtils
+          });
 
-          globalThis.__lxDispatchRequest = function(reqId, reqJson) {
+          lockGlobal('__lxDispatchRequest', function(reqId, reqJson) {
             (async function() {
               try {
                 const req = JSON.parse(reqJson);
@@ -413,9 +435,10 @@ internal object LxBootstrapScript {
                 };
               }
             })().then(function(res) {
-              __lxHost.onDispatchResult(String(reqId), JSON.stringify(res));
+              host.onDispatchResult(hostToken, String(reqId), JSON.stringify(res));
             });
-          };
+          });
         })();
     """.trimIndent()
+    }
 }

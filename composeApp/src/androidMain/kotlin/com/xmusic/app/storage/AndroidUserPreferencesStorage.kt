@@ -41,9 +41,8 @@ class AndroidUserPreferencesStorage(
                 (key == KEY_PLAYBACK_SNAPSHOT && restoreAccess.snapshotInFlight)
             ) return@withRestoreLock
             runCatching {
-                val editor = prefs.edit().putString(key, data())
-                if (key == KEY_PLAYBACK_SNAPSHOT) check(editor.commit()) else editor.apply()
-            }.onFailure { logger.w(TAG, "保存本地数据失败") }
+                prefs.edit().putString(key, data()).apply()
+            }.onFailure { logger.w(TAG, "保存本地数据失败", it) }
         }
     }
 

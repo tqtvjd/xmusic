@@ -3,6 +3,7 @@ package com.xmusic.core.script
 import com.dokar.quickjs.QuickJs
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.ScriptInitResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -22,8 +23,12 @@ internal class LxScriptSession(
     private val dispatcher: CoroutineDispatcher,
     private val logger: AppLogger
 ) {
-    val engine = QuickJs.create(dispatcher)
+    val engine = QuickJs.create(dispatcher).apply {
+        memoryLimit = MAX_MEMORY_BYTES
+        maxStackSize = MAX_STACK_BYTES
+    }
     val evalMutex = Mutex()
+    private val closed = MutableStateFlow(false)
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + dispatcher)
     val inited = CompletableDeferred<ScriptInitResult>(job)
@@ -53,6 +58,7 @@ internal class LxScriptSession(
     }
 
     suspend fun evaluateOwned(dispatchId: String?, code: String) {
+        if (closed.value) throw CancellationException("脚本会话已关闭")
         val previous = evaluationOwner
         evaluationOwner = dispatchId?.takeIf(pendingDispatches.value::containsKey)
         try {
@@ -68,23 +74,30 @@ internal class LxScriptSession(
         return AbortedCallbacks(cancelOwned(activeHttpRequests, id), cancelOwned(activeTimers, id))
     }
 
-    fun launchHttpRequest(id: String, block: suspend (String?) -> Unit) {
-        launchTracked(activeHttpRequests, id, block)
+    fun launchHttpRequest(id: String, block: suspend (String?) -> Unit): Boolean {
+        return launchTracked(activeHttpRequests, id, MAX_ACTIVE_HTTP_REQUESTS, block)
     }
 
     fun cancelHttpRequest(id: String) {
         activeHttpRequests.getAndUpdate { it - id }[id]?.job?.cancel()
     }
 
-    fun launchTimer(id: Long, block: suspend (String?) -> Unit) {
-        launchTracked(activeTimers, id, block)
+    fun launchTimer(id: Long, block: suspend (String?) -> Unit): Boolean {
+        return launchTracked(activeTimers, id, MAX_ACTIVE_TIMERS, block)
     }
 
     fun cancelTimer(id: Long) {
         activeTimers.getAndUpdate { it - id }[id]?.job?.cancel()
     }
 
+    fun launchDetachedCallback(block: suspend (String?) -> Unit) {
+        if (closed.value) return
+        val owner = evaluationOwner
+        scope.launch { block(owner) }
+    }
+
     fun close() {
+        if (!closed.compareAndSet(false, true)) return
         scope.cancel()
         // 原生求值结束后再释放实例，避免切换音源与旧实例求值同时触及已释放资源。
         if (evalMutex.tryLock()) {
@@ -106,15 +119,30 @@ internal class LxScriptSession(
     private fun <Key> launchTracked(
         jobs: MutableStateFlow<Map<Key, OwnedJob>>,
         id: Key,
+        maxActive: Int,
         block: suspend (String?) -> Unit
-    ) {
+    ): Boolean {
+        if (closed.value) return false
         val owner = evaluationOwner
         val job = scope.launch(start = CoroutineStart.LAZY) { block(owner) }
-        jobs.update { it + (id to OwnedJob(owner, job)) }
+        var accepted = false
+        jobs.update { current ->
+            if (current.size >= maxActive && id !in current) {
+                current
+            } else {
+                accepted = true
+                current + (id to OwnedJob(owner, job))
+            }
+        }
+        if (!accepted) {
+            job.cancel()
+            return false
+        }
         job.invokeOnCompletion {
             jobs.update { if (it[id]?.job === job) it - id else it }
         }
         job.start()
+        return true
     }
 
     private fun <Key> cancelOwned(jobs: MutableStateFlow<Map<Key, OwnedJob>>, id: String): List<Key> {
@@ -122,5 +150,12 @@ internal class LxScriptSession(
         val canceled = previous.filterValues { it.dispatchId == id }
         canceled.values.forEach { it.job.cancel() }
         return canceled.keys.toList()
+    }
+
+    companion object {
+        const val MAX_MEMORY_BYTES: Long = 32L * 1024L * 1024L
+        const val MAX_STACK_BYTES: Long = 512L * 1024L
+        const val MAX_ACTIVE_HTTP_REQUESTS: Int = 16
+        const val MAX_ACTIVE_TIMERS: Int = 64
     }
 }

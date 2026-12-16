@@ -394,7 +394,7 @@ class LocalBackupViewModel internal constructor(
         _state.update { it.copy(isBusy = true, pendingImport = null, statusMessage = null, errorMessage = null) }
         scope.launch {
             try {
-                val summary: FavoriteImportSummary = withContext(Dispatchers.Default) {
+                val summary: FavoriteImportSummary? = withContext(Dispatchers.Default) {
                     userPrefsViewModel.mergeImportedFavoriteGroups(
                         selected.map { item ->
                             ImportedFavoriteGroup(
@@ -405,14 +405,18 @@ class LocalBackupViewModel internal constructor(
                         }
                     )
                 }
-                val details = buildList {
-                    if (summary.createdGroups > 0) add("新建 ${summary.createdGroups} 个分组")
-                    if (summary.mergedGroups > 0) add("合并 ${summary.mergedGroups} 个分组")
-                    add("新增 ${summary.addedTracks} 首曲目")
-                    if (summary.duplicateTracks > 0) add("去重 ${summary.duplicateTracks} 首")
-                    if (pending.preview.skippedTrackCount > 0) add("跳过 ${pending.preview.skippedTrackCount} 首不支持曲目")
-                }.joinToString("，")
-                _state.update { it.copy(statusMessage = "导入完成：$details") }
+                if (summary == null) {
+                    _state.update { it.copy(errorMessage = "保存导入的歌单失败，请检查存储空间后重试") }
+                } else {
+                    val details = buildList {
+                        if (summary.createdGroups > 0) add("新建 ${summary.createdGroups} 个分组")
+                        if (summary.mergedGroups > 0) add("合并 ${summary.mergedGroups} 个分组")
+                        add("新增 ${summary.addedTracks} 首曲目")
+                        if (summary.duplicateTracks > 0) add("去重 ${summary.duplicateTracks} 首")
+                        if (pending.preview.skippedTrackCount > 0) add("跳过 ${pending.preview.skippedTrackCount} 首不支持曲目")
+                    }.joinToString("，")
+                    _state.update { it.copy(statusMessage = "导入完成：$details") }
+                }
             } finally {
                 _state.update { it.copy(isBusy = false) }
             }

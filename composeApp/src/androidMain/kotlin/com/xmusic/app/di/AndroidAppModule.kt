@@ -29,6 +29,7 @@ import com.xmusic.feature.discover.SongListCacheStorage
 import com.xmusic.feature.player.LyricOffsetStorage
 import com.xmusic.feature.search.SearchHistoryStorage
 import com.xmusic.feature.source.ScriptStorage
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,7 +88,11 @@ val androidAppModule = module {
     }
     single<AppLogger> { AndroidAppLogger() }
     single<CoroutineScope> {
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val logger = get<AppLogger>()
+        val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+            logger.e("XMusicAppScope", "未捕获的协程异常", throwable)
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
     }
     single<AudioPlayerEngine> {
         Media3AudioPlayerEngine(

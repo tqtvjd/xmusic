@@ -46,7 +46,13 @@ val commonAppModule = module {
         KtorNetworkHttpClient(logger = get())
     }
     single<LxScriptEngine> {
-        QuickJsLxScriptEngine(networkClient = get(), logger = get())
+        QuickJsLxScriptEngine(
+            networkClient = KtorNetworkHttpClient(
+                maxResponseBytes = 2 * 1024 * 1024,
+                logger = get()
+            ),
+            logger = get()
+        )
     }
     single<MusicSourceRepository> {
         DefaultMusicSourceRepository(

@@ -31,8 +31,11 @@ import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.PlaybackWidgetCommand
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -77,11 +80,11 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle
     ) {
-        (context.applicationContext as XMusicApplication).playbackWidget.reconcile()
+        (context.applicationContext as? XMusicApplication)?.playbackWidget?.reconcile()
     }
 
     override fun onDisabled(context: Context) {
-        (context.applicationContext as XMusicApplication).playbackWidget.reconcile()
+        (context.applicationContext as? XMusicApplication)?.playbackWidget?.reconcile()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -89,7 +92,7 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
             super.onReceive(context, intent)
             return
         }
-        val app = context.applicationContext as XMusicApplication
+        val app = context.applicationContext as? XMusicApplication ?: return
         val control = WidgetControl.entries.getOrNull(intent.getIntExtra(EXTRA_WIDGET_COMMAND, -1))
             ?: return
         val widget = app.playbackWidget
@@ -112,6 +115,8 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
                     ContextCompat.startForegroundService(context, command.asServiceIntent(context))
                 } catch (_: IllegalStateException) {
                     // 桌面启动器或系统限制启动时，保留打开播放页的入口。
+                    widget.reportStartupFailure()
+                } catch (_: SecurityException) {
                     widget.reportStartupFailure()
                 }
             }
@@ -279,10 +284,24 @@ internal class PlaybackWidget(
             cover = null
             coverUrl = url
             if (url != null) coverJob = scope.launch {
-                val request = ImageRequest.Builder(context).data(url).size(312).allowHardware(false).build()
-                val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
-                if (result != null && coverUrl == url) {
-                    cover = result.image.toBitmap()
+                val loadedBitmap = try {
+                    withContext(Dispatchers.IO) {
+                        val request = ImageRequest.Builder(context)
+                            .data(url)
+                            .size(312)
+                            .allowHardware(false)
+                            .build()
+                        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
+                        result?.image?.toBitmap()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    android.util.Log.w("PlaybackWidget", "加载小组件封面失败", e)
+                    null
+                }
+                if (loadedBitmap != null && coverUrl == url) {
+                    cover = loadedBitmap
                     // 加载期间可能已经切歌或暂停，始终按最新状态刷新。
                     refresh()
                 }

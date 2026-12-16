@@ -330,7 +330,7 @@ class UserPreferencesViewModel(
      */
     fun mergeImportedFavoriteGroups(
         groups: List<ImportedFavoriteGroup>
-    ): FavoriteImportSummary = storage.withRestoreLock {
+    ): FavoriteImportSummary? = storage.withRestoreLock {
         val current = _favoriteCategories.value.toMutableList()
         var createdGroups = 0
         var mergedGroups = 0
@@ -375,10 +375,11 @@ class UserPreferencesViewModel(
 
         val normalized = ensureDefaultCategory(current)
         val flattened = flattenDistinctTracks(normalized)
-        if (storage.saveFavoriteCollection(normalized, flattened)) {
-            _favoriteCategories.value = normalized
-            _favoriteTracks.value = flattened
+        if (!storage.saveFavoriteCollection(normalized, flattened)) {
+            return@withRestoreLock null
         }
+        _favoriteCategories.value = normalized
+        _favoriteTracks.value = flattened
         FavoriteImportSummary(
             createdGroups = createdGroups,
             mergedGroups = mergedGroups,

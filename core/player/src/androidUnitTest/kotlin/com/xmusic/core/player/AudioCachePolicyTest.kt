@@ -3,6 +3,7 @@ package com.xmusic.core.player
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.DefaultContentMetadata
 import java.io.File
@@ -78,6 +79,40 @@ class AudioCachePolicyTest {
         assertTrue(media.committed.isEmpty())
         assertTrue(oldFile.deleted)
         assertNotNull(policy.cacheForWrite())
+    }
+
+    @Test
+    fun `淘汰器跳过被锁定的分片且全部锁定时不死循环`() {
+        val limit = AtomicLong(100L)
+        val evictor = DynamicLruCacheEvictor(limit)
+        val lockedSpan = CacheSpan("locked_track", 0L, 80L, 1L, File("locked"))
+        val removableSpan = CacheSpan("free_track", 0L, 80L, 2L, File("free"))
+        val removed = mutableListOf<String>()
+        lateinit var proxyCache: Cache
+        proxyCache = Proxy.newProxyInstance(Cache::class.java.classLoader, arrayOf(Cache::class.java)) { _, method, args ->
+            when (method.name) {
+                "removeSpan" -> {
+                    val span = args[0] as CacheSpan
+                    if (span.key != lockedSpan.key) {
+                        removed.add(span.key)
+                        evictor.onSpanRemoved(proxyCache, span)
+                    }
+                    Unit
+                }
+                else -> error("未实现缓存方法 ${method.name}")
+            }
+        } as Cache
+
+        evictor.onSpanAdded(proxyCache, lockedSpan)
+        evictor.onSpanAdded(proxyCache, removableSpan)
+
+        // 触发后应跳过 lockedSpan 并成功移除 removableSpan
+        assertEquals(listOf("free_track"), removed)
+
+        // 将上限调小至 10L，此时仅剩 lockedSpan 且无法移除，必须正常退出而非死循环
+        limit.set(10L)
+        evictor.evictToLimit(proxyCache, 0L)
+        assertEquals(listOf("free_track"), removed)
     }
 
     private data class CachedAudio(val length: Long?, val spans: List<LongRange>) {

@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -217,11 +218,13 @@ class LxBackupCodecTest {
         )
         val vm = UserPreferencesViewModel(storage)
 
-        val summary = vm.mergeImportedFavoriteGroups(
-            listOf(
-                ImportedFavoriteGroup(FavoriteCategory.DEFAULT_NAME, listOf(t1, t2), targetIsDefault = true),
-                ImportedFavoriteGroup("车载歌单", listOf(t1, t3), targetIsDefault = false),
-                ImportedFavoriteGroup("新分组", listOf(t2), targetIsDefault = false)
+        val summary = assertNotNull(
+            vm.mergeImportedFavoriteGroups(
+                listOf(
+                    ImportedFavoriteGroup(FavoriteCategory.DEFAULT_NAME, listOf(t1, t2), targetIsDefault = true),
+                    ImportedFavoriteGroup("车载歌单", listOf(t1, t3), targetIsDefault = false),
+                    ImportedFavoriteGroup("新分组", listOf(t2), targetIsDefault = false)
+                )
             )
         )
 
@@ -235,7 +238,39 @@ class LxBackupCodecTest {
         assertEquals(listOf(t2), vm.favoriteCategories.value.first { it.name == "新分组" }.tracks)
     }
 
-    private class InMemoryPrefsStorage(
+    @Test
+    fun `畸形字段类型的洛雪备份 JSON 返回 ParseError 而不崩溃`() {
+        val malformedCases = listOf(
+            """{"type": [], "data": "bad"}""",
+            """{"type": "playListPart_v2", "data": {"name": {}, "id": [], "list": {}}}""",
+            """{"type": "allData_v2", "data": {"playList": "not_an_object"}}""",
+            """{"type": "playList_v2", "data": {"loveList": "not_an_array", "userList": [{"name": [], "id": {}, "list": "bad"}]}}""",
+            """["root_is_array"]"""
+        )
+        malformedCases.forEach { raw ->
+            val result = LxBackupCodec.parseLxBackup(raw)
+            assertTrue(result is AppResult.Failure || result is AppResult.Success, "不应抛异常: $raw")
+        }
+        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""{"type": [], "data": "bad"}"""))
+        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""{"type": "allData_v2", "data": {"playList": "not_an_object"}}"""))
+        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""["root_is_array"]"""))
+    }
+
+    @Test
+    fun `导入歌单持久化失败时返回 null 且不污染内存状态`() {
+        val t1 = Track("wy_1", "1", "晴天", "周杰伦", platform = MusicPlatform.WY)
+        val storage = object : InMemoryPrefsStorage(emptyList()) {
+            override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean = false
+        }
+        val vm = UserPreferencesViewModel(storage)
+        val result = vm.mergeImportedFavoriteGroups(
+            listOf(ImportedFavoriteGroup("测试分组", listOf(t1), targetIsDefault = false))
+        )
+        assertNull(result)
+        assertTrue(vm.favoriteTracks.value.isEmpty())
+    }
+
+    private open class InMemoryPrefsStorage(
         private var categories: List<FavoriteCategory>
     ) : UserPreferencesStorage {
         private var favorites: List<Track> = emptyList()

@@ -9,6 +9,7 @@ import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget
+import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.player.cachedQuality
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
@@ -22,7 +23,6 @@ import com.xmusic.core.player.PlaybackSessionSnapshot
 import com.xmusic.core.player.reconcileSession
 import com.xmusic.core.player.XMusicPlaybackService
 import com.xmusic.core.player.PlayUrlResolver
-import android.util.Log
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -142,13 +142,14 @@ class XMusicApplication : Application(), KoinComponent {
             PlaybackWidgetCommand.NEXT -> PlaybackControls.Action.NEXT
         }
         playbackWidget.setStartupStatus(PlaybackStatus.LOADING)
+        val logger = get<AppLogger>()
         val played = try {
-            Log.d("XMusicWidget", "开始处理桌面指令 $action")
+            logger.d("XMusicWidget", "开始处理桌面指令 $action")
             controls.dispatchAndAwaitStart(controller, action)
         } finally {
             playbackWidget.setStartupStatus(null)
         }
-        Log.d("XMusicWidget", "桌面指令结束，状态=${controller.state.value.status}，完成=$played")
+        logger.d("XMusicWidget", "桌面指令结束，状态=${controller.state.value.status}，完成=$played")
         if (!played) playbackWidget.reportStartupFailure()
     }
 }
