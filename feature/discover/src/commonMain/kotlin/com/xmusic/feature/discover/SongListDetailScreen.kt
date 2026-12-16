@@ -1,5 +1,7 @@
 package com.xmusic.feature.discover
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,6 +46,7 @@ import com.xmusic.core.model.Track
 /**
  * 歌单详情全屏二级页面（沉浸式封面头图 + 主色播放全部 + 曲目列表）。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListDetailScreen(
     state: SongListDetailUiState,
@@ -112,12 +115,7 @@ fun SongListDetailScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = XMusicSpacing.lg,
-                    end = XMusicSpacing.lg,
-                    top = 6.dp,
-                    bottom = bottomContentPadding
-                ),
+                contentPadding = PaddingValues(bottom = bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (info != null) {
@@ -125,7 +123,12 @@ fun SongListDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 16.dp),
+                                .padding(
+                                    start = XMusicSpacing.lg,
+                                    end = XMusicSpacing.lg,
+                                    top = 10.dp,
+                                    bottom = 6.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             XMusicCoverImage(
@@ -176,11 +179,12 @@ fun SongListDetailScreen(
                         }
                     }
 
-                    item(key = "actions") {
+                    stickyHeader(key = "actions") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 12.dp),
+                                .background(MaterialTheme.colorScheme.background)
+                                .padding(horizontal = XMusicSpacing.lg, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (state.tracks.isNotEmpty()) Button(
@@ -212,18 +216,24 @@ fun SongListDetailScreen(
 
                 if (state.isLoading) {
                     item(key = "loading") {
-                        XMusicTrackSkeletonList(count = 6)
+                        XMusicTrackSkeletonList(
+                            count = 6,
+                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                        )
                     }
                 } else if (state.errorMessage != null) {
                     item(key = "error") {
-                        XMusicRequestErrorState(title = "歌单曲目加载失败", onRetry = onRetry)
+                        Column(modifier = Modifier.padding(horizontal = XMusicSpacing.lg)) {
+                            XMusicRequestErrorState(title = "歌单曲目加载失败", onRetry = onRetry)
+                        }
                     }
                 } else if (state.tracks.isEmpty()) {
                     item(key = "empty") {
                         XMusicEmptyState(
                             icon = XMusicIcons.TrackList,
                             title = "歌单暂无曲目",
-                            description = "可以返回歌单广场查看其他歌单。"
+                            description = "可以返回歌单广场查看其他歌单。",
+                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }
                 } else {
@@ -236,7 +246,8 @@ fun SongListDetailScreen(
                             index = index + 1,
                             playback = rowPlayback,
                             onClick = { onTrackClick(track) },
-                            onAddToQueue = { onAddToQueue(track) }
+                            onAddToQueue = { onAddToQueue(track) },
+                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }
                 }

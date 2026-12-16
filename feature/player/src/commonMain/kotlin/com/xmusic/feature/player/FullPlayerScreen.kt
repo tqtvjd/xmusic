@@ -91,6 +91,7 @@ fun FullPlayerScreen(
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleLyricsView: () -> Unit,
+    onRetryLyric: () -> Unit = {},
     onToggleFavorite: (Track) -> Unit = {},
     onOpenFavoriteCategories: (Track) -> Unit = {},
     onOpenQueue: () -> Unit,
@@ -204,6 +205,7 @@ fun FullPlayerScreen(
                     onNudgeLyricOffset = onNudgeLyricOffset,
                     onResetLyricOffset = onResetLyricOffset,
                     onSelectLyricTextAlign = onSelectLyricTextAlign,
+                    onRetryLyric = onRetryLyric,
                     onSwitchToVinyl = onToggleLyricsView
                 )
             }

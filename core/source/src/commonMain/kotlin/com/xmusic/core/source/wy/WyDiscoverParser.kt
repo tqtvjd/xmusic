@@ -67,6 +67,50 @@ internal object WyDiscoverParser {
         }
     }
 
+    fun parseSearchSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val result = root["result"] as? JsonObject
+                ?: return AppResult.Success(
+                    SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
+                )
+            val total = result["playlistCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            val playlists = result["playlists"]?.jsonArray.orEmpty()
+
+            val items = playlists.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val creatorObj = obj["creator"] as? JsonObject
+
+                SongListItem(
+                    id = id,
+                    name = name,
+                    coverUrl = obj["coverImgUrl"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null },
+                    author = creatorObj?.get("nickname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    playCount = obj["playCount"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
+                    trackCount = obj["trackCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                    description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    platform = MusicPlatform.WY
+                )
+            }
+
+            val hasMore = result["hasMore"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+                ?: (items.isNotEmpty() && page * limit < total)
+            AppResult.Success(
+                SongListPage(
+                    items = items,
+                    total = total.coerceAtLeast(items.size),
+                    page = page,
+                    pageSize = limit,
+                    hasMore = hasMore
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("网易云歌单搜索响应解析失败", e))
+        }
+    }
+
     fun parsePlaylistDetail(
         rawJson: String,
         listId: String,

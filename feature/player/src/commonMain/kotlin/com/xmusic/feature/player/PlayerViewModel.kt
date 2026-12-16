@@ -1,5 +1,6 @@
 package com.xmusic.feature.player
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
@@ -140,6 +141,13 @@ class PlayerViewModel(
         _state.update { it.copy(showLyrics = !it.showLyrics) }
     }
 
+    /** 手动重试拉取当前曲目歌词。 */
+    fun retryLoadLyric() {
+        val track = _state.value.playback.currentTrack ?: return
+        loadedLyricTrackKey = track.metadataCacheKey()
+        loadLyricForTrack(track)
+    }
+
     fun playQueueIndex(index: Int) {
         val queue = _state.value.playback.queue
         if (index in queue.indices) {
@@ -233,12 +241,16 @@ class PlayerViewModel(
             when (result) {
                 is AppResult.Success -> applyLyrics(result.data)
                 is AppResult.Failure -> {
+                    val friendlyError = when (result.error) {
+                        is AppError.Timeout -> "网络请求超时，请检查网络连接后重试。"
+                        else -> "请检查网络连接后重试。"
+                    }
                     _state.update {
                         it.copy(
                             lyricLines = emptyList(),
                             activeLyricIndex = -1,
                             isLyricLoading = false,
-                            lyricError = result.error.message
+                            lyricError = friendlyError
                         )
                     }
                 }
@@ -257,7 +269,7 @@ class PlayerViewModel(
                     state.lyricOffsetMs
                 ),
                 isLyricLoading = false,
-                lyricError = if (lines.isEmpty()) "暂无歌词" else null
+                lyricError = null
             )
         }
     }

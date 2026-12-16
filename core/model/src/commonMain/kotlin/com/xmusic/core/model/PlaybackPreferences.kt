@@ -18,7 +18,9 @@ data class PlaybackPreferences(
     /** 下次打开 App 时是否自动从上次断点继续播放 */
     val autoPlayOnLaunch: Boolean = false,
     /** 本地音频最大缓存字节数（0 表示关闭缓存，-1 表示不限，默认 512MB） */
-    val maxCacheSizeBytes: Long = DEFAULT_MAX_CACHE_BYTES
+    val maxCacheSizeBytes: Long = DEFAULT_MAX_CACHE_BYTES,
+    /** 智能跳过：实际音频时长与标称时长相差超过 30 秒时自动跳过 */
+    val smartSkipDurationMismatch: Boolean = false
 ) {
     companion object {
         const val CACHE_DISABLED: Long = 0L

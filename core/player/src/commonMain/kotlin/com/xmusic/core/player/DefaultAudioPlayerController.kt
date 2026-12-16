@@ -20,12 +20,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
 private val PROGRESS_SAVE_INTERVAL = 5.seconds
+/** 默认智能跳过时长差异阈值（毫秒）：实际播放时长与标称时长相差超过 30 秒时自动跳过。 */
+const val DEFAULT_SMART_SKIP_DURATION_DIFF_MS: Long = 30_000L
 
 /**
  * 跨平台默认播控协调器：联动队列状态机、链接解析器、本地缓存兜底、进度快照与底层音频引擎。
@@ -37,7 +40,9 @@ class DefaultAudioPlayerController(
     private val queueManager: PlaybackQueueManager = PlaybackQueueManager(),
     private val logger: AppLogger = NoOpAppLogger,
     private val audioCacheManager: AudioCacheManager? = null,
-    private val onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null
+    private val onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null,
+    private val isSmartSkipEnabled: () -> Boolean = { false },
+    private val smartSkipDiffThresholdMs: Long = DEFAULT_SMART_SKIP_DURATION_DIFF_MS
 ) : AudioPlayerController {
 
     private val _state = MutableStateFlow(PlaybackState())
@@ -55,6 +60,7 @@ class DefaultAudioPlayerController(
     private var lastSavedProgressMark: TimeMark? = null
     private var consecutiveErrorCount: Int = 0
     private var hasHandledCurrentError: Boolean = false
+    private var checkedDurationTrackId: String? = null
     private var preloadedTrackId: String? = null
     private var preloadedIndex: Int = -1
     private var pendingNextIndex: Int? = null
@@ -135,6 +141,12 @@ class DefaultAudioPlayerController(
                         error = error,
                         errorRevision = current.errorRevision + if (newError) 1 else 0
                     )
+                }
+                if (hasPreparedCurrentTrack && !isResolving &&
+                    (engineState.status == PlaybackStatus.PLAYING || engineState.status == PlaybackStatus.PAUSED) &&
+                    trySmartSkipDurationMismatch(engineState)
+                ) {
+                    return@collect
                 }
                 if (hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
                     resumePositionUntilPlaying = null
@@ -376,6 +388,7 @@ class DefaultAudioPlayerController(
         hasPreparedCurrentTrack = false
         pendingRestorePositionMs = null
         resumePositionUntilPlaying = null
+        checkedDurationTrackId = null
         clearPreloadedState()
         queueManager.clear()
         engine.stop()
@@ -417,6 +430,7 @@ class DefaultAudioPlayerController(
 
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
+        checkedDurationTrackId = null
         consecutiveErrorCount = 0
         pendingRestorePositionMs = safePos
         resumePositionUntilPlaying = null
@@ -491,6 +505,7 @@ class DefaultAudioPlayerController(
         isResolving = false
         hasPreparedCurrentTrack = true
         hasHandledCurrentError = false
+        checkedDurationTrackId = null
         pendingRestorePositionMs = null
         if (!isSameTrack) {
             resumePositionUntilPlaying = null
@@ -534,6 +549,7 @@ class DefaultAudioPlayerController(
         playAfterResolve = playWhenReady
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
+        checkedDurationTrackId = null
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         resumePositionUntilPlaying = resumeFailurePositionMs
         pendingRestorePositionMs = safeStartMs.takeIf { it > 0L || resumeFailurePositionMs != null }
@@ -624,6 +640,43 @@ class DefaultAudioPlayerController(
             logger.w(TAG, "无法读取本地缓存，继续处理原播放请求：${error.message}")
             null
         }
+    }
+
+    /**
+     * 探测实际播放时长与歌曲元数据标称时长的差异：
+     * 开启「智能跳过」且差值超过阈值（默认 30 秒）时，自动跳到下一首；
+     * 若队列只有 1 首或已连续跳过一轮，则停止跳过防止死循环。
+     */
+    private fun trySmartSkipDurationMismatch(engineState: PlayerEngineState): Boolean {
+        if (!isSmartSkipEnabled()) return false
+        val currentTrack = queueManager.currentTrack ?: return false
+        if (currentTrack.durationMs <= 0L || engineState.durationMs <= 0L) return false
+        if (engineState.mediaId != null && engineState.mediaId != currentTrack.id) return false
+        if (checkedDurationTrackId == currentTrack.id) return false
+        checkedDurationTrackId = currentTrack.id
+        val diffMs = abs(engineState.durationMs - currentTrack.durationMs)
+        if (diffMs <= smartSkipDiffThresholdMs) return false
+
+        val queue = queueManager.queue
+        if (queue.size <= 1 || consecutiveErrorCount >= queue.size - 1) {
+            logger.w(
+                TAG,
+                "实际时长(${engineState.durationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，但队列无可跳过目标"
+            )
+            return false
+        }
+        val next = queueManager.nextIndex(fromAutoEnd = false) ?: return false
+        if (next == queueManager.currentIndex) return false
+        consecutiveErrorCount++
+        val nextTrack = queue.getOrNull(next)
+        logger.w(
+            TAG,
+            "实际时长(${engineState.durationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，" +
+                "智能跳过至下一首 (${consecutiveErrorCount}/${queue.size - 1}): ${nextTrack?.name}"
+        )
+        queueManager.selectIndex(next)
+        loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
+        return true
     }
 
     private fun tryAutoSkipOnError(): Boolean {

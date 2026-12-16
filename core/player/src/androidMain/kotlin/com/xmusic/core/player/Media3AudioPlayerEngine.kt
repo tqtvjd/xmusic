@@ -242,7 +242,9 @@ class Media3AudioPlayerEngine(
             it.copy(
                 status = PlaybackStatus.BUFFERING,
                 positionMs = safeStartMs,
-                error = null
+                durationMs = 0L,
+                error = null,
+                mediaId = track.id
             )
         }
         withControllerOnMain { controller ->
@@ -462,7 +464,8 @@ class Media3AudioPlayerEngine(
                 status = status,
                 positionMs = effectivePosition,
                 durationMs = duration,
-                error = if (status == PlaybackStatus.ERROR) current.error else null
+                error = if (status == PlaybackStatus.ERROR) current.error else null,
+                mediaId = controller.currentMediaItem?.mediaId
             )
         }
     }

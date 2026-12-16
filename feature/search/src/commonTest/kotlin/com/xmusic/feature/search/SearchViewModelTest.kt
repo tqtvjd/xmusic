@@ -8,6 +8,8 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.SongListItem
+import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
@@ -28,8 +30,11 @@ class SearchViewModelTest {
 
     private class FakeRepo : MusicSourceRepository {
         var shouldFail = false
+        var shouldFailPlaylists = false
         var returnEmpty = false
         var lastSingleSearch: Pair<MusicPlatform, String>? = null
+        var songSearchCount = 0
+        var playlistSearchCount = 0
         override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW, MusicPlatform.WY)
 
         override suspend fun search(
@@ -38,6 +43,7 @@ class SearchViewModelTest {
             page: Int,
             limit: Int
         ): AppResult<SearchResult> {
+            songSearchCount++
             lastSingleSearch = platform to keyword
             if (shouldFail) return AppResult.Failure(AppError.Network("模拟网络失败"))
             if (returnEmpty) return AppResult.Success(SearchResult(emptyList(), 0, page, limit, false))
@@ -58,6 +64,7 @@ class SearchViewModelTest {
             page: Int,
             limit: Int
         ): AppResult<SearchResult> {
+            songSearchCount++
             if (shouldFail) return AppResult.Failure(AppError.Network("模拟网络失败"))
             val tracks = listOf(
                 Track("kw_$page", "$page", "$keyword-$page", "酷我歌手", platform = MusicPlatform.KW),
@@ -66,6 +73,56 @@ class SearchViewModelTest {
             return AppResult.Success(
                 SearchResult(
                     tracks = tracks,
+                    total = 80,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page == 1
+                )
+            )
+        }
+
+        override suspend fun searchSongLists(
+            platform: MusicPlatform,
+            keyword: String,
+            page: Int,
+            limit: Int
+        ): AppResult<SongListPage> {
+            playlistSearchCount++
+            if (shouldFail || shouldFailPlaylists) return AppResult.Failure(AppError.Network("歌单搜索失败"))
+            if (returnEmpty) return AppResult.Success(SongListPage(emptyList(), 0, page, limit, false))
+            val item = SongListItem(
+                id = "${platform.id}_pl_$page",
+                name = "$keyword-歌单-$page",
+                author = "歌单作者",
+                playCount = 123_456L,
+                trackCount = 30,
+                platform = platform
+            )
+            return AppResult.Success(
+                SongListPage(
+                    items = listOf(item),
+                    total = 40,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page == 1
+                )
+            )
+        }
+
+        override suspend fun searchSongListsAll(
+            keyword: String,
+            page: Int,
+            limit: Int
+        ): AppResult<SongListPage> {
+            playlistSearchCount++
+            if (shouldFail || shouldFailPlaylists) return AppResult.Failure(AppError.Network("歌单搜索失败"))
+            val items = listOf(
+                SongListItem(id = "kw_pl_$page", name = "$keyword-酷我歌单-$page", author = "作者A", trackCount = 20, platform = MusicPlatform.KW),
+                SongListItem(id = "wy_pl_$page", name = "$keyword-网易歌单-$page", author = "作者B", trackCount = 45, platform = MusicPlatform.WY)
+            )
+            return AppResult.Success(
+                SongListPage(
+                    items = items,
                     total = 80,
                     page = page,
                     pageSize = limit,
@@ -238,7 +295,7 @@ class SearchViewModelTest {
         vm.onKeywordChange("   ")
         vm.search()
         runCurrent()
-        assertEquals("请输入歌曲、歌手或专辑关键词", vm.state.value.keywordError)
+        assertEquals("请输入歌曲、歌手、专辑或歌单关键词", vm.state.value.keywordError)
         assertTrue(storage.entries.isEmpty())
 
         vm.onKeywordChange("晴天")
@@ -252,5 +309,66 @@ class SearchViewModelTest {
         runCurrent()
         assertEquals(1, storage.entries.size)
         assertEquals("晴天", storage.entries.single().keyword)
+    }
+
+    @Test
+    fun `切换歌单分类按需加载并支持分页与缓存复用`() = runTest {
+        val repo = FakeRepo()
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope)
+
+        vm.onKeywordChange("周杰伦")
+        vm.search()
+        runCurrent()
+
+        assertEquals(SearchCategory.SONG, vm.state.value.selectedCategory)
+        assertEquals(1, repo.songSearchCount)
+        assertEquals(0, repo.playlistSearchCount)
+
+        // 切换到歌单分类，触发首次懒加载
+        vm.onSelectCategory(SearchCategory.PLAYLIST)
+        runCurrent()
+
+        assertEquals(SearchCategory.PLAYLIST, vm.state.value.selectedCategory)
+        assertEquals(1, repo.playlistSearchCount)
+        assertEquals(2, vm.state.value.playlists.size)
+        assertTrue(vm.state.value.playlistHasMore)
+
+        // 歌单分类自动分页加载下一页直到末页
+        vm.loadMore()
+        runCurrent()
+        assertEquals(2, repo.playlistSearchCount)
+        assertEquals(4, vm.state.value.playlists.size)
+        assertFalse(vm.state.value.playlistHasMore)
+
+        // 切回歌曲再切回歌单，均复用已加载缓存不重复请求
+        vm.onSelectCategory(SearchCategory.SONG)
+        runCurrent()
+        vm.onSelectCategory(SearchCategory.PLAYLIST)
+        runCurrent()
+        assertEquals(1, repo.songSearchCount)
+        assertEquals(2, repo.playlistSearchCount)
+        assertEquals(4, vm.state.value.playlists.size)
+    }
+
+    @Test
+    fun `歌单分类加载失败可独立重试不影响歌曲结果`() = runTest {
+        val repo = FakeRepo().apply { shouldFailPlaylists = true }
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope)
+
+        vm.onKeywordChange("晴天")
+        vm.search()
+        runCurrent()
+        assertEquals(2, vm.state.value.tracks.size)
+
+        vm.onSelectCategory(SearchCategory.PLAYLIST)
+        runCurrent()
+        assertEquals("歌单搜索失败", vm.state.value.playlistErrorMessage)
+        assertEquals(2, vm.state.value.tracks.size)
+
+        repo.shouldFailPlaylists = false
+        vm.retrySearch()
+        runCurrent()
+        assertNull(vm.state.value.playlistErrorMessage)
+        assertEquals(2, vm.state.value.playlists.size)
     }
 }

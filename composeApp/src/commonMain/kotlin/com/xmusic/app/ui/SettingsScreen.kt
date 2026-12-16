@@ -82,9 +82,11 @@ fun SettingsScreen(
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
+    onToggleSmartSkipDurationMismatch: (Boolean) -> Unit,
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
+    onOpenLocalBackup: () -> Unit,
     onOpenAgreement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -188,6 +190,14 @@ fun SettingsScreen(
                         onCheckedChange = onToggleAutoPlayOnLaunch
                     )
                     SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = XMusicIcons.SmartSkip,
+                        title = "智能跳过",
+                        subtitle = "实际播放时长与标称时长相差超过 30 秒时自动跳过",
+                        checked = playbackPreferences.smartSkipDurationMismatch,
+                        onCheckedChange = onToggleSmartSkipDurationMismatch
+                    )
+                    SettingsDivider()
                     SettingsRow(
                         icon = XMusicIcons.Storage,
                         title = "本地音频缓存",
@@ -196,7 +206,7 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsRow(
-                        icon = XMusicIcons.Add,
+                        icon = XMusicIcons.DesktopWidget,
                         title = "桌面播放挂件",
                         subtitle = "4×1 紧凑版 · 4×2 展开版",
                         widgetAdded = widgetAdded,
@@ -204,7 +214,7 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsGroupLabel("云端同步")
+                SettingsGroupLabel("数据与同步")
                 SettingsGroupCard {
                     SettingsRow(
                         icon = XMusicIcons.CloudSync,
@@ -215,6 +225,13 @@ fun SettingsScreen(
                             "未配置（点击设置服务器地址与备份）"
                         },
                         onClick = onOpenWebDavSettings
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = XMusicIcons.BackupTransfer,
+                        title = "本地导入与导出",
+                        subtitle = "本地备份恢复应用数据，兼容洛雪音乐歌单",
+                        onClick = onOpenLocalBackup
                     )
                 }
 

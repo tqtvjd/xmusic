@@ -2,6 +2,7 @@ package com.xmusic.core.designsystem.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,10 +48,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -61,11 +66,28 @@ data class XMusicTabItem<T>(
 )
 
 /**
+ * 计算将选中 Tab 水平居中所需的横向滚动偏移（px），并钳制在 `[0, maxScrollPx]` 范围内。
+ */
+internal fun calculateCenteredTabScrollOffset(
+    itemLeftInContentPx: Float,
+    itemWidthPx: Int,
+    viewportWidthPx: Int,
+    maxScrollPx: Int
+): Int {
+    if (viewportWidthPx <= 0 || maxScrollPx <= 0) return 0
+    val itemCenterPx = itemLeftInContentPx + itemWidthPx / 2f
+    return (itemCenterPx - viewportWidthPx / 2f)
+        .roundToInt()
+        .coerceIn(0, maxScrollPx)
+}
+
+/**
  * 统一分类 Tab 胶囊条：圆角浅灰底槽 + 主题色弹性滑行指示器 + 加载态柔和横向扫光。
  *
  * 指示器采用 `drawBehind` 直接绘制，避免每帧修改布局宽度触发重测量，确保点击跟手；
  * 在首帧尚未完成位置测量时由选中项自身背景兜底渲染，避免出现白字无底。
- * [edgeFade] 为 true 时把滚动视口的两端渐隐：右侧 18dp 提示还有更多，滚到末端后改为左侧 16dp。
+ * [edgeFade] 为 true 时在滚动视口存在溢出的左右两侧独立绘制 18dp 渐隐遮罩；
+ * [centerSelected] 为 true 时在点击或选中项变化后自动将该分类平滑滑动至视口水平居中位置。
  */
 @Composable
 fun <T> XMusicSegmentedTabBar(
@@ -73,6 +95,8 @@ fun <T> XMusicSegmentedTabBar(
     selectedId: T,
     isLoading: Boolean = false,
     edgeFade: Boolean = false,
+    centerSelected: Boolean = false,
+    recenterKey: Int = 0,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,37 +105,45 @@ fun <T> XMusicSegmentedTabBar(
     val scrollState = rememberScrollState()
     val tabBounds = remember { mutableStateMapOf<T, Pair<Float, Int>>() }
     val selectedBounds = tabBounds[selectedId]
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var recenterTrigger by remember { mutableIntStateOf(0) }
+    var hasCenteredOnce by remember { mutableStateOf(false) }
+    val trackPaddingPx = with(LocalDensity.current) { 3.dp.toPx() }
 
     val indicatorOffset = remember { Animatable(0f) }
     val indicatorWidth = remember { Animatable(0f) }
     var hasInitialized by remember { mutableStateOf(false) }
 
-    // 原型只在「右侧还有内容」或「已滚到末端」二选一時做遮罩，两端口径不同（18dp / 16dp）
+    // 左右两侧独立判定：只要该侧范围外还有未展示的分类即绘制 18dp 渐隐遮罩
+    val fadeLeft = edgeFade && scrollState.canScrollBackward
     val fadeRight = edgeFade && scrollState.canScrollForward
-    val fadeLeft = edgeFade && !scrollState.canScrollForward && scrollState.canScrollBackward
-    val fadeModifier = if (fadeRight || fadeLeft) {
+    val fadeModifier = if (fadeLeft || fadeRight) {
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                if (fadeRight) {
-                    val fade = 18.dp.toPx()
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.Black),
-                            startX = size.width - fade,
-                            endX = size.width
-                        ),
-                        blendMode = BlendMode.DstOut
-                    )
-                }
-                if (fadeLeft) {
+                val fadeWidth = 18.dp.toPx().coerceAtMost(size.width / 2f)
+                if (fadeLeft && fadeWidth > 0f) {
                     drawRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(Color.Black, Color.Transparent),
                             startX = 0f,
-                            endX = 16.dp.toPx()
+                            endX = fadeWidth
                         ),
+                        topLeft = Offset.Zero,
+                        size = Size(fadeWidth, size.height),
+                        blendMode = BlendMode.DstOut
+                    )
+                }
+                if (fadeRight && fadeWidth > 0f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                            startX = size.width - fadeWidth,
+                            endX = size.width
+                        ),
+                        topLeft = Offset(size.width - fadeWidth, 0f),
+                        size = Size(fadeWidth, size.height),
                         blendMode = BlendMode.DstOut
                     )
                 }
@@ -130,6 +162,35 @@ fun <T> XMusicSegmentedTabBar(
             val animSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 1400f)
             launch { indicatorOffset.animateTo(target.first, animSpec) }
             launch { indicatorWidth.animateTo(target.second.toFloat(), animSpec) }
+        }
+    }
+
+    LaunchedEffect(
+        centerSelected,
+        selectedId,
+        selectedBounds,
+        viewportWidthPx,
+        scrollState.maxValue,
+        recenterTrigger,
+        recenterKey
+    ) {
+        if (!centerSelected) return@LaunchedEffect
+        val target = selectedBounds ?: return@LaunchedEffect
+        if (viewportWidthPx <= 0) return@LaunchedEffect
+        val targetScroll = calculateCenteredTabScrollOffset(
+            itemLeftInContentPx = trackPaddingPx + target.first,
+            itemWidthPx = target.second,
+            viewportWidthPx = viewportWidthPx,
+            maxScrollPx = scrollState.maxValue
+        )
+        if (!hasCenteredOnce) {
+            scrollState.scrollTo(targetScroll)
+            hasCenteredOnce = true
+        } else if (scrollState.value != targetScroll) {
+            scrollState.animateScrollTo(
+                value = targetScroll,
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            )
         }
     }
 
@@ -153,6 +214,7 @@ fun <T> XMusicSegmentedTabBar(
 
     Box(
         modifier = modifier
+            .onSizeChanged { viewportWidthPx = it.width }
             .then(fadeModifier)
             .horizontalScroll(scrollState)
     ) {
@@ -236,7 +298,10 @@ fun <T> XMusicSegmentedTabBar(
                         modifier = Modifier
                             .height(30.dp)
                             .onGloballyPositioned { coords ->
-                                tabBounds[item.id] = coords.positionInParent().x to coords.size.width
+                                val nextBounds = coords.positionInParent().x to coords.size.width
+                                if (tabBounds[item.id] != nextBounds) {
+                                    tabBounds[item.id] = nextBounds
+                                }
                             }
                             .clip(CircleShape)
                             .background(
@@ -246,7 +311,12 @@ fun <T> XMusicSegmentedTabBar(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { onSelect(item.id) }
+                                onClick = {
+                                    if (centerSelected && selected) {
+                                        recenterTrigger++
+                                    }
+                                    onSelect(item.id)
+                                }
                             )
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center

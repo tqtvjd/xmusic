@@ -101,10 +101,51 @@ object XMusicIcons {
         )
     }
 
+    val BackupTransfer: ImageVector by lazy {
+        icon(
+            "BackupTransfer",
+            Shape(
+                "M5.5 4.2h13a2 2 0 0 1 2 2v11.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6.2a2 2 0 0 1 2-2Z",
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape("M9.5 8.5v7m-2.3-2.3 2.3 2.3 2.3-2.3", fillAlpha = 0f, strokeWidth = 1.7f),
+            Shape("M14.5 15.5v-7m-2.3 2.3 2.3-2.3 2.3 2.3", fillAlpha = 0f, strokeWidth = 1.7f)
+        )
+    }
+
+    val DesktopWidget: ImageVector by lazy {
+        icon(
+            "DesktopWidget",
+            Shape(
+                "M5.8 3.5h12.4a2.3 2.3 0 0 1 2.3 2.3v12.4a2.3 2.3 0 0 1-2.3 2.3H5.8a2.3 2.3 0 0 1-2.3-2.3V5.8a2.3 2.3 0 0 1 2.3-2.3Z",
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape(
+                "M6.8 8.2h4.4a0.8 0.8 0 0 1 0.8 0.8v4.4a0.8 0.8 0 0 1-0.8 0.8H6.8a0.8 0.8 0 0 1-0.8-0.8V9a0.8 0.8 0 0 1 0.8-0.8Z",
+                fillAlpha = 0f,
+                strokeWidth = 1.7f
+            ),
+            Shape("M14.5 9.6h3M14.5 12.8h2.2M6.8 17.2h10.4", fillAlpha = 0f, strokeWidth = 1.7f)
+        )
+    }
+
+    val SmartSkip: ImageVector by lazy {
+        icon(
+            "SmartSkip",
+            Shape("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", fillAlpha = 0.14f, strokeWidth = 1.9f),
+            Shape("M8.6 9v6a.55.55 0 0 0 .85.46l4.4-3a.55.55 0 0 0 0-.92l-4.4-3a.55.55 0 0 0-.85.46Z"),
+            Shape("M15.6 8.8v6.4", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
     val CheckUpdate: ImageVector by lazy {
         icon(
             "CheckUpdate",
-            Shape("M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v8m-3-3 3 3 3-3", fillAlpha = 0f, strokeWidth = 2f)
+            Shape("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0Z", fillAlpha = 0.14f, strokeWidth = 0f),
+            Shape("M20 9.2a8.5 8.5 0 1 0 0 5.6M20 4.5v4.7h-4.7", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M12 8.2v7.4m-2.8-2.8 2.8 2.8 2.8-2.8", fillAlpha = 0f, strokeWidth = 1.9f)
         )
     }
 

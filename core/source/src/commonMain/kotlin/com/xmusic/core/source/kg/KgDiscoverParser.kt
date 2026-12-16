@@ -27,6 +27,52 @@ internal object KgDiscoverParser {
         isLenient = true
     }
 
+    fun parseSearchSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val dataObj = root["data"] as? JsonObject
+                ?: return AppResult.Success(
+                    SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
+                )
+            val total = dataObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            val info = (dataObj["info"] ?: dataObj["lists"])?.jsonArray.orEmpty()
+
+            val items = info.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val id = obj["specialid"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val name = obj["specialname"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val imgUrl = (obj["imgurl"] ?: obj["img"])?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.replace("{size}", "400")?.ifBlank { null }
+                val playCount = (obj["playcount"] ?: obj["play_count"])?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    ?.takeIf { it > 0L }
+                    ?: parsePlayCountText(obj["total_play_count"]?.jsonPrimitive?.contentOrNull)
+                SongListItem(
+                    id = id,
+                    name = name,
+                    coverUrl = imgUrl,
+                    author = (obj["nickname"] ?: obj["username"] ?: obj["author"])
+                        ?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    playCount = playCount,
+                    trackCount = (obj["songcount"] ?: obj["song_count"])?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                    description = obj["intro"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    platform = MusicPlatform.KG
+                )
+            }
+
+            AppResult.Success(
+                SongListPage(
+                    items = items,
+                    total = total.coerceAtLeast(items.size),
+                    page = page,
+                    pageSize = limit,
+                    hasMore = items.isNotEmpty() && page * limit < total
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("酷狗歌单搜索响应解析失败", e))
+        }
+    }
+
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject

@@ -24,6 +24,13 @@ interface MusicMetadataProvider {
         limit: Int = 20
     ): AppResult<SearchResult>
 
+    suspend fun searchSongLists(
+        keyword: String,
+        page: Int = 1,
+        limit: Int = 20
+    ): AppResult<SongListPage> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持歌单搜索"))
+
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
     /**

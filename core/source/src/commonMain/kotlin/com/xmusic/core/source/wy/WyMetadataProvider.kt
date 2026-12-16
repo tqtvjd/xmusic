@@ -65,6 +65,42 @@ class WyMetadataProvider(
         }
     }
 
+    override suspend fun searchSongLists(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val offset = ((page - 1).coerceAtLeast(0)) * limit
+        val formBody = "s=$encoded&type=1000&offset=$offset&limit=$limit&total=true"
+
+        val request = HttpRequestSpec(
+            url = "https://music.163.com/api/cloudsearch/pc",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/x-www-form-urlencoded",
+                "Referer" to "https://music.163.com/"
+            ),
+            body = formBody
+        )
+
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "网易云歌单搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    WyDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val id = UrlEncoder.encodeUrlComponent(track.songMid)
         val request = HttpRequestSpec(

@@ -60,6 +60,38 @@ class QsMetadataProvider(
         }
     }
 
+    override suspend fun searchSongLists(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val offset = ((page - 1).coerceAtLeast(0)) * limit
+        val request = HttpRequestSpec(
+            url = "https://api.qishui.com/luna/pc/search/playlist?q=$encoded&offset=$offset&count=$limit",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://music.douyin.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "汽水音乐歌单搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    QsResponseParser.parseSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val id = UrlEncoder.encodeUrlComponent(track.songMid)
         val request = HttpRequestSpec(

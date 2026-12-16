@@ -28,6 +28,32 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 发布 `v1.0.3`（`versionCode = 10003999`）：更新 `composeApp/build.gradle.kts` 无标签默认版本为 `1.0.3`，新增 [v1.0.3.md](releases/v1.0.3.md) 版本说明；合并提交此前未提交的功能与 UI 迭代（歌单搜索与自动分页、本地导入导出、智能跳过与体验优化、设置页图标统一、打包脚本、排行榜分类条自动居中与双侧渐隐），并通过全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 门禁，推送分支及 `v1.0.3` 标签触发 GitHub Release 与多线路/验签升级流程验证。
+
+2026-12-16 · 按已确认的 H5 原型 [index.html](ui-prototype/index.html) 同步排行榜分类条到 Android（`XMusicSegmentedTabBar.kt`、`LeaderboardScreen.kt`）：1）`XMusicSegmentedTabBar` 新增 `centerSelected` 与 `recenterKey` 参数及 `calculateCenteredTabScrollOffset`，在点击切换榜单、点击已偏离居中的当前榜单及从「全部」抽屉选榜时自动将该分类平滑滑动至视口水平居中（首次进入直接居中定位，不干扰用户手动横滑）；2）`edgeFade` 改为左右双侧独立判定（`canScrollBackward` / `canScrollForward`），两侧统一绘制 18dp 渐隐遮罩，居中浏览时左右两侧同时渐隐。全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-16 · 按已确认的方案 A 同步 [index.html](ui-prototype/index.html) 与 `SearchScreen.kt`：搜索页「歌曲 / 歌单」分类胶囊（`XMusicSegmentedTabBar`）移至顶栏正中并与左侧「搜索」大标题同行常驻显示（支持搜索前预选，聚焦搜索框切回搜索历史时顶部无跳动），移除搜索框下方的独立分类行。全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-16 · 在 `scripts/` 新增两个双击一键打包脚本：[build-debug.bat](../scripts/build-debug.bat)（调用 `gradlew.bat :composeApp:assembleDebug` 并输出 APK 路径）与 [build-release.bat](../scripts/build-release.bat)（调用 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1` 完成签名、验签与归档至 `_reference\release`），均采用 UTF-8 无 BOM + CRLF 并在结束时 `pause` 防闪退。未改动应用代码，未提交 Git。
+
+2026-12-16 · 按已确认 H5 原型 [index.html](ui-prototype/index.html) 同步实现搜索页「歌曲 / 歌单」分类搜索与自动滚动分页：
+1. `core:source`：`MusicMetadataProvider` / `MusicSourceRepository` / `DefaultMusicSourceRepository` 新增单平台与多源聚合歌单搜索（`searchSongLists` / `searchSongListsAll`），`AggregateSearchSorter` 新增 `mergeAndSortSongLists` 相关性排序与去重；网易云（`type=1000`）、QQ音乐（`search_type=3`）、酷我（`ft=playlist`）、酷狗（`search/special`）、咪咕（`type=6`）、汽水（`search/playlist`）全部接入解析。
+2. `feature:search`：`SearchUiState` / `SearchViewModel` 新增 `SearchCategory`（歌曲 / 歌单）及双分类独立分页、懒加载缓存与独立失败重试；`SearchScreen` 同步搜索框提示文案、统一胶囊分类 Tab（`XMusicSegmentedTabBar`）、歌单 56dp 圆角封面列表行与骨架屏；移除“加载更多”按钮，改为监听 `LazyListState` 滑动至倒数第 2 项可见时自动加载下一页，加载中展示轻量旋转提示，到达最后一页末尾显示「没有更多了~」。
+3. `composeApp`：`App.kt` 接入 `onSelectCategory` 与 `onPlaylistClick`（直连 `songListViewModel::openDetail` 打开歌单详情）。
+4. 补充 `SongListSearchParserTest` 与 `SearchViewModelTest` 歌单分类/分页/重试单测，全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-15 · 统一设置页图标风格（同步 H5 [index.html](ui-prototype/index.html) 与 `XMusicIcons` / `SettingsScreen`）：为「本地导入与导出」「智能跳过」「桌面播放挂件」新增双色微填充线框图标（`BackupTransfer`、`SmartSkip`、`DesktopWidget`，`fillAlpha=0.14f`、`strokeWidth=1.9f`），并为 `CheckUpdate` 补齐浅底微填充与统一线宽，消除图标重复与风格割裂。全量 `testDebugUnitTest`、`:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-15 · 实现「本地导入与导出」功能并同步 H5 原型 [index.html](ui-prototype/index.html)：设置页「云端同步」升级为「数据与同步」，新增「本地导入与导出」三级页（`LocalBackupScreen` + `LocalBackupViewModel`）。导出支持 XMusic 完整备份（`.json`，与 WebDAV 同构，可选包含音源脚本）及洛雪音乐兼容歌单（`.lxmc` Gzip `playList_v2`，可选包含试听记录）；导入通过 SAF 单入口自动识别 `.lxmc`/`.json`，XMusic 完整备份走与 WebDAV 相同的 `WebDavRestoreTransaction` 原子事务（合并/覆盖），洛雪备份（兼容 `allData_v2`/`playList_v2`/`playListPart_v2` 与 v1 扁平格式）提供分组多选预览并安全合并去重。新增 `LxBackupCodec`、`BackupCompression`（16 MB 读入 / 32 MB 解压上限）及 `LxBackupCodecTest` 单测，全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-15 · 按反馈同步移除 H5 [index.html](ui-prototype/index.html) 与 Android（`XMusicTrackRow`、`PlayQueueSheet`）歌曲条目中的时长显示，恢复标准条目间距；保留设置页「智能跳过」开关与时长差异探测机制。全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
+
+2026-12-15 · 优化歌曲条目空间与时长视觉（H5 [index.html](ui-prototype/index.html) 与 Android `XMusicTrackRow` / `PlayQueueSheet` 同步）：减小条目水平内边距与序号/封面间距、收缩右侧按钮尺寸以释放标题与副标题宽度，时长调小为 `11sp` 并降低不透明度（普通行 `0.68`，播放行 `0.78`）。全量 `testDebugUnitTest`、`:composeApp:assembleDebug` 通过，已覆盖安装至 PLW110（`com.xmusic.app.debug`）验看。未提交 Git。
+
+2026-12-15 · 为 `composeApp` 的 `debug` 构建类型添加 `applicationIdSuffix = ".debug"`（包名 `com.xmusic.app.debug`，可与正式版并存），完成 `:composeApp:assembleDebug` 并直装至 PLW110 真机（`3B65BF01YNJ00000`）启动验看。未提交 Git。
+
+2026-12-15 · 完成五项体验与 UI 优化并同步更新 [index.html](ui-prototype/index.html) 原型：1）歌词请求失败改用 `XMusicRequestErrorState` 展示友好提示并提供重试按钮（`PlayerViewModel.retryLoadLyric`），区分空歌词与失败态；2）`XMusicTrackRow` 与 `PlayQueueSheet` 展示 `mm:ss` 歌曲时长，`PlaybackPreferences` 新增 `smartSkipDurationMismatch` 并在设置页提供「智能跳过」开关，实际时长与标称时长相差超 30 秒自动跳下一首（含 `mediaId` 防串台与防死循环）；3）`SongListDetailScreen` 的「播放全部」横条改为无上边线 `stickyHeader` 并预留上下间距；4）桌面播放挂件接入 `WidgetLoadingIndicatorGate`（220ms 延迟显现 + 450ms 最小驻留，失败/空队列立即清除）消除切歌标题闪烁；5）统一歌单、排行榜与搜索页音乐平台选择浮层宽度为 `264.dp`，四周保留完整 `XMusicShadows.room` 留白并设 `clippingEnabled = false` 防止外阴影裁切。已补充单测，全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未提交 Git、未做真机安装验收。
+
 2026-12-14 · 发布 v1.0.2（10002999），首次随 APK 生成带签名的 update.json。PLW110 升级基线为 GitHub 正式版 v1.0.1（10001999）。升级由旧版官方直连完成，新版多线路与验签另行测试，避免修改线上清单。
 
 2026-12-14 · 多线路下载与清单验签原型已确认并同步 Android。默认 ghfast.top，备用 gh-proxy.org，保留官方直连。发布工作流复用已有发布凭据，签名协议见 DECISIONS。用已发布 v1.0.1 原始 APK 在本地生成签名测试样本，验签及篡改拒绝测试、Gradle 门禁、原型检查和工作流语法验证通过。未推送或发布，未改线上附件。下一正式版前，当前客户端会拒绝线上无签名清单。

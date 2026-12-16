@@ -40,6 +40,27 @@ interface MusicSourceRepository {
         return search(fallbackPlatform, keyword, page, limit)
     }
 
+    suspend fun searchSongLists(
+        platform: MusicPlatform,
+        keyword: String,
+        page: Int = 1,
+        limit: Int = 20
+    ): AppResult<SongListPage> =
+        AppResult.Failure(AppError.UnsupportedAction("暂不支持平台歌单搜索：${platform.displayName}"))
+
+    /**
+     * 聚合歌单搜索：并发查询所有已注册平台并按相关性合并排序。
+     */
+    suspend fun searchSongListsAll(
+        keyword: String,
+        page: Int = 1,
+        limit: Int = 20
+    ): AppResult<SongListPage> {
+        val fallbackPlatform = supportedSearchPlatforms().firstOrNull()
+            ?: return AppResult.Failure(AppError.UnsupportedAction("暂无可用搜索平台"))
+        return searchSongLists(fallbackPlatform, keyword, page, limit)
+    }
+
     suspend fun getLyric(track: Track): AppResult<LyricData>
 
     /**

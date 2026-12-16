@@ -509,4 +509,44 @@ class PlayerViewModelTest {
         )
         assertEquals("音源初始化失败，请检查脚本后重试。", message)
     }
+
+    @Test
+    fun `歌词超时展示友好错误且点击重试可重新加载成功`() = runTest {
+        val controller = FakePlayerController()
+        var attempt = 0
+        val repo = FakeSourceRepo(
+            lyricProvider = {
+                attempt++
+                if (attempt == 1) {
+                    AppResult.Failure(AppError.Timeout("网络请求超时（15000ms）"))
+                } else {
+                    AppResult.Success(
+                        LyricData(
+                            rawLrc = "[00:01.00]重试成功",
+                            lines = listOf(LyricLine(1_000L, "重试成功"))
+                        )
+                    )
+                }
+            }
+        )
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING
+        )
+        runCurrent()
+
+        assertEquals("网络请求超时，请检查网络连接后重试。", vm.state.value.lyricError)
+        assertEquals(0, vm.state.value.lyricLines.size)
+
+        vm.retryLoadLyric()
+        runCurrent()
+
+        assertNull(vm.state.value.lyricError)
+        assertEquals(1, vm.state.value.lyricLines.size)
+        assertEquals("重试成功", vm.state.value.lyricLines.first().text)
+        assertEquals(2, repo.lyricCalls)
+    }
 }

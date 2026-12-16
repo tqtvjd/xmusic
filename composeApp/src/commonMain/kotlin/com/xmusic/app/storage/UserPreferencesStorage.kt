@@ -24,6 +24,19 @@ data class StoredWebDavConfig(
     val credentialsUnavailable: Boolean = false
 )
 
+data class ImportedFavoriteGroup(
+    val name: String,
+    val tracks: List<Track>,
+    val targetIsDefault: Boolean = false
+)
+
+data class FavoriteImportSummary(
+    val createdGroups: Int,
+    val mergedGroups: Int,
+    val addedTracks: Int,
+    val duplicateTracks: Int
+)
+
 internal data class FavoriteTrackKey(val platform: MusicPlatform, val id: String)
 
 internal fun Track.favoriteTrackKey() = FavoriteTrackKey(platform, id)
@@ -150,6 +163,10 @@ class UserPreferencesViewModel(
 
     fun setAutoPlayOnLaunch(enabled: Boolean) {
         updatePlaybackPrefs { it.copy(autoPlayOnLaunch = enabled) }
+    }
+
+    fun setSmartSkipDurationMismatch(enabled: Boolean) {
+        updatePlaybackPrefs { it.copy(smartSkipDurationMismatch = enabled) }
     }
 
     fun setMaxCacheSizeBytes(maxBytes: Long) {
@@ -304,6 +321,70 @@ class UserPreferencesViewModel(
     fun clearListeningHistory() = storage.withRestoreLock {
         _listeningHistory.value = emptyList()
         storage.saveListeningHistory(emptyList())
+    }
+
+    /**
+     * 安全合并外部导入的歌单分组：
+     * - `targetIsDefault == true` 合并入默认收藏；
+     * - 否则按分组名（忽略大小写）匹配已有分组去重追加，无同名则新建分组。
+     */
+    fun mergeImportedFavoriteGroups(
+        groups: List<ImportedFavoriteGroup>
+    ): FavoriteImportSummary = storage.withRestoreLock {
+        val current = _favoriteCategories.value.toMutableList()
+        var createdGroups = 0
+        var mergedGroups = 0
+        var addedTracks = 0
+        var duplicateTracks = 0
+        val now = currentEpochMillis()
+
+        for ((idx, group) in groups.withIndex()) {
+            val cleanName = group.name.trim().ifEmpty { "导入歌单 ${idx + 1}" }
+            val incoming = group.tracks.distinctBy { it.favoriteTrackKey() }
+            if (incoming.isEmpty()) continue
+
+            val existingIndex = if (group.targetIsDefault) {
+                current.indexOfFirst { it.isDefault || it.id == FavoriteCategory.DEFAULT_ID }
+            } else {
+                current.indexOfFirst { !it.isDefault && it.name.equals(cleanName, ignoreCase = true) }
+            }
+
+            if (existingIndex >= 0) {
+                val existing = current[existingIndex]
+                val existingKeys = existing.tracks.mapTo(HashSet()) { it.favoriteTrackKey() }
+                val newTracks = incoming.filter { it.favoriteTrackKey() !in existingKeys }
+                duplicateTracks += incoming.size - newTracks.size
+                addedTracks += newTracks.size
+                mergedGroups++
+                if (newTracks.isNotEmpty()) {
+                    current[existingIndex] = existing.copy(tracks = existing.tracks + newTracks)
+                }
+            } else {
+                val created = FavoriteCategory(
+                    id = "cat_${now}_${current.size}_$idx",
+                    name = cleanName,
+                    tracks = incoming,
+                    isDefault = false,
+                    createdAtEpochMs = now
+                )
+                current.add(created)
+                createdGroups++
+                addedTracks += incoming.size
+            }
+        }
+
+        val normalized = ensureDefaultCategory(current)
+        val flattened = flattenDistinctTracks(normalized)
+        if (storage.saveFavoriteCollection(normalized, flattened)) {
+            _favoriteCategories.value = normalized
+            _favoriteTracks.value = flattened
+        }
+        FavoriteImportSummary(
+            createdGroups = createdGroups,
+            mergedGroups = mergedGroups,
+            addedTracks = addedTracks,
+            duplicateTracks = duplicateTracks
+        )
     }
 
     internal fun planRestore(

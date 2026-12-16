@@ -24,6 +24,86 @@ internal object TxDiscoverParser {
         isLenient = true
     }
 
+    fun parseSearchSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val data = (root["req_0"] as? JsonObject)?.get("data") as? JsonObject
+                ?: return AppResult.Success(
+                    SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
+                )
+            val meta = data["meta"] as? JsonObject
+            val total = meta?.get("sum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: meta?.get("estimate_sum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: 0
+            val body = data["body"] as? JsonObject
+            val songlistObj = body?.get("songlist") as? JsonObject
+            val rawList = songlistObj?.get("list")?.jsonArray.orEmpty()
+
+            val items = rawList.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = (obj["dissid"] ?: obj["tid"])?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: return@mapNotNull null
+                val rawName = (obj["dissname"] ?: obj["title"])?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = stripHtmlTags(rawName).trim()
+                if (name.isEmpty()) return@mapNotNull null
+                val creatorObj = obj["creator"] as? JsonObject
+                val author = stripHtmlTags(
+                    creatorObj?.get("name")?.jsonPrimitive?.contentOrNull
+                        ?: creatorObj?.get("nick")?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                ).trim()
+                val coverUrl = (obj["imgurl"] ?: obj["cover_url_big"] ?: obj["cover"])
+                    ?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                val playCount = (obj["listennum"] ?: obj["listen_num"] ?: obj["access_num"])
+                    ?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                val trackCount = (obj["song_count"] ?: obj["songnum"])
+                    ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val desc = stripHtmlTags(
+                    (obj["introduction"] ?: obj["desc"])?.jsonPrimitive?.contentOrNull.orEmpty()
+                ).trim()
+
+                SongListItem(
+                    id = id,
+                    name = name,
+                    coverUrl = coverUrl,
+                    author = author,
+                    playCount = playCount,
+                    trackCount = trackCount,
+                    description = desc,
+                    platform = MusicPlatform.TX
+                )
+            }
+
+            val nextPageFlag = meta?.get("nextpage")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val hasMore = when {
+                items.isEmpty() -> false
+                nextPageFlag != null -> nextPageFlag > 0
+                total > 0 -> page * limit < total
+                else -> items.size >= limit
+            }
+            AppResult.Success(
+                SongListPage(
+                    items = items,
+                    total = total.coerceAtLeast(items.size),
+                    page = page,
+                    pageSize = limit,
+                    hasMore = hasMore
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐歌单搜索响应解析失败", e))
+        }
+    }
+
+    private val htmlTagRegex = Regex("<[^>]+>")
+    private fun stripHtmlTags(text: String): String =
+        text.replace(htmlTagRegex, "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject

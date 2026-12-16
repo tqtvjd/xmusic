@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +78,7 @@ fun LeaderboardScreen(
         ?: state.boards.firstOrNull()
     val listState = rememberLazyListState()
     var showBoardSheet by remember { mutableStateOf(false) }
+    var boardTabRecenterKey by remember { mutableIntStateOf(0) }
     // 换榜后回到榜单顶部，避免停在上一张榜单的中段位置
     LaunchedEffect(state.selectedBoardId) { listState.scrollToItem(0) }
 
@@ -115,6 +117,8 @@ fun LeaderboardScreen(
                     selectedId = state.selectedBoardId ?: state.boards.first().bangId,
                     isLoading = state.isLoading,
                     edgeFade = true,
+                    centerSelected = true,
+                    recenterKey = boardTabRecenterKey,
                     onSelect = onSelectBoard,
                     modifier = Modifier.weight(1f)
                 )
@@ -229,6 +233,7 @@ fun LeaderboardScreen(
             selectedBoardId = state.selectedBoardId,
             onSelectBoard = { bangId ->
                 showBoardSheet = false
+                boardTabRecenterKey++
                 onSelectBoard(bangId)
             },
             onDismiss = { showBoardSheet = false }

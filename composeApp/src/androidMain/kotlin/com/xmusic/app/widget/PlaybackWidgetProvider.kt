@@ -9,6 +9,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.TypedValue
 import android.graphics.Bitmap
 import coil3.SingletonImageLoader
@@ -178,10 +179,16 @@ internal class PlaybackWidget(
         refresh()
     }
 
+    private var loadingGateJob: Job? = null
+    private val loadingGate = WidgetLoadingIndicatorGate()
+
     fun stop() {
         exitCheck?.cancel()
         exitCheck = null
         busy = false
+        loadingGateJob?.cancel()
+        loadingGateJob = null
+        loadingGate.reset()
         watchJob?.cancel()
         watchJob = null
         coverJob?.cancel()
@@ -283,9 +290,22 @@ internal class PlaybackWidget(
         }
         if (ids.isEmpty()) return
         val playing = model.status == PlaybackStatus.PLAYING
-        val loading = model.status == PlaybackStatus.LOADING || model.status == PlaybackStatus.BUFFERING
+        val rawLoading = model.status == PlaybackStatus.LOADING || model.status == PlaybackStatus.BUFFERING
         val failed = model.status == PlaybackStatus.ERROR
-        busy = loading
+        busy = rawLoading
+        val gateDecision = loadingGate.update(
+            loading = rawLoading,
+            immediateClear = model.track == null || failed,
+            nowMs = SystemClock.elapsedRealtime()
+        )
+        loadingGateJob?.cancel()
+        loadingGateJob = gateDecision.nextCheckDelayMs?.let { delayMs ->
+            scope.launch {
+                delay(delayMs)
+                refresh()
+            }
+        }
+        val loading = gateDecision.showLoading
         val locked = model.track == null || loading || failed
         // 单行形态只有一行文字：曲名与状态文案共用这一行，任何状态都不额外占行。
         val title = when {
@@ -400,7 +420,7 @@ internal class PlaybackWidget(
                 !locked,
                 if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play,
                 // 加载中的旧视图也要能唤起新进程。当前进程仍在加载时由接收器去重。
-                recoverable = model.track != null && (loading || failed)
+                recoverable = model.track != null && (rawLoading || loading || failed)
             )
             bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, !locked && model.hasPrevious,
                 R.drawable.playback_widget_skip_previous)
@@ -467,3 +487,59 @@ internal fun widgetPlaybackStatus(
     status == PlaybackStatus.PLAYING -> PlaybackStatus.PAUSED
     else -> status ?: PlaybackStatus.IDLE
 }
+
+/**
+ * 加载/恢复文案的防闪烁门控：
+ * - 延迟显现（默认 220ms）：短时切歌或命中缓存时不显示「正在恢复播放…」，避免标题闪烁；
+ * - 最小驻留（默认 450ms）：一旦显示则至少保持一段可读时间再切回歌名，避免一闪而过；
+ * - 失败或空队列时立即清除，保证异常反馈不被拖延。
+ */
+internal class WidgetLoadingIndicatorGate(
+    private val showDelayMs: Long = WIDGET_LOADING_SHOW_DELAY_MS,
+    private val minVisibleMs: Long = WIDGET_LOADING_MIN_VISIBLE_MS
+) {
+    private var loadingSinceMs: Long? = null
+    private var shownAtMs: Long? = null
+
+    data class Decision(
+        val showLoading: Boolean,
+        val nextCheckDelayMs: Long? = null
+    )
+
+    fun reset() {
+        loadingSinceMs = null
+        shownAtMs = null
+    }
+
+    fun update(loading: Boolean, immediateClear: Boolean, nowMs: Long): Decision {
+        if (immediateClear) {
+            reset()
+            return Decision(showLoading = false)
+        }
+        if (loading) {
+            if (shownAtMs != null) {
+                return Decision(showLoading = true)
+            }
+            val start = loadingSinceMs ?: nowMs.also { loadingSinceMs = it }
+            val elapsed = (nowMs - start).coerceAtLeast(0L)
+            return if (elapsed >= showDelayMs) {
+                shownAtMs = nowMs
+                Decision(showLoading = true)
+            } else {
+                Decision(showLoading = false, nextCheckDelayMs = showDelayMs - elapsed)
+            }
+        }
+        loadingSinceMs = null
+        val shownAt = shownAtMs ?: return Decision(showLoading = false)
+        val visibleElapsed = (nowMs - shownAt).coerceAtLeast(0L)
+        return if (visibleElapsed >= minVisibleMs) {
+            shownAtMs = null
+            Decision(showLoading = false)
+        } else {
+            Decision(showLoading = true, nextCheckDelayMs = minVisibleMs - visibleElapsed)
+        }
+    }
+}
+
+internal const val WIDGET_LOADING_SHOW_DELAY_MS: Long = 220L
+internal const val WIDGET_LOADING_MIN_VISIBLE_MS: Long = 450L

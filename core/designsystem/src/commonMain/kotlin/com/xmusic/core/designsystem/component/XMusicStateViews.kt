@@ -109,12 +109,16 @@ fun XMusicEmptyState(
 
 /** 请求失败时使用居中反馈，并提供重试入口。 */
 @Composable
-fun XMusicRequestErrorState(title: String, onRetry: () -> Unit) {
+fun XMusicRequestErrorState(
+    title: String,
+    onRetry: () -> Unit,
+    description: String = "请检查网络连接后重试。"
+) {
     val colors = MaterialTheme.colorScheme
     XMusicEmptyState(
         icon = XMusicIcons.PlaybackWarning,
         title = title,
-        description = "请检查网络连接后重试。",
+        description = description,
         actionText = "重试",
         onAction = onRetry,
         iconTint = colors.error,

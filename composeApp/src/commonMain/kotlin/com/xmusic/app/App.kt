@@ -60,6 +60,7 @@ import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.containsDefaultFavorite
+import com.xmusic.app.sync.LocalBackupViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.app.ui.DisplaySettingsScreen
 import com.xmusic.app.ui.AgreementDocumentScreen
@@ -67,6 +68,7 @@ import com.xmusic.app.ui.AgreementGateScreen
 import com.xmusic.app.ui.FavoriteCategoryPickerSheet
 import com.xmusic.app.ui.FavoritesScreen
 import com.xmusic.app.ui.ListeningHistoryScreen
+import com.xmusic.app.ui.LocalBackupScreen
 import com.xmusic.app.ui.MineScreen
 import com.xmusic.app.ui.SettingsScreen
 import com.xmusic.app.ui.WebDavSettingsScreen
@@ -115,6 +117,8 @@ fun App(
     onPinWidget: (Boolean) -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
     onPickLocalScriptFile: ((String) -> Unit) -> Unit = {},
+    onPickBackupFile: ((ByteArray) -> Unit) -> Unit = {},
+    onSaveBackupFile: (fileName: String, bytes: ByteArray, onResult: (Boolean?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
     showFullPlayer: Boolean = false,
     allowAutoPlayOnLaunch: Boolean = true,
     onPlaybackControllerReady: (AudioPlayerController) -> Unit = {},
@@ -131,6 +135,8 @@ fun App(
     onShowSourceManagerChange: (Boolean) -> Unit = {},
     showWebDavSettings: Boolean = false,
     onShowWebDavSettingsChange: (Boolean) -> Unit = {},
+    showLocalBackup: Boolean = false,
+    onShowLocalBackupChange: (Boolean) -> Unit = {},
     showAgreementDocument: Boolean = false,
     onShowAgreementDocumentChange: (Boolean) -> Unit = {},
     appVersionName: String? = null,
@@ -175,6 +181,7 @@ fun App(
     val sleepTimer: SleepTimer = koinInject()
     val audioCacheManager: AudioCacheManager = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
+    val localBackupViewModel: LocalBackupViewModel = koinInject()
     val appScope = rememberCoroutineScope()
 
     val songListState by songListViewModel.state.collectAsState()
@@ -189,6 +196,7 @@ fun App(
     val favoriteSongLists by userPrefsViewModel.favoriteSongLists.collectAsState()
     val listeningHistory by userPrefsViewModel.listeningHistory.collectAsState()
     val webDavState by webDavSyncViewModel.state.collectAsState()
+    val localBackupState by localBackupViewModel.state.collectAsState()
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -270,6 +278,7 @@ fun App(
         showDisplaySettings ||
         showSourceManager ||
         showWebDavSettings ||
+        showLocalBackup ||
         showAgreementDocument
     val hasOverlay = detailState.songList != null || hasMainSubOverlay
     val songListGridState = rememberLazyGridState()
@@ -288,6 +297,7 @@ fun App(
         !showDisplaySettings &&
         !showSourceManager &&
         !showWebDavSettings &&
+        !showLocalBackup &&
         !showAgreementDocument
 
     val tabBottomPadding = 76.dp
@@ -442,6 +452,7 @@ fun App(
                                                             userPrefsViewModel.setLastSearchPlatform(platform)
                                                             searchViewModel.onSelectPlatform(platform)
                                                         },
+                                                        onSelectCategory = searchViewModel::onSelectCategory,
                                                         onSearch = searchViewModel::search,
                                                         onRetrySearch = {
                                                             searchViewModel.retrySearch()
@@ -449,7 +460,8 @@ fun App(
                                                         },
                                                         onLoadMore = searchViewModel::loadMore,
                                                         onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
-                                                        onAddToQueue = searchViewModel::onAddToQueue
+                                                        onAddToQueue = searchViewModel::onAddToQueue,
+                                                        onPlaylistClick = songListViewModel::openDetail
                                                     )
                                                     MainTab.MINE -> MineScreen(
                                                         favoriteCount = favoriteTracks.size,
@@ -595,6 +607,7 @@ fun App(
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
                                     onSelectQuality = playerViewModel::setPreferredQuality,
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
+                                    onToggleSmartSkipDurationMismatch = userPrefsViewModel::setSmartSkipDurationMismatch,
                                     onSelectMaxCacheSize = { maxBytes ->
                                         userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
                                         appScope.launch {
@@ -611,6 +624,10 @@ fun App(
                                     onOpenWebDavSettings = {
                                         webDavSyncViewModel.clearMessage()
                                         onShowWebDavSettingsChange(true)
+                                    },
+                                    onOpenLocalBackup = {
+                                        localBackupViewModel.clearMessage()
+                                        onShowLocalBackupChange(true)
                                     },
                                     onOpenAgreement = { onShowAgreementDocumentChange(true) }
                                 )
@@ -699,6 +716,53 @@ fun App(
                                 )
                             }
 
+                            // 6.55 三级全屏页：本地导入与导出
+                            AnimatedVisibility(
+                                visible = showLocalBackup,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                LocalBackupScreen(
+                                    state = localBackupState,
+                                    onBack = { onShowLocalBackupChange(false) },
+                                    onSelectExportFormat = localBackupViewModel::setExportFormat,
+                                    onIncludeScriptsChange = localBackupViewModel::setIncludeScripts,
+                                    onLxIncludeHistoryChange = localBackupViewModel::setLxIncludeHistory,
+                                    onExportClick = {
+                                        localBackupViewModel.clearMessage()
+                                        localBackupViewModel.setBusy(true)
+                                        val format = localBackupState.exportFormat
+                                        appScope.launch {
+                                            when (val result = localBackupViewModel.buildExportBytes()) {
+                                                is com.xmusic.core.model.AppResult.Success -> {
+                                                    val (bytes, summary) = result.data
+                                                    onSaveBackupFile(format.suggestedFileName, bytes) { saved ->
+                                                        when (saved) {
+                                                            true -> localBackupViewModel.reportExportResult(summary, null)
+                                                            false -> localBackupViewModel.reportExportResult(null, "保存文件失败，请重试")
+                                                            null -> localBackupViewModel.setBusy(false)
+                                                        }
+                                                    }
+                                                }
+                                                is com.xmusic.core.model.AppResult.Failure -> {
+                                                    localBackupViewModel.reportExportResult(null, result.error.message)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onPickImportFileClick = {
+                                        localBackupViewModel.clearMessage()
+                                        onPickBackupFile(localBackupViewModel::inspectImportBytes)
+                                    },
+                                    onToggleLxListSelection = localBackupViewModel::toggleLxImportListSelection,
+                                    onConfirmRestoreXMusic = localBackupViewModel::confirmRestoreXMusicBackup,
+                                    onConfirmImportLx = localBackupViewModel::confirmImportLxBackup,
+                                    onDismissPendingImport = localBackupViewModel::dismissPendingImport
+                                )
+                            }
+
                             // 6.6 三级全屏页：用户许可协议文档
                             AnimatedVisibility(
                                 visible = showAgreementDocument,
@@ -773,6 +837,7 @@ fun App(
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,
+                            onRetryLyric = playerViewModel::retryLoadLyric,
                             onToggleFavorite = controls::toggleFavorite,
                             onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
                             onOpenQueue = { showQueueSheet = true }

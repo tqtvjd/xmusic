@@ -60,6 +60,37 @@ class KgMetadataProvider(
         }
     }
 
+    override suspend fun searchSongLists(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val request = HttpRequestSpec(
+            url = "https://msearchcdn.kugou.com/api/v3/search/special?format=json&keyword=$encoded&page=$page&pagesize=$limit",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://www.kugou.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "酷狗歌单搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    KgDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val hash = UrlEncoder.encodeUrlComponent(track.songMid)
         val keyword = UrlEncoder.encodeUrlComponent(track.name)

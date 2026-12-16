@@ -24,6 +24,7 @@ import com.xmusic.feature.discover.SongListViewModel
 import org.koin.compose.koinInject
 import com.xmusic.app.agreement.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
 import org.koin.android.ext.android.get
 
@@ -80,8 +81,11 @@ class MainActivity : ComponentActivity() {
             var showDisplaySettings by remember { mutableStateOf(false) }
             var showSourceManager by remember { mutableStateOf(false) }
             var showWebDavSettings by remember { mutableStateOf(false) }
+            var showLocalBackup by remember { mutableStateOf(false) }
             var showAgreementDocument by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
+            var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray) -> Unit)?>(null) }
+            var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
 
             val notificationLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -116,10 +120,60 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val backupImportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                val callback = pendingBackupImportCallback
+                pendingBackupImportCallback = null
+                if (uri != null && callback != null) {
+                    val bytes = runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                output.write(buffer, 0, read)
+                                // 读满上限 + 1 字节即提前截断，交由上层提示超限，避免大文件 OOM
+                                if (total > MAX_IMPORT_RAW_BYTES) break
+                            }
+                            output.toByteArray()
+                        }
+                    }.getOrNull()
+                    if (bytes != null) {
+                        callback(bytes)
+                    }
+                }
+            }
+
+            val backupExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("*/*")
+            ) { uri ->
+                val exportTask = pendingBackupExport
+                pendingBackupExport = null
+                if (exportTask == null) return@rememberLauncherForActivityResult
+                val (bytes, onResult) = exportTask
+                if (uri == null) {
+                    onResult(null)
+                    return@rememberLauncherForActivityResult
+                }
+                val saved = runCatching {
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        output.write(bytes)
+                        output.flush()
+                        true
+                    } ?: false
+                }.getOrDefault(false)
+                onResult(saved)
+            }
+
             val hasOverlay = showFullPlayer ||
                 showDisplaySettings ||
                 showSourceManager ||
                 showWebDavSettings ||
+                showLocalBackup ||
                 showSettings ||
                 showFavorites ||
                 showHistory ||
@@ -132,6 +186,7 @@ class MainActivity : ComponentActivity() {
                     showDisplaySettings -> showDisplaySettings = false
                     showSourceManager -> showSourceManager = false
                     showWebDavSettings -> showWebDavSettings = false
+                    showLocalBackup -> showLocalBackup = false
                     showAgreementDocument -> showAgreementDocument = false
                     showSettings -> showSettings = false
                     showFavorites -> showFavorites = false
@@ -153,6 +208,14 @@ class MainActivity : ComponentActivity() {
                     pendingFileCallback = onContentLoaded
                     filePickerLauncher.launch(arrayOf("*/*"))
                 },
+                onPickBackupFile = { onBytesLoaded ->
+                    pendingBackupImportCallback = onBytesLoaded
+                    backupImportLauncher.launch(arrayOf("*/*"))
+                },
+                onSaveBackupFile = { fileName, bytes, onResult ->
+                    pendingBackupExport = bytes to onResult
+                    backupExportLauncher.launch(fileName)
+                },
                 showFullPlayer = showFullPlayer,
                 allowAutoPlayOnLaunch = !openedFromMedia,
                 onPlaybackControllerReady = (application as XMusicApplication).playbackWidget::attach,
@@ -169,6 +232,8 @@ class MainActivity : ComponentActivity() {
                 onShowSourceManagerChange = { showSourceManager = it },
                 showWebDavSettings = showWebDavSettings,
                 onShowWebDavSettingsChange = { showWebDavSettings = it },
+                showLocalBackup = showLocalBackup,
+                onShowLocalBackupChange = { showLocalBackup = it },
                 showAgreementDocument = showAgreementDocument,
                 onShowAgreementDocumentChange = { showAgreementDocument = it },
                 appVersionName = appVersionName,

@@ -68,12 +68,15 @@ class DefaultAudioPlayerControllerTest {
             return true
         }
 
+        var reportedDurationOverride: ((Track) -> Long)? = null
+
         private fun reportPrepared(track: Track, startPositionMs: Long, playWhenReady: Boolean) {
             preparedStartPositions.add(startPositionMs)
             _engineState.value = PlayerEngineState(
                 status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
                 positionMs = startPositionMs,
-                durationMs = track.durationMs
+                durationMs = reportedDurationOverride?.invoke(track) ?: track.durationMs,
+                mediaId = track.id
             )
         }
 
@@ -922,5 +925,60 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(t2, controller.state.value.currentTrack)
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
         assertEquals(listOf("1", "2", "3", "4"), resolvedCalls)
+    }
+
+    @Test
+    fun `开启智能跳过且实际时长相差超过30秒时自动跳到下一首`() = runTest {
+        val engine = FakeAudioPlayerEngine().apply {
+            // t1 标称 240s，实际仅返回 30s 试听；t2 标称 200s，实际 198s 正常
+            reportedDurationOverride = { song -> if (song.id == "kw_1") 30_000L else song.durationMs - 2_000L }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { t, q ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isSmartSkipEnabled = { true }
+        )
+        val t1 = track("1").copy(durationMs = 240_000L)
+        val t2 = track("2").copy(durationMs = 200_000L)
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `关闭智能跳过或全队列时长均不符时不会死循环跳过`() = runTest {
+        val engine = FakeAudioPlayerEngine().apply {
+            reportedDurationOverride = { 30_000L }
+        }
+        var smartSkip = false
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { t, q ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${t.songMid}.mp3", q, t.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isSmartSkipEnabled = { smartSkip }
+        )
+        val t1 = track("1").copy(durationMs = 240_000L)
+        val t2 = track("2").copy(durationMs = 240_000L)
+
+        // 关闭开关时停留在第一首
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+        assertEquals(t1, controller.state.value.currentTrack)
+
+        // 清空队列后开启开关且两首都不符时，最多跳过一次停在 t2，不死循环
+        controller.clearQueue()
+        runCurrent()
+        smartSkip = true
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+        assertEquals(t2, controller.state.value.currentTrack)
     }
 }

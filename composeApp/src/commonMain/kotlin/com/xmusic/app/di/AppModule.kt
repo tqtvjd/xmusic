@@ -4,6 +4,7 @@ import com.xmusic.app.PlaybackControls
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.currentEpochMillis
+import com.xmusic.app.sync.LocalBackupViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
@@ -85,6 +86,9 @@ val commonAppModule = module {
                 prefsStorage.savePlaybackSnapshot(
                     snapshot.copy(savedAtEpochMs = currentEpochMillis())
                 )
+            },
+            isSmartSkipEnabled = {
+                get<UserPreferencesViewModel>().playbackPreferences.value.smartSkipDurationMismatch
             }
         ).also { get<PlaybackControls>().attach(it) }
     }
@@ -160,6 +164,18 @@ val commonAppModule = module {
     single {
         WebDavSyncViewModel(
             webDavClient = get(),
+            prefsStorage = get(),
+            userPrefsViewModel = get(),
+            playerController = get(),
+            audioCacheManager = get(),
+            scriptStorage = get(),
+            sourceViewModel = get(),
+            scope = get(),
+            restoreStore = get()
+        )
+    }
+    single {
+        LocalBackupViewModel(
             prefsStorage = get(),
             userPrefsViewModel = get(),
             playerController = get(),

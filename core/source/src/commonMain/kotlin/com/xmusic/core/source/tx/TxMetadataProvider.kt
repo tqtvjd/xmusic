@@ -82,6 +82,59 @@ class TxMetadataProvider(
         }
     }
 
+    override suspend fun searchSongLists(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val escapedKeyword = keyword.trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        val body = """
+            {
+              "comm": {"ct": "19", "cv": "1859", "uin": "0"},
+              "req_0": {
+                "method": "DoSearchForQQMusicDesktop",
+                "module": "music.search.SearchCgiService",
+                "param": {
+                  "grp": 1,
+                  "num_per_page": $limit,
+                  "page_num": $page,
+                  "query": "$escapedKeyword",
+                  "search_type": 3
+                }
+              }
+            }
+        """.trimIndent()
+
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐歌单搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    TxDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val mid = UrlEncoder.encodeUrlComponent(track.songMid)
         val request = HttpRequestSpec(

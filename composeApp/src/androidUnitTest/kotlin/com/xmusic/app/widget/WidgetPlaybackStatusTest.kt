@@ -44,4 +44,50 @@ class WidgetPlaybackStatusTest {
         assertEquals(PlaybackStatus.LOADING, widgetPlaybackStatus(PlaybackStatus.LOADING, null, true, false))
         assertEquals(PlaybackStatus.PLAYING, widgetPlaybackStatus(PlaybackStatus.PLAYING, PlaybackStatus.ERROR, true, false))
     }
+
+    @Test
+    fun `220ms内恢复完成时不显示恢复提示`() {
+        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
+        val first = gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
+        assertEquals(false, first.showLoading)
+        assertEquals(220L, first.nextCheckDelayMs)
+
+        val stillShort = gate.update(loading = true, immediateClear = false, nowMs = 1_180L)
+        assertEquals(false, stillShort.showLoading)
+        assertEquals(40L, stillShort.nextCheckDelayMs)
+
+        val done = gate.update(loading = false, immediateClear = false, nowMs = 1_200L)
+        assertEquals(false, done.showLoading)
+        assertEquals(null, done.nextCheckDelayMs)
+    }
+
+    @Test
+    fun `超过220ms才显示恢复提示且至少驻留450ms`() {
+        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
+        gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
+        val shown = gate.update(loading = true, immediateClear = false, nowMs = 1_220L)
+        assertEquals(true, shown.showLoading)
+        assertEquals(null, shown.nextCheckDelayMs)
+
+        // 很快播放就绪：仍保持显示直到满 450ms
+        val holding = gate.update(loading = false, immediateClear = false, nowMs = 1_300L)
+        assertEquals(true, holding.showLoading)
+        assertEquals(370L, holding.nextCheckDelayMs)
+
+        // 满 450ms 后恢复正常标题
+        val cleared = gate.update(loading = false, immediateClear = false, nowMs = 1_670L)
+        assertEquals(false, cleared.showLoading)
+        assertEquals(null, cleared.nextCheckDelayMs)
+    }
+
+    @Test
+    fun `加载失败或空队列时立即退出恢复提示不等待驻留`() {
+        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
+        gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
+        assertEquals(true, gate.update(loading = true, immediateClear = false, nowMs = 1_250L).showLoading)
+
+        val failed = gate.update(loading = false, immediateClear = true, nowMs = 1_260L)
+        assertEquals(false, failed.showLoading)
+        assertEquals(null, failed.nextCheckDelayMs)
+    }
 }

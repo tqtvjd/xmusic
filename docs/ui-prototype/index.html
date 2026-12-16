@@ -752,7 +752,19 @@
     }
     .overlay-scroll::-webkit-scrollbar { display: none; }
 
-    .detail-hero { display: flex; gap: 16px; align-items: center; margin: 6px 0 16px; }
+    .overlay-scroll.detail-scroll { padding-top: 0; }
+    .detail-hero { display: flex; gap: 16px; align-items: center; margin: 10px 0 6px; }
+    .detail-sticky-actions {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      margin-bottom: 4px;
+      background: var(--color-bg);
+    }
     .detail-hero-cover { width: 132px; height: 132px; border-radius: 16px; }
     .detail-hero-info { flex: 1; min-width: 0; }
     .detail-title {
@@ -782,8 +794,18 @@
     .board-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
     .board-nav .unified-tab-scroll { flex: 1; min-width: 0; overscroll-behavior-x: contain; }
     .board-nav .unified-tab-track { width: max-content; }
-    .board-nav.has-more .unified-tab-scroll { mask-image: linear-gradient(to right, black calc(100% - 18px), transparent); }
-    .board-nav.at-end .unified-tab-scroll { mask-image: linear-gradient(to right, transparent, black 16px); }
+    .board-nav.has-right .unified-tab-scroll {
+      -webkit-mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
+      mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
+    }
+    .board-nav.has-left .unified-tab-scroll {
+      -webkit-mask-image: linear-gradient(to right, transparent 0, black 18px, black 100%);
+      mask-image: linear-gradient(to right, transparent 0, black 18px, black 100%);
+    }
+    .board-nav.has-left.has-right .unified-tab-scroll {
+      -webkit-mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
+    }
     .board-nav .tag-filter-btn { flex: none; height: 36px; gap: 6px; color: var(--color-on-surface); }
     .sheet.board-sheet { max-height: 86%; }
     .board-sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
@@ -895,7 +917,8 @@
       pointer-events: none;
       transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.4, 0, 1, 1);
     }
-    .search-source-dropdown { top: 56px; left: 0; right: 0; --anchor-x: 34px; z-index: 16; }
+    .search-source-dropdown { top: 56px; left: 0; width: min(264px, calc(100vw - 32px)); --anchor-x: 34px; z-index: 16; }
+    .search-source-dropdown .search-source-option { padding-inline: 10px; }
     .search-source-dropdown::before, .platform-popup-menu::before, .lyric-offset-popup.mode-popover::before {
       content: "";
       position: absolute;
@@ -990,6 +1013,97 @@
     }
     .search-history-keyword { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .search-history-platform { font-size: 12px; color: var(--color-on-surface-variant); }
+
+    /* 搜索顶栏居中分类 Tab、歌单结果行与自动加载底栏 */
+    .search-page-header {
+      position: relative;
+      min-height: 56px;
+    }
+    .search-category-center {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+    .search-playlist-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 72px;
+      padding: 8px;
+      margin: 0 -8px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background-color 0.14s ease;
+    }
+    .search-playlist-row:hover { background: var(--color-surface-container); }
+    .search-playlist-cover {
+      width: 56px;
+      height: 56px;
+      border-radius: 12px;
+      flex-shrink: 0;
+    }
+    .search-playlist-meta { flex: 1; min-width: 0; }
+    .search-playlist-name {
+      font-size: 15px;
+      line-height: 20px;
+      font-weight: 500;
+      color: var(--color-on-surface);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .search-playlist-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--color-on-surface-variant);
+      min-width: 0;
+    }
+    .search-playlist-sub-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .search-platform-tag {
+      font-size: 10px;
+      line-height: 14px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--color-surface-container-high);
+      color: var(--color-on-surface-variant);
+      flex-shrink: 0;
+    }
+    .search-list-footer {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 12px 0 6px;
+      font-size: 12px;
+      color: var(--color-on-surface-variant);
+    }
+    .search-loading-spinner {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid var(--color-surface-container-high);
+      border-top-color: var(--color-primary);
+      animation: searchSpin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes searchSpin {
+      to { transform: rotate(360deg); }
+    }
+    .search-end-hint {
+      letter-spacing: 0.2px;
+      opacity: 0.82;
+    }
 
     .group-label {
       font-size: 12px;
@@ -2291,6 +2405,7 @@
         <section id="overlay-display" class="overlay-screen sub-level"></section>
         <section id="overlay-source" class="overlay-screen sub-level"></section>
         <section id="overlay-webdav" class="overlay-screen sub-level"></section>
+        <section id="overlay-local-backup" class="overlay-screen sub-level"></section>
         <section id="overlay-agreement" class="overlay-screen sub-level"></section>
       </div>
 
@@ -2700,13 +2815,64 @@
     ];
 
     const TRACKS = [
-      { id: 't1', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: 'SQ', grad: 0, platform: '网易云音乐' },
-      { id: 't2', name: '兰亭序', artist: '周杰伦', album: '魔杰座', quality: '24bit', grad: 2, platform: 'QQ音乐' },
-      { id: 't3', name: '红豆', artist: '王菲', album: '唱游', quality: 'SQ', grad: 4, platform: '酷我音乐' },
-      { id: 't4', name: '富士山下', artist: '陈奕迅', album: 'What\'s Going On...?', quality: 'HQ', grad: 5, platform: '酷狗音乐' },
-      { id: 't5', name: '起风了', artist: '买辣椒也用券', album: '起风了', quality: 'SQ', grad: 1, platform: '网易云音乐' },
-      { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', grad: 3, platform: 'QQ音乐' }
+      { id: 't1', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: 'SQ', duration: '04:29', grad: 0, platform: '网易云音乐' },
+      { id: 't2', name: '兰亭序', artist: '周杰伦', album: '魔杰座', quality: '24bit', duration: '04:13', grad: 2, platform: 'QQ音乐' },
+      { id: 't3', name: '红豆', artist: '王菲', album: '唱游', quality: 'SQ', duration: '04:19', grad: 4, platform: '酷我音乐' },
+      { id: 't4', name: '富士山下', artist: '陈奕迅', album: 'What\'s Going On...?', quality: 'HQ', duration: '04:19', grad: 5, platform: '酷狗音乐' },
+      { id: 't5', name: '起风了', artist: '买辣椒也用券', album: '起风了', quality: 'SQ', duration: '05:25', grad: 1, platform: '网易云音乐' },
+      { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', duration: '04:12', grad: 3, platform: 'QQ音乐' }
     ];
+
+    /* 搜索分页演示曲目（3页：8 + 8 + 6 = 22首） */
+    const SEARCH_DEMO_TRACKS = [
+      ...TRACKS,
+      { id: 'st7', name: '七里香', artist: '周杰伦', album: '七里香', quality: 'SQ', duration: '04:59', grad: 1, platform: '网易云音乐' },
+      { id: 'st8', name: '稻香', artist: '周杰伦', album: '魔杰座', quality: '24bit', duration: '03:43', grad: 3, platform: 'QQ音乐' },
+      { id: 'st9', name: '青花瓷', artist: '周杰伦', album: '我很忙', quality: 'SQ', duration: '03:59', grad: 5, platform: '酷我音乐' },
+      { id: 'st10', name: '夜曲', artist: '周杰伦', album: '十一月的萧邦', quality: 'SQ', duration: '03:46', grad: 0, platform: '网易云音乐' },
+      { id: 'st11', name: '搁浅', artist: '周杰伦', album: '七里香', quality: 'HQ', duration: '04:00', grad: 2, platform: '酷狗音乐' },
+      { id: 'st12', name: '一路向北', artist: '周杰伦', album: '头文字D', quality: 'SQ', duration: '04:55', grad: 4, platform: 'QQ音乐' },
+      { id: 'st13', name: '枫', artist: '周杰伦', album: '十一月的萧邦', quality: '24bit', duration: '04:35', grad: 1, platform: '咪咕音乐' },
+      { id: 'st14', name: '珊瑚海', artist: '周杰伦 / 梁心颐', album: '十一月的萧邦', quality: 'SQ', duration: '04:14', grad: 3, platform: '网易云音乐' },
+      { id: 'st15', name: '简单爱', artist: '周杰伦', album: '范特西', quality: 'HQ', duration: '04:31', grad: 5, platform: '酷我音乐' },
+      { id: 'st16', name: '告白气球', artist: '周杰伦', album: '周杰伦的床边故事', quality: 'SQ', duration: '03:35', grad: 0, platform: 'QQ音乐' },
+      { id: 'st17', name: '花海', artist: '周杰伦', album: '魔杰座', quality: 'SQ', duration: '04:24', grad: 2, platform: '网易云音乐' },
+      { id: 'st18', name: '说好的幸福呢', artist: '周杰伦', album: '魔杰座', quality: 'HQ', duration: '04:16', grad: 4, platform: '酷狗音乐' },
+      { id: 'st19', name: '最长的电影', artist: '周杰伦', album: '我很忙', quality: 'SQ', duration: '03:55', grad: 1, platform: '汽水音乐' },
+      { id: 'st20', name: '蒲公英的约定', artist: '周杰伦', album: '我很忙', quality: '24bit', duration: '04:07', grad: 3, platform: 'QQ音乐' },
+      { id: 'st21', name: '发如雪', artist: '周杰伦', album: '十一月的萧邦', quality: 'SQ', duration: '04:59', grad: 5, platform: '网易云音乐' },
+      { id: 'st22', name: '彩虹', artist: '周杰伦', album: '我很忙', quality: 'HQ', duration: '04:23', grad: 0, platform: '酷我音乐' }
+    ];
+
+    /* 搜索分页演示歌单（3页：8 + 8 + 4 = 20个） */
+    const SEARCH_DEMO_PLAYLISTS = [
+      { id: 'sp1', name: '周杰伦全专经典 · 从范特西到床边故事', author: '华语时光机', trackCount: 68, playCount: '382.4万', desc: '按年代梳理的周杰伦必听代表作，一听就回到学生时代。', grad: 0, platform: '网易云音乐' },
+      { id: 'sp2', name: '青春里的前奏杀：周杰伦冷门神曲合集', author: '晴天收藏家', trackCount: 42, playCount: '126.8万', desc: '除了主打歌，那些藏在专辑深处的温柔旋律同样耐听。', grad: 2, platform: 'QQ音乐' },
+      { id: 'sp3', name: '演唱会大合唱现场：地表最强精选', author: '现场音乐社', trackCount: 35, playCount: '214.0万', desc: '收录多场经典 Live 曲目，闭上眼仿佛置身荧光海。', grad: 4, platform: '酷我音乐' },
+      { id: 'sp4', name: '雨天自习室 · 华语抒情钢琴与慢歌', author: '安静听歌', trackCount: 54, playCount: '94.6万', desc: '适合窗外下着小雨的傍晚，安安静静写字看书。', grad: 1, platform: '网易云音乐' },
+      { id: 'sp5', name: '华语千禧年 R&B 与中国风图鉴', author: '复古频道', trackCount: 48, playCount: '158.2万', desc: '青花瓷、兰亭序、发如雪与同时代华语 R&B 经典。', grad: 5, platform: 'QQ音乐' },
+      { id: 'sp6', name: '开车必听：高速不犯困的华语金曲', author: '公路电台', trackCount: 60, playCount: '267.9万', desc: '一路向北与轻快节奏陪伴每一次长途出发。', grad: 3, platform: '酷狗音乐' },
+      { id: 'sp7', name: '华语精选：深夜单曲循环的温柔时光', author: '云音乐官方', trackCount: 50, playCount: '128.5万', desc: '收录近十年最耐听的华语抒情与民谣佳作，适合深夜静静聆听。', grad: 0, platform: '网易云音乐' },
+      { id: 'sp8', name: 'KTV 必点排行榜 · 90 后青春回忆录', author: '麦霸研究所', trackCount: 72, playCount: '412.1万', desc: '前奏一响就能全场跟唱的华语黄金年代曲目。', grad: 2, platform: '咪咕音乐' },
+      { id: 'sp9', name: '周氏情歌全收录：那些没说完的遗憾', author: '旧磁带商店', trackCount: 39, playCount: '88.3万', desc: '搁浅、枫、最长的电影，把温柔留给夜晚。', grad: 4, platform: 'QQ音乐' },
+      { id: 'sp10', name: '校园广播站常驻歌单（2001-2012）', author: '午休放映室', trackCount: 46, playCount: '175.4万', desc: '放学铃声后的操场晚风与 mp3 里的熟悉旋律。', grad: 1, platform: '网易云音乐' },
+      { id: 'sp11', name: '纯音乐改编：钢琴版华语经典集', author: '琴键微光', trackCount: 31, playCount: '63.9万', desc: '无伴奏轻钢琴重新演绎的华语名曲，工作学习不打扰。', grad: 3, platform: '酷我音乐' },
+      { id: 'sp12', name: '夏日冰汽水：轻快吉他与甜歌合集', author: '汽水气泡', trackCount: 44, playCount: '109.7万', desc: '简单爱、告白气球与清爽明快的夏日节奏。', grad: 5, platform: '汽水音乐' },
+      { id: 'sp13', name: '影视原声里的青春记忆', author: '银幕留声机', trackCount: 36, playCount: '142.0万', desc: '不能说的秘密、头文字D 等经典电影配乐与主题曲。', grad: 0, platform: 'QQ音乐' },
+      { id: 'sp14', name: '深夜漫步 · 城市霓虹与慢节奏', author: '夜行漫游', trackCount: 52, playCount: '77.5万', desc: '戴上降噪耳机，在夜色里慢慢走完回家的路。', grad: 2, platform: '网易云音乐' },
+      { id: 'sp15', name: '无损音质试音碟：人声与弦乐精选', author: 'Hi-Res 实验室', trackCount: 28, playCount: '91.2万', desc: '挑出编曲层次细腻、弦乐通透的代表作品。', grad: 4, platform: '酷狗音乐' },
+      { id: 'sp16', name: '周末咖啡馆 · 温柔华语轻弹唱', author: '慢生活电台', trackCount: 41, playCount: '55.3万', desc: '一杯手冲和一下午不被打扰的好歌。', grad: 1, platform: '网易云音乐' },
+      { id: 'sp17', name: '方文山词作精选：字里行间的画面感', author: '词曲档案馆', trackCount: 45, playCount: '198.6万', desc: '从七里香到烟花易冷，每一句歌词都是一幅画。', grad: 3, platform: 'QQ音乐' },
+      { id: 'sp18', name: '运动慢跑 115BPM 华语节奏榜', author: '运动频道', trackCount: 38, playCount: '84.1万', desc: '轻松不累的步频歌单，陪你完成五公里。', grad: 5, platform: '咪咕音乐' },
+      { id: 'sp19', name: '华语对唱情歌：双人合唱精选', author: '心动频率', trackCount: 33, playCount: '116.4万', desc: '珊瑚海、屋顶等经典男女对唱曲目合集。', grad: 0, platform: '酷我音乐' },
+      { id: 'sp20', name: '睡前助眠 · 轻柔吉他与低吟浅唱', author: '晚安电台', trackCount: 29, playCount: '69.8万', desc: '把音量调低一点，伴随温暖旋律安心入睡。', grad: 2, platform: '汽水音乐' }
+    ];
+
+    function findTrackById(id) {
+      return TRACKS.find(t => t.id === id)
+        || SEARCH_DEMO_TRACKS.find(t => t.id === id)
+        || TRACKS[0];
+    }
 
     const DISCOVER_PLATFORMS = ['网易云音乐', 'QQ音乐', '酷狗音乐', '酷我音乐', '咪咕音乐', '汽水音乐'];
 
@@ -2993,6 +3159,7 @@
       platformBoard: '网易云音乐',
       selectedBoard: 'wy_3778678',
       platformSearch: '聚合搜索',
+      searchCategory: 'song',
       platformPopupTarget: null,
       searchPlatformDropdownOpen: false,
       searchKeyword: '',
@@ -3007,6 +3174,8 @@
       offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
       quality: 'FLAC',
       autoPlayOnLaunch: false,
+      smartSkipDurationMismatch: false,
+      lyricStatus: 'normal',
       cacheLimit: '512 MB',
       cacheUsedMb: 128, // 用于演示清空缓存的示例用量。
       webDav: { serverUrl: '', username: '', password: '', remoteDir: '/XMusic', includeScripts: false },
@@ -3026,6 +3195,8 @@
       showDisplayOverlay: false,
       showSourceOverlay: false,
       showWebDavOverlay: false,
+      showLocalBackupOverlay: false,
+      localBackup: { exportFormat: 'xmusic', includeScripts: false, lxIncludeHistory: false, notice: '', error: false },
       showAgreementOverlay: false,
       firstLaunchVisible: true,
       agreementRejected: false,
@@ -3095,6 +3266,20 @@
       playCircle: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
         <path d="M10 8.7v6.6a.6.6 0 0 0 .9.5l5-3.3a.6.6 0 0 0 0-1l-5-3.3a.6.6 0 0 0-.9.5Z" fill="currentColor" stroke="none"/>
+      </svg>`,
+      smartSkip: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M8.6 9v6a.55.55 0 0 0 .85.46l4.4-3a.55.55 0 0 0 0-.92l-4.4-3a.55.55 0 0 0-.85.46Z" fill="currentColor" stroke="none"/>
+        <path d="M15.6 8.8v6.4"/>
+      </svg>`,
+      desktopWidget: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.5" y="3.5" width="17" height="17" rx="2.3" fill="currentColor" fill-opacity="0.14"/>
+        <rect x="6" y="8.2" width="6" height="6" rx="0.8" stroke-width="1.7"/>
+        <path d="M14.5 9.6h3M14.5 12.8h2.2M6.8 17.2h10.4" stroke-width="1.7"/>
+      </svg>`,
+      backupTransfer: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.5" y="4.2" width="17" height="15.6" rx="2" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M9.5 8.5v7m-2.3-2.3 2.3 2.3 2.3-2.3M14.5 15.5v-7m-2.3 2.3 2.3-2.3 2.3 2.3" stroke-width="1.7"/>
       </svg>`,
       storage: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
         <g fill="currentColor" fill-opacity="0.14">
@@ -3280,7 +3465,7 @@
           <button class="icon-btn" onclick="closeDetail()" aria-label="返回">${ICONS.backRounded}</button>
           <span style="font-size:16px;font-weight:600;">歌单详情</span>
         </div>
-        <div class="overlay-scroll">
+        <div class="overlay-scroll detail-scroll">
           <div class="detail-hero">
             ${coverHtml(p.grad, 'detail-hero-cover').replace('class="cover ', 'id="detail-hero-cover" class="cover ')}
             <div class="detail-hero-info">
@@ -3289,7 +3474,7 @@
               <div class="detail-desc">${p.desc}</div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div class="detail-sticky-actions">
             ${hasTracks ? `<button class="btn-primary-pill" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(14)} 播放全部 (${TRACKS.length})</button>` : ''}
             <span style="margin-left:auto;font-size:12px;color:var(--color-on-surface-variant);">${p.platform}</span>
           </div>
@@ -3306,7 +3491,7 @@
       detail: { status: 'normal', timer: null, skeletons: 6, loading: '正在加载歌单曲目', empty: '歌单暂无曲目',
         icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6h15M4.5 12h15M4.5 18h9"/></svg>',
         emptyHint: '可以返回歌单广场查看其他歌单。', error: '歌单曲目加载失败', retry: 'requestPlaylistDetail(true)' },
-      search: { status: 'normal', timer: null, skeletons: 6, loading: '正在搜索', empty: '未找到相关结果',
+      search: { status: 'normal', timer: null, skeletons: 6, skeleton: () => renderSearchSkeleton(), loading: '正在搜索', empty: '未找到相关结果',
         icon: ICONS.searchRounded(24, 'currentColor'),
         emptyHint: '试试其他关键词或切换搜索平台。', error: '搜索请求失败', retry: 'triggerHtmlSearch(true)' },
       leaderboard: { status: 'normal', timer: null, skeletons: 7, loading: '正在加载榜单曲目', empty: '榜单暂无曲目',
@@ -3391,7 +3576,12 @@
 
     function chooseBoard(id) {
       closeBoardSheet();
-      if (state.selectedBoard === id) return;
+      if (state.selectedBoard === id) {
+        const scroll = document.querySelector('#screen-leaderboard .board-nav .unified-tab-scroll');
+        const active = scroll?.querySelector('.unified-tab-item.active');
+        scrollTabItemToCenter(scroll, active, true);
+        return;
+      }
       state.selectedBoard = id;
       document.getElementById('screen-leaderboard').scrollTop = 0;
       requestLeaderboard();
@@ -3450,19 +3640,20 @@
       const all = nav.querySelector('#board-all');
       renderLeaderboardTracks();
       if (restoreFocus) all.focus({ preventScroll: true });
-      // 从全部榜单跳转时定位选中项，点按标签时沿用原位置和指示器动画。
+      // 从全部榜单跳转或初始进入时定位选中项居中；点按标签时先恢复原滚动位置再由指示器动画平滑居中。
       const active = track.querySelector('.active');
       if (!state.tabIndicatorPrev.boardTab) {
-        scroll.scrollLeft = active.offsetLeft - (scroll.clientWidth - active.offsetWidth) / 2;
+        scrollTabItemToCenter(scroll, active, false);
       }
       function updateEdge() {
-        const more = scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1;
-        nav.classList.toggle('has-more', more);
-        nav.classList.toggle('at-end', !more && scroll.scrollLeft > 1);
+        const hasLeft = scroll.scrollLeft > 1;
+        const hasRight = scroll.scrollLeft + scroll.clientWidth < scroll.scrollWidth - 1;
+        nav.classList.toggle('has-left', hasLeft);
+        nav.classList.toggle('has-right', hasRight);
       }
       scroll.addEventListener('scroll', updateEdge);
-      updateEdge();
       initUnifiedTabIndicators();
+      updateEdge();
     }
 
     const SEARCH_PLATFORMS = [
@@ -3499,7 +3690,7 @@
           <div class="state-box">
             <div class="state-icon" aria-hidden="true">${ICONS.searchRounded(24)}</div>
             <p class="state-title">探索想听的音乐</p>
-            <p class="state-desc">输入歌名、歌手或专辑名，选择平台后点击搜索</p>
+            <p class="state-desc">输入歌名、歌手、专辑或歌单名，选择平台后点击搜索</p>
           </div>`;
         return;
       }
@@ -3544,17 +3735,269 @@
       }
     }
 
+    const SEARCH_PAGE_SIZE = 8;
+    const SEARCH_CATEGORIES = [
+      { id: 'song', name: '歌曲' },
+      { id: 'playlist', name: '歌单' }
+    ];
+    const searchPagination = {
+      song: { items: [], page: 0, hasMore: false, isLoadingMore: false, loadMoreError: false, loadedKey: null, timer: null, requestToken: 0 },
+      playlist: { items: [], page: 0, hasMore: false, isLoadingMore: false, loadMoreError: false, loadedKey: null, timer: null, requestToken: 0 }
+    };
+    let searchLoadMoreObserver = null;
+
+    function getSearchQueryKey() {
+      const submitted = state.submittedSearch;
+      if (!submitted) return null;
+      return `${submitted.platform}::${submitted.keyword}`;
+    }
+
+    function getSearchPool(category) {
+      const base = category === 'playlist' ? SEARCH_DEMO_PLAYLISTS : SEARCH_DEMO_TRACKS;
+      const platform = state.submittedSearch?.platform || state.platformSearch;
+      if (platform === '聚合搜索') return base;
+      return base.map(item => ({ ...item, platform }));
+    }
+
+    function resetSearchPagination() {
+      disconnectSearchLoadMoreObserver();
+      for (const key of ['song', 'playlist']) {
+        const pager = searchPagination[key];
+        clearTimeout(pager.timer);
+        pager.timer = null;
+        pager.requestToken += 1;
+        pager.items = [];
+        pager.page = 0;
+        pager.hasMore = false;
+        pager.isLoadingMore = false;
+        pager.loadMoreError = false;
+        pager.loadedKey = null;
+      }
+    }
+
+    function populateSearchPage(category, page) {
+      const pool = getSearchPool(category);
+      const start = (page - 1) * SEARCH_PAGE_SIZE;
+      const slice = pool.slice(start, start + SEARCH_PAGE_SIZE);
+      const pager = searchPagination[category];
+      if (page === 1) pager.items = slice;
+      else pager.items = [...pager.items, ...slice];
+      pager.page = page;
+      pager.hasMore = start + slice.length < pool.length;
+      pager.loadedKey = getSearchQueryKey();
+      return slice;
+    }
+
+    function renderSearchSkeleton() {
+      if (state.searchCategory !== 'playlist') return renderSkeletonRows(6);
+      return Array.from({ length: 6 }).map(() => `
+        <div style="display:flex;align-items:center;gap:12px;padding:8px 0;">
+          <div class="skeleton" style="width:56px;height:56px;border-radius:12px;flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="skeleton" style="height:15px;width:68%;margin-bottom:8px;"></div>
+            <div class="skeleton" style="height:12px;width:46%;"></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function searchTrackRowHtml(track, index) {
+      return trackRowHtml(track, index, true, false)
+        .replace('<div class="track-row ', '<div class="track-row search-result-item ');
+    }
+
+    function searchPlaylistRowHtml(playlist) {
+      const isAggregate = (state.submittedSearch?.platform || state.platformSearch) === '聚合搜索';
+      const platformBadge = isAggregate
+        ? `<span class="search-platform-tag">${getPlatformDisplayName(playlist.platform)}</span>`
+        : '';
+      return `
+        <div class="search-playlist-row search-result-item" onclick="openSearchPlaylistDetail('${playlist.id}')">
+          ${coverHtml(playlist.grad, 'search-playlist-cover', '').replace('class="cover ', `data-search-playlist-cover="${playlist.id}" class="cover `)}
+          <div class="search-playlist-meta">
+            <div class="search-playlist-name">${maybeLong(playlist.name)}</div>
+            <div class="search-playlist-sub">
+              ${platformBadge}
+              <span class="search-playlist-sub-text">${playlist.author} · ${playlist.trackCount}首 · ${playlist.playCount}播放</span>
+            </div>
+          </div>
+          ${ICONS.chevronRight}
+        </div>
+      `;
+    }
+
+    function renderSearchFooterHtml(pager) {
+      if (!pager.items.length) return '';
+      if (pager.isLoadingMore) {
+        return `<div id="search-list-footer" class="search-list-footer" role="status" aria-live="polite">
+          <span class="search-loading-spinner" aria-hidden="true"></span>
+          <span>正在加载更多...</span>
+        </div>`;
+      }
+      if (pager.loadMoreError) {
+        return `<div id="search-list-footer" class="search-list-footer" role="status">
+          <span>加载失败，</span>
+          <button type="button" class="text-action-btn" style="height:28px;padding:0 6px;color:var(--color-primary);" onclick="loadMoreSearchResults('${state.searchCategory}', true)">点击重试</button>
+        </div>`;
+      }
+      if (!pager.hasMore) {
+        return `<div id="search-list-footer" class="search-list-footer" role="status">
+          <span class="search-end-hint">没有更多了~</span>
+        </div>`;
+      }
+      return `<div id="search-list-footer" class="search-list-footer" aria-hidden="true"></div>`;
+    }
+
+    function renderSearchResultsBody() {
+      if (resultFeedback.search.status !== 'normal') {
+        return renderResultFeedback('search');
+      }
+      const category = state.searchCategory;
+      const pager = searchPagination[category];
+      const currentKey = getSearchQueryKey();
+      if (currentKey && pager.loadedKey !== currentKey) {
+        populateSearchPage(category, 1);
+      }
+      if (!pager.items.length) {
+        return `<div class="state-box" role="status">
+          <div class="state-icon" aria-hidden="true">${ICONS.searchRounded(24, 'currentColor')}</div>
+          <p class="state-title">未找到相关${category === 'playlist' ? '歌单' : '歌曲'}</p>
+          <p class="state-desc">试试其他关键词或切换搜索平台。</p>
+        </div>`;
+      }
+      const rowsHtml = category === 'playlist'
+        ? pager.items.map(p => searchPlaylistRowHtml(p)).join('')
+        : pager.items.map((t, i) => searchTrackRowHtml(t, i)).join('');
+      return `
+        <div id="search-result-list" class="search-result-list">${rowsHtml}</div>
+        ${renderSearchFooterHtml(pager)}
+      `;
+    }
+
+    function disconnectSearchLoadMoreObserver() {
+      if (searchLoadMoreObserver) {
+        searchLoadMoreObserver.disconnect();
+        searchLoadMoreObserver = null;
+      }
+    }
+
+    function observeSearchLoadMoreTrigger() {
+      disconnectSearchLoadMoreObserver();
+      if (state.showSearchHistory || resultFeedback.search.status !== 'normal') return;
+      const category = state.searchCategory;
+      const pager = searchPagination[category];
+      if (!pager.hasMore || pager.isLoadingMore || pager.loadMoreError) return;
+      const root = document.getElementById('screen-search');
+      const items = root?.querySelectorAll('#search-result-list .search-result-item');
+      if (!root || !items || !items.length) return;
+      // 滑动到倒数第 2 项可见时自动触发下一页加载（若当前仅 1 项则监听末项）。
+      const triggerEl = items.length >= 2 ? items[items.length - 2] : items[items.length - 1];
+      searchLoadMoreObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          disconnectSearchLoadMoreObserver();
+          loadMoreSearchResults(category);
+        }
+      }, { root, threshold: 0.1 });
+      searchLoadMoreObserver.observe(triggerEl);
+    }
+
+    function loadMoreSearchResults(category, isRetry = false) {
+      const pager = searchPagination[category];
+      if (!pager || !pager.hasMore || pager.isLoadingMore) return;
+      if (pager.loadMoreError && !isRetry) return;
+      const queryKey = getSearchQueryKey();
+      const token = ++pager.requestToken;
+      pager.isLoadingMore = true;
+      pager.loadMoreError = false;
+      const footerEl = document.getElementById('search-list-footer');
+      if (footerEl) footerEl.outerHTML = renderSearchFooterHtml(pager);
+
+      clearTimeout(pager.timer);
+      pager.timer = setTimeout(() => {
+        if (pager.requestToken !== token || getSearchQueryKey() !== queryKey) return;
+        const startIndex = pager.items.length;
+        const appended = populateSearchPage(category, pager.page + 1);
+        pager.isLoadingMore = false;
+        if (state.showSearchHistory || state.searchCategory !== category) return;
+        const listEl = document.getElementById('search-result-list');
+        if (listEl && appended.length) {
+          const appendedHtml = category === 'playlist'
+            ? appended.map(p => searchPlaylistRowHtml(p)).join('')
+            : appended.map((t, idx) => searchTrackRowHtml(t, startIndex + idx)).join('');
+          listEl.insertAdjacentHTML('beforeend', appendedHtml);
+        }
+        const curFooter = document.getElementById('search-list-footer');
+        if (curFooter) curFooter.outerHTML = renderSearchFooterHtml(pager);
+        observeSearchLoadMoreTrigger();
+      }, 550);
+    }
+
+    function switchSearchCategory(nextCategory) {
+      if (state.searchCategory === nextCategory) return;
+      const track = document.querySelector('.unified-tab-track[data-tab-group="searchCategory"]');
+      if (track) {
+        const activeBtn = track.querySelector('.unified-tab-item.active');
+        if (activeBtn) {
+          state.tabIndicatorPrev.searchCategory = {
+            left: activeBtn.offsetLeft,
+            width: activeBtn.offsetWidth,
+            scrollLeft: track.parentElement ? track.parentElement.scrollLeft : 0
+          };
+        }
+      }
+      state.searchCategory = nextCategory;
+      if (state.showSearchHistory) {
+        renderSearch();
+        return;
+      }
+      const currentKey = getSearchQueryKey();
+      const pager = searchPagination[nextCategory];
+      const needsFetch = Boolean(currentKey) && pager.loadedKey !== currentKey;
+      if (needsFetch) {
+        state.tabLoadingGroup = 'searchCategory';
+        clearTimeout(tabLoadingTimer);
+        requestResult('search', renderSearch, false, () => {
+          if (resultFeedback.search.status === 'normal') {
+            populateSearchPage(state.searchCategory, 1);
+          }
+          if (state.tabLoadingGroup === 'searchCategory') state.tabLoadingGroup = null;
+          renderSearch();
+        });
+      } else {
+        resultFeedback.search.status = 'normal';
+        renderSearch();
+      }
+    }
+
     function renderSearch() {
       const el = document.getElementById('screen-search');
-      const body = resultFeedback.search.status === 'normal'
-        ? TRACKS.map((t, i) => trackRowHtml(t, i, true, false)).join('')
-        : renderResultFeedback('search');
+      const body = state.showSearchHistory ? '' : renderSearchResultsBody();
 
       const activePlatform = SEARCH_PLATFORMS.find(p => p.id === state.platformSearch) || SEARCH_PLATFORMS[0];
       const shortLabel = state.showOriginalPlatformName ? activePlatform.short : (activePlatform.aliasShort || activePlatform.short);
 
+      const categoryCenterHtml = `
+        <div class="search-category-center">
+          <div class="unified-tab-track" data-tab-group="searchCategory" role="tablist" aria-label="搜索结果分类">
+            <div class="unified-tab-indicator ${state.tabLoadingGroup === 'searchCategory' ? 'loading' : ''}"></div>
+            ${SEARCH_CATEGORIES.map(c => `
+              <button
+                type="button"
+                role="tab"
+                aria-selected="${state.searchCategory === c.id}"
+                class="unified-tab-item ${state.searchCategory === c.id ? 'active' : ''}"
+                onclick="switchSearchCategory('${c.id}')"
+              >${c.name}</button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
       el.innerHTML = `
-        <div class="page-header"><h2 class="page-title">搜索</h2></div>
+        <div class="page-header search-page-header">
+          <h2 class="page-title">搜索</h2>
+          ${categoryCenterHtml}
+        </div>
         <div id="search-source-backdrop" class="search-source-backdrop ${state.searchPlatformDropdownOpen ? 'open' : ''}" onclick="toggleSearchSourceDropdown(false)"></div>
         <div class="search-box-wrap">
           <div class="search-box">
@@ -3567,12 +4010,12 @@
               type="search"
               enterkeyhint="search"
               aria-label="搜索关键词"
-              placeholder="搜索歌曲、歌手或专辑"
+              placeholder="搜索歌曲、歌手、专辑或歌单"
               onfocus="showSearchHistory()"
               oninput="state.searchKeyword=this.value;this.nextElementSibling.hidden=!this.value"
               onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
             />
-            <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" ${state.searchKeyword ? '' : 'hidden'} onclick="state.searchKeyword='';state.showSearchHistory=true;renderSearch()" aria-label="清空关键词">
+            <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" ${state.searchKeyword ? '' : 'hidden'} onclick="state.searchKeyword='';state.showSearchHistory=true;disconnectSearchLoadMoreObserver();renderSearch()" aria-label="清空关键词">
               ${ICONS.closeRounded}
             </button>
             <button class="icon-btn" style="width:32px;height:32px;flex-shrink:0;color:var(--color-primary);" onclick="triggerHtmlSearch()" aria-label="搜索">
@@ -3597,18 +4040,25 @@
             </div>
           </div>
         </div>
-        <div id="search-content" class="tab-content-anim">${state.showSearchHistory ? '' : body}</div>
+        <div id="search-content" class="tab-content-anim">${body}</div>
         <div class="detail-scroll-spacer"></div>
-        </div>
       `;
       el.querySelector('.search-input').value = state.searchKeyword;
-      if (state.showSearchHistory) renderSearchHistory(el.querySelector('#search-content'));
+      initUnifiedTabIndicators();
+      if (state.showSearchHistory) {
+        disconnectSearchLoadMoreObserver();
+        renderSearchHistory(el.querySelector('#search-content'));
+      } else {
+        observeSearchLoadMoreTrigger();
+      }
     }
 
     function showSearchHistory() {
       if (state.showSearchHistory) return;
       state.showSearchHistory = true;
-      renderSearchHistory(document.getElementById('search-content'));
+      disconnectSearchLoadMoreObserver();
+      const content = document.getElementById('search-content');
+      if (content) renderSearchHistory(content);
     }
 
     function toggleSearchSourceDropdown(forceState) {
@@ -3624,7 +4074,11 @@
     function selectSearchPlatform(platformName) {
       state.platformSearch = platformName;
       state.searchPlatformDropdownOpen = false;
-      renderSearch();
+      if (!state.showSearchHistory && state.submittedSearch) {
+        triggerHtmlSearch();
+      } else {
+        renderSearch();
+      }
     }
 
     function triggerHtmlSearch(retry = false) {
@@ -3642,13 +4096,38 @@
       }
       state.showSearchHistory = false;
       state.searchPlatformDropdownOpen = false;
-      requestResult('search', renderSearch, retry);
+      document.querySelector('#screen-search .search-input')?.blur();
+      resetSearchPagination();
+      const searchScreen = document.getElementById('screen-search');
+      if (searchScreen) searchScreen.scrollTop = 0;
+      requestResult('search', renderSearch, retry, () => {
+        if (resultFeedback.search.status === 'normal') {
+          populateSearchPage(state.searchCategory, 1);
+        }
+        renderSearch();
+      });
+    }
+
+    function scrollTabItemToCenter(scrollEl, itemEl, smooth = true) {
+      if (!scrollEl || !itemEl) return;
+      const maxScroll = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+      const target = Math.max(0, Math.min(maxScroll, itemEl.offsetLeft - (scrollEl.clientWidth - itemEl.offsetWidth) / 2));
+      if (smooth) {
+        scrollEl.scrollTo({ left: target, behavior: 'smooth' });
+      } else {
+        scrollEl.scrollLeft = target;
+      }
     }
 
     let tabLoadingTimer = null;
     function switchUnifiedTab(groupKey, nextValue, stateKey, rerenderFn) {
-      if (state[stateKey] === nextValue) return;
       const track = document.querySelector(`.unified-tab-track[data-tab-group="${groupKey}"]`);
+      if (state[stateKey] === nextValue) {
+        if (groupKey === 'boardTab' && track && track.parentElement) {
+          scrollTabItemToCenter(track.parentElement, track.querySelector('.unified-tab-item.active'), true);
+        }
+        return;
+      }
       if (track) {
         const activeBtn = track.querySelector('.unified-tab-item.active');
         if (activeBtn) {
@@ -3693,7 +4172,11 @@
             indicator.style.transition = '';
             indicator.style.width = `${targetWidth}px`;
             indicator.style.transform = `translateX(${targetLeft}px)`;
-            activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+            if (groupKey === 'boardTab') {
+              scrollTabItemToCenter(track.parentElement, activeBtn, true);
+            } else {
+              activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+            }
           });
           delete state.tabIndicatorPrev[groupKey];
         } else {
@@ -3792,7 +4275,7 @@
 
       const historyTracks = state.viewState === 'empty'
         ? []
-        : state.historyIds.map(id => TRACKS.find(t => t.id === id)).filter(Boolean);
+        : state.historyIds.map(id => findTrackById(id)).filter(Boolean);
       const body = state.viewState === 'loading' ? renderSkeletonRows(5)
         : historyTracks.length === 0
           ? `<div class="state-box" role="status">
@@ -3894,6 +4377,15 @@
             <span class="m3-switch ${state.autoPlayOnLaunch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>
           <div class="settings-divider"></div>
+          <button type="button" class="settings-row settings-switch-row" role="switch" aria-labelledby="smart-skip-label" aria-describedby="smart-skip-description" aria-checked="${state.smartSkipDurationMismatch}" onclick="toggleSettingsSwitch(this, state, 'smartSkipDurationMismatch')">
+            <span class="settings-icon-box">${ICONS.smartSkip}</span>
+            <span class="settings-row-copy">
+              <span class="track-title" id="smart-skip-label">智能跳过</span>
+              <span class="track-sub" id="smart-skip-description">实际播放时长与标称时长相差超过 30 秒时自动跳过</span>
+            </span>
+            <span class="m3-switch ${state.smartSkipDurationMismatch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+          </button>
+          <div class="settings-divider"></div>
           <button type="button" class="settings-row" onclick="openCacheDialog()">
             <span class="settings-icon-box">${ICONS.storage}</span>
             <span class="settings-row-copy">
@@ -3904,7 +4396,7 @@
           </button>
           <div class="settings-divider"></div>
           <button type="button" class="settings-row" onclick="openWidgetDialog()">
-            <span class="settings-icon-box">${ICONS.plusRounded}</span>
+            <span class="settings-icon-box">${ICONS.desktopWidget}</span>
             <span class="settings-row-copy">
               <span class="track-title">桌面播放挂件</span>
               <span class="track-sub">4×1 紧凑版 · 4×2 展开版</span>
@@ -3914,13 +4406,22 @@
           </button>
         </div>
 
-        <div class="group-label">云端同步</div>
+        <div class="group-label">数据与同步</div>
         <div class="settings-card">
           <button type="button" class="settings-row" onclick="openWebDavOverlay()">
             <span class="settings-icon-box">${ICONS.cloudTransfer}</span>
             <span class="settings-row-copy">
               <span class="track-title">WebDAV 备份与恢复</span>
               <span class="track-sub">${isWebDavConfigured() ? '已配置（点击管理配置、备份或恢复数据）' : '未配置（点击设置服务器地址与备份）'}</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openLocalBackupOverlay()">
+            <span class="settings-icon-box">${ICONS.backupTransfer}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">本地导入与导出</span>
+              <span class="track-sub">本地备份恢复应用数据，兼容洛雪音乐歌单</span>
             </span>
             ${ICONS.chevronRight}
           </button>
@@ -4047,6 +4548,64 @@
       });
       setWebDavPasswordVisibility(el.querySelector('.webdav-field .icon-btn'));
       updateWebDavFeedback();
+    }
+
+    function renderLocalBackupOverlay() {
+      const el = document.getElementById('overlay-local-backup');
+      el.classList.toggle('active', state.showLocalBackupOverlay);
+      if (!state.showLocalBackupOverlay) return;
+
+      const lb = state.localBackup;
+      const isXMusic = lb.exportFormat === 'xmusic';
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="closeLocalBackupOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
+          <span style="font-size:16px;font-weight:600;">返回设置</span>
+        </div>
+        <div class="overlay-scroll">
+          <h2 class="page-title" style="margin:4px 0 12px;">本地导入与导出</h2>
+          <p class="webdav-notice ${lb.error ? 'error' : ''}" role="status" ${lb.notice ? '' : 'hidden'}>${lb.notice}</p>
+
+          <div class="group-label">导出备份</div>
+          <div class="settings-card" style="padding:14px;">
+            <div style="display:flex;gap:8px;margin-bottom:12px;">
+              <button type="button" class="search-source-option ${isXMusic ? 'active' : ''}" style="flex:1;justify-content:center;" onclick="state.localBackup.exportFormat='xmusic';renderLocalBackupOverlay()">XMusic 完整备份 (.json)</button>
+              <button type="button" class="search-source-option ${!isXMusic ? 'active' : ''}" style="flex:1;justify-content:center;" onclick="state.localBackup.exportFormat='lx';renderLocalBackupOverlay()">洛雪兼容歌单 (.lxmc)</button>
+            </div>
+            ${isXMusic ? `
+              <p class="settings-caption" style="margin:0 0 10px;">与 WebDAV 云端备份同构，包含收藏分组、收藏歌单、试听记录、显示与播放偏好及播放进度。</p>
+              <div class="webdav-script-row" style="margin-bottom:12px;">
+                <div class="settings-row-copy">
+                  <span>备份包含已导入音源脚本</span>
+                  <p class="settings-caption">勾选后将一并导出自定义 .js 音源脚本</p>
+                </div>
+                <button type="button" class="m3-switch ${lb.includeScripts ? 'on' : ''}" role="switch" aria-checked="${lb.includeScripts}" onclick="toggleSettingsSwitch(this, state.localBackup, 'includeScripts')"><span class="m3-switch-thumb" aria-hidden="true"></span></button>
+              </div>
+              <button type="button" class="btn-primary-pill" style="width:100%;justify-content:center;" onclick="state.localBackup.error=false;state.localBackup.notice='已导出 XMusic 完整备份：xmusic-backup.json';renderLocalBackupOverlay()">导出完整备份</button>
+            ` : `
+              <p class="settings-caption" style="margin:0 0 10px;">导出标准 LX Music v2 格式（.lxmc），可直接导入洛雪音乐桌面版或移动版。不支持的平台（如汽水音乐）将自动跳过。</p>
+              <div class="webdav-script-row" style="margin-bottom:12px;">
+                <div class="settings-row-copy">
+                  <span>包含试听记录（映射为试听列表）</span>
+                  <p class="settings-caption">默认仅导出「默认收藏」与自定义收藏分组</p>
+                </div>
+                <button type="button" class="m3-switch ${lb.lxIncludeHistory ? 'on' : ''}" role="switch" aria-checked="${lb.lxIncludeHistory}" onclick="toggleSettingsSwitch(this, state.localBackup, 'lxIncludeHistory')"><span class="m3-switch-thumb" aria-hidden="true"></span></button>
+              </div>
+              <button type="button" class="btn-primary-pill" style="width:100%;justify-content:center;" onclick="state.localBackup.error=false;state.localBackup.notice='已导出洛雪兼容歌单：xmusic-lx-playlist.lxmc';renderLocalBackupOverlay()">导出洛雪歌单</button>
+            `}
+          </div>
+
+          <div class="group-label">导入恢复</div>
+          <div class="settings-card" style="padding:14px;">
+            <p class="settings-caption" style="margin:0 0 12px;">自动识别 XMusic 完整备份（.json）与洛雪音乐导出文件（.lxmc / .json），导入前将展示预览确认。</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-primary-pill" style="flex:1;justify-content:center;" onclick="state.localBackup.error=false;state.localBackup.notice='已合并恢复 XMusic 备份（3 个分组，12 首曲目）';renderLocalBackupOverlay()">选择文件导入</button>
+              <button type="button" class="btn-tonal-pill" onclick="state.localBackup.error=false;state.localBackup.notice='已导入洛雪歌单：新增 2 个分组、18 首曲目，跳过 1 首本地曲目';renderLocalBackupOverlay()">演示导入 .lxmc</button>
+            </div>
+          </div>
+          <div class="detail-scroll-spacer"></div>
+        </div>
+      `;
     }
 
     function renderDisplayOverlay() {
@@ -4314,7 +4873,7 @@
     }
 
     function renderMiniAndFullPlayer() {
-      const t = TRACKS.find(x => x.id === state.currentTrackId) || TRACKS[0];
+      const t = findTrackById(state.currentTrackId);
       const grad = COVER_GRADIENTS[t.grad % COVER_GRADIENTS.length];
       const noteSvg = `<svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
 
@@ -4840,11 +5399,29 @@
       }
     }
 
+    function openSearchPlaylistDetail(id) {
+      const playlist = searchPagination.playlist.items.find(p => p.id === id)
+        || SEARCH_DEMO_PLAYLISTS.find(p => p.id === id)
+        || SEARCH_DEMO_PLAYLISTS[0];
+      const sourceCover = document.querySelector(`[data-search-playlist-cover="${playlist.id}"]`);
+      state.selectedDetailPlaylist = { ...playlist, platform: getPlatformDisplayName(playlist.platform) };
+      syncChromeVisibility();
+      requestPlaylistDetail();
+      const targetCover = document.getElementById('detail-hero-cover');
+      if (sourceCover && targetCover) {
+        runSharedRectFlip(sourceCover, targetCover, 12, 16, playlist.grad, 360, () => {});
+      }
+    }
+
     function closeDetail() {
       const playlist = state.selectedDetailPlaylist;
       const fromCover = document.getElementById('detail-hero-cover');
-      const toCover = playlist ? document.querySelector(`[data-playlist-cover="${playlist.id}"]`) : null;
-      const cardRadius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
+      const toCover = playlist
+        ? (document.querySelector(`[data-playlist-cover="${playlist.id}"]`)
+          || document.querySelector(`[data-search-playlist-cover="${playlist.id}"]`))
+        : null;
+      const isSearchCover = Boolean(toCover?.hasAttribute('data-search-playlist-cover'));
+      const cardRadius = isSearchCover ? 12 : (state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18);
       state.selectedDetailPlaylist = null;
       syncChromeVisibility();
       if (playlist && fromCover && toCover) {
@@ -4882,6 +5459,21 @@
       state.webDavPasswordVisible = false;
       syncChromeVisibility();
       renderWebDavOverlay();
+      renderSettings();
+    }
+
+    function openLocalBackupOverlay() {
+      state.showLocalBackupOverlay = true;
+      state.localBackup.notice = '';
+      state.localBackup.error = false;
+      syncChromeVisibility();
+      renderLocalBackupOverlay();
+    }
+
+    function closeLocalBackupOverlay() {
+      state.showLocalBackupOverlay = false;
+      syncChromeVisibility();
+      renderLocalBackupOverlay();
       renderSettings();
     }
 
@@ -5076,7 +5668,7 @@
     let lyricPinEndMs = 0;
 
     function currentTrack() {
-      return TRACKS.find(x => x.id === state.currentTrackId) || TRACKS[0];
+      return findTrackById(state.currentTrackId);
     }
 
     /* 偏移的持久化键：平台 + 曲目标识 */
@@ -5122,9 +5714,31 @@
       return lyricIndexAt(playbackMs);
     }
 
+    function retryLyricLoad() {
+      state.lyricStatus = 'loading';
+      renderLyricLines();
+      setTimeout(() => {
+        state.lyricStatus = 'normal';
+        renderLyricLines();
+      }, 420);
+    }
+
     function renderLyricLines() {
       const container = document.getElementById('lyrics-scroll');
       if (!container) return;
+      if (state.lyricStatus === 'loading') {
+        container.innerHTML = `<div class="state-box" style="margin:auto 0;"><p class="state-desc">正在加载歌词…</p></div>`;
+        return;
+      }
+      if (state.lyricStatus === 'error' || state.viewState === 'error') {
+        container.innerHTML = `<div class="state-box" style="margin:auto 0;text-align:center;" role="alert">
+          <div class="state-icon error" aria-hidden="true">${ICONS.warningTriangle(24)}</div>
+          <p class="state-title">歌词加载失败</p>
+          <p class="state-desc">网络请求超时，请检查网络连接后重试。</p>
+          <button type="button" class="btn-tonal-pill" style="margin-top:14px;" onclick="retryLyricLoad()">重试</button>
+        </div>`;
+        return;
+      }
       const index = activeLyricIndexAt(state.playbackMs);
       container.innerHTML = LYRICS.map((line, i) => `
         <div class="lyric-line ${i === index ? 'active' : ''}" data-lyric-index="${i}"
@@ -5939,7 +6553,7 @@
     }
     function cyclePlayMode() { alert('原型提示：切换顺序播放 / 列表循环 / 单曲循环 / 随机播放'); }
     function addToQueue(id) {
-      const t = TRACKS.find(x => x.id === id);
+      const t = findTrackById(id);
       if (t && !state.queue.some(q => q.id === id)) state.queue.push(t);
       renderQueueSheet();
     }
@@ -6209,6 +6823,7 @@
       renderDisplayOverlay();
       renderSourceOverlay();
       renderWebDavOverlay();
+      renderLocalBackupOverlay();
       renderAgreementOverlay();
       renderFirstLaunch();
       renderMiniAndFullPlayer();
@@ -6245,6 +6860,15 @@
     if (location.search === '?preview=leaderboard') {
       state.firstLaunchVisible = false;
       switchTab('leaderboard');
+    }
+    if (previewParams.get('preview') === 'search') {
+      state.firstLaunchVisible = false;
+      state.searchKeyword = '周杰伦';
+      state.submittedSearch = { keyword: '周杰伦', platform: state.platformSearch };
+      state.showSearchHistory = false;
+      state.searchCategory = previewParams.get('category') === 'playlist' ? 'playlist' : 'song';
+      populateSearchPage(state.searchCategory, 1);
+      switchTab('search');
     }
 
     // 独立预览演示三个页面之间的双向切换，用户主动操作即停止自动切换。

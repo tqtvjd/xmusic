@@ -60,6 +60,37 @@ class MgMetadataProvider(
         }
     }
 
+    override suspend fun searchSongLists(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SongListPage> {
+        val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val request = HttpRequestSpec(
+            url = "https://m.music.migu.cn/migu/remoting/scr_search_tag?rows=$limit&type=6&keyword=$encoded&pgc=$page",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://m.music.migu.cn/",
+                "User-Agent" to MOBILE_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "咪咕歌单搜索请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    MgDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val directUrl = track.extra["lyricUrl"]
         if (!directUrl.isNullOrBlank()) {

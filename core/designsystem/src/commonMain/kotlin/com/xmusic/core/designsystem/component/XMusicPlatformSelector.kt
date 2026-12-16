@@ -58,6 +58,9 @@ import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.MusicPlatform
 
+/** 歌单、排行榜与搜索页共用的音乐平台选择浮层卡片宽度。 */
+val XMusicPlatformPopupWidth: Dp = 264.dp
+
 /**
  * 歌单和排行榜共用的文字入口，浮层尖角指向下拉箭头。
  */
@@ -116,7 +119,7 @@ fun XMusicPlatformSelector(
                 alignment = Alignment.TopEnd,
                 offset = IntOffset(shadowRoomPx, offsetYPx - shadowRoomPx),
                 onDismissRequest = { expanded = false },
-                properties = PopupProperties(focusable = true)
+                properties = PopupProperties(focusable = true, clippingEnabled = false)
             ) {
                 Box(modifier = Modifier.padding(XMusicShadows.room)) {
                     AnimatedVisibility(
@@ -146,7 +149,7 @@ fun XMusicPlatformSelector(
                                 expanded = false
                                 onSelectPlatform(platform)
                             },
-                            modifier = Modifier.width(264.dp)
+                            modifier = Modifier.width(XMusicPlatformPopupWidth)
                         )
                     }
                 }

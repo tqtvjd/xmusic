@@ -14,7 +14,9 @@ data class PlayerEngineState(
     val status: PlaybackStatus = PlaybackStatus.IDLE,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val error: AppError? = null
+    val error: AppError? = null,
+    /** 当前引擎装载的曲目 ID，用于防止切歌瞬间旧曲目时长串台。 */
+    val mediaId: String? = null
 )
 
 /**

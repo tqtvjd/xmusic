@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.component.XMusicPopupCaret
+import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -121,6 +122,7 @@ fun PlayerLyricsSection(
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit,
+    onRetryLyric: () -> Unit = {},
     onSwitchToVinyl: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -245,10 +247,10 @@ fun PlayerLyricsSection(
         ) {
             when {
                 isLyricLoading -> CircularProgressIndicator()
-                lyricError != null -> Text(
-                    text = lyricError,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                lyricError != null -> XMusicRequestErrorState(
+                    title = "歌词加载失败",
+                    description = lyricError,
+                    onRetry = onRetryLyric
                 )
                 lyricLines.isEmpty() -> Text(
                     text = "暂无歌词",
