@@ -28,6 +28,12 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) 最后一项 **`CQ-3-05` `[x]`** 并同步已确认的 [index.html](ui-prototype/index.html) 原型到 Android Compose（**全部 3 个 Phase、21/21 项整改任务 100% 收口**）：
+1. **平台选择浮层尖角与圆角衔接修复**：`index.html`（`--anchor-x: calc(100% - 28px)` + 2px 顶点圆角）与 `XMusicPlatformSelector.kt`（`caretOffset = 23.dp`，中心距右缘 `28.dp` 完整落入 `18.dp` 圆角左侧直线段，并用 `remember(platforms)` 缓存列表）双端同步。
+2. **删除音源二次确认弹窗**：`SourceScreen.kt` 点击删除脚本先弹出 Material 3 `AlertDialog`（区分当前正在使用与未启用提示，错误色「删除」按钮），防止误触永久删除。
+3. **48dp 无障碍触摸热区**：`SourceScreen.kt` 删除脚本按钮、`XMusicQualityPickerDialog.kt` 关闭按钮与 `PlayQueueSheet.kt` 移出队列按钮均提升至 `48.dp` 最小交互热区（图标保持 `18.dp`）。
+全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 通过（原型与 Compose 同批变动，未提交 Git）。
+
 2026-12-16 · 提交 `123aa74` 后完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **`CQ-3-03` `[x]`（`composeApp` 物理多模块拆分）**，全项目从 11 模块扩展为 14 模块，全部遵循严格单向依赖、零跨 feature 引用：
 1. **`core:model`**：抽离公共值对象 [FavoriteTrackKey.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/FavoriteTrackKey.kt)（`FavoriteTrackKey`、`Track.favoriteTrackKey()`、`List<FavoriteCategory>.containsDefaultFavorite`），解除 `composeApp` 与 `feature:mine` 之间的反向依赖。
 2. **新增 `:feature:mine`**（[feature/mine/build.gradle.kts](../feature/mine/build.gradle.kts)，仅依赖 `core:model` + `core:designsystem`）：迁入 `MineScreen`、`FavoritesScreen`、`ListeningHistoryScreen`、`FavoriteCategoryPickerSheet`、`FavoriteTrackEdit`、`FavoriteTrackEditBackHandler.android.kt`（6 个文件）。

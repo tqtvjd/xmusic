@@ -39,7 +39,7 @@
 | [x] | `CQ-3-02` | P1 | 净化 `core:model`（移除协程依赖、`PlaybackMode` 注解、`WebDavConfig` 脱敏 `toString`、开启 `jvm()` 门禁） | `core:model` | `:core:model:jvmTest` + `WebDavModelsTest` 全绿 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-3-03` | P1 | 拆分 `composeApp` 物理模块（新增 `:feature:mine`、`:feature:settings`、`:feature:sync`）并清理 `App.kt` UI 副作用 | `composeApp`, `feature:mine`, `feature:settings`, `feature:sync`, `core:model` | 剥离 18 个文件（约 3,900+ 行）至三个单向无循环依赖的新 Feature 模块，全量 14 模块门禁通过 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-3-04` | P2 | 构建与冷启动优化（`abiFilters` 移入 `release`、`resetReceiverState` 防冗余 IPC、发现页缓存存储去重） | `composeApp` | Debug 支持 x86_64 模拟器 + 抽取 `AndroidDiscoverCacheStorage<T>` | 2026-12-16 已完成并通过全量门禁 |
-| [/] | `CQ-3-05` | P2 | 算法优化、测试基建升级与无障碍/删除确认（UI 项须先走 HTML 原型） | 全模块 | 已完成 `composeApp` 接入 `kotlinx-coroutines-test`、`core:designsystem` 建 `commonTest`、`LrcParser` $O(N+M)$ 双指针、`LxScriptMetaParser` 头注释收紧；删除音源二次确认与 48dp 热区待先走原型 | 2026-12-16 完成非 UI 全部项 |
+| [x] | `CQ-3-05` | P2 | 算法优化、测试基建升级、删除音源二次确认弹窗与 48dp 无障碍热区（原型先行同步 Compose） | 全模块 | `composeApp` 接入 `kotlinx-coroutines-test`、`core:designsystem` 建 `commonTest`、`LrcParser` $O(N+M)$ 双指针、`LxScriptMetaParser` 头注释收紧、HTML 与 Compose 同步删除音源二次确认弹窗、48dp 无障碍热区及平台浮层尖角偏移修复 | 2026-12-16 已完成并通过全量门禁 |
 
 ---
 

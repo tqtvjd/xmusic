@@ -81,6 +81,7 @@ fun SourceScreen(
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var diagnosticScriptId by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteScriptId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     var highlightImports by remember { mutableStateOf(false) }
     var highlightRequest by remember { mutableIntStateOf(0) }
@@ -264,7 +265,7 @@ fun SourceScreen(
                                 emptyList()
                             },
                             onActivate = { onActivateScript(script.id) },
-                            onDelete = { onDeleteScript(script.id) },
+                            onDelete = { pendingDeleteScriptId = script.id },
                             onShowDiagnostics = { diagnosticScriptId = script.id }
                         )
                     }
@@ -279,6 +280,35 @@ fun SourceScreen(
             diagnostic = state.diagnosticFor(script.id),
             onCheckHealth = { onCheckHealth(script.id) },
             onDismiss = { diagnosticScriptId = null }
+        )
+    }
+
+    state.scripts.firstOrNull { it.id == pendingDeleteScriptId }?.let { target ->
+        val isActive = target.id == state.activeScriptId
+        val activeHint = if (isActive) {
+            "该脚本当前正在使用，删除后将停止解析新曲目。"
+        } else {
+            "删除后需重新导入才能再次使用。"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteScriptId = null },
+            title = { Text("删除音源脚本？") },
+            text = { Text("将永久移除「${target.name}」。$activeHint") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteScriptId = null
+                        onDeleteScript(target.id)
+                    }
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteScriptId = null }) {
+                    Text("取消")
+                }
+            }
         )
     }
 
@@ -438,7 +468,7 @@ private fun SourceScriptCard(
                 }
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = XMusicIcons.DeleteOutline,

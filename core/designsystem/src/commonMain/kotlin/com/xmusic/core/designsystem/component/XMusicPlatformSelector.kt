@@ -143,8 +143,8 @@ fun XMusicPlatformSelector(
                             items = platforms.map { it to it.localizedName() },
                             selectedId = selectedPlatform,
                             caretAlignment = Alignment.End,
-                            // 右内边距 8 + 箭头半宽 7 - 尖角半宽 5。
-                            caretOffset = 10.dp,
+                            // 卡片圆角 18dp + 尖角半宽约 7.1dp + 平直过渡余量，中心距右缘 28dp（23 + 5）。
+                            caretOffset = 23.dp,
                             onSelect = { platform ->
                                 expanded = false
                                 onSelectPlatform(platform)
