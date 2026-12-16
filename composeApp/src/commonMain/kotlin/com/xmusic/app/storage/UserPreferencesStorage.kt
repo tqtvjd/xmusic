@@ -5,6 +5,7 @@ import com.xmusic.app.sync.WebDavRestorePayload
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.FavoriteCategory
+import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackPreferences
@@ -14,6 +15,7 @@ import com.xmusic.core.model.ThemePreset
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.WebDavConfig
 import com.xmusic.core.model.WebDavRestoreMode
+import com.xmusic.core.model.favoriteTrackKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,15 +38,6 @@ data class FavoriteImportSummary(
     val addedTracks: Int,
     val duplicateTracks: Int
 )
-
-internal data class FavoriteTrackKey(val platform: MusicPlatform, val id: String)
-
-internal fun Track.favoriteTrackKey() = FavoriteTrackKey(platform, id)
-
-internal fun List<FavoriteCategory>.containsDefaultFavorite(track: Track): Boolean = any { category ->
-    (category.isDefault || category.id == FavoriteCategory.DEFAULT_ID) &&
-        category.tracks.any { it.favoriteTrackKey() == track.favoriteTrackKey() }
-}
 
 /**
  * 用户偏好、播放快照、收藏分组、试听记录与 WebDAV 配置跨平台持久化接口。

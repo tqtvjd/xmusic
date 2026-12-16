@@ -12,6 +12,7 @@ import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.source.ScriptStorage
 import com.xmusic.feature.source.SourceViewModel
+import com.xmusic.feature.sync.WebDavSyncUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,18 +25,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
-/**
- * WebDAV 云端同步界面不可变状态。
- */
-data class WebDavSyncUiState(
-    val config: WebDavConfig = WebDavConfig(),
-    val isConfigLoading: Boolean = true,
-    val credentialsUnavailable: Boolean = false,
-    val isBusy: Boolean = false,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null
-)
 
 /**
  * WebDAV 同步 ViewModel：负责配置保存、连通性测试、数据备份打包上传与云端恢复应用。

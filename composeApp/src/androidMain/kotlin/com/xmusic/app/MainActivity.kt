@@ -1,7 +1,7 @@
 package com.xmusic.app
 
 import android.Manifest
-import com.xmusic.app.ui.UpdateDialog
+import com.xmusic.feature.settings.UpdateDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -27,9 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
-import com.xmusic.app.agreement.AgreementDocument
+import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
-import com.xmusic.app.sync.MAX_IMPORT_RAW_BYTES
+import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
 import org.koin.android.ext.android.get
 

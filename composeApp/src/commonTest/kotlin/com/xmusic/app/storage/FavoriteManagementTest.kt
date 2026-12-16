@@ -3,7 +3,7 @@ package com.xmusic.app.storage
 import com.xmusic.app.PlaybackControls
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
-import com.xmusic.app.ui.FavoriteTrackEdit
+import com.xmusic.feature.mine.FavoriteTrackEdit
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.CoverEffects
 import kotlinx.serialization.encodeToString
@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.containsDefaultFavorite
+import com.xmusic.core.model.favoriteTrackKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

@@ -9,6 +9,11 @@ import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.feature.sync.LxBackupCodec
+import com.xmusic.feature.sync.LxBackupImportPreview
+import com.xmusic.feature.sync.gzipCompress
+import com.xmusic.feature.sync.gzipDecompress
+import com.xmusic.feature.sync.isGzipBytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

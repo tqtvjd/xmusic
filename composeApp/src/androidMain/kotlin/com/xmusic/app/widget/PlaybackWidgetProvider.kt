@@ -21,9 +21,9 @@ import androidx.core.content.ContextCompat
 import com.xmusic.app.R
 import com.xmusic.app.XMusicApplication
 import com.xmusic.app.PlaybackControls
-import com.xmusic.app.storage.FavoriteTrackKey
+import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.MusicPlatform
-import com.xmusic.app.storage.containsDefaultFavorite
+import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState

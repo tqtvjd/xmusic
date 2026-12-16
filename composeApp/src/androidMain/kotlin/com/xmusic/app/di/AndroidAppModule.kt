@@ -2,7 +2,7 @@ package com.xmusic.app.di
 
 import android.util.Log
 import android.content.Context
-import com.xmusic.app.UpdateViewModel
+import com.xmusic.feature.settings.UpdateViewModel
 import com.xmusic.core.network.AndroidManifestVerifier
 import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.network.ReleaseUpdates

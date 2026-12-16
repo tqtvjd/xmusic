@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 提交 `123aa74` 后完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **`CQ-3-03` `[x]`（`composeApp` 物理多模块拆分）**，全项目从 11 模块扩展为 14 模块，全部遵循严格单向依赖、零跨 feature 引用：
+1. **`core:model`**：抽离公共值对象 [FavoriteTrackKey.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/FavoriteTrackKey.kt)（`FavoriteTrackKey`、`Track.favoriteTrackKey()`、`List<FavoriteCategory>.containsDefaultFavorite`），解除 `composeApp` 与 `feature:mine` 之间的反向依赖。
+2. **新增 `:feature:mine`**（[feature/mine/build.gradle.kts](../feature/mine/build.gradle.kts)，仅依赖 `core:model` + `core:designsystem`）：迁入 `MineScreen`、`FavoritesScreen`、`ListeningHistoryScreen`、`FavoriteCategoryPickerSheet`、`FavoriteTrackEdit`、`FavoriteTrackEditBackHandler.android.kt`（6 个文件）。
+3. **新增 `:feature:settings`**（[feature/settings/build.gradle.kts](../feature/settings/build.gradle.kts)，仅依赖 `core:model` + `core:designsystem` + `core:network`）：迁入 `SettingsScreen`、`DisplaySettingsScreen`、`AgreementDocument`、`AgreementScreen`、`UpdateViewModel`、`UpdateDialog` 与 `UpdateViewModelTest`（7 个文件）。
+4. **新增 `:feature:sync`**（[feature/sync/build.gradle.kts](../feature/sync/build.gradle.kts)，仅依赖 `core:model` + `core:designsystem`）：迁入 `LocalBackupScreen`、`WebDavSettingsScreen`、`LxBackupCodec`、`BackupCompression`（含 `.android.kt`）并独立出 `SyncUiStates.kt`（6 个文件）；`composeApp` 仅保留跨仓储编排 ViewModel（`LocalBackupViewModel`、`WebDavSyncViewModel`）与存储实现。
+全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 均通过（纯架构拆分，未改 UI，未提交 Git）。当前 21 项代码质量整改任务已完成 **20 项**，仅余 `CQ-3-05` UI 部分（删除音源二次确认弹窗与 48dp 无障碍热区，须先改 `docs/ui-prototype/index.html` 经确认后再同步 Compose）。
+
 2026-12-16 · 提交 Phase 3 第一批（`63c0407`）后继续推进 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md)，收口 **`CQ-2-07` `[x]`、`CQ-3-01` `[x]`** 并推进 **`CQ-3-03` `[/]`**：
 1. **`core:source` 防注入与解析容错（`CQ-2-07`）**：`TxMetadataProvider`、`KgMetadataProvider`、`WyMetadataProvider` 全部改用 `buildJsonObject` / `buildJsonArray` 构造请求体（网易云 `getCover` 强校验数字 `songMid`），酷狗 `getCover` 将硬编码 `userid:2626431536, vip:1` 归零；`KgResponseParser` 新增 `parseLyricCandidateResult` 区分畸形响应失败与合法空候选，防止解析异常污染 5 分钟歌词负缓存；新增 `SourceSafetyRegressionTest`。
 2. **`feature:source` 彻底解除具体引擎实现耦合（`CQ-3-01`）**：`SourceViewModel` 移除对 `QuickJsLxScriptEngine` 的导入与默认实例化，`createCheckEngine` 改为可选注入工厂并加兜底错误提示。

@@ -1,9 +1,9 @@
 package com.xmusic.app
 
-import com.xmusic.app.storage.FavoriteTrackKey
+import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
-import com.xmusic.app.storage.favoriteTrackKey
+import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController

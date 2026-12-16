@@ -5,7 +5,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import com.xmusic.app.di.androidAppModule
 import com.xmusic.app.di.commonAppModule
-import com.xmusic.app.agreement.AgreementDocument
+import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget

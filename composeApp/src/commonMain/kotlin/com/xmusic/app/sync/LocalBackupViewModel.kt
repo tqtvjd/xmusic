@@ -12,6 +12,15 @@ import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.feature.source.ScriptStorage
 import com.xmusic.feature.source.SourceViewModel
+import com.xmusic.feature.sync.LocalBackupUiState
+import com.xmusic.feature.sync.LocalExportFormat
+import com.xmusic.feature.sync.LocalImportPending
+import com.xmusic.feature.sync.LxBackupCodec
+import com.xmusic.feature.sync.MAX_IMPORT_DECOMPRESSED_BYTES
+import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
+import com.xmusic.feature.sync.gzipCompress
+import com.xmusic.feature.sync.gzipDecompress
+import com.xmusic.feature.sync.isGzipBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,60 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
-/**
- * 本地导出目标格式。
- */
-enum class LocalExportFormat(
-    val displayName: String,
-    val suggestedFileName: String,
-    val mimeType: String
-) {
-    XMUSIC_BACKUP(
-        displayName = "XMusic 完整备份 (.json)",
-        suggestedFileName = "xmusic-backup.json",
-        mimeType = "application/json"
-    ),
-    LX_PLAYLIST(
-        displayName = "洛雪兼容歌单 (.lxmc)",
-        suggestedFileName = "xmusic-lx-playlist.lxmc",
-        mimeType = "application/octet-stream"
-    )
-}
-
-/**
- * 解析后的待确认本地导入内容。
- */
-sealed interface LocalImportPending {
-    data class XMusicBackup(
-        val rawText: String,
-        val payload: XMusicBackupPayload,
-        val includesDisplayPrefs: Boolean,
-        val includesPlaybackPrefs: Boolean,
-        val includesScripts: Boolean
-    ) : LocalImportPending {
-        val totalTracks: Int
-            get() = payload.favoriteCategories.sumOf { it.tracks.size }
-    }
-
-    data class LxBackup(
-        val preview: LxBackupImportPreview,
-        val selectedListIds: Set<String>
-    ) : LocalImportPending
-}
-
-/**
- * 本地导入与导出页面不可变状态。
- */
-data class LocalBackupUiState(
-    val exportFormat: LocalExportFormat = LocalExportFormat.XMUSIC_BACKUP,
-    val includeScripts: Boolean = false,
-    val lxIncludeHistory: Boolean = false,
-    val isBusy: Boolean = false,
-    val pendingImport: LocalImportPending? = null,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null
-)
 
 /**
  * 本地备份与迁移 ViewModel：
