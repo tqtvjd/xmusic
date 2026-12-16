@@ -32,7 +32,7 @@ internal object BackgroundAutoStart {
      * 启动时重置为 DEFAULT，让组件是否接收广播重新跟随 manifest。
      */
     fun resetReceiverState(context: Context) {
-        if (receiverState(context) != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+        if (receiverState(context) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
             setReceiverState(context, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
         }
     }

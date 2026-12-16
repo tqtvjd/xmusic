@@ -1,8 +1,11 @@
 package com.xmusic.core.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * 播放模式枚举。
  */
+@Serializable
 enum class PlaybackMode {
     ORDER,
     REPEAT_ALL,

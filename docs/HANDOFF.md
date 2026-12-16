@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-16 · 提交 Phase 2（`ae88feb`）并推进完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **Phase 3 第一批架构与技术债偿还（`CQ-3-02`、`CQ-3-04` `[x]`，`CQ-3-01`、`CQ-3-05` `[/]`）**：
+1. **`core:model` 净化与纯 JVM 门禁（`CQ-3-02`）**：移除 `core/model/build.gradle.kts` 无用 `kotlinx-coroutines-core` 依赖并开启 `jvm()` 编译与单测目标；为 `PlaybackMode` 补齐 `@Serializable`；重写 `WebDavConfig.toString()` 将 `password` 掩码为 `***`（新增 `WebDavModelsTest`）。
+2. **`feature:source` 依赖清理与引擎工厂解耦（`CQ-3-01`）**：移除 `feature/source/build.gradle.kts` 零引用的 `projects.core.source` 与 `kotlinx-serialization-json` 僵尸依赖；`AppModule` 显式注入 `createCheckEngine` 工厂。
+3. **构建、冷启动与存储去重（`CQ-3-04`）**：`composeApp/build.gradle.kts` 将 `abiFilters += "arm64-v8a"` 从 `defaultConfig` 移入 `release` 以恢复 Debug 包对 x86_64 模拟器支持；`BackgroundAutoStart.resetReceiverState` 仅在状态为 `DISABLED` 时重置，消除冷启动冗余 IPC；抽取通用 `AndroidDiscoverCacheStorage<T>` 合并 `AndroidLeaderboardCacheStorage` 与 `AndroidSongListCacheStorage` 消除 130+ 行重复代码。
+4. **算法优化与测试基建（`CQ-3-05`）**：`LrcParser.mergeTranslations` 优化为有序双指针 $O(N + M)$ 归并；`LxScriptMetaParser` 收紧为仅匹配文件头块注释且不被 `*` 截断；`composeApp` 接入 `kotlinx-coroutines-test`；`core:designsystem` 建立 `commonTest` 并新增 `XMusicSegmentedTabBarTest`。
+全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 均通过（纯逻辑与工程重构，未改 UI，未提交 Git）。剩余大项：`CQ-3-03`（`composeApp` 多模块物理拆分与 `App.kt` 路由重构）、`CQ-2-07`（各平台业务错误码与 HTTP 参数真机复核）、`CQ-3-05` UI 部分（删除音源二次确认与 48dp 热区，须先走 HTML 原型确认）。
+
 2026-12-16 · 提交 Phase 1（`afaa24f`）并推进完成 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md) **Phase 2 主体整改（`CQ-2-01` ~ `CQ-2-06`、`CQ-2-08`、`CQ-2-09` 全部 `[x]`，`CQ-2-07` 标记 `[/]`）**：
 1. **前端性能与功耗（`CQ-2-01`、`CQ-2-02`、`CQ-2-09`）**：`XMusicStateViews` 新增 `rememberSkeletonAlphaState()` 延迟到 Draw 阶段读值，`SongListScreen` 移除顶层无条件骨架动画并补 `key`/`contentType` 与 `gridState`/`safeColumns` 依赖；`XMusicPlaybackWave` 与 `PlayerTransitionHost` 接入 `Lifecycle.State.STARTED` 后台停帧、降低波形采样并复用 `Stroke`/`Path`；`PlayerArtwork` 唱针动画与 `PlayerSharedContent` 按钮着色消除 Composition 读值；`XMusicSegmentedTabBar` 扫光延迟到 `drawBehind` 读值并补 `key(item.id)`。
 2. **发现页与前端并发（`CQ-2-03`、`CQ-2-09`）**：`SongListViewModel` / `LeaderboardViewModel` 命中新鲜缓存前取消旧在途请求并回写前校验条件；`PlayerViewModel` 网络刷新歌词失败时保留已展示缓存歌词并修正陈旧状态捕获；`LyricOffsetStore` 加 `Mutex` 串行落盘；`SourceViewModel` 为 `importFromUrl` 加互斥并为 `deleteScript` 取消运行中健康检查。

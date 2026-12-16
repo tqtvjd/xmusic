@@ -20,6 +20,13 @@ data class WebDavConfig(
 
     val usesInsecureHttp: Boolean
         get() = serverUrl.trim().startsWith("http://", ignoreCase = true)
+
+    override fun toString(): String {
+        val maskedPassword = if (password.isEmpty()) "" else "***"
+        return "WebDavConfig(serverUrl=$serverUrl, username=$username, password=$maskedPassword, " +
+            "remoteDir=$remoteDir, includeScripts=$includeScripts, " +
+            "lastBackupTimeMs=$lastBackupTimeMs, lastRestoreTimeMs=$lastRestoreTimeMs)"
+    }
 }
 
 /**

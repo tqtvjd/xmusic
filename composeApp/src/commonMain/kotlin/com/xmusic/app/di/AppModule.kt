@@ -120,11 +120,15 @@ val commonAppModule = module {
         )
     }
     single {
+        val appLogger = get<AppLogger>()
         SourceViewModel(
             scriptEngine = get(),
             httpClient = get(),
             storage = get(),
-            scope = get()
+            scope = get(),
+            createCheckEngine = { probeClient ->
+                QuickJsLxScriptEngine(networkClient = probeClient, logger = appLogger)
+            }
         )
     }
     single {

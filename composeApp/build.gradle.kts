@@ -76,6 +76,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
     }
 }
@@ -100,11 +101,6 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = versionCodeFor(projectVersionName)
         versionName = projectVersionName
-
-        // 仅保留 arm64-v8a 架构的原生库，减小安装包体积
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
     }
 
     packaging {
@@ -120,6 +116,10 @@ android {
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Release 仅保留 arm64-v8a 减小安装包体积；Debug 保留全 ABI 以支持 x86_64 模拟器
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -23,6 +23,9 @@ kotlin {
             implementation(compose.ui)
             implementation(libs.coil.compose)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 

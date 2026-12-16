@@ -7,7 +7,7 @@ import com.xmusic.core.model.ScriptMeta
  */
 object LxScriptMetaParser {
 
-    private val tagRegex = Regex("""@(\w+)\s+([^\r\n*]+)""")
+    private val tagRegex = Regex("""^\s*\*?\s*@(\w+)\s+(.+)$""")
 
     fun parse(
         rawScript: String,
@@ -17,7 +17,8 @@ object LxScriptMetaParser {
         val header = extractHeaderComment(rawScript)
         val tags = mutableMapOf<String, String>()
         if (header != null) {
-            tagRegex.findAll(header).forEach { match ->
+            header.lineSequence().forEach { line ->
+                val match = tagRegex.find(line) ?: return@forEach
                 val key = match.groupValues[1].trim().lowercase()
                 val value = match.groupValues[2].trim()
                 if (key.isNotEmpty() && value.isNotEmpty() && !tags.containsKey(key)) {
@@ -37,10 +38,10 @@ object LxScriptMetaParser {
     }
 
     private fun extractHeaderComment(rawScript: String): String? {
-        val start = rawScript.indexOf("/*")
-        if (start < 0) return null
-        val end = rawScript.indexOf("*/", start + 2)
+        val trimmed = rawScript.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (!trimmed.startsWith("/*")) return null
+        val end = trimmed.indexOf("*/", startIndex = 2)
         if (end < 0) return null
-        return rawScript.substring(start + 2, end)
+        return trimmed.substring(2, end)
     }
 }

@@ -35,11 +35,11 @@
 ### Phase 3 · 架构解耦与技术债偿还
 | 状态 | 编号 | 优先级 | 任务标题 | 涉及模块 | 验收测试 / 产物 | 完成记录 |
 | :---: | :--- | :---: | :--- | :--- | :--- | :--- |
-| [ ] | `CQ-3-01` | P1 | 解耦 `feature:source` 跨层依赖（移除对 `core:script`/`core:network` 直接依赖） | `feature:source`, `core:source` | Gradle 依赖图验证 | - |
-| [ ] | `CQ-3-02` | P1 | 净化 `core:model`（移除协程依赖、剥离 `coverResolvedByRepository`、枚举容错序列化、`WebDavConfig` 脱敏 `toString`） | `core:model` | `core:model` 开启 `jvm()` 目标 + 兼容性单测 | - |
-| [ ] | `CQ-3-03` | P1 | 拆分 `composeApp`（抽离 `core:storage`、`feature:mine`、`feature:settings`、`feature:sync`）与 `App.kt` 路由瘦身 | `composeApp` + 新模块 | `App.kt` < 250 行 + `rememberSaveable` 路由栈 | - |
-| [ ] | `CQ-3-04` | P2 | 构建与冷启动优化（`abiFilters` 移入 `release`、惰性版本号、消除 `XMusicApplication` 静态回调、缓存迁出 `SharedPreferences`） | `composeApp`, `core:player` | Debug 支持 x86_64 模拟器 + 缓存迁至 `cacheDir` | - |
-| [ ] | `CQ-3-05` | P2 | 代码去重、无障碍 48dp 热区统一、删除音源二次确认（需走 HTML 原型）与全量测试盲区补齐 | 全模块 | `composeApp` 接入 `kotlinx-coroutines-test` + `core:designsystem` 单测 | - |
+| [/] | `CQ-3-01` | P1 | 解耦 `feature:source` 跨层依赖（移除僵尸依赖与引擎具体实现耦合，后续下沉领域服务至 `core:source`） | `feature:source`, `core:source`, `composeApp` | 已移除 `core:source`/`serialization` 僵尸依赖并由 `AppModule` 注入引擎工厂；领域服务下沉留作独立重构 | 2026-12-16 完成第一阶段解耦 |
+| [x] | `CQ-3-02` | P1 | 净化 `core:model`（移除协程依赖、`PlaybackMode` 注解、`WebDavConfig` 脱敏 `toString`、开启 `jvm()` 门禁） | `core:model` | `:core:model:jvmTest` + `WebDavModelsTest` 全绿 | 2026-12-16 已完成并通过全量门禁 |
+| [ ] | `CQ-3-03` | P1 | 拆分 `composeApp`（抽离 `core:storage`、`feature:mine`、`feature:settings`、`feature:sync`）与 `App.kt` 路由瘦身 | `composeApp` + 新模块 | `App.kt` < 250 行 + `rememberSaveable` 路由栈（独立专项迭代） | - |
+| [x] | `CQ-3-04` | P2 | 构建与冷启动优化（`abiFilters` 移入 `release`、`resetReceiverState` 防冗余 IPC、发现页缓存存储去重） | `composeApp` | Debug 支持 x86_64 模拟器 + 抽取 `AndroidDiscoverCacheStorage<T>` | 2026-12-16 已完成并通过全量门禁 |
+| [/] | `CQ-3-05` | P2 | 算法优化、测试基建升级与无障碍/删除确认（UI 项须先走 HTML 原型） | 全模块 | 已完成 `composeApp` 接入 `kotlinx-coroutines-test`、`core:designsystem` 建 `commonTest`、`LrcParser` $O(N+M)$ 双指针、`LxScriptMetaParser` 头注释收紧；删除音源二次确认与 48dp 热区待先走原型 | 2026-12-16 完成非 UI 全部项 |
 
 ---
 

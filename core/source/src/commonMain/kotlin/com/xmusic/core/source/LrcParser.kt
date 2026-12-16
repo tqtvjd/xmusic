@@ -82,12 +82,20 @@ object LrcParser {
         mainLines: List<LyricLine>,
         translationLines: List<LyricLine>
     ): List<LyricLine> {
+        if (translationLines.isEmpty()) return mainLines
+        // mainLines 与 translationLines 均已按 timeMs 升序排列，使用双指针 O(N + M) 查找最近翻译行
+        var cursor = 0
+        val lastIdx = translationLines.lastIndex
         return mainLines.map { line ->
-            val matched = translationLines
-                .minByOrNull { abs(it.timeMs - line.timeMs) }
-                ?.takeIf { abs(it.timeMs - line.timeMs) <= TRANSLATION_MATCH_TOLERANCE_MS }
-            if (matched != null) {
-                line.copy(translation = matched.text)
+            while (cursor < lastIdx &&
+                abs(translationLines[cursor + 1].timeMs - line.timeMs) <=
+                abs(translationLines[cursor].timeMs - line.timeMs)
+            ) {
+                cursor++
+            }
+            val candidate = translationLines[cursor]
+            if (abs(candidate.timeMs - line.timeMs) <= TRANSLATION_MATCH_TOLERANCE_MS) {
+                line.copy(translation = candidate.text)
             } else {
                 line
             }
