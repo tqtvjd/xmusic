@@ -14,6 +14,7 @@ import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
 import com.xmusic.core.model.SongListSortOption
 import com.xmusic.core.model.SongListTags
+import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.CancellationException
@@ -350,8 +351,8 @@ class DefaultMusicSourceRepository(
         var completed = searches.all { it.second != null }
         val matches = searches.flatMap { (provider, result) ->
             result?.tracks.orEmpty().mapNotNull { candidate ->
-                val score = matchScore(track, candidate)
-                if (score >= MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
+                val score = TrackSourceMatcher.matchScore(track, candidate)
+                if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
             }
         }
 
@@ -373,41 +374,67 @@ class DefaultMusicSourceRepository(
         return LyricFallback(completed = completed && matches.size <= MAX_LYRIC_FALLBACK_TRIES)
     }
 
-    private fun matchScore(target: Track, candidate: Track): Int {
-        val targetName = normalizeForMatch(target.name)
-        val candidateName = normalizeForMatch(candidate.name)
-        if (targetName.isEmpty() || candidateName.isEmpty()) return -1
-        val nameScore = when {
-            targetName == candidateName -> 3
-            targetName.contains(candidateName) || candidateName.contains(targetName) -> 1
-            else -> return -1
+    override suspend fun findSwitchSourceCandidates(
+        track: Track,
+        platforms: List<MusicPlatform>?,
+        limitPerPlatform: Int
+    ): AppResult<List<SwitchSourceCandidate>> {
+        val targetProviders = if (platforms.isNullOrEmpty()) {
+            providerMap.values.filter { it.platform != track.platform }
+        } else {
+            platforms.mapNotNull { providerMap[it] }
+        }
+        if (targetProviders.isEmpty()) {
+            return AppResult.Success(emptyList())
+        }
+        val keyword = listOf(track.name, track.artist)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .trim()
+        if (keyword.isEmpty()) {
+            return AppResult.Success(emptyList())
         }
 
-        val targetSingers = splitSingers(target.artist)
-        val candidateSingers = splitSingers(candidate.artist)
-        val singerScore = when {
-            targetSingers.isEmpty() || candidateSingers.isEmpty() -> 1
-            targetSingers.any { t -> candidateSingers.any { c -> c == t || c.contains(t) || t.contains(c) } } -> 2
-            else -> 0
+        val perPlatform = limitPerPlatform.coerceIn(4, 15)
+        val searches = coroutineScope {
+            targetProviders.map { provider ->
+                async {
+                    val outcome = try {
+                        withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                            provider.search(keyword, page = 1, limit = perPlatform)
+                        } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 换源搜索超时"))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 换源搜索异常", e))
+                    }
+                    provider.platform to outcome
+                }
+            }.awaitAll()
         }
-        if (nameScore == 1 && singerScore == 0) return -1
 
-        val albumScore = if (target.album.isNotBlank() &&
-            normalizeForMatch(target.album) == normalizeForMatch(candidate.album)
-        ) 1 else 0
-        val durationScore = if (target.durationMs > 0 && candidate.durationMs > 0 &&
-            abs(target.durationMs - candidate.durationMs) <= 5_000L
-        ) 2 else 0
-        return nameScore + singerScore + albumScore + durationScore
+        val allTracks = mutableListOf<Track>()
+        var anySuccess = false
+        var firstFailure: AppResult.Failure? = null
+        for ((platform, res) in searches) {
+            when (res) {
+                is AppResult.Success -> {
+                    anySuccess = true
+                    allTracks.addAll(res.data.tracks)
+                }
+                is AppResult.Failure -> {
+                    logger.w(TAG, "换源候选搜索失败 (${platform.displayName}): ${res.error.message}")
+                    if (firstFailure == null) firstFailure = res
+                }
+            }
+        }
+
+        if (!anySuccess) {
+            return firstFailure ?: AppResult.Failure(AppError.Unknown("跨平台换源搜索失败"))
+        }
+
+        return AppResult.Success(TrackSourceMatcher.rankCandidates(track, allTracks))
     }
-
-    private fun normalizeForMatch(text: String): String =
-        text.lowercase().filter { it.isLetterOrDigit() }
-
-    private fun splitSingers(artist: String): List<String> =
-        artist.split('/', '、', '&', ',', '，', ';', '；', '|')
-            .map { normalizeForMatch(it) }
-            .filter { it.isNotEmpty() }
 
     override fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> {
         return providerMap[platform]?.getSongListSorts() ?: super.getSongListSorts(platform)

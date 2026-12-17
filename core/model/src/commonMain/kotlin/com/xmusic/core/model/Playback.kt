@@ -38,6 +38,12 @@ data class PlaybackState(
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val currentQuality: AudioQuality = AudioQuality.STANDARD_128K,
+    val playbackSpeed: Float = 1.0f,
+    /** 当前播放曲目是否已经过自动或手动换源。 */
+    val isSourceSwitched: Boolean = false,
+    /** 最近一次换源轻提示文案，供 UI 响应并展示 Toast。 */
+    val sourceSwitchNotice: String? = null,
+    val sourceSwitchRevision: Long = 0L,
     val error: AppError? = null,
     val errorRevision: Long = 0
 )

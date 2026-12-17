@@ -31,7 +31,7 @@ import java.util.concurrent.Executors
  * 会被系统按容器比例铺满，表现为横向拉宽、四周贴边。因此这里统一在解码后处理：
  * 1. 居中裁切成正方形（等价 `centerCrop`），不做压缩变形；
  * 2. 烘焙固定圆角，贴合系统卡片的圆角语言；
- * 3. 四周预留透明内边距，保证在任何尺寸的容器里都不贴边。
+ * 3. 默认铺满整个画布（不留额外透明内边距），避免在锁屏等紧凑媒体槽位里显得过小。
  *
  * 解码长边限制在 [ARTWORK_DECODE_LIMIT] 像素，封面超过该尺寸时由 `inSampleSize` 采样，避免超大图整幅
  * 解码造成 OOM；结果按 URI 缓存在进程内，同一 URI 的并发加载合并为一次解码，通知频繁刷新时不会重复请求网络。
@@ -132,8 +132,8 @@ internal class InFlightArtworkLoads<K : Any, V : Any>(
 /** 通知封面画布边长。系统卡片会放大封面，320 像素够清晰，同时让通知的 Binder 传输保持轻量。 */
 private const val ARTWORK_SIZE = 320
 
-/** 单边透明内边距比例，约 19 像素。 */
-private const val ARTWORK_INSET_RATIO = 0.06f
+/** 单边透明内边距比例；设为 0 以铺满系统锁屏与通知栏的紧凑封面槽位。 */
+private const val ARTWORK_INSET_RATIO = 0f
 
 /** 圆角比例，约 32 像素。 */
 private const val ARTWORK_CORNER_RATIO = 0.10f
@@ -176,7 +176,7 @@ internal fun artworkSquareTransform(
     )
 }
 
-/** 居中裁切为正方形、加圆角并留出内边距。 */
+/** 居中裁切为正方形并烘焙圆角（默认铺满画布）。 */
 private fun Bitmap.toSquareArtwork(): Bitmap {
     val inset = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
     val transform = artworkSquareTransform(width, height)

@@ -1,16 +1,17 @@
 [versions]
 # 核心构建工具链
-agp = "8.8.0"
-kotlin = "2.1.20"
-compose-multiplatform = "1.7.3"
+agp = "8.13.2"
+kotlin = "2.4.21"
+compose-multiplatform = "1.9.3"
 
 # Android SDK 版本
-android-compileSdk = "35"
+android-compileSdk = "37"
 android-minSdk = "26"
 android-targetSdk = "35"
 
 # AndroidX 与生命周期
 androidx-activityCompose = "1.10.0"
+androidx-graphics-path = "1.1.0"
 androidx-lifecycle = "2.8.4"
 
 # KMP 通用基础设施
@@ -20,7 +21,7 @@ ktor = "3.0.3"
 koin = "4.0.0"
 media3 = "1.5.1"
 coil = "3.0.4"
-quickjs-kt = "1.0.0-alpha13"
+quickjs-kt = "1.1.3"
 
 [libraries]
 # Kotlin 标准扩展
@@ -30,6 +31,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 
 # AndroidX & Compose
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }
+androidx-graphics-path = { module = "androidx.graphics:graphics-path", version.ref = "androidx-graphics-path" }
 androidx-lifecycle-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 

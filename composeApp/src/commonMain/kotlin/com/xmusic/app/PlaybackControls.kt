@@ -1,6 +1,7 @@
 package com.xmusic.app
 
 import com.xmusic.core.model.FavoriteTrackKey
+import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.favoriteTrackKey
@@ -46,12 +47,27 @@ internal class PlaybackControls(
         }
     }
 
+    fun currentTrack(): Track? {
+        val snapshot = snapshot() ?: return null
+        return snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull()
+    }
+
+    fun isCurrentTrackFavorite(): Boolean {
+        val track = currentTrack() ?: return false
+        return categories.value.containsDefaultFavorite(track)
+    }
+
+    fun toggleCurrentTrackFavorite(): Boolean {
+        val track = currentTrack() ?: return false
+        preferences.toggleFavorite(track)
+        return categories.value.containsDefaultFavorite(track)
+    }
+
     fun toggleFavorite(track: Track) = toggleFavorite(track.favoriteTrackKey())
 
     /** 桌面旧按钮或页面旧回调只能操作当时展示的歌曲。 */
     fun toggleFavorite(expected: FavoriteTrackKey?) {
-        val snapshot = snapshot() ?: return
-        val track = snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull() ?: return
+        val track = currentTrack() ?: return
         if (expected == null || track.favoriteTrackKey() == expected) preferences.toggleFavorite(track)
     }
 

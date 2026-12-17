@@ -4,14 +4,18 @@ import android.Manifest
 import com.xmusic.feature.settings.UpdateDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,6 +33,8 @@ import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.core.model.ThemeMode
 import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
 import org.koin.android.ext.android.get
@@ -67,6 +73,33 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val appVersionName = readInstalledVersionName()
         setContent {
+            val userPrefsViewModel: UserPreferencesViewModel = koinInject()
+            val displayPrefs by userPrefsViewModel.displayPreferences.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (displayPrefs.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK, ThemeMode.AMOLED -> true
+            }
+            DisposableEffect(useDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (useDarkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useDarkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
+                onDispose {}
+            }
+
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
 

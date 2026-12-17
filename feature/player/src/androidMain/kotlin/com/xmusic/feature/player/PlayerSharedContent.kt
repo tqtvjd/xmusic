@@ -8,7 +8,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -125,9 +131,48 @@ private fun AndroidPlayerTransition.buttonCenter(small: PlayerSlot, large: Playe
 @Composable
 internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: PlaybackState) {
     val colors = MaterialTheme.colorScheme
-    val progress = if (playback.durationMs > 0) {
-        (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
-    } else 0f
+    val hasTrack = playback.currentTrack != null
+    val isLoading = PlaybackLoadingSpinnerPolicy.isLoadingStatus(playback.status) && hasTrack
+
+    var showSpinner by remember { mutableStateOf(false) }
+    var spinnerShownAtMs by remember { mutableLongStateOf(0L) }
+    var lastStablePlaying by remember { mutableStateOf(playback.status == PlaybackStatus.PLAYING) }
+
+    LaunchedEffect(playback.status, hasTrack) {
+        if (!isLoading) {
+            lastStablePlaying = playback.status == PlaybackStatus.PLAYING
+        }
+        when {
+            PlaybackLoadingSpinnerPolicy.shouldClearImmediately(playback.status, hasTrack) -> {
+                showSpinner = false
+                spinnerShownAtMs = 0L
+            }
+            isLoading -> {
+                if (!showSpinner) {
+                    delay(PlaybackLoadingSpinnerPolicy.SHOW_DELAY_MS)
+                    showSpinner = true
+                    spinnerShownAtMs = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+            showSpinner -> {
+                val remain = PlaybackLoadingSpinnerPolicy.remainingMinVisibleMs(
+                    shownAtMs = spinnerShownAtMs,
+                    nowMs = android.os.SystemClock.elapsedRealtime()
+                )
+                if (remain > 0L) {
+                    delay(remain)
+                }
+                showSpinner = false
+                spinnerShownAtMs = 0L
+            }
+        }
+    }
+
+    val progress = PlaybackLoadingSpinnerPolicy.resolveMiniRingProgress(
+        positionMs = playback.positionMs,
+        durationMs = playback.durationMs,
+        showLoadingSpinner = showSpinner
+    )
     Canvas(Modifier.fillMaxSize()) {
         val center = motion.buttonCenter(PlayerSlot.MiniPlay, PlayerSlot.Play)
         if (center == Offset.Unspecified) return@Canvas
@@ -136,8 +181,18 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
         val radius = 16.dp.toPx()
         val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(colors.onSurface, radius, center, alpha = .14f * ring, style = stroke)
-        drawArc(colors.onSurface, -90f, progress * 360f, false,
-            center - Offset(radius, radius), Size(radius * 2, radius * 2), alpha = ring, style = stroke)
+        if (progress > 0f) {
+            drawArc(
+                colors.onSurface,
+                -90f,
+                progress * 360f,
+                false,
+                center - Offset(radius, radius),
+                Size(radius * 2, radius * 2),
+                alpha = ring,
+                style = stroke
+            )
+        }
         drawCircle(colors.primary, radius * (1 + open), center, alpha = smooth(.32f, .65f, open))
     }
 
@@ -155,7 +210,7 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
 
     Box(icon(PlayerSlot.MiniPlay, PlayerSlot.Play, 16f, 32f), contentAlignment = Alignment.Center) {
         // 仅在绘制阶段通过双层 alpha 交叉淡变，避免转场/拖拽每帧触发 Composition 重组。
-        if (playback.status == PlaybackStatus.BUFFERING || playback.status == PlaybackStatus.LOADING) {
+        if (showSpinner) {
             CircularProgressIndicator(
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
@@ -171,7 +226,8 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
                 strokeWidth = 2.dp
             )
         } else {
-            val playIcon = if (playback.status == PlaybackStatus.PLAYING) XMusicIcons.Pause else XMusicIcons.PlayArrow
+            val showPause = if (isLoading) lastStablePlaying else playback.status == PlaybackStatus.PLAYING
+            val playIcon = if (showPause) XMusicIcons.Pause else XMusicIcons.PlayArrow
             Icon(
                 playIcon,
                 null,

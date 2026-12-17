@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.ThemeMode
 import com.xmusic.core.model.ThemePreset
 
 /**
@@ -53,6 +55,7 @@ fun DisplaySettingsScreen(
     onSelectColumns: (Int) -> Unit,
     onToggleCompactNav: (Boolean) -> Unit,
     onToggleShowOriginalPlatformName: (Boolean) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
     modifier: Modifier = Modifier
@@ -220,6 +223,84 @@ fun DisplaySettingsScreen(
                             checked = preferences.showOriginalPlatformName,
                             onCheckedChange = onToggleShowOriginalPlatformName
                         )
+                    }
+                }
+
+                // 2.5 外观模式（跟随系统 / 浅色 / 深色 / 纯黑）
+                DisplayCard {
+                    Text(
+                        text = "外观模式",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "支持跟随系统、浅色、深色以及适合 OLED 屏的纯黑模式",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val selected = preferences.themeMode == mode
+                            val optionShape = RoundedCornerShape(12.dp)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(optionShape)
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        }
+                                    )
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, optionShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable { onSelectThemeMode(mode) }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val swatchModifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                                when (mode) {
+                                    ThemeMode.SYSTEM -> Box(
+                                        modifier = swatchModifier.background(
+                                            Brush.linearGradient(
+                                                colors = listOf(Color(0xFFF1F2F6), Color(0xFF111215))
+                                            )
+                                        )
+                                    )
+                                    ThemeMode.LIGHT -> Box(modifier = swatchModifier.background(Color(0xFFF1F2F6)))
+                                    ThemeMode.DARK -> Box(modifier = swatchModifier.background(Color(0xFF1A1B20)))
+                                    ThemeMode.AMOLED -> Box(modifier = swatchModifier.background(Color(0xFF000000)))
+                                }
+                                Text(
+                                    text = mode.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 

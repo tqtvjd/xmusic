@@ -52,6 +52,31 @@ class PlaybackQueueManager(
         }
     }
 
+    /**
+     * 将曲目插入当前曲目的下一位（插队）。若该曲目正在播放则返回 false。
+     */
+    fun insertNext(track: Track): Boolean {
+        if (_queue.isEmpty()) {
+            _queue.add(track)
+            currentIndex = 0
+            return true
+        }
+        val safeCurrent = currentIndex.coerceIn(0, _queue.lastIndex)
+        val existingIdx = _queue.indexOfFirst { it.platform == track.platform && it.id == track.id }
+        if (existingIdx == safeCurrent) {
+            return false
+        }
+        if (existingIdx >= 0) {
+            _queue.removeAt(existingIdx)
+            if (existingIdx < currentIndex) {
+                currentIndex -= 1
+            }
+        }
+        val insertIndex = (currentIndex + 1).coerceIn(0, _queue.size)
+        _queue.add(insertIndex, track)
+        return true
+    }
+
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
         _queue.removeAt(index)
@@ -82,6 +107,15 @@ class PlaybackQueueManager(
         if (currentIndex !in _queue.indices) return null
         _queue[currentIndex] = track
         return _queue[currentIndex]
+    }
+
+    /**
+     * 替换队列中指定位置的曲目（如预加载阶段自动换源成功后直接就位）。
+     */
+    fun replaceAt(index: Int, track: Track): Track? {
+        if (index !in _queue.indices) return null
+        _queue[index] = track
+        return _queue[index]
     }
 
     fun setPlaybackMode(mode: PlaybackMode) {

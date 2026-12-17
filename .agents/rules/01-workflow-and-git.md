@@ -14,7 +14,7 @@
   - `docs`：文档或规范更新（如 `docs(status): 更新 Phase 1 进度状态`）
   - `chore`：工程配置、依赖或脚本调整（如 `chore(init): 初始化 KMP 多模块骨架`）
 - **原子提交原则**：每个独立功能或阶段完成后再提交，禁止将未通过编译/单测的代码提交到主干。
-- **提交前门禁**：每次提交前必须确认 `.\gradlew.bat testDebugUnitTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 均通过。
+- **提交前门禁**：每次提交前必须确认 `.\gradlew.bat checkCodeGuardrails`、`.\gradlew.bat testDebugUnitTest :core:model:jvmTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 均通过。
 
 ## 3. 契约先行与防失忆
 - 开发新模块前，先定义好公共接口与领域模型，再实现具体逻辑与 UI。

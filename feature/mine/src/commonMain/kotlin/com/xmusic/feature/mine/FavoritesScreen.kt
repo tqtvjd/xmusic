@@ -61,8 +61,10 @@ import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.TrackRowPlayback
+import com.xmusic.core.designsystem.component.filterTracksLocally
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.floatingSurface
@@ -84,6 +86,7 @@ fun FavoritesScreen(
     onPlayAll: (List<Track>) -> Unit,
     onTrackClick: (Track, List<Track>) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit = onAddToQueue,
     onCreateCategory: (String) -> FavoriteCategory?,
     onRenameCategory: (String, String) -> Unit,
     onDeleteCategory: (String) -> Unit,
@@ -93,6 +96,8 @@ fun FavoritesScreen(
     onRemoveTracksFromCategory: (String, Set<FavoriteTrackKey>) -> Boolean,
     onOpenSongList: (SongListItem) -> Unit = {},
     onRemoveFavoriteSongList: (SongListItem) -> Unit = {},
+    onOpenImportPlaylist: () -> Unit = {},
+    onSwitchSource: ((Track) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSongListTab by remember { mutableStateOf(false) }
@@ -116,6 +121,11 @@ fun FavoritesScreen(
     var trackEdit by remember { mutableStateOf<FavoriteTrackEdit?>(null) }
     var confirmRemoval by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredTracks = remember(activeTracks, searchOpen, searchQuery) {
+        if (searchOpen) filterTracksLocally(activeTracks, searchQuery) else activeTracks
+    }
     val editingCategory = categories.firstOrNull { it.id == trackEdit?.categoryId }
     val currentEdit = trackEdit.takeIf { editingCategory != null }
     val availableSelection = remember(editingCategory) {
@@ -177,6 +187,33 @@ fun FavoritesScreen(
                         Icon(
                             imageVector = XMusicIcons.DeleteOutline,
                             contentDescription = "删除分组"
+                        )
+                    }
+                }
+                if (currentEdit == null) {
+                    IconButton(onClick = onOpenImportPlaylist) {
+                        Icon(
+                            imageVector = XMusicIcons.ImportLink,
+                            contentDescription = "导入外部歌单",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (currentEdit == null && !showSongListTab && activeTracks.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) searchQuery = ""
+                        }
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Search,
+                            contentDescription = "收藏内搜索",
+                            tint = if (searchOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -360,6 +397,43 @@ fun FavoritesScreen(
                                 softWrap = false
                             )
                         }
+                        Row(
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .clickable(onClick = onOpenImportPlaylist)
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = XMusicIcons.ImportLink,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "导入歌单",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+
+                if (searchOpen && !showSongListTab) {
+                    item(key = "inline_search") {
+                        XMusicInlineSearchBar(
+                            query = searchQuery,
+                            placeholder = "搜索当前分组内的歌名、歌手或专辑...",
+                            onQueryChange = { searchQuery = it },
+                            onClear = { searchQuery = "" },
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
                     }
                 }
 
@@ -376,61 +450,35 @@ fun FavoritesScreen(
                             }
                         )
                     }
+                } else if (filteredTracks.isEmpty()) {
+                    item(key = "filter_empty") {
+                        XMusicEmptyState(
+                            icon = XMusicIcons.Search,
+                            title = "没有找到匹配的收藏歌曲",
+                            description = "换个歌名、歌手或专辑关键词试试看。"
+                        )
+                    }
                 } else {
                     itemsIndexed(
-                        items = activeTracks,
+                        items = filteredTracks,
                         key = { idx, t -> "${activeCategory?.id}_${t.platform.id}_${t.id}_$idx" }
                     ) { _, track ->
-                        var menuExpanded by remember { mutableStateOf(false) }
+                        val catCount = remember(categories, track.platform, track.id) {
+                            categories.count { cat -> cat.tracks.any { it.platform == track.platform && it.id == track.id } }
+                        }
                         XMusicTrackRow(
                             track = track,
                             showCover = true,
                             playback = rowPlayback,
                             onClick = { onTrackClick(track, activeTracks) },
-                            trailingContent = {
-                                Box {
-                                    IconButton(
-                                        onClick = { menuExpanded = true },
-                                        modifier = Modifier.size(36.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = XMusicIcons.MoreVert,
-                                            contentDescription = "更多操作",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = menuExpanded,
-                                        containerColor = MaterialTheme.colorScheme.floatingSurface,
-                                        onDismissRequest = { menuExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("加入播放队列") },
-                                            onClick = {
-                                                menuExpanded = false
-                                                onAddToQueue(track)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("管理所属分组") },
-                                            onClick = {
-                                                menuExpanded = false
-                                                onManageTrackCategories(track)
-                                            }
-                                        )
-                                        if (activeCategory != null) {
-                                            DropdownMenuItem(
-                                                text = { Text("从当前分组移除") },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onRemoveFromCategory(track, activeCategory.id)
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            onPlayNext = { onPlayNext(track) },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onManageFavorite = { onManageTrackCategories(track) },
+                            onRemoveFromCategory = activeCategory?.let { cat ->
+                                { onRemoveFromCategory(track, cat.id) }
+                            },
+                            onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
+                            favoriteCategoryCount = catCount
                         )
                     }
                 }

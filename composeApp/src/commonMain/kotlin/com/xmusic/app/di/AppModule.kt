@@ -1,5 +1,6 @@
 package com.xmusic.app.di
 
+import com.xmusic.app.ExternalPlaylistImportViewModel
 import com.xmusic.app.PlaybackControls
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
@@ -17,9 +18,11 @@ import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.DefaultAudioPlayerController
 import com.xmusic.core.player.PlayUrlResolver
 import com.xmusic.core.player.SleepTimer
+import com.xmusic.core.player.TrackSourceFallbackProvider
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.source.DefaultMusicSourceRepository
+import com.xmusic.core.source.ExternalPlaylistImporter
 import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.kg.KgMetadataProvider
 import com.xmusic.core.source.kw.KwMetadataProvider
@@ -93,6 +96,14 @@ val commonAppModule = module {
                     snapshot.copy(savedAtEpochMs = currentEpochMillis())
                 )
             },
+            isAutoSwitchSourceEnabled = {
+                get<UserPreferencesViewModel>().playbackPreferences.value.autoSwitchSource
+            },
+            fallbackProvider = TrackSourceFallbackProvider { track ->
+                val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track)
+                (result as? AppResult.Success)?.data?.map { it.track }.orEmpty()
+            },
+            durationProber = getOrNull(),
             isSmartSkipEnabled = {
                 get<UserPreferencesViewModel>().playbackPreferences.value.smartSkipDurationMismatch
             }
@@ -161,6 +172,19 @@ val commonAppModule = module {
     }
     single {
         UserPreferencesViewModel(storage = get())
+    }
+    single {
+        ExternalPlaylistImporter(
+            repository = get(),
+            httpClient = get()
+        )
+    }
+    single {
+        ExternalPlaylistImportViewModel(
+            importer = get(),
+            userPreferencesViewModel = get(),
+            scope = get()
+        )
     }
     single {
         WebDavClient(

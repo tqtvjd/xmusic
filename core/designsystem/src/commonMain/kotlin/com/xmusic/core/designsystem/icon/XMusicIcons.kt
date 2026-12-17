@@ -109,8 +109,40 @@ object XMusicIcons {
                 fillAlpha = 0.14f,
                 strokeWidth = 1.9f
             ),
-            Shape("M9.5 8.5v7m-2.3-2.3 2.3 2.3 2.3-2.3", fillAlpha = 0f, strokeWidth = 1.7f),
-            Shape("M14.5 15.5v-7m-2.3 2.3 2.3-2.3 2.3 2.3", fillAlpha = 0f, strokeWidth = 1.7f)
+            Shape("M7.4 11.1l2.7-2.6v7", fillAlpha = 0f, strokeWidth = 1.65f),
+            Shape("M13.9 8.5v7l2.7-2.6", fillAlpha = 0f, strokeWidth = 1.65f)
+        )
+    }
+
+    val AutoSwitchSource: ImageVector by lazy {
+        icon(
+            "AutoSwitchSource",
+            Shape("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", fillAlpha = 0.14f, strokeWidth = 1.9f),
+            Shape("M8.2 10.2h7.6l-2.6-2.4", fillAlpha = 0f, strokeWidth = 1.65f),
+            Shape("M15.8 13.8H8.2l2.6 2.4", fillAlpha = 0f, strokeWidth = 1.65f)
+        )
+    }
+
+    val SwitchSource: ImageVector by lazy {
+        icon(
+            "SwitchSource",
+            Shape("M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
+    val ImportLink: ImageVector by lazy {
+        icon(
+            "ImportLink",
+            Shape(
+                "M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5",
+                fillAlpha = 0f,
+                strokeWidth = 2f
+            ),
+            Shape(
+                "M14 11a5 5 0 0 0-7.07 0L4.8 13.12a5 5 0 0 0 7.07 7.07L13.1 19",
+                fillAlpha = 0f,
+                strokeWidth = 2f
+            )
         )
     }
 

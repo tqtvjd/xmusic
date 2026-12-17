@@ -34,9 +34,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +77,7 @@ import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
+import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
@@ -116,12 +119,16 @@ fun PlayerLyricsSection(
     activeLyricIndex: Int,
     lyricOffsetMs: Long,
     lyricTextAlign: LyricTextAlign,
+    lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
+    showLyricTranslation: Boolean = true,
     isLyricLoading: Boolean,
     lyricError: String?,
     onSeekToLyricLine: (Int) -> Unit,
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit,
+    onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
+    onToggleLyricTranslation: (Boolean) -> Unit = {},
     onRetryLyric: () -> Unit = {},
     onSwitchToVinyl: () -> Unit,
     modifier: Modifier = Modifier
@@ -195,15 +202,16 @@ fun PlayerLyricsSection(
                 )
                 // 关闭后继续保留 Popup 组合，直到退场动画播完，避免卡片瞬间消失
                 if (showAlignPopup || alignPopupTransition.currentState) {
-                    LyricAlignPopup(
-                        current = lyricTextAlign,
+                    LyricDisplayPopup(
+                        currentAlign = lyricTextAlign,
+                        currentFontSize = lyricFontSize,
+                        showTranslation = showLyricTranslation,
                         anchorBounds = alignEntryBounds,
                         windowWidthPx = windowWidthPx,
                         visibleState = alignPopupTransition,
-                        onSelect = {
-                            onSelectLyricTextAlign(it)
-                            showAlignPopup = false
-                        },
+                        onSelectAlign = onSelectLyricTextAlign,
+                        onSelectFontSize = onSelectLyricFontSize,
+                        onToggleTranslation = onToggleLyricTranslation,
                         onDismiss = { showAlignPopup = false }
                     )
                 }
@@ -257,35 +265,89 @@ fun PlayerLyricsSection(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                else -> LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(lyricLines) { index, line ->
-                        val isActive = index == activeLyricIndex
-                        Text(
-                            text = line.text,
-                            fontSize = if (isActive) 21.sp else 17.sp,
-                            lineHeight = if (isActive) 29.sp else 25.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            },
-                            textAlign = when (lyricTextAlign) {
-                                LyricTextAlign.LEFT -> TextAlign.Start
-                                LyricTextAlign.CENTER -> TextAlign.Center
-                                LyricTextAlign.RIGHT -> TextAlign.End
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(XMusicRadius.sm))
-                                .clickable { onSeekToLyricLine(index) }
-                                .padding(horizontal = 8.dp, vertical = 10.dp)
-                        )
+                else -> {
+                    val baseSize = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 15.sp
+                        LyricFontSize.NORMAL -> 17.sp
+                        LyricFontSize.LARGE -> 20.sp
+                    }
+                    val activeSize = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 18.sp
+                        LyricFontSize.NORMAL -> 21.sp
+                        LyricFontSize.LARGE -> 24.sp
+                    }
+                    val baseLh = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 22.sp
+                        LyricFontSize.NORMAL -> 25.sp
+                        LyricFontSize.LARGE -> 29.sp
+                    }
+                    val activeLh = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 26.sp
+                        LyricFontSize.NORMAL -> 29.sp
+                        LyricFontSize.LARGE -> 33.sp
+                    }
+                    val transSize = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 12.sp
+                        LyricFontSize.NORMAL -> 13.sp
+                        LyricFontSize.LARGE -> 15.sp
+                    }
+                    val transLh = when (lyricFontSize) {
+                        LyricFontSize.SMALL -> 17.sp
+                        LyricFontSize.NORMAL -> 19.sp
+                        LyricFontSize.LARGE -> 22.sp
+                    }
+                    val textAlign = when (lyricTextAlign) {
+                        LyricTextAlign.LEFT -> TextAlign.Start
+                        LyricTextAlign.CENTER -> TextAlign.Center
+                        LyricTextAlign.RIGHT -> TextAlign.End
+                    }
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(vertical = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(lyricLines) { index, line ->
+                            val isActive = index == activeLyricIndex
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(XMusicRadius.sm))
+                                    .clickable { onSeekToLyricLine(index) }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = line.text,
+                                    fontSize = if (isActive) activeSize else baseSize,
+                                    lineHeight = if (isActive) activeLh else baseLh,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isActive) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    },
+                                    textAlign = textAlign,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                val translation = line.translation?.takeIf { showLyricTranslation && it.isNotBlank() }
+                                if (translation != null) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = translation,
+                                        fontSize = transSize,
+                                        lineHeight = transLh,
+                                        fontWeight = FontWeight.Normal,
+                                        color = if (isActive) {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                        },
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -419,19 +481,23 @@ private fun LyricBackToCoverButton(onClick: () -> Unit) {
 }
 
 /**
- * 歌词对齐浮层：三个等宽选项，图标与文案上下排列，选中项绘制主题色边框。
+ * 歌词显示浮层：整合对齐方式（左/中/右）、歌词字号（小/标准/大）与显示译文开关。
  */
 @Composable
-private fun LyricAlignPopup(
-    current: LyricTextAlign,
+private fun LyricDisplayPopup(
+    currentAlign: LyricTextAlign,
+    currentFontSize: LyricFontSize,
+    showTranslation: Boolean,
     anchorBounds: Rect,
     windowWidthPx: Int,
     visibleState: MutableTransitionState<Boolean>,
-    onSelect: (LyricTextAlign) -> Unit,
+    onSelectAlign: (LyricTextAlign) -> Unit,
+    onSelectFontSize: (LyricFontSize) -> Unit,
+    onToggleTranslation: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // 字号放大时卡片按比例加宽（上限约 269dp），保证三个选项的图标与文案不被挤压
-    val cardWidth = 232.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.16f)
+    // 字号放大时卡片按比例加宽（上限约 269dp），保证三列选项与译文开关不被挤压
+    val cardWidth = 240.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.16f)
     AnchoredPopover(
         anchorBounds = anchorBounds,
         windowWidthPx = windowWidthPx,
@@ -441,7 +507,7 @@ private fun LyricAlignPopup(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = "歌词对齐",
+                text = "歌词显示",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -451,17 +517,17 @@ private fun LyricAlignPopup(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp),
+                    .padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LyricTextAlign.entries.forEach { align ->
-                    val selected = align == current
+                    val selected = align == currentAlign
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
-                            .clickable(role = Role.RadioButton) { onSelect(align) }
-                            .padding(vertical = 10.dp),
+                            .clickable(role = Role.RadioButton) { onSelectAlign(align) }
+                            .padding(vertical = 9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
@@ -478,7 +544,7 @@ private fun LyricAlignPopup(
                             },
                             modifier = Modifier.size(20.dp)
                         )
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(5.dp))
                         Text(
                             text = align.displayName,
                             fontSize = 12.sp,
@@ -492,6 +558,77 @@ private fun LyricAlignPopup(
                         )
                     }
                 }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Text(
+                text = "歌词字号",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LyricFontSize.entries.forEach { size ->
+                    val selected = size == currentFontSize
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .xmusicChoice(selected, RoundedCornerShape(10.dp), MaterialTheme.colorScheme)
+                            .clickable(role = Role.RadioButton) { onSelectFontSize(size) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = size.displayName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "显示译文",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "包含翻译歌词时同步显示",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = showTranslation,
+                    onCheckedChange = onToggleTranslation
+                )
             }
         }
     }

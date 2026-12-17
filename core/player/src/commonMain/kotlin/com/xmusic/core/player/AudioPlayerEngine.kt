@@ -44,6 +44,8 @@ interface AudioPlayerEngine {
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
+    /** 设置播放倍速（默认 1.0f，支持 0.5f..2.0f）。 */
+    fun setPlaybackSpeed(speed: Float) {}
     /** 清除预置的后续媒体项，保留当前曲目和进度。 */
     fun clearUpcoming() {}
     fun stop()

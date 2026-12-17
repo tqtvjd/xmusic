@@ -11,6 +11,7 @@ import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.player.cachedQuality
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
 import com.xmusic.core.model.PlaybackStatus
@@ -23,8 +24,14 @@ import com.xmusic.core.player.PlaybackSessionSnapshot
 import com.xmusic.core.player.reconcileSession
 import com.xmusic.core.player.XMusicPlaybackService
 import com.xmusic.core.player.PlayUrlResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
@@ -49,6 +56,7 @@ class XMusicApplication : Application(), KoinComponent {
     internal val playbackWidget by lazy {
         PlaybackWidget(this, get(), get(), playerEntry)
     }
+    private var notificationFavoriteJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -58,20 +66,60 @@ class XMusicApplication : Application(), KoinComponent {
         }
         get<AndroidWebDavRestoreStore>().recoverAtStartup()
         XMusicPlaybackService.sessionActivity = playerEntry
+        XMusicPlaybackService.isFavoriteProvider = {
+            get<PlaybackControls>().isCurrentTrackFavorite()
+        }
+        XMusicPlaybackService.toggleFavoriteAction = {
+            val favorite = get<PlaybackControls>().toggleCurrentTrackFavorite()
+            playbackWidget.refresh()
+            favorite
+        }
         XMusicPlaybackService.widgetCommandHandler = ::handleWidgetCommand
         XMusicPlaybackService.widgetStartupFailure = { playbackWidget.reportStartupFailure() }
         XMusicPlaybackService.widgetServiceCreated = { isPlaying ->
             playbackWidget.onServiceCreated(isPlaying)
+            startNotificationFavoriteSync()
         }
         XMusicPlaybackService.widgetPlaybackChanged = { playbackWidget.reconcile() }
         XMusicPlaybackService.widgetTaskRemoved = { playbackWidget.onTaskRemoved() }
-        XMusicPlaybackService.widgetServiceDestroyed = { playbackWidget.onServiceDestroyed() }
+        XMusicPlaybackService.widgetServiceDestroyed = {
+            stopNotificationFavoriteSync()
+            playbackWidget.onServiceDestroyed()
+        }
         registerPlaybackResumption()
         // 旧版本关闭自启动开关时会把挂件自愈组件显式置为 DISABLED，该状态会跨版本保留，
         // 启动时重置为 DEFAULT，让组件状态重新跟随 manifest，避免升级后一直收不到开机广播。
         BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
+    }
+
+    /**
+     * 监听当前播放曲目与默认收藏分组变化，实时刷新锁屏与通知栏爱心图标。
+     */
+    private fun startNotificationFavoriteSync() {
+        notificationFavoriteJob?.cancel()
+        val scope = get<CoroutineScope>()
+        val controls = get<PlaybackControls>()
+        val controller = controls.active ?: get<AudioPlayerController>()
+        notificationFavoriteJob = scope.launch {
+            val currentTrackFlow = controller.state
+                .map { it.currentTrack }
+                .distinctUntilChanged()
+            combine(currentTrackFlow, controls.categories) { track, categories ->
+                val resolved = track ?: controls.currentTrack()
+                resolved != null && categories.containsDefaultFavorite(resolved)
+            }
+                .distinctUntilChanged()
+                .collect { isFavorite ->
+                    XMusicPlaybackService.syncFavoriteState(isFavorite)
+                }
+        }
+    }
+
+    private fun stopNotificationFavoriteSync() {
+        notificationFavoriteJob?.cancel()
+        notificationFavoriteJob = null
     }
 
     /**

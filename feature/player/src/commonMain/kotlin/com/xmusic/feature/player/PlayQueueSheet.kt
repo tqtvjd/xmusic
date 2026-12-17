@@ -26,6 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +45,7 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.designsystem.component.WaveStyle
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 
 /**
@@ -55,6 +60,19 @@ fun PlayQueueSheet(
     onRemoveIndex: (Int) -> Unit,
     onClearQueue: () -> Unit
 ) {
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredEntries = remember(playback.queue, searchOpen, searchQuery) {
+        val q = if (searchOpen) searchQuery.trim() else ""
+        playback.queue.mapIndexedNotNull { idx, track ->
+            val matched = q.isEmpty() ||
+                track.name.contains(q, ignoreCase = true) ||
+                track.artist.contains(q, ignoreCase = true) ||
+                track.album.contains(q, ignoreCase = true)
+            if (matched) idx to track else null
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -81,15 +99,39 @@ fun PlayQueueSheet(
                 Text(
                     text = "播放队列 (${playback.queue.size})",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
                 if (playback.queue.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) searchQuery = ""
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Search,
+                            contentDescription = "队列内搜索",
+                            tint = if (searchOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     Box(
                         modifier = Modifier
                             .height(30.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(onClick = onClearQueue)
+                            .clickable(onClick = {
+                                searchOpen = false
+                                searchQuery = ""
+                                onClearQueue()
+                            })
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -101,6 +143,16 @@ fun PlayQueueSheet(
                         )
                     }
                 }
+            }
+
+            if (searchOpen && playback.queue.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                XMusicInlineSearchBar(
+                    query = searchQuery,
+                    placeholder = "搜索队列内的歌名或歌手...",
+                    onQueryChange = { searchQuery = it },
+                    onClear = { searchQuery = "" }
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -118,6 +170,19 @@ fun PlayQueueSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            } else if (filteredEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "队列中未找到匹配歌曲",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 8.dp),
@@ -126,7 +191,10 @@ fun PlayQueueSheet(
                         .fillMaxWidth()
                         .heightIn(max = 420.dp)
                 ) {
-                    itemsIndexed(playback.queue) { index, track ->
+                    itemsIndexed(
+                        items = filteredEntries,
+                        key = { _, (origIdx, track) -> "${origIdx}_${track.platform.id}_${track.id}" }
+                    ) { _, (index, track) ->
                         val isCurrent = index == playback.currentIndex
                         Row(
                             modifier = Modifier

@@ -56,6 +56,10 @@ fun ListeningHistoryScreen(
     onClearHistory: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit = onAddToQueue,
+    onManageFavorite: ((Track) -> Unit)? = null,
+    onSwitchSource: ((Track) -> Unit)? = null,
+    favoriteCountProvider: (Track) -> Int = { 0 },
     modifier: Modifier = Modifier
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -174,7 +178,11 @@ fun ListeningHistoryScreen(
                             showCover = true,
                             playback = rowPlayback,
                             onClick = { onTrackClick(track) },
-                            onAddToQueue = { onAddToQueue(track) }
+                            onAddToQueue = { onAddToQueue(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
+                            onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
+                            favoriteCategoryCount = favoriteCountProvider(track)
                         )
                     }
                 }

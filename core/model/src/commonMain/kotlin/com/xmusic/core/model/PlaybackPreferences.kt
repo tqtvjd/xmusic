@@ -19,7 +19,9 @@ data class PlaybackPreferences(
     val autoPlayOnLaunch: Boolean = false,
     /** 本地音频最大缓存字节数（0 表示关闭缓存，-1 表示不限，默认 512MB） */
     val maxCacheSizeBytes: Long = DEFAULT_MAX_CACHE_BYTES,
-    /** 智能跳过：实际音频时长与标称时长相差超过 30 秒时自动跳过 */
+    /** 自动换源播放：解析失败或仅 30 秒试听时，自动匹配其他平台同曲播放 */
+    val autoSwitchSource: Boolean = true,
+    /** 智能跳过：实际音频时长与标称时长相差超过 30 秒且换源失败时自动跳过 */
     val smartSkipDurationMismatch: Boolean = false
 ) {
     companion object {

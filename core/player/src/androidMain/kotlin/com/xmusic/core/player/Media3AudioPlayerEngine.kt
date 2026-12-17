@@ -65,6 +65,7 @@ class Media3AudioPlayerEngine(
     private var reconnectJob: Job? = null
     private var reconnectAttempt = 0
     private var hasConnectedOnce = false
+    private var desiredPlaybackSpeed: Float = 1.0f
     private val isReleased = java.util.concurrent.atomic.AtomicBoolean(false)
     private var progressPollingJob: Job? = null
     private var prepareStartMark: TimeMark? = null
@@ -174,6 +175,9 @@ class Media3AudioPlayerEngine(
                     val actions = pendingActions.toList()
                     pendingActions.clear()
                     actions.forEach { it(controller) }
+                    if (desiredPlaybackSpeed != 1.0f) {
+                        controller.setPlaybackSpeed(desiredPlaybackSpeed)
+                    }
                     syncPlayerState()
                     if (isReconnect) {
                         logger.d(TAG, "MediaSessionService 已重连，重建当前播放内容")
@@ -253,6 +257,7 @@ class Media3AudioPlayerEngine(
             val mediaItem = buildMediaItem(track, uri, quality, metadata)
 
             controller.setMediaItem(mediaItem, safeStartMs)
+            controller.setPlaybackSpeed(desiredPlaybackSpeed)
             controller.prepare()
             if (playWhenReady) {
                 controller.play()
@@ -359,6 +364,12 @@ class Media3AudioPlayerEngine(
             controller.seekTo(positionMs.coerceAtLeast(0L))
             syncPlayerState()
         }
+    }
+
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        desiredPlaybackSpeed = clamped
+        withControllerOnMain { it.setPlaybackSpeed(clamped) }
     }
 
     override fun clearUpcoming() {

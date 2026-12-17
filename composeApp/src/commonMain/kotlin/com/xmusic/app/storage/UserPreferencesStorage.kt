@@ -6,11 +6,13 @@ import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.FavoriteTrackKey
+import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackPreferences
 import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.SongListItem
+import com.xmusic.core.model.ThemeMode
 import com.xmusic.core.model.ThemePreset
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.WebDavConfig
@@ -154,8 +156,24 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(lyricTextAlign = align) }
     }
 
+    fun setThemeMode(mode: ThemeMode) {
+        updateDisplay { it.copy(themeMode = mode) }
+    }
+
+    fun setLyricFontSize(size: LyricFontSize) {
+        updateDisplay { it.copy(lyricFontSize = size) }
+    }
+
+    fun setShowLyricTranslation(show: Boolean) {
+        updateDisplay { it.copy(showLyricTranslation = show) }
+    }
+
     fun setAutoPlayOnLaunch(enabled: Boolean) {
         updatePlaybackPrefs { it.copy(autoPlayOnLaunch = enabled) }
+    }
+
+    fun setAutoSwitchSource(enabled: Boolean) {
+        updatePlaybackPrefs { it.copy(autoSwitchSource = enabled) }
     }
 
     fun setSmartSkipDurationMismatch(enabled: Boolean) {

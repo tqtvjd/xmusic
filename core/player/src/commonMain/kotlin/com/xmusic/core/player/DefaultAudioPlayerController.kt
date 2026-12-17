@@ -11,8 +11,12 @@ import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +32,13 @@ import kotlin.time.TimeSource
 private const val TAG = "DefaultAudioPlayerCtrl"
 private val PROGRESS_SAVE_INTERVAL = 5.seconds
 private const val MAX_PREFETCH_CANDIDATES = 3
-private const val PREFETCH_RESOLVE_TIMEOUT_MS = 10_000L
+private const val PREFETCH_RESOLVE_TIMEOUT_MS = 4_000L
+private const val AUTO_SWITCH_PRIMARY_TIMEOUT_MS = 3_500L
+private const val AUTO_SWITCH_HEDGE_DELAY_MS = 1_200L
+private const val MAX_AUTO_SWITCH_CANDIDATES = 4
+private const val AUTO_SWITCH_PARALLELISM = 2
+private const val AUTO_SWITCH_SEARCH_TIMEOUT_MS = 3_500L
+private const val AUTO_SWITCH_RESOLVE_TIMEOUT_MS = 4_000L
 /** 默认智能跳过时长差异阈值（毫秒）：实际播放时长与标称时长相差超过 30 秒时自动跳过。 */
 const val DEFAULT_SMART_SKIP_DURATION_DIFF_MS: Long = 30_000L
 
@@ -43,6 +53,10 @@ class DefaultAudioPlayerController(
     private val logger: AppLogger = NoOpAppLogger,
     private val audioCacheManager: AudioCacheManager? = null,
     private val onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null,
+    private val isAutoSwitchSourceEnabled: () -> Boolean = { false },
+    private val fallbackProvider: TrackSourceFallbackProvider? = null,
+    private val durationProber: AudioDurationProber? = null,
+    private val platformPriorityTracker: PlatformPriorityTracker = PlatformPriorityTracker(),
     private val isSmartSkipEnabled: () -> Boolean = { false },
     private val smartSkipDiffThresholdMs: Long = DEFAULT_SMART_SKIP_DURATION_DIFF_MS
 ) : AudioPlayerController {
@@ -63,8 +77,11 @@ class DefaultAudioPlayerController(
     private var consecutiveErrorCount: Int = 0
     private var hasHandledCurrentError: Boolean = false
     private var checkedDurationTrackId: String? = null
+    private var isCurrentTrackSwitched: Boolean = false
     private var preloadedTrackId: String? = null
     private var preloadedIndex: Int = -1
+    private var preloadedSwitchedTrackId: String? = null
+    private var preloadedSwitchNotice: String? = null
     private var pendingNextIndex: Int? = null
     private var prefetchAfterSystemResume = false
     private var onNaturalTrackEnded: (() -> Boolean)? = null
@@ -146,7 +163,7 @@ class DefaultAudioPlayerController(
                 }
                 if (hasPreparedCurrentTrack && !isResolving &&
                     engineState.status == PlaybackStatus.PLAYING &&
-                    trySmartSkipDurationMismatch(engineState)
+                    tryHandleDurationMismatch(engineState)
                 ) {
                     return@collect
                 }
@@ -353,6 +370,34 @@ class DefaultAudioPlayerController(
         persistSnapshot(force = true)
     }
 
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        engine.setPlaybackSpeed(clamped)
+        _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    override fun insertNext(track: Track): Boolean {
+        val wasEmpty = queueManager.queue.isEmpty()
+        val inserted = queueManager.insertNext(track)
+        if (!inserted) return false
+        syncQueueSnapshot()
+        if (wasEmpty) {
+            consecutiveErrorCount = 0
+            loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
+        } else {
+            prefetchJob?.cancel()
+            preloadedTrackId = null
+            preloadedIndex = -1
+            pendingNextIndex = null
+            engine.clearUpcoming()
+            if (hasPreparedCurrentTrack && !isResolving) {
+                prefetchNextTrack(_state.value.currentQuality)
+            }
+            persistSnapshot(force = true)
+        }
+        return true
+    }
+
     override fun removeFromQueue(index: Int) {
         val wasCurrent = index == queueManager.currentIndex
         val newCurrent = queueManager.removeAt(index)
@@ -426,6 +471,66 @@ class DefaultAudioPlayerController(
         persistSnapshot(force = true)
     }
 
+    override fun switchTrackSource(replacement: Track, targetTrack: Track?) {
+        val current = queueManager.currentTrack
+        val effectiveReplacement = if (replacement.coverUrl.isNullOrBlank()) {
+            replacement.copy(coverUrl = (targetTrack ?: current)?.coverUrl)
+        } else {
+            replacement
+        }
+        val matchesCurrent = current != null && (
+            targetTrack == null ||
+                (current.id == targetTrack.id && current.platform == targetTrack.platform)
+            )
+        if (matchesCurrent) {
+            queueManager.updateCurrentTrack(effectiveReplacement)
+            isCurrentTrackSwitched = true
+            _state.update {
+                it.copy(
+                    currentTrack = effectiveReplacement,
+                    queue = queueManager.queue,
+                    isSourceSwitched = true,
+                    sourceSwitchNotice = "已换源至 ${effectiveReplacement.platform.displayName} 播放",
+                    sourceSwitchRevision = it.sourceSwitchRevision + 1L
+                )
+            }
+            loadAndPlayCurrentTrack(
+                startPositionMs = 0L,
+                playWhenReady = true,
+                preserveSwitchedFlag = true
+            )
+            return
+        }
+        val queue = queueManager.queue
+        val targetIdx = if (targetTrack != null) {
+            queue.indexOfFirst { it.id == targetTrack.id && it.platform == targetTrack.platform }
+        } else {
+            -1
+        }
+        if (targetIdx >= 0) {
+            queueManager.selectIndex(targetIdx)
+            queueManager.updateCurrentTrack(effectiveReplacement)
+        } else {
+            queueManager.setQueue(listOf(effectiveReplacement), 0)
+        }
+        isCurrentTrackSwitched = true
+        _state.update {
+            it.copy(
+                currentTrack = effectiveReplacement,
+                queue = queueManager.queue,
+                currentIndex = queueManager.currentIndex,
+                isSourceSwitched = true,
+                sourceSwitchNotice = "已换源至 ${effectiveReplacement.platform.displayName} 播放",
+                sourceSwitchRevision = it.sourceSwitchRevision + 1L
+            )
+        }
+        loadAndPlayCurrentTrack(
+            startPositionMs = 0L,
+            playWhenReady = true,
+            preserveSwitchedFlag = true
+        )
+    }
+
     override fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {
         if (snapshot.queue.isEmpty()) return
         requestId++
@@ -442,6 +547,7 @@ class DefaultAudioPlayerController(
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
         checkedDurationTrackId = null
+        isCurrentTrackSwitched = false
         consecutiveErrorCount = 0
         pendingRestorePositionMs = safePos
         resumePositionUntilPlaying = null
@@ -512,6 +618,8 @@ class DefaultAudioPlayerController(
             ?: queue.indexOfFirst { it.id == mediaId }
         if (index < 0) return
         val isSameTrack = index == queueManager.currentIndex
+        val switchedFromPrefetch = !isSameTrack && preloadedSwitchedTrackId == mediaId
+        val prefetchNotice = if (switchedFromPrefetch) preloadedSwitchNotice else null
         clearPreloadedState()
         isResolving = false
         hasPreparedCurrentTrack = true
@@ -521,6 +629,7 @@ class DefaultAudioPlayerController(
         if (!isSameTrack) {
             resumePositionUntilPlaying = null
             consecutiveErrorCount = 0
+            isCurrentTrackSwitched = switchedFromPrefetch
             queueManager.selectIndex(index)
         }
         _state.update {
@@ -531,6 +640,9 @@ class DefaultAudioPlayerController(
                 playbackMode = queueManager.playbackMode,
                 positionMs = 0L,
                 durationMs = queueManager.currentTrack?.durationMs ?: 0L,
+                isSourceSwitched = isCurrentTrackSwitched,
+                sourceSwitchNotice = prefetchNotice ?: it.sourceSwitchNotice,
+                sourceSwitchRevision = it.sourceSwitchRevision + if (prefetchNotice != null) 1L else 0L,
                 error = null
             )
         }
@@ -543,13 +655,16 @@ class DefaultAudioPlayerController(
         prefetchAfterSystemResume = false
         preloadedTrackId = null
         preloadedIndex = -1
+        preloadedSwitchedTrackId = null
+        preloadedSwitchNotice = null
         pendingNextIndex = null
     }
 
     private fun loadAndPlayCurrentTrack(
         startPositionMs: Long,
         playWhenReady: Boolean,
-        resumeFailurePositionMs: Long? = null
+        resumeFailurePositionMs: Long? = null,
+        preserveSwitchedFlag: Boolean = false
     ) {
         val track = queueManager.currentTrack ?: return
         requestId++
@@ -561,6 +676,9 @@ class DefaultAudioPlayerController(
         hasPreparedCurrentTrack = false
         hasHandledCurrentError = false
         checkedDurationTrackId = null
+        if (!preserveSwitchedFlag) {
+            isCurrentTrackSwitched = false
+        }
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         resumePositionUntilPlaying = resumeFailurePositionMs
         pendingRestorePositionMs = safeStartMs.takeIf { it > 0L || resumeFailurePositionMs != null }
@@ -575,6 +693,7 @@ class DefaultAudioPlayerController(
                 status = PlaybackStatus.LOADING,
                 positionMs = resumeFailurePositionMs ?: safeStartMs,
                 durationMs = track.durationMs,
+                isSourceSwitched = isCurrentTrackSwitched,
                 error = null
             )
         }
@@ -583,6 +702,119 @@ class DefaultAudioPlayerController(
         val myRequestId = requestId
         resolveJob = scope.launch {
             val resolveStartMark = TimeSource.Monotonic.markNow()
+            val canAutoSwitch = playAfterResolve &&
+                !isCurrentTrackSwitched &&
+                isAutoSwitchSourceEnabled() &&
+                fallbackProvider != null
+
+            // 激进调度档位 1：原平台已连续失败进入短期熔断（<= -2），直接跳过原平台优先走高分平台换源。
+            if (canAutoSwitch && platformPriorityTracker.isCircuitBroken(track.platform)) {
+                logger.d(
+                    TAG,
+                    "原平台 ${track.platform.displayName} 处于短期熔断，直切高优平台换源 (${track.name})；平台分: ${platformPriorityTracker.summary()}"
+                )
+                val switched = tryResolveFallbackCandidate(
+                    originalTrack = track,
+                    quality = quality,
+                    myRequestId = myRequestId,
+                    startPositionMs = safeStartMs,
+                    noticePrefix = "已优先换源至"
+                )
+                ensureActive()
+                if (myRequestId != requestId) return@launch
+                if (switched) {
+                    isResolving = false
+                    return@launch
+                }
+                logger.w(TAG, "熔断直切未能命中其他平台，降级回退尝试原平台 (${track.platform.displayName})")
+            }
+
+            // 激进调度档位 2 & 3：
+            // - 原平台健康分 < 0（刚失败过 1 次）：0ms 延迟与换源同时并行发车；
+            // - 原平台健康分 >= 0（正常）：原平台先跑，1.2s 未返回或提前失败/试听则立刻拉起换源并行竞速。
+            if (canAutoSwitch && !platformPriorityTracker.isCircuitBroken(track.platform)) {
+                val hedgeDelayMs = if (platformPriorityTracker.scoreOf(track.platform) < 0) {
+                    0L
+                } else {
+                    AUTO_SWITCH_HEDGE_DELAY_MS
+                }
+                val raceOutcome = racePrimaryAndFallback(
+                    track = track,
+                    quality = quality,
+                    myRequestId = myRequestId,
+                    hedgeDelayMs = hedgeDelayMs
+                )
+                ensureActive()
+                if (myRequestId != requestId) return@launch
+                when (raceOutcome) {
+                    is RaceOutcome.PrimarySuccess -> {
+                        val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+                        logger.d(TAG, "播放链接解析完成 (${track.name}): ${elapsedMs}ms")
+                        isResolving = false
+                        hasPreparedCurrentTrack = true
+                        engine.prepareAndPlay(
+                            track = track,
+                            resolvedUrl = raceOutcome.resolvedUrl,
+                            startPositionMs = safeStartMs,
+                            playWhenReady = playAfterResolve
+                        )
+                        prefetchNextTrack(quality)
+                        return@launch
+                    }
+                    is RaceOutcome.FallbackSuccess -> {
+                        isResolving = false
+                        applySwitchedFallbackTrack(
+                            mergedTrack = raceOutcome.mergedTrack,
+                            resolvedUrl = raceOutcome.resolvedUrl,
+                            quality = quality,
+                            startPositionMs = safeStartMs,
+                            noticePrefix = if (raceOutcome.primaryWasTrial) {
+                                "检测到试听片段，已自动换源至"
+                            } else {
+                                "已自动换源至"
+                            }
+                        )
+                        if (raceOutcome.primaryWasTrial) {
+                            evictTrialCacheSilently(track, quality)
+                        }
+                        return@launch
+                    }
+                    is RaceOutcome.AllFailed -> {
+                        // 原平台和换源均失败：若原平台是 30 秒试听且开启智能跳过，则跳过；否则走离线缓存/报错兜底
+                        val primaryTrialUrl = raceOutcome.primaryTrialUrl
+                        if (primaryTrialUrl != null) {
+                            if (isSmartSkipEnabled()) {
+                                isResolving = false
+                                if (skipToNextOnDurationMismatch(track, 0L, smartSkipDiffThresholdMs + 1L)) {
+                                    return@launch
+                                }
+                            }
+                            isResolving = false
+                            hasPreparedCurrentTrack = true
+                            engine.prepareAndPlay(
+                                track = track,
+                                resolvedUrl = primaryTrialUrl,
+                                startPositionMs = safeStartMs,
+                                playWhenReady = playAfterResolve
+                            )
+                            prefetchNextTrack(quality)
+                            return@launch
+                        }
+                        handleResolveFailure(
+                            track = track,
+                            quality = quality,
+                            myRequestId = myRequestId,
+                            safeStartMs = safeStartMs,
+                            resolveStartMark = resolveStartMark,
+                            error = raceOutcome.primaryError ?: AppError.PlaybackError("播放链接解析失败"),
+                            allowFallbackAgain = false
+                        )
+                        return@launch
+                    }
+                }
+            }
+
+            // 未开启自动换源，或熔断直切全失败后的原平台兜底路径
             val result = try {
                 withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { urlResolver.resolve(track, quality) }
                     ?: AppResult.Failure(AppError.PlaybackError("播放链接解析超时"))
@@ -598,6 +830,21 @@ class DefaultAudioPlayerController(
             when (result) {
                 is AppResult.Success -> {
                     val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+                    val isTrial = playAfterResolve &&
+                        !isCurrentTrackSwitched &&
+                        isSmartSkipEnabled() &&
+                        isTrialResolvedUrl(track, result.data)
+                    ensureActive()
+                    if (myRequestId != requestId) return@launch
+                    if (isTrial) {
+                        platformPriorityTracker.recordFailure(track.platform)
+                        isResolving = false
+                        if (skipToNextOnDurationMismatch(track, 0L, smartSkipDiffThresholdMs + 1L)) {
+                            return@launch
+                        }
+                    } else {
+                        platformPriorityTracker.recordSuccess(track.platform)
+                    }
                     logger.d(TAG, "播放链接解析完成 (${track.name}): ${elapsedMs}ms")
                     isResolving = false
                     hasPreparedCurrentTrack = true
@@ -610,38 +857,240 @@ class DefaultAudioPlayerController(
                     prefetchNextTrack(quality)
                 }
                 is AppResult.Failure -> {
-                    val cachedQuality = findFullyCachedQuality(track, quality)
-                    ensureActive()
-                    if (myRequestId != requestId) return@launch
-                    isResolving = false
-                    if (cachedQuality != null) {
-                        hasPreparedCurrentTrack = true
-                        hasPreparedCurrentTrack = engine.prepareCachedAndPlay(
-                            track = track,
-                            quality = cachedQuality,
-                            startPositionMs = safeStartMs,
-                            playWhenReady = playAfterResolve
-                        )
-                        if (hasPreparedCurrentTrack) {
-                            logger.d(TAG, "直链解析失败但命中完整缓存，离线播放: ${cachedQuality.lxKey}")
-                            return@launch
-                        }
-                    }
-                    val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
-                    logger.w(TAG, "播放链接解析失败 (${track.name}, ${elapsedMs}ms): ${result.error.message}")
-                    if (!playAfterResolve || !tryAutoSkipOnError()) {
-                        engine.stop()
-                        _state.update {
-                            it.copy(
-                                status = PlaybackStatus.ERROR,
-                                error = result.error,
-                                errorRevision = it.errorRevision + 1
-                            )
-                        }
-                    }
+                    platformPriorityTracker.recordFailure(track.platform)
+                    handleResolveFailure(
+                        track = track,
+                        quality = quality,
+                        myRequestId = myRequestId,
+                        safeStartMs = safeStartMs,
+                        resolveStartMark = resolveStartMark,
+                        error = result.error,
+                        allowFallbackAgain = canAutoSwitch
+                    )
                 }
             }
         }
+    }
+
+    private sealed interface RaceOutcome {
+        data class PrimarySuccess(val resolvedUrl: com.xmusic.core.model.ResolvedMusicUrl) : RaceOutcome
+        data class FallbackSuccess(
+            val mergedTrack: Track,
+            val resolvedUrl: com.xmusic.core.model.ResolvedMusicUrl,
+            val primaryWasTrial: Boolean = false
+        ) : RaceOutcome
+        data class AllFailed(
+            val primaryError: AppError? = null,
+            val primaryTrialUrl: com.xmusic.core.model.ResolvedMusicUrl? = null
+        ) : RaceOutcome
+    }
+
+    /**
+     * 原平台与换源并行/对冲竞速：
+     * - hedgeDelayMs == 0：原平台与跨平台高优换源同时发车，谁先拿到有效完整版立即胜出并取消另一路；
+     * - hedgeDelayMs > 0：原平台先跑，若在 hedgeDelayMs 内未返回或提前失败/试听，立即拉起换源竞速。
+     */
+    private suspend fun racePrimaryAndFallback(
+        track: Track,
+        quality: AudioQuality,
+        myRequestId: Long,
+        hedgeDelayMs: Long
+    ): RaceOutcome = coroutineScope {
+        val resultChannel = Channel<RaceOutcome?>(capacity = 2)
+        val primaryDoneOrFailed = CompletableDeferred<Unit>()
+        var primaryError: AppError? = null
+        var primaryTrialUrl: com.xmusic.core.model.ResolvedMusicUrl? = null
+        var primaryWasTrial = false
+
+        val primaryJob = launch {
+            val outcome: RaceOutcome? = try {
+                val res = withTimeoutOrNull(AUTO_SWITCH_PRIMARY_TIMEOUT_MS) {
+                    urlResolver.resolve(track, quality)
+                } ?: AppResult.Failure(AppError.PlaybackError("原平台解析超时(${AUTO_SWITCH_PRIMARY_TIMEOUT_MS}ms)"))
+                if (myRequestId != requestId) {
+                    null
+                } else {
+                    when (res) {
+                        is AppResult.Success -> {
+                            val isTrial = isTrialResolvedUrl(track, res.data)
+                            if (isTrial) {
+                                platformPriorityTracker.recordFailure(track.platform)
+                                primaryWasTrial = true
+                                primaryTrialUrl = res.data
+                                logger.w(TAG, "起播前探测到试听片段 (${track.name})，唤醒换源竞速；平台分: ${platformPriorityTracker.summary()}")
+                                null
+                            } else {
+                                platformPriorityTracker.recordSuccess(track.platform)
+                                RaceOutcome.PrimarySuccess(res.data)
+                            }
+                        }
+                        is AppResult.Failure -> {
+                            platformPriorityTracker.recordFailure(track.platform)
+                            primaryError = res.error
+                            null
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                platformPriorityTracker.recordFailure(track.platform)
+                primaryError = AppError.PlaybackError(e.message ?: "原平台解析异常")
+                null
+            } finally {
+                primaryDoneOrFailed.complete(Unit)
+            }
+            resultChannel.trySend(outcome)
+        }
+
+        val fallbackJob = launch {
+            if (hedgeDelayMs > 0L) {
+                withTimeoutOrNull(hedgeDelayMs) { primaryDoneOrFailed.await() }
+            }
+            if (myRequestId != requestId) {
+                resultChannel.trySend(null)
+                return@launch
+            }
+            if (hedgeDelayMs == 0L) {
+                logger.d(TAG, "原平台低分(${platformPriorityTracker.scoreOf(track.platform)})，0延迟并行启动换源竞速 (${track.name})")
+            } else if (!primaryDoneOrFailed.isCompleted) {
+                logger.d(TAG, "原平台超过 ${hedgeDelayMs}ms 未返回，提前拉起换源对冲竞速 (${track.name})")
+            }
+            val hit = findFallbackTrackAndUrl(track, quality, myRequestId)
+            val outcome = hit?.let { (merged, url) ->
+                RaceOutcome.FallbackSuccess(merged, url, primaryWasTrial = primaryWasTrial)
+            }
+            resultChannel.trySend(outcome)
+        }
+
+        var winner: RaceOutcome? = null
+        try {
+            repeat(2) {
+                val item = resultChannel.receive()
+                if (item != null && winner == null) {
+                    winner = item
+                    primaryJob.cancel()
+                    fallbackJob.cancel()
+                    return@coroutineScope item
+                }
+            }
+        } finally {
+            primaryJob.cancel()
+            fallbackJob.cancel()
+            resultChannel.close()
+        }
+        RaceOutcome.AllFailed(primaryError = primaryError, primaryTrialUrl = primaryTrialUrl)
+    }
+
+    private suspend fun handleResolveFailure(
+        track: Track,
+        quality: AudioQuality,
+        myRequestId: Long,
+        safeStartMs: Long,
+        resolveStartMark: TimeMark,
+        error: AppError,
+        allowFallbackAgain: Boolean
+    ) {
+        val cachedQuality = findFullyCachedQuality(track, quality)
+        val suspectedTrialCache = cachedQuality != null && isSuspectedTrialCached(track, cachedQuality)
+        currentCoroutineContext().ensureActive()
+        if (myRequestId != requestId) return
+        if (cachedQuality != null && !suspectedTrialCache) {
+            isResolving = false
+            hasPreparedCurrentTrack = true
+            hasPreparedCurrentTrack = engine.prepareCachedAndPlay(
+                track = track,
+                quality = cachedQuality,
+                startPositionMs = safeStartMs,
+                playWhenReady = playAfterResolve
+            )
+            if (hasPreparedCurrentTrack) {
+                logger.d(TAG, "直链解析失败但命中完整缓存，离线播放: ${cachedQuality.lxKey}")
+                return
+            }
+        }
+        if (allowFallbackAgain) {
+            isResolving = true
+            val switched = tryResolveFallbackCandidate(
+                originalTrack = track,
+                quality = quality,
+                myRequestId = myRequestId,
+                startPositionMs = safeStartMs,
+                noticePrefix = if (suspectedTrialCache) {
+                    "检测到旧版试听缓存，已自动换源至"
+                } else {
+                    "原音源不可用，已自动换源至"
+                }
+            )
+            currentCoroutineContext().ensureActive()
+            if (myRequestId != requestId) return
+            isResolving = false
+            if (switched) {
+                if (suspectedTrialCache && cachedQuality != null) {
+                    evictTrialCacheSilently(track, cachedQuality)
+                }
+                return
+            }
+        }
+        isResolving = false
+        if (cachedQuality != null && suspectedTrialCache) {
+            hasPreparedCurrentTrack = engine.prepareCachedAndPlay(
+                track = track,
+                quality = cachedQuality,
+                startPositionMs = safeStartMs,
+                playWhenReady = playAfterResolve
+            )
+            if (hasPreparedCurrentTrack) {
+                logger.d(TAG, "在线换源不可用，回退播放本地缓存: ${cachedQuality.lxKey}")
+                return
+            }
+        }
+        val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+        logger.w(TAG, "播放链接解析失败 (${track.name}, ${elapsedMs}ms): ${error.message}")
+        if (!playAfterResolve || !tryAutoSkipOnError()) {
+            engine.stop()
+            _state.update {
+                it.copy(
+                    status = PlaybackStatus.ERROR,
+                    error = error,
+                    errorRevision = it.errorRevision + 1
+                )
+            }
+        }
+    }
+
+    private fun applySwitchedFallbackTrack(
+        mergedTrack: Track,
+        resolvedUrl: com.xmusic.core.model.ResolvedMusicUrl,
+        quality: AudioQuality,
+        startPositionMs: Long,
+        noticePrefix: String
+    ) {
+        queueManager.updateCurrentTrack(mergedTrack)
+        isCurrentTrackSwitched = true
+        hasPreparedCurrentTrack = true
+        hasHandledCurrentError = false
+        checkedDurationTrackId = null
+        val notice = "$noticePrefix ${mergedTrack.platform.displayName}"
+        _state.update {
+            it.copy(
+                currentTrack = mergedTrack,
+                queue = queueManager.queue,
+                isSourceSwitched = true,
+                sourceSwitchNotice = notice,
+                sourceSwitchRevision = it.sourceSwitchRevision + 1L,
+                error = null
+            )
+        }
+        persistSnapshot(force = true)
+        logger.d(TAG, "$notice (${mergedTrack.name})")
+        engine.prepareAndPlay(
+            track = mergedTrack,
+            resolvedUrl = resolvedUrl,
+            startPositionMs = startPositionMs,
+            playWhenReady = playAfterResolve
+        )
+        prefetchNextTrack(quality)
     }
 
     private suspend fun findFullyCachedQuality(track: Track, preferredQuality: AudioQuality): AudioQuality? {
@@ -656,26 +1105,240 @@ class DefaultAudioPlayerController(
         }
     }
 
+    private suspend fun isTrialResolvedUrl(track: Track, resolved: com.xmusic.core.model.ResolvedMusicUrl): Boolean {
+        val prober = durationProber ?: return false
+        val probedMs = try {
+            prober.probeDurationMs(resolved.url, resolved.headers)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return TrialClipDetector.isTrialClip(
+            probedDurationMs = probedMs,
+            nominalDurationMs = track.durationMs,
+            mismatchThresholdMs = smartSkipDiffThresholdMs
+        )
+    }
+
+    private suspend fun isSuspectedTrialCached(track: Track, quality: AudioQuality): Boolean {
+        val cacheManager = audioCacheManager ?: return false
+        val cachedBytes = try {
+            cacheManager.getCachedContentLength(track.id, track.platform.id, quality.lxKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return TrialClipDetector.isSuspectedTrialCacheSize(cachedBytes, track.durationMs, quality)
+    }
+
+    private suspend fun evictTrialCacheSilently(track: Track, quality: AudioQuality) {
+        val cacheManager = audioCacheManager ?: return
+        try {
+            cacheManager.evictTrackCache(track.id, track.platform.id, quality.lxKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.w(TAG, "清理试听脏缓存失败 (${track.name}): ${e.message}")
+        }
+    }
+
+    /**
+     * 跨平台搜索并按平台健康度动态排序，采用「每批 2 路并行竞速」筛选第一条可用且非试听的完整版直链：
+     * 谁先返回完整版立刻胜出并取消同批其他在途请求，单候选超时 5 秒。
+     */
+    private suspend fun findFallbackTrackAndUrl(
+        originalTrack: Track,
+        quality: AudioQuality,
+        myRequestId: Long
+    ): Pair<Track, com.xmusic.core.model.ResolvedMusicUrl>? {
+        val provider = fallbackProvider ?: return null
+        val rawCandidates = try {
+            withTimeoutOrNull(AUTO_SWITCH_SEARCH_TIMEOUT_MS) {
+                provider.findFallbackCandidates(originalTrack)
+            }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.w(TAG, "自动换源搜索候选异常: ${e.message}")
+            emptyList()
+        }
+        currentCoroutineContext().ensureActive()
+        if (myRequestId != requestId || rawCandidates.isEmpty()) return null
+
+        // 每个平台保留最佳 1 条参与竞速，按平台健康分从高到低排序，最多 2 批 × 2 路并行
+        val orderedCandidates = platformPriorityTracker
+            .sortCandidatesByPriority(rawCandidates.distinctBy { it.platform })
+            .take(MAX_AUTO_SWITCH_CANDIDATES)
+        if (orderedCandidates.isEmpty()) return null
+
+        val batches = orderedCandidates.chunked(AUTO_SWITCH_PARALLELISM)
+        for ((batchIdx, batch) in batches.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            if (myRequestId != requestId) return null
+            val batchDesc = batch.joinToString(", ") {
+                val s = platformPriorityTracker.scoreOf(it.platform)
+                "${it.platform.displayName}(${if (s > 0) "+$s" else s})"
+            }
+            logger.d(TAG, "换源竞速第 ${batchIdx + 1} 批(并行${batch.size}): [$batchDesc]")
+
+            val winner = raceFallbackBatch(
+                originalTrack = originalTrack,
+                batch = batch,
+                quality = quality,
+                myRequestId = myRequestId
+            )
+            currentCoroutineContext().ensureActive()
+            if (myRequestId != requestId) return null
+            if (winner != null) {
+                return winner
+            }
+        }
+        return null
+    }
+
+    /**
+     * 对同一批候选并行发起「解析直链 + 时长校验」，返回第一个通过校验的完整版并立刻取消同批其余协程。
+     */
+    private suspend fun raceFallbackBatch(
+        originalTrack: Track,
+        batch: List<Track>,
+        quality: AudioQuality,
+        myRequestId: Long
+    ): Pair<Track, com.xmusic.core.model.ResolvedMusicUrl>? = coroutineScope {
+        val channel = Channel<Pair<Track, com.xmusic.core.model.ResolvedMusicUrl>?>(capacity = batch.size)
+        val jobs = batch.map { candidate ->
+            launch {
+                val hit = try {
+                    val resolved = withTimeoutOrNull(AUTO_SWITCH_RESOLVE_TIMEOUT_MS) {
+                        urlResolver.resolve(candidate, quality)
+                    }
+                    if (resolved is AppResult.Success && myRequestId == requestId) {
+                        if (isTrialResolvedUrl(candidate, resolved.data)) {
+                            platformPriorityTracker.recordFailure(candidate.platform)
+                            logger.d(TAG, "自动换源候选仍为试听片段: ${candidate.platform.displayName}")
+                            null
+                        } else {
+                            platformPriorityTracker.recordSuccess(candidate.platform)
+                            val mergedTrack = if (candidate.coverUrl.isNullOrBlank()) {
+                                candidate.copy(coverUrl = originalTrack.coverUrl)
+                            } else {
+                                candidate
+                            }
+                            mergedTrack to resolved.data
+                        }
+                    } else {
+                        platformPriorityTracker.recordFailure(candidate.platform)
+                        null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    platformPriorityTracker.recordFailure(candidate.platform)
+                    null
+                }
+                channel.trySend(hit)
+            }
+        }
+
+        var winner: Pair<Track, com.xmusic.core.model.ResolvedMusicUrl>? = null
+        try {
+            repeat(batch.size) {
+                val outcome = channel.receive()
+                if (outcome != null && winner == null) {
+                    winner = outcome
+                    jobs.forEach { it.cancel() }
+                    return@coroutineScope winner
+                }
+            }
+        } finally {
+            jobs.forEach { it.cancel() }
+            channel.close()
+        }
+        winner
+    }
+
+    /**
+     * 在当前曲目解析失败或检测到 30 秒试听片段时，按优先级尝试跨平台候选曲目并起播。
+     */
+    private suspend fun tryResolveFallbackCandidate(
+        originalTrack: Track,
+        quality: AudioQuality,
+        myRequestId: Long,
+        startPositionMs: Long,
+        noticePrefix: String
+    ): Boolean {
+        val hit = findFallbackTrackAndUrl(originalTrack, quality, myRequestId) ?: return false
+        val (mergedTrack, resolvedUrl) = hit
+        applySwitchedFallbackTrack(
+            mergedTrack = mergedTrack,
+            resolvedUrl = resolvedUrl,
+            quality = quality,
+            startPositionMs = startPositionMs,
+            noticePrefix = noticePrefix
+        )
+        return true
+    }
+
     /**
      * 探测实际播放时长与歌曲元数据标称时长的差异：
-     * 开启「智能跳过」且差值超过阈值（默认 30 秒）时，自动跳到下一首；
-     * 若队列只有 1 首或已连续跳过一轮，则停止跳过防止死循环。
+     * 差值超过阈值（默认 30 秒）时，若开启「自动换源播放」优先尝试跨平台换源；
+     * 若换源失败或未开启自动换源，且开启「智能跳过」，则自动跳到下一首。
      */
-    private fun trySmartSkipDurationMismatch(engineState: PlayerEngineState): Boolean {
-        if (!isSmartSkipEnabled()) return false
+    private fun tryHandleDurationMismatch(engineState: PlayerEngineState): Boolean {
+        val autoSwitch = isAutoSwitchSourceEnabled() && fallbackProvider != null && !isCurrentTrackSwitched
+        val smartSkip = isSmartSkipEnabled()
+        if (!autoSwitch && !smartSkip) return false
         val currentTrack = queueManager.currentTrack ?: return false
-        if (currentTrack.durationMs <= 0L || engineState.durationMs <= 0L) return false
+        if (engineState.durationMs <= 0L) return false
         if (engineState.mediaId != null && engineState.mediaId != currentTrack.id) return false
         if (checkedDurationTrackId == currentTrack.id) return false
         checkedDurationTrackId = currentTrack.id
-        val diffMs = abs(engineState.durationMs - currentTrack.durationMs)
-        if (diffMs <= smartSkipDiffThresholdMs) return false
+        if (!TrialClipDetector.isTrialClip(engineState.durationMs, currentTrack.durationMs, smartSkipDiffThresholdMs)) {
+            return false
+        }
+        val diffMs = if (currentTrack.durationMs > 0L) abs(engineState.durationMs - currentTrack.durationMs) else engineState.durationMs
 
+        if (autoSwitch) {
+            val myRequestId = requestId
+            val quality = _state.value.currentQuality
+            resolveJob?.cancel()
+            isResolving = true
+            resolveJob = scope.launch {
+                val switched = tryResolveFallbackCandidate(
+                    originalTrack = currentTrack,
+                    quality = quality,
+                    myRequestId = myRequestId,
+                    startPositionMs = 0L,
+                    noticePrefix = "检测到试听片段，已自动换源至"
+                )
+                ensureActive()
+                if (myRequestId != requestId) return@launch
+                isResolving = false
+                if (switched) {
+                    // 若当前曲目曾命中老版本 30 秒试听缓存，顺手自愈清理。
+                    evictTrialCacheSilently(currentTrack, quality)
+                } else if (isSmartSkipEnabled()) {
+                    skipToNextOnDurationMismatch(currentTrack, engineState.durationMs, diffMs)
+                }
+            }
+            return true
+        }
+
+        return skipToNextOnDurationMismatch(currentTrack, engineState.durationMs, diffMs)
+    }
+
+    private fun skipToNextOnDurationMismatch(
+        currentTrack: Track,
+        actualDurationMs: Long,
+        diffMs: Long
+    ): Boolean {
         val queue = queueManager.queue
         if (queue.size <= 1 || consecutiveErrorCount >= queue.size - 1) {
             logger.w(
                 TAG,
-                "实际时长(${engineState.durationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，但队列无可跳过目标"
+                "实际时长(${actualDurationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，但队列无可跳过目标"
             )
             return false
         }
@@ -685,7 +1348,7 @@ class DefaultAudioPlayerController(
         val nextTrack = queue.getOrNull(next)
         logger.w(
             TAG,
-            "实际时长(${engineState.durationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，" +
+            "实际时长(${actualDurationMs}ms)与标称时长(${currentTrack.durationMs}ms)相差 ${diffMs}ms，" +
                 "智能跳过至下一首 (${consecutiveErrorCount}/${queue.size - 1}): ${nextTrack?.name}"
         )
         queueManager.selectIndex(next)
@@ -745,9 +1408,10 @@ class DefaultAudioPlayerController(
                 if (myRequestId != requestId) return@launch
                 val candidate = queue.getOrNull(index) ?: continue
                 val cachedQuality = findFullyCachedQuality(candidate, quality)
+                val suspectedTrialCache = cachedQuality != null && isSuspectedTrialCached(candidate, cachedQuality)
                 ensureActive()
                 if (myRequestId != requestId) return@launch
-                if (cachedQuality != null &&
+                if (cachedQuality != null && !suspectedTrialCache &&
                     engine.appendCachedToPlaylist(candidate, cachedQuality)
                 ) {
                     preloadedTrackId = candidate.id
@@ -755,25 +1419,69 @@ class DefaultAudioPlayerController(
                     logger.d(TAG, "下一首已预置本地缓存: ${candidate.name} (${cachedQuality.lxKey})")
                     return@launch
                 }
+                val canAutoSwitch = isAutoSwitchSourceEnabled() && fallbackProvider != null
+                val primaryCircuitBroken = canAutoSwitch && platformPriorityTracker.isCircuitBroken(candidate.platform)
                 try {
                     logger.d(TAG, "后台预解析并预置下一首: ${candidate.name} (${quality.lxKey})")
-                    val resolved = withTimeoutOrNull(PREFETCH_RESOLVE_TIMEOUT_MS) {
-                        urlResolver.resolve(candidate, quality)
-                    } ?: AppResult.Failure(AppError.Timeout("后台预解析超时"))
-                    when (resolved) {
-                        is AppResult.Success -> {
+                    val resolved = if ((suspectedTrialCache || primaryCircuitBroken) && canAutoSwitch) {
+                        AppResult.Failure(
+                            AppError.PlaybackError(
+                                if (primaryCircuitBroken) "原平台已熔断，优先预加载高分平台" else "疑似老版本试听缓存，优先尝试在线换源"
+                            )
+                        )
+                    } else {
+                        withTimeoutOrNull(PREFETCH_RESOLVE_TIMEOUT_MS) {
+                            urlResolver.resolve(candidate, quality)
+                        } ?: AppResult.Failure(AppError.Timeout("后台预解析超时"))
+                    }
+                    val resolvedSuccess = (resolved as? AppResult.Success)?.data
+                    val isTrial = resolvedSuccess != null &&
+                        (canAutoSwitch || isSmartSkipEnabled()) &&
+                        isTrialResolvedUrl(candidate, resolvedSuccess)
+                    ensureActive()
+                    if (myRequestId != requestId) return@launch
+                    if (resolvedSuccess != null && !isTrial) {
+                        platformPriorityTracker.recordSuccess(candidate.platform)
+                        if (engine.appendToPlaylist(candidate, resolvedSuccess)) {
+                            preloadedTrackId = candidate.id
+                            preloadedIndex = index
+                            logger.d(TAG, "预解析并预置成功: ${candidate.name}")
+                            return@launch
+                        }
+                    } else {
+                        if (!suspectedTrialCache) {
+                            platformPriorityTracker.recordFailure(candidate.platform)
+                        }
+                        if (canAutoSwitch) {
+                            val fallbackHit = findFallbackTrackAndUrl(candidate, quality, myRequestId)
                             ensureActive()
                             if (myRequestId != requestId) return@launch
-                            if (engine.appendToPlaylist(candidate, resolved.data)) {
-                                preloadedTrackId = candidate.id
-                                preloadedIndex = index
-                                logger.d(TAG, "预解析并预置成功: ${candidate.name}")
-                                return@launch
+                            if (fallbackHit != null) {
+                                val (switchedTrack, switchedUrl) = fallbackHit
+                                if (suspectedTrialCache && cachedQuality != null) {
+                                    evictTrialCacheSilently(candidate, cachedQuality)
+                                }
+                                if (engine.appendToPlaylist(switchedTrack, switchedUrl)) {
+                                    queueManager.replaceAt(index, switchedTrack)
+                                    syncQueueSnapshot()
+                                    preloadedTrackId = switchedTrack.id
+                                    preloadedIndex = index
+                                    preloadedSwitchedTrackId = switchedTrack.id
+                                    preloadedSwitchNotice = "已自动换源至 ${switchedTrack.platform.displayName}"
+                                    logger.d(TAG, "预加载自动换源并预置成功: ${switchedTrack.name} (${switchedTrack.platform.displayName})")
+                                    return@launch
+                                }
                             }
                         }
-                        is AppResult.Failure -> {
-                            logger.w(TAG, "预解析失败，顺延尝试下一首 (${candidate.name}): ${resolved.error.message}")
+                        if (cachedQuality != null && suspectedTrialCache &&
+                            engine.appendCachedToPlaylist(candidate, cachedQuality)
+                        ) {
+                            preloadedTrackId = candidate.id
+                            preloadedIndex = index
+                            logger.d(TAG, "预加载换源不可用，回退预置本地缓存: ${candidate.name}")
+                            return@launch
                         }
+                        logger.w(TAG, "预解析未命中完整版，顺延尝试下一首 (${candidate.name})")
                     }
                 } catch (e: CancellationException) {
                     throw e

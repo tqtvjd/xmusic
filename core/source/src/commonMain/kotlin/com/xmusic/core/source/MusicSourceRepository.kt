@@ -12,6 +12,7 @@ import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
 import com.xmusic.core.model.SongListSortOption
 import com.xmusic.core.model.SongListTags
+import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
 
 /**
@@ -96,6 +97,16 @@ interface MusicSourceRepository {
         preferredQuality: AudioQuality = AudioQuality.STANDARD_128K,
         allowFallback: Boolean = true
     ): AppResult<ResolvedMusicUrl>
+
+    /**
+     * 跨平台搜索与指定曲目高度匹配的换源候选列表（默认排除原平台自身）。
+     */
+    suspend fun findSwitchSourceCandidates(
+        track: Track,
+        platforms: List<MusicPlatform>? = null,
+        limitPerPlatform: Int = 8
+    ): AppResult<List<SwitchSourceCandidate>> =
+        AppResult.Success(emptyList())
 
     /**
      * 清除指定歌曲的已缓存播放直链（如直链过期或播放出错时调用）。

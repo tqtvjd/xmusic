@@ -82,6 +82,7 @@ fun SettingsScreen(
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
+    onToggleAutoSwitchSource: (Boolean) -> Unit = {},
     onToggleSmartSkipDurationMismatch: (Boolean) -> Unit,
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
@@ -185,15 +186,23 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = XMusicIcons.PlayCircleOutline,
                         title = "下次进入自动播放",
-                        subtitle = "启动时恢复上次歌曲进度后自动继续播放",
+                        subtitle = "启动时恢复进度并自动续播",
                         checked = playbackPreferences.autoPlayOnLaunch,
                         onCheckedChange = onToggleAutoPlayOnLaunch
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
+                        icon = XMusicIcons.AutoSwitchSource,
+                        title = "自动换源播放",
+                        subtitle = "解析失败或仅 30 秒试听时自动换源",
+                        checked = playbackPreferences.autoSwitchSource,
+                        onCheckedChange = onToggleAutoSwitchSource
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
                         icon = XMusicIcons.SmartSkip,
                         title = "智能跳过",
-                        subtitle = "实际播放时长与标称时长相差超过 30 秒时自动跳过",
+                        subtitle = "时长异常超 30 秒且换源失败时跳过",
                         checked = playbackPreferences.smartSkipDurationMismatch,
                         onCheckedChange = onToggleSmartSkipDurationMismatch
                     )
@@ -220,9 +229,9 @@ fun SettingsScreen(
                         icon = XMusicIcons.CloudSync,
                         title = "WebDAV 备份与恢复",
                         subtitle = if (webDavConfigured) {
-                            "已配置（点击管理配置、备份或恢复数据）"
+                            "已配置 · 管理备份与恢复"
                         } else {
-                            "未配置（点击设置服务器地址与备份）"
+                            "未配置 · 设置服务器与备份"
                         },
                         onClick = onOpenWebDavSettings
                     )
@@ -230,7 +239,7 @@ fun SettingsScreen(
                     SettingsRow(
                         icon = XMusicIcons.BackupTransfer,
                         title = "本地导入与导出",
-                        subtitle = "本地备份恢复应用数据，兼容洛雪音乐歌单",
+                        subtitle = "本地备份恢复，兼容洛雪歌单",
                         onClick = onOpenLocalBackup
                     )
                 }
@@ -569,8 +578,9 @@ private fun SettingsRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
+                lineHeight = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -625,8 +635,9 @@ private fun SettingsSwitchRow(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
+                lineHeight = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

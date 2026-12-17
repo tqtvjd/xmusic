@@ -4,7 +4,7 @@
 - `commonMain` **严禁**出现 `android.*`、`androidx.*` 或 `java.*` 导入（包括 `java.io.*`、`java.net.*`、`java.security.*`）。
 - 需要平台能力（如 Android Media3 播放、Dynamic Color 取色、文件读取）时，必须在 `commonMain` 定义清晰接口或 `expect` 声明，在 `androidMain` 提供实现。
 - `feature:*` 模块**禁止互相依赖**，页面跳转与跨模块协调通过 `:composeApp` 导航层完成。
-- `:core:model` 保持纯 Kotlin，仅允许依赖 `kotlinx.serialization` 与 `kotlinx.coroutines` 等纯 KMP 基础库。
+- `:core:model` 保持纯 Kotlin（开启 `jvm()` 编译与单测门禁），仅允许依赖 `kotlinx.serialization` 等零平台依赖的纯 KMP 基础库，不引入无用协程依赖。
 
 ## 2. 状态管理与 UI 规范（Material 3）
 - 采用 **MVI / UDF 单向数据流**：ViewModel 对外暴露只读 `StateFlow<UiState>` 与明确的事件方法（或 `Intent`），Composable 保持无状态与零副作用。

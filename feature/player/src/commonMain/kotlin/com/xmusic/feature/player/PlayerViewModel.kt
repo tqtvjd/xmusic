@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -33,6 +34,9 @@ class PlayerViewModel(
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    private val _switchSourceState = MutableStateFlow(SwitchSourceUiState())
+    val switchSourceState: StateFlow<SwitchSourceUiState> = _switchSourceState.asStateFlow()
+
     private var loadedLyricTrackKey: String? = null
     private var loadedOffsetTrackKey: String? = null
     /** 用户点击歌词后的高亮接管区间；为空时高亮完全由播放位置推导。 */
@@ -42,6 +46,7 @@ class PlayerViewModel(
     private var resolvedCoverUrl: String? = null
     private var coverJob: Job? = null
     private var noticeJob: Job? = null
+    private var switchSourceJob: Job? = null
 
     init {
         scope.launch {
@@ -136,6 +141,10 @@ class PlayerViewModel(
     fun cyclePlaybackMode() = playerController.cyclePlaybackMode()
 
     fun setPreferredQuality(quality: AudioQuality) = playerController.setPreferredQuality(quality)
+
+    fun setPlaybackSpeed(speed: Float) = playerController.setPlaybackSpeed(speed)
+
+    fun insertNext(track: Track): Boolean = playerController.insertNext(track)
 
     fun toggleLyricsView() {
         _state.update { it.copy(showLyrics = !it.showLyrics) }
@@ -310,6 +319,77 @@ class PlayerViewModel(
                 )
             } else {
                 current
+            }
+        }
+    }
+
+    fun openSwitchSource(track: Track) {
+        switchSourceJob?.cancel()
+        _switchSourceState.value = SwitchSourceUiState(
+            targetTrack = track,
+            isLoading = true,
+            candidates = emptyList(),
+            selectedPlatformFilter = null,
+            errorMessage = null
+        )
+        loadSwitchSourceCandidates(track)
+    }
+
+    fun dismissSwitchSource() {
+        switchSourceJob?.cancel()
+        _switchSourceState.value = SwitchSourceUiState()
+    }
+
+    fun filterSwitchSourcePlatform(platform: MusicPlatform?) {
+        _switchSourceState.update { it.copy(selectedPlatformFilter = platform) }
+    }
+
+    fun retrySwitchSource() {
+        val target = _switchSourceState.value.targetTrack ?: return
+        switchSourceJob?.cancel()
+        _switchSourceState.update { it.copy(isLoading = true, errorMessage = null) }
+        loadSwitchSourceCandidates(target)
+    }
+
+    fun selectSwitchSourceCandidate(candidate: Track) {
+        val target = _switchSourceState.value.targetTrack
+        dismissSwitchSource()
+        playerController.switchTrackSource(replacement = candidate, targetTrack = target)
+    }
+
+    private fun loadSwitchSourceCandidates(target: Track) {
+        switchSourceJob = scope.launch {
+            try {
+                val result = sourceRepository.findSwitchSourceCandidates(target)
+                ensureActive()
+                if (_switchSourceState.value.targetTrack?.metadataCacheKey() != target.metadataCacheKey()) {
+                    return@launch
+                }
+                when (result) {
+                    is AppResult.Success -> {
+                        _switchSourceState.update {
+                            it.copy(
+                                isLoading = false,
+                                candidates = result.data,
+                                errorMessage = null
+                            )
+                        }
+                    }
+                    is AppResult.Failure -> {
+                        _switchSourceState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = result.error.message.ifBlank { "搜索其他平台候选失败" }
+                            )
+                        }
+                    }
+                }
+            } finally {
+                if (_switchSourceState.value.targetTrack?.metadataCacheKey() == target.metadataCacheKey() &&
+                    _switchSourceState.value.isLoading
+                ) {
+                    _switchSourceState.update { it.copy(isLoading = false) }
+                }
             }
         }
     }

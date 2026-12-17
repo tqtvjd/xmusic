@@ -26,6 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +42,9 @@ import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.TrackRowPlayback
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
+import com.xmusic.core.designsystem.component.filterTracksLocally
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
@@ -60,9 +66,18 @@ fun SongListDetailScreen(
     onPlayAll: () -> Unit,
     onTrackClick: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
+    onPlayNext: (Track) -> Unit = onAddToQueue,
+    onManageFavorite: ((Track) -> Unit)? = null,
+    onSwitchSource: ((Track) -> Unit)? = null,
+    favoriteCountProvider: (Track) -> Int = { 0 },
     modifier: Modifier = Modifier
 ) {
     val info = state.songList
+    var searchOpen by remember(info?.id) { mutableStateOf(false) }
+    var searchQuery by remember(info?.id) { mutableStateOf("") }
+    val filteredTracks = remember(state.tracks, searchOpen, searchQuery) {
+        if (searchOpen) filterTracksLocally(state.tracks, searchQuery) else state.tracks
+    }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -94,6 +109,24 @@ fun SongListDetailScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                if (state.tracks.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) searchQuery = ""
+                        }
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Search,
+                            contentDescription = "歌单内搜索",
+                            tint = if (searchOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
                 if (info != null) {
                     IconButton(onClick = { onToggleFavoriteSongList(info) }) {
                         Icon(
@@ -111,6 +144,21 @@ fun SongListDetailScreen(
                         )
                     }
                 }
+            }
+
+            if (searchOpen) {
+                XMusicInlineSearchBar(
+                    query = searchQuery,
+                    placeholder = "搜索歌单内的歌名、歌手或专辑...",
+                    onQueryChange = { searchQuery = it },
+                    onClear = { searchQuery = "" },
+                    modifier = Modifier.padding(
+                        start = XMusicSpacing.lg,
+                        end = XMusicSpacing.lg,
+                        top = 4.dp,
+                        bottom = 8.dp
+                    )
+                )
             }
 
             LazyColumn(
@@ -236,9 +284,18 @@ fun SongListDetailScreen(
                             modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }
+                } else if (filteredTracks.isEmpty()) {
+                    item(key = "filter_empty") {
+                        XMusicEmptyState(
+                            icon = XMusicIcons.Search,
+                            title = "没有找到匹配的歌曲",
+                            description = "试试其他歌名、歌手或专辑关键词。",
+                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                        )
+                    }
                 } else {
                     itemsIndexed(
-                        items = state.tracks,
+                        items = filteredTracks,
                         key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
                     ) { index, track ->
                         XMusicTrackRow(
@@ -247,6 +304,10 @@ fun SongListDetailScreen(
                             playback = rowPlayback,
                             onClick = { onTrackClick(track) },
                             onAddToQueue = { onAddToQueue(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
+                            onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
+                            favoriteCategoryCount = favoriteCountProvider(track),
                             modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }

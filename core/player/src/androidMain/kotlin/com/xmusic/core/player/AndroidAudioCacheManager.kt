@@ -107,6 +107,33 @@ class AndroidAudioCacheManager private constructor(
         isFullyCached(audioCacheKey(trackId, platformId, qualityKey))
     }
 
+    override suspend fun getCachedContentLength(
+        trackId: String,
+        platformId: String,
+        qualityKey: String
+    ): Long? = withContext(Dispatchers.IO) {
+        val key = audioCacheKey(trackId, platformId, qualityKey)
+        synchronized(simpleCache) {
+            if (!isCacheEnabled()) return@synchronized null
+            val contentLength = ContentMetadata.getContentLength(simpleCache.getContentMetadata(key))
+            if (contentLength > 0L) contentLength else null
+        }
+    }
+
+    override suspend fun evictTrackCache(
+        trackId: String,
+        platformId: String,
+        qualityKey: String
+    ) = withContext(Dispatchers.IO) {
+        val key = audioCacheKey(trackId, platformId, qualityKey)
+        runCatching {
+            synchronized(simpleCache) {
+                simpleCache.removeResource(key)
+            }
+        }
+        Unit
+    }
+
     private fun isFullyCached(key: String): Boolean = synchronized(simpleCache) {
         isCacheEnabled() && simpleCache.coversAudioFile(key)
     }

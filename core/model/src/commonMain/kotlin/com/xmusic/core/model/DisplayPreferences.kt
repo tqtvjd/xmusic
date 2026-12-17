@@ -16,6 +16,27 @@ enum class ThemePreset(val displayName: String) {
 }
 
 /**
+ * 外观模式：跟随系统、浅色、深色与 OLED 纯黑。
+ */
+@Serializable
+enum class ThemeMode(val displayName: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色"),
+    AMOLED("纯黑")
+}
+
+/**
+ * 歌词字号档位。
+ */
+@Serializable
+enum class LyricFontSize(val displayName: String) {
+    SMALL("小"),
+    NORMAL("标准"),
+    LARGE("大")
+}
+
+/**
  * 歌词正文对齐方式。
  */
 @Serializable
@@ -37,6 +58,7 @@ data class CoverEffects(
 @Serializable
 data class DisplayPreferences(
     val playlistColumns: Int = 2,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePreset: ThemePreset = ThemePreset.CORAL,
     val dynamicColorEnabled: Boolean = true,
     val compactNavigationBar: Boolean = false,
@@ -45,6 +67,8 @@ data class DisplayPreferences(
     val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
     val lastSearchPlatform: MusicPlatform? = null,
     val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
+    val lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
+    val showLyricTranslation: Boolean = true,
     val coverEffects: CoverEffects = CoverEffects()
 ) {
     /**

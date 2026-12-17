@@ -60,6 +60,7 @@ import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.containsDefaultFavorite
+import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.app.sync.LocalBackupViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.feature.settings.DisplaySettingsScreen
@@ -67,6 +68,7 @@ import com.xmusic.feature.settings.AgreementDocumentScreen
 import com.xmusic.feature.settings.AgreementGateScreen
 import com.xmusic.feature.mine.FavoriteCategoryPickerSheet
 import com.xmusic.feature.mine.FavoritesScreen
+import com.xmusic.feature.mine.ImportPlaylistDialog
 import com.xmusic.feature.mine.ListeningHistoryScreen
 import com.xmusic.feature.sync.LocalBackupScreen
 import com.xmusic.feature.mine.MineScreen
@@ -95,6 +97,7 @@ import com.xmusic.feature.player.PlayQueueSheet
 import com.xmusic.feature.player.PlaybackErrorBar
 import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
+import com.xmusic.feature.player.SwitchSourceDialog
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceScreen
@@ -154,6 +157,7 @@ fun App(
     // 首启许可协议门禁：未同意当前版本前不初始化任何业务数据，也不进入主界面。
     if (acceptedAgreementVersion < AgreementDocument.VERSION) {
         XMusicTheme(
+            themeMode = initialDisplayPrefs.themeMode,
             dynamicColor = initialDisplayPrefs.dynamicColorEnabled,
             themePreset = initialDisplayPrefs.themePreset
         ) {
@@ -184,6 +188,7 @@ fun App(
     val audioCacheManager: AudioCacheManager = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
     val localBackupViewModel: LocalBackupViewModel = koinInject()
+    val externalPlaylistImportViewModel: ExternalPlaylistImportViewModel = koinInject()
     val appScope = rememberCoroutineScope()
 
     val songListState by songListViewModel.state.collectAsState()
@@ -192,6 +197,8 @@ fun App(
     val sourceState by sourceViewModel.state.collectAsState()
     val searchState by searchViewModel.state.collectAsState()
     val playerState by playerViewModel.state.collectAsState()
+    val switchSourceState by playerViewModel.switchSourceState.collectAsState()
+    val importPlaylistState by externalPlaylistImportViewModel.state.collectAsState()
     val playbackPrefs by userPrefsViewModel.playbackPreferences.collectAsState()
     val favoriteCategories by userPrefsViewModel.favoriteCategories.collectAsState()
     val favoriteTracks by userPrefsViewModel.favoriteTracks.collectAsState()
@@ -311,7 +318,22 @@ fun App(
         }
     }
 
+    val favoriteCountByTrack = remember(favoriteCategories) {
+        buildMap {
+            favoriteCategories.forEach { category ->
+                category.tracks.forEach { track ->
+                    val key = track.favoriteTrackKey()
+                    put(key, (get(key) ?: 0) + 1)
+                }
+            }
+        }
+    }
+    val favoriteCountProvider: (Track) -> Int = { track ->
+        favoriteCountByTrack[track.favoriteTrackKey()] ?: 0
+    }
+
     XMusicTheme(
+        themeMode = displayPrefs.themeMode,
         dynamicColor = displayPrefs.dynamicColorEnabled,
         themePreset = displayPrefs.themePreset
     ) {
@@ -359,7 +381,7 @@ fun App(
                                         bottomContentPadding = overlayBottomPadding,
                                         coverModifier = if (detailInfo != null) {
                                             Modifier.sharedElement(
-                                                state = rememberSharedContentState(
+                                                sharedContentState = rememberSharedContentState(
                                                     key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
                                                 ),
                                                 animatedVisibilityScope = detailTransitionScope,
@@ -376,7 +398,11 @@ fun App(
                                         onRetry = songListViewModel::retryDetail,
                                         onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
                                         onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
-                                        onAddToQueue = songListViewModel::addToQueue
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                        favoriteCountProvider = favoriteCountProvider
                                     )
                                 } else {
                                     // 主 4 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
@@ -406,7 +432,7 @@ fun App(
                                                         gridState = songListGridState,
                                                         coverModifierProvider = { item ->
                                                             Modifier.sharedElement(
-                                                                state = rememberSharedContentState(
+                                                                sharedContentState = rememberSharedContentState(
                                                                     key = "playlist_cover_${item.platform.id}_${item.id}"
                                                                 ),
                                                                 animatedVisibilityScope = detailTransitionScope,
@@ -438,7 +464,11 @@ fun App(
                                                         onRefresh = leaderboardViewModel::refresh,
                                                         onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
                                                         onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
-                                                        onAddToQueue = leaderboardViewModel::addToQueue
+                                                        onAddToQueue = leaderboardViewModel::addToQueue,
+                                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                                        favoriteCountProvider = favoriteCountProvider
                                                     )
                                                     MainTab.SEARCH -> SearchScreen(
                                                         state = searchState,
@@ -465,6 +495,10 @@ fun App(
                                                         onLoadMore = searchViewModel::loadMore,
                                                         onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
                                                         onAddToQueue = searchViewModel::onAddToQueue,
+                                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                                        favoriteCountProvider = favoriteCountProvider,
                                                         onPlaylistClick = songListViewModel::openDetail
                                                     )
                                                     MainTab.MINE -> MineScreen(
@@ -540,6 +574,7 @@ fun App(
                                         playWithSource { playerController.playQueue(queue, idx) }
                                     },
                                     onAddToQueue = playerController::addToQueue,
+                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
                                     onCreateCategory = userPrefsViewModel::createFavoriteCategory,
                                     onRenameCategory = userPrefsViewModel::renameFavoriteCategory,
                                     onDeleteCategory = userPrefsViewModel::deleteFavoriteCategory,
@@ -551,7 +586,9 @@ fun App(
                                         onShowFavoritesChange(false)
                                         songListViewModel.openDetail(songList)
                                     },
-                                    onRemoveFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList
+                                    onRemoveFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
+                                    onOpenImportPlaylist = externalPlaylistImportViewModel::open,
+                                    onSwitchSource = playerViewModel::openSwitchSource
                                 )
                             }
 
@@ -580,7 +617,11 @@ fun App(
                                         }.coerceAtLeast(0)
                                         playWithSource { playerController.playQueue(listeningHistory, idx) }
                                     },
-                                    onAddToQueue = playerController::addToQueue
+                                    onAddToQueue = playerController::addToQueue,
+                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                    onManageFavorite = { track -> categoryPickerTrack = track },
+                                    onSwitchSource = playerViewModel::openSwitchSource,
+                                    favoriteCountProvider = favoriteCountProvider
                                 )
                             }
 
@@ -611,6 +652,7 @@ fun App(
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
                                     onSelectQuality = playerViewModel::setPreferredQuality,
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
+                                    onToggleAutoSwitchSource = userPrefsViewModel::setAutoSwitchSource,
                                     onToggleSmartSkipDurationMismatch = userPrefsViewModel::setSmartSkipDurationMismatch,
                                     onSelectMaxCacheSize = { maxBytes ->
                                         userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
@@ -651,6 +693,7 @@ fun App(
                                     onSelectColumns = userPrefsViewModel::setPlaylistColumns,
                                     onToggleCompactNav = userPrefsViewModel::setCompactNavigationBar,
                                     onToggleShowOriginalPlatformName = userPrefsViewModel::setShowOriginalPlatformName,
+                                    onSelectThemeMode = userPrefsViewModel::setThemeMode,
                                     onToggleDynamicColor = userPrefsViewModel::setDynamicColorEnabled,
                                     onSelectThemePreset = userPrefsViewModel::setThemePreset
                                 )
@@ -816,11 +859,17 @@ fun App(
                             onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
                             onResetLyricOffset = playerViewModel::resetLyricOffset,
                             lyricTextAlign = displayPrefs.lyricTextAlign,
+                            lyricFontSize = displayPrefs.lyricFontSize,
+                            showLyricTranslation = displayPrefs.showLyricTranslation,
                             coverEffects = displayPrefs.coverEffects,
                             onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
                             onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
+                            onSelectLyricFontSize = userPrefsViewModel::setLyricFontSize,
+                            onToggleLyricTranslation = userPrefsViewModel::setShowLyricTranslation,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
+                            onSelectPlaybackSpeed = playerViewModel::setPlaybackSpeed,
+                            onOpenSwitchSource = playerViewModel::openSwitchSource,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,
                             onRetryLyric = playerViewModel::retryLoadLyric,
                             onToggleFavorite = controls::toggleFavorite,
@@ -862,6 +911,33 @@ fun App(
                             userPrefsViewModel.setTrackFavoriteCategories(pickerTrack, selectedIds)
                         },
                         onDismiss = { categoryPickerTrack = null }
+                    )
+                }
+
+                if (switchSourceState.targetTrack != null) {
+                    SwitchSourceDialog(
+                        state = switchSourceState,
+                        showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
+                        onSelectPlatformFilter = playerViewModel::filterSwitchSourcePlatform,
+                        onSelectCandidate = { candidate ->
+                            playWithSource { playerViewModel.selectSwitchSourceCandidate(candidate) }
+                        },
+                        onRetry = playerViewModel::retrySwitchSource,
+                        onDismiss = playerViewModel::dismissSwitchSource
+                    )
+                }
+
+                if (importPlaylistState.visible) {
+                    ImportPlaylistDialog(
+                        state = importPlaylistState,
+                        showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
+                        onInputChange = externalPlaylistImportViewModel::updateInput,
+                        onSelectPlatform = externalPlaylistImportViewModel::selectPlatform,
+                        onParse = externalPlaylistImportViewModel::parse,
+                        onBackToInput = externalPlaylistImportViewModel::backToInput,
+                        onGroupNameChange = externalPlaylistImportViewModel::updateGroupName,
+                        onConfirmImport = { externalPlaylistImportViewModel.confirmImport() },
+                        onDismiss = externalPlaylistImportViewModel::dismiss
                     )
                 }
             }

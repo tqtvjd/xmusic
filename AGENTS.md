@@ -5,7 +5,7 @@
 ## 1. 项目定位与目标
 - **项目名称**：XMusic（包名：`com.xmusic.app`）
 - **技术栈**：Kotlin Multiplatform (KMP) + Compose Multiplatform (CMP)
-- **V1 目标平台**：Android（`minSdk = 26`、`compileSdk = 35`、`targetSdk = 35`），同时保持 `commonMain` 跨平台兼容，不阻断后续扩展 iOS / Desktop。
+- **V1 目标平台**：Android（`minSdk = 26`、`compileSdk = 37`、`targetSdk = 35`），同时保持 `commonMain` 跨平台兼容，不阻断后续扩展 iOS / Desktop。
 - **架构参考**：参考 [`lyswhut/lx-music-mobile`](https://github.com/lyswhut/lx-music-mobile) 的“元数据适配层 + 自定义 JS 音源脚本解析层”解耦设计。
 
 ## 2. 语言与沟通规范

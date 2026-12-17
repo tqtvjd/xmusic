@@ -20,7 +20,9 @@ import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.sync.WebDavRestoreStore
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.player.AndroidAudioCacheManager
+import com.xmusic.core.player.AndroidAudioDurationProber
 import com.xmusic.core.player.AudioCacheManager
+import com.xmusic.core.player.AudioDurationProber
 import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.Media3AudioPlayerEngine
 import com.xmusic.core.source.TrackMetadataCacheStorage
@@ -157,4 +159,5 @@ val androidAppModule = module {
             initialMaxBytes = prefs.maxCacheSizeBytes
         )
     }
+    single<AudioDurationProber> { AndroidAudioDurationProber(logger = get()) }
 }

@@ -101,6 +101,29 @@ class FavoriteManagementTest {
     }
 
     @Test
+    fun `通知栏快捷切换当前曲目默认收藏状态并返回最新结果`() {
+        val emptyStorage = MemoryStorage()
+        val emptyControls = PlaybackControls(emptyStorage, UserPreferencesViewModel(emptyStorage))
+        assertFalse(emptyControls.isCurrentTrackFavorite())
+        assertFalse(emptyControls.toggleCurrentTrackFavorite())
+
+        val storage = MemoryStorage().apply {
+            snapshot = PlaybackSnapshot(listOf(first, sameId), 1, 12_000)
+        }
+        val controls = PlaybackControls(storage, UserPreferencesViewModel(storage))
+        assertFalse(controls.isCurrentTrackFavorite())
+
+        assertTrue(controls.toggleCurrentTrackFavorite())
+        assertTrue(controls.isCurrentTrackFavorite())
+        assertTrue(controls.categories.value.containsDefaultFavorite(sameId))
+        assertFalse(controls.categories.value.containsDefaultFavorite(first))
+
+        assertFalse(controls.toggleCurrentTrackFavorite())
+        assertFalse(controls.isCurrentTrackFavorite())
+        assertFalse(controls.categories.value.containsDefaultFavorite(sameId))
+    }
+
+    @Test
     fun `旧显示偏好升级后重建仍能恢复全部封面动效组合`() {
         val storage = MemoryStorage()
         val initial = UserPreferencesViewModel(storage).displayPreferences.value

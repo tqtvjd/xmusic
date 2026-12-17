@@ -16,6 +16,22 @@ class NotificationArtworkBitmapLoaderTest {
     private val inset = 19
 
     @Test
+    fun `默认无内边距时居中裁切并铺满整个画布`() {
+        val square = artworkSquareTransform(300, 300)
+        assertEquals(320f / 300f, square.scale)
+        assertEquals(0f, square.mapX(0f), 0.001f)
+        assertEquals(0f, square.mapY(0f), 0.001f)
+        assertEquals(320f, square.mapX(300f), 0.001f)
+        assertEquals(320f, square.mapY(300f), 0.001f)
+
+        val wide = artworkSquareTransform(600, 300)
+        assertEquals(0f, wide.mapX(150f), 0.001f)
+        assertEquals(320f, wide.mapX(450f), 0.001f)
+        assertEquals(0f, wide.mapY(0f), 0.001f)
+        assertEquals(320f, wide.mapY(300f), 0.001f)
+    }
+
+    @Test
     fun `正方形源图只做缩放并保留四周内边距`() {
         val transform = artworkSquareTransform(300, 300, side, inset)
 

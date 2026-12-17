@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
-private const val ACTION_STOP_PLAYBACK = "com.xmusic.app.action.STOP_PLAYBACK"
+private const val ACTION_TOGGLE_FAVORITE = "com.xmusic.app.action.TOGGLE_FAVORITE"
 private const val RECENT_ROOT_ID = "xmusic.recent"
 private const val RECENT_TRACK_ID = "xmusic.recent.track"
 private const val RESUME_CHANNEL_ID = "xmusic.playback.resumption"
@@ -59,6 +59,7 @@ class XMusicPlaybackService : MediaLibraryService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var startingForeground: Job? = null
     private val widgetCommandStarts = WidgetCommandStarts()
+    private var currentFavorite: Boolean = false
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -155,11 +156,9 @@ class XMusicPlaybackService : MediaLibraryService() {
             }
         }
 
-        val stopCommand = SessionCommand(ACTION_STOP_PLAYBACK, Bundle.EMPTY)
-        val stopButton = CommandButton.Builder(CommandButton.ICON_STOP)
-            .setSessionCommand(stopCommand)
-            .setDisplayName("停止")
-            .build()
+        val toggleFavoriteCommand = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
+        currentFavorite = isFavoriteProvider?.invoke() == true
+        val initialFavoriteButton = buildNotificationFavoriteButton(currentFavorite)
 
         val callback = object : MediaLibrarySession.Callback {
             override fun onGetLibraryRoot(
@@ -239,7 +238,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                 })
                     .buildUpon()
-                    .add(stopCommand)
+                    .add(toggleFavoriteCommand)
                     .build()
                 val playerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
                     .buildUpon()
@@ -263,10 +262,8 @@ class XMusicPlaybackService : MediaLibraryService() {
                 customCommand: SessionCommand,
                 args: Bundle
             ): ListenableFuture<SessionResult> {
-                if (customCommand.customAction == ACTION_STOP_PLAYBACK) {
-                    exoPlayer.pause()
-                    exoPlayer.seekTo(0L)
-                    MediaActionBridge.onStopPlayback?.invoke()
+                if (customCommand.customAction == ACTION_TOGGLE_FAVORITE) {
+                    toggleFavoriteAction?.invoke()?.let(::updateFavoriteButton)
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
@@ -283,14 +280,19 @@ class XMusicPlaybackService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, callback)
             .setLibraryErrorReplicationMode(MediaLibrarySession.LIBRARY_ERROR_REPLICATION_MODE_NONE)
-            .setCustomLayout(listOf(stopButton))
+            .setCustomLayout(listOf(initialFavoriteButton))
             .setBitmapLoader(artworkBitmapLoader)
             .apply { sessionActivity?.let(::setSessionActivity) }
             .build()
+        activeInstance = this
         // 控制器可能先于播放器发出暂停，必须再按播放器最终结果重绘。
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 widgetPlaybackChanged?.invoke()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                isFavoriteProvider?.invoke()?.let(::updateFavoriteButton)
             }
         })
         widgetServiceCreated?.invoke { exoPlayer.isPlaying }
@@ -463,11 +465,19 @@ class XMusicPlaybackService : MediaLibraryService() {
         play()
     }
 
+    @OptIn(UnstableApi::class)
+    private fun updateFavoriteButton(isFavorite: Boolean) {
+        if (currentFavorite == isFavorite) return
+        currentFavorite = isFavorite
+        mediaSession?.setCustomLayout(listOf(buildNotificationFavoriteButton(isFavorite)))
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         finishResumeForeground()
         serviceScope.cancel()
         widgetServiceDestroyed?.invoke()
@@ -497,8 +507,13 @@ class XMusicPlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        @Volatile
+        private var activeInstance: XMusicPlaybackService? = null
+
         var sessionActivity: PendingIntent? = null
         var recentTrack: (() -> Track?)? = null
+        var isFavoriteProvider: (() -> Boolean)? = null
+        var toggleFavoriteAction: (() -> Boolean)? = null
         var widgetServiceCreated: ((() -> Boolean) -> Unit)? = null
         var widgetPlaybackChanged: (() -> Unit)? = null
         var widgetTaskRemoved: (() -> Unit)? = null
@@ -507,9 +522,48 @@ class XMusicPlaybackService : MediaLibraryService() {
         var widgetStartupFailure: (() -> Unit)? = null
 
         /**
+         * 由应用层在切歌或收藏状态变化时调用，实时同步锁屏与通知栏爱心图标。
+         */
+        fun syncFavoriteState(isFavorite: Boolean) {
+            val service = activeInstance ?: return
+            service.serviceScope.launch {
+                service.updateFavoriteButton(isFavorite)
+            }
+        }
+
+        /**
          * 由当前持有播放依赖图的进程注册；迁移到独立播放进程后在该进程注册。
          */
         @Volatile
         var resumptionProvider: PlaybackResumptionProvider? = null
     }
+}
+
+/**
+ * 锁屏与通知栏收藏按钮的纯数据结构（便于在纯 JVM 单测中验证图标、文案与动作）。
+ */
+internal data class NotificationFavoriteButtonSpec(
+    val icon: Int,
+    val displayName: String,
+    val customAction: String
+)
+
+@OptIn(UnstableApi::class)
+internal fun notificationFavoriteButtonSpec(isFavorite: Boolean): NotificationFavoriteButtonSpec =
+    NotificationFavoriteButtonSpec(
+        icon = if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
+        displayName = if (isFavorite) "取消收藏" else "收藏",
+        customAction = ACTION_TOGGLE_FAVORITE
+    )
+
+/**
+ * 构建锁屏与通知栏媒体控制中的收藏按钮（空心/实心爱心）。
+ */
+@OptIn(UnstableApi::class)
+internal fun buildNotificationFavoriteButton(isFavorite: Boolean): CommandButton {
+    val spec = notificationFavoriteButtonSpec(isFavorite)
+    return CommandButton.Builder(spec.icon)
+        .setSessionCommand(SessionCommand(spec.customAction, Bundle.EMPTY))
+        .setDisplayName(spec.displayName)
+        .build()
 }

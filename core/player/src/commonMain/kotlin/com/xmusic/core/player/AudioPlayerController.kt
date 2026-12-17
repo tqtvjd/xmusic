@@ -30,7 +30,12 @@ interface AudioPlayerController {
     fun setPlaybackMode(mode: PlaybackMode)
     fun cyclePlaybackMode()
     fun setPreferredQuality(quality: AudioQuality)
+    fun setPlaybackSpeed(speed: Float) {}
     fun addToQueue(track: Track)
+    fun insertNext(track: Track): Boolean {
+        addToQueue(track)
+        return true
+    }
     fun removeFromQueue(index: Int)
     fun clearQueue()
 
@@ -41,6 +46,11 @@ interface AudioPlayerController {
      * 更新当前曲目的元数据（如封面补全），同步到播控状态、队列与通知栏。
      */
     fun updateCurrentTrackMetadata(track: Track) {}
+
+    /**
+     * 手动换源播放：用其他平台候选曲目替换目标曲目并立即起播。
+     */
+    fun switchTrackSource(replacement: Track, targetTrack: Track? = null) {}
 
     fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {}
 

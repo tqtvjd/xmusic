@@ -103,7 +103,12 @@ private fun EffectOption(
     Row(
         Modifier.fillMaxWidth().heightIn(min = 40.dp)
             .alpha(if (enabled) 1f else .45f)
-            .toggleable(checked, enabled, Role.Checkbox, onChange)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = onChange
+            )
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

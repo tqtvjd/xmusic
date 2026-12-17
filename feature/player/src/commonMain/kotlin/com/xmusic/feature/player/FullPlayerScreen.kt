@@ -29,8 +29,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.CoverEffects
+import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.PlaybackStatus
@@ -85,11 +88,17 @@ fun FullPlayerScreen(
     onNudgeLyricOffset: (Long) -> Unit,
     onResetLyricOffset: () -> Unit,
     lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
+    lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
+    showLyricTranslation: Boolean = true,
     coverEffects: CoverEffects,
     onCoverEffectsChange: (CoverEffects) -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
+    onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
+    onToggleLyricTranslation: (Boolean) -> Unit = {},
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
+    onSelectPlaybackSpeed: (Float) -> Unit = {},
+    onOpenSwitchSource: (Track) -> Unit = {},
     onToggleLyricsView: () -> Unit,
     onRetryLyric: () -> Unit = {},
     onToggleFavorite: (Track) -> Unit = {},
@@ -101,6 +110,7 @@ fun FullPlayerScreen(
     val track = playback.currentTrack ?: return
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
     val sleepTimerStatus = sleepTimerState.displayStatus()
 
     Box(
@@ -148,14 +158,55 @@ fun FullPlayerScreen(
                     )
                 }
 
-                Text(
-                    text = "${track.platform.displayName} · ${playback.currentQuality.displayName}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
+                val switched = playback.isSourceSwitched
+                val sourcePrefix = if (switched) "已换源 · " else ""
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (switched) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 34.dp)
+                            .clip(CircleShape)
+                            .clickable { onOpenSwitchSource(track) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "$sourcePrefix${track.platform.displayName} · ${playback.currentQuality.displayName}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (switched) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(
+                                imageVector = XMusicIcons.SwitchSource,
+                                contentDescription = "换源播放",
+                                tint = if (switched) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PlayerTopBarIconButton(
@@ -163,6 +214,10 @@ fun FullPlayerScreen(
                         contentDescription = "睡眠定时，$sleepTimerStatus",
                         active = sleepTimerState.isActive,
                         onClick = { showSleepTimerDialog = true }
+                    )
+                    SpeedPill(
+                        speed = playback.playbackSpeed,
+                        onClick = { showSpeedDialog = true }
                     )
                     QualityPill(
                         label = playback.currentQuality.shortLabel(),
@@ -199,12 +254,16 @@ fun FullPlayerScreen(
                     activeLyricIndex = state.activeLyricIndex,
                     lyricOffsetMs = state.lyricOffsetMs,
                     lyricTextAlign = lyricTextAlign,
+                    lyricFontSize = lyricFontSize,
+                    showLyricTranslation = showLyricTranslation,
                     isLyricLoading = state.isLyricLoading,
                     lyricError = state.lyricError,
                     onSeekToLyricLine = onSeekToLyricLine,
                     onNudgeLyricOffset = onNudgeLyricOffset,
                     onResetLyricOffset = onResetLyricOffset,
                     onSelectLyricTextAlign = onSelectLyricTextAlign,
+                    onSelectLyricFontSize = onSelectLyricFontSize,
+                    onToggleLyricTranslation = onToggleLyricTranslation,
                     onRetryLyric = onRetryLyric,
                     onSwitchToVinyl = onToggleLyricsView
                 )
@@ -234,6 +293,77 @@ fun FullPlayerScreen(
             availableQualities = availableQualities,
             onSelectQuality = onSelectQuality,
             onDismiss = { showQualityDialog = false }
+        )
+    }
+    if (showSpeedDialog) {
+        val speedOptions = remember {
+            listOf(
+                Triple(0.5f, "0.5x", "慢速练歌 / 扒谱"),
+                Triple(0.75f, "0.75x", "舒缓节奏"),
+                Triple(1.0f, "1.0x", "正常语速（默认）"),
+                Triple(1.25f, "1.25x", "轻快收听"),
+                Triple(1.5f, "1.5x", "高效听播客/长音频"),
+                Triple(2.0f, "2.0x", "极速浏览")
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showSpeedDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("播放倍速", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    IconButton(
+                        onClick = { showSpeedDialog = false },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Close,
+                            contentDescription = "关闭",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "实时调整当前播放速度，切歌时保持所选倍速",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(
+                        modifier = Modifier.selectableGroup(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        speedOptions.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { (speed, label, desc) ->
+                                    SpeedOptionCard(
+                                        label = label,
+                                        description = desc,
+                                        selected = kotlin.math.abs(playback.playbackSpeed - speed) < 0.01f,
+                                        onClick = {
+                                            onSelectPlaybackSpeed(speed)
+                                            showSpeedDialog = false
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {}
         )
     }
     if (showSleepTimerDialog) {
@@ -314,6 +444,57 @@ private fun PlayerTopBarIconButton(
 }
 
 /**
+ * 播放倍速入口：默认无底纯文字，非 1.0x 时铺主色容器底色高亮。
+ */
+@Composable
+private fun SpeedPill(speed: Float, onClick: () -> Unit) {
+    val active = kotlin.math.abs(speed - 1.0f) >= 0.01f
+    val label = formatPlaybackSpeed(speed)
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(36.dp)
+                .widthIn(min = 42.dp)
+                .clip(CircleShape)
+                .background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun formatPlaybackSpeed(speed: Float): String {
+    return when {
+        kotlin.math.abs(speed - 0.5f) < 0.01f -> "0.5x"
+        kotlin.math.abs(speed - 0.75f) < 0.01f -> "0.75x"
+        kotlin.math.abs(speed - 1.0f) < 0.01f -> "1.0x"
+        kotlin.math.abs(speed - 1.25f) < 0.01f -> "1.25x"
+        kotlin.math.abs(speed - 1.5f) < 0.01f -> "1.5x"
+        kotlin.math.abs(speed - 2.0f) < 0.01f -> "2.0x"
+        else -> "${((speed * 100).toInt() / 100.0)}x"
+    }
+}
+
+/**
  * 音质入口：无底无描边的文字按钮，尾部是 5dp 绘制的下箭头。
  */
 @Composable
@@ -365,6 +546,53 @@ private fun QualityCaret(color: Color) {
             strokeWidth = stroke,
             cap = StrokeCap.Round
         )
+    }
+}
+
+@Composable
+private fun SpeedOptionCard(
+    label: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .heightIn(min = 54.dp)
+            .xmusicChoice(selected, shape, colors)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = description,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                color = colors.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier.size(16.dp).background(colors.primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(XMusicIcons.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(11.dp))
+            }
+        }
     }
 }
 

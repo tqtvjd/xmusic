@@ -97,4 +97,28 @@ class PlaybackQueueManagerTest {
         assertEquals(1, newManager.currentIndex)
         assertEquals(PlaybackMode.SHUFFLE, newManager.playbackMode)
     }
+
+    @Test
+    fun `下一首播放插队与去重位置正确`() {
+        val manager = PlaybackQueueManager()
+        // 空队列直接入队
+        assertTrue(manager.insertNext(track("1")))
+        assertEquals(listOf("kw_1"), manager.queue.map { it.id })
+        assertEquals(0, manager.currentIndex)
+
+        // 正在播放曲目不重复插队
+        kotlin.test.assertFalse(manager.insertNext(track("1")))
+
+        manager.setQueue(listOf(track("1"), track("2"), track("3")), startIndex = 1)
+        // 新曲目插到当前曲目下一位
+        assertTrue(manager.insertNext(track("4")))
+        assertEquals(listOf("kw_1", "kw_2", "kw_4", "kw_3"), manager.queue.map { it.id })
+        assertEquals(1, manager.currentIndex)
+
+        // 已在当前曲目之前的曲目插队时，currentIndex 同步左移并保持当前曲目不变
+        assertTrue(manager.insertNext(track("1")))
+        assertEquals(listOf("kw_2", "kw_1", "kw_4", "kw_3"), manager.queue.map { it.id })
+        assertEquals(0, manager.currentIndex)
+        assertEquals("kw_2", manager.currentTrack?.id)
+    }
 }
