@@ -181,7 +181,7 @@ private fun ImportPlaylistInputContent(
     var focused by remember { mutableStateOf(false) }
 
     Text(
-        text = "粘贴网易云、QQ 音乐、酷我、酷狗、咪咕、汽水的公开歌单分享文案、链接或纯歌单 ID",
+        text = "粘贴小云音乐、小企音乐、小蜗音乐、小枸音乐、小咪音乐、小汽音乐的公开歌单分享文案、链接或纯歌单 ID",
         fontSize = 12.sp,
         lineHeight = 17.sp,
         color = colors.onSurfaceVariant

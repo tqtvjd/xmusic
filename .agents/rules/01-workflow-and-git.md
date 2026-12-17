@@ -10,9 +10,10 @@
   - `feat`：新功能（如 `feat(script): 实现 globalThis.lx 请求桥接`）
   - `fix`：缺陷修复（如 `fix(player): 修复切歌时进度条回跳问题`）
   - `refactor`：重构（如 `refactor(source): 抽离元数据分页请求公共逻辑`）
-  - `test`：补充或修正测试（如 `test(source): 添加酷我搜索响应离线解析单测`）
+  - `test`：补充或修正测试（如 `test(source): 添加小蜗搜索响应离线解析单测`）
   - `docs`：文档或规范更新（如 `docs(status): 更新 Phase 1 进度状态`）
   - `chore`：工程配置、依赖或脚本调整（如 `chore(init): 初始化 KMP 多模块骨架`）
+- **平台称呼合规约束**：所有 Git 提交信息、Release 发布说明及面向用户的提示文案中**禁止出现真实第三方音乐平台名称**，统一使用项目平台别名（小云音乐、小企音乐、小蜗音乐、小枸音乐、小咪音乐、小汽音乐）。
 - **原子提交原则**：每个独立功能或阶段完成后再提交，禁止将未通过编译/单测的代码提交到主干。
 - **提交前门禁**：每次提交前必须确认 `.\gradlew.bat checkCodeGuardrails`、`.\gradlew.bat testDebugUnitTest :core:model:jvmTest` 与 `.\gradlew.bat :composeApp:assembleDebug` 均通过。
 
