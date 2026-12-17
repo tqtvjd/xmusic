@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-17 · 发布 `v1.1.0`（`versionCode = 10100999`）：本地正式签名 Release APK（`XMusic-1.1.0-20261217-194322-300-arm64-v8a.apk`，R8 混淆与 SHA-256 验签通过）已在真机 `V2528A`（`10AG1F3CLF002FL`）完成覆盖安装与实机验收；更新 `composeApp/build.gradle.kts` 无标签默认版本为 `1.1.0`，新增 [v1.1.0.md](releases/v1.1.0.md)，提交并推送 `main` 与 `v1.1.0` 标签触发 GitHub Release 自动签名发布与 `update.json` 更新。
+
 2026-12-17 · 自动换源内核升级为激进三档调度（1.2 秒对冲竞速 + `-1` 零延迟并行 + `-2` 10 分钟熔断直切，纯内核改动零 UI 变动）：
 1. **短期熔断器（`core:player`）**：[PlatformPriorityTracker.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlatformPriorityTracker.kt) 新增 `isCircuitBroken`（连续失败 2 次健康分 `<= -2` 立即触发 10 分钟短期熔断，超时自动半开恢复至 `-1` 探活，任意一次成功立即解除熔断）。
 2. **三档激进起播调度（`core:player`）**：[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 新增 `racePrimaryAndFallback`：
