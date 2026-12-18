@@ -25,6 +25,12 @@
     <a href="#importing-audio-sources">Audio Sources</a> ·
     <a href="#disclaimer">Disclaimer</a>
   </p>
+
+  <p>
+    <a href="https://t.me/+H_MtWF-zyYRmOWI1"><img src="docs/assets/telegram.svg" alt="" width="20" height="20" align="absmiddle"> <strong>Join the XMusic Telegram Group</strong></a>
+    <br>
+    Chat about building and using XMusic, share tips, report issues, or suggest new ideas.
+  </p>
 </div>
 
 ---

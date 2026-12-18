@@ -25,6 +25,12 @@
     <a href="#如何导入音源">导入音源</a> ·
     <a href="#免责声明">免责声明</a>
   </p>
+
+  <p>
+    <a href="https://t.me/+H_MtWF-zyYRmOWI1"><img src="docs/assets/telegram.svg" alt="" width="20" height="20" align="absmiddle"> <strong>加入 Telegram 技术交流社群</strong></a>
+    <br>
+    欢迎来聊聊 XMusic 的开发与使用，分享经验、反馈问题或提出新想法。
+  </p>
 </div>
 
 ---

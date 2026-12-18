@@ -28,6 +28,39 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-18 · 准备并发布 `v1.1.2`（`versionCode = 10102999`）：更新 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts) 默认版本号为 `1.1.2`，新增 [docs/releases/v1.1.2.md](releases/v1.1.2.md)（涵盖全局搜索热搜榜与实时联想词、单一播放通道架构与切歌封面/进度条修复、持续播放功耗与发热专项治理、许可协议 `v1.1` 与文档社群入口），完成全量门禁、原子提交并推送 `main` 与 `v1.1.2` 标签触发 GitHub Release。
+
+2026-12-18 · 后台播放耗电咨询。静态核对进度轮询与唤醒模式，建议真机分组验证 `WAKE_MODE_LOCAL`、音频卸载及无界面冷启动时的轮询状态。仅补充交接记录，未修改播放逻辑，未实测功耗。
+
+2026-12-18 · 完成持续播放功耗与发热专项治理（退后台零轮询/零 UI 更新、动画限帧与遮挡停帧、移除定时落盘并改为异步合并落盘、预加载节流，零视觉变化）：
+1. **退后台彻底停帧与停 UI 更新（`core:player`、`composeApp`）**：[AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt) 新增 `setUiForeground(Boolean)`，[MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt) 在 `onStart/onStop` 联动驱动：退后台立刻停止 500ms `progressPollingJob` 与所有动画，[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 同步暂停 `playerViewModel.state` 收集（退后台零 UI 重组），回前台立即 `syncPlayerState()` 并同步一次状态后恢复。
+2. **波形动画限帧与不可见底层停帧（`core:designsystem`、`feature:player`）**：[XMusicTrackRow.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicTrackRow.kt) 新增 `LocalPlaybackWaveVisible`；[XMusicPlaybackWave.android.kt](../core/designsystem/src/androidMain/kotlin/com/xmusic/core/designsystem/component/XMusicPlaybackWave.android.kt) 接入可见性门控并限帧（背景波浪 30fps、光环/列表波形 ~45fps）；[PlayerTransitionHost.android.kt](../feature/player/src/androidMain/kotlin/com/xmusic/feature/player/PlayerTransitionHost.android.kt) 在全屏播放页展开时暂停底层 `home` 的音波动效，并将黑胶旋转限帧为迷你态 30fps / 全屏态 60fps。
+3. **移除定时落盘、异步合并持久化与预加载节流（`core:player`、`composeApp`）**：[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 移除播放中 5 秒定时落盘（仅在队列/播放状态显式变化时落盘），新增 `prefetchDelayMs` 并在 [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) 装配为 `2.5s` 延迟（后台预加载收紧为最多 2 候补且仅第 1 顺位跨平台换源），快照落盘通过 `Channel.CONFLATED` 移至后台串行协程；[AndroidAudioDurationProber.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AndroidAudioDurationProber.kt) 在进入 `setDataSource` 前检查取消/中断标记。
+4. **全量门禁**：`.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（未提交 Git）。
+
+2026-12-18 · 落地「单一播放通道」架构重构，根治切歌期间迷你播放器封面反复跳变与播放进度条拉扯问题（纯内核与状态层改动，零 UI 样式变动）：
+1. **单一播放通道与唯一引擎出口（`core:player`）**：[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 新增唯一底层起播出口 `dispatchToEngine(sessionId, ...)`（凭 `requestId` 令牌放行）；切不同曲目与试听自动换源前立即 `engine.clearUpcoming()` + `engine.pause()` 隔离旧状态；`engineState.collect` 强校验 `mediaId` 丢弃旧曲目残留回调；`handleEngineMediaItemChanged` 在主动切歌解析期（`isResolving`）屏蔽旧队列自动切项，生效时同步递增 `requestId` 并取消在途解析。
+2. **Media3 引擎执行闸口（`core:player`）**：[Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt) 维护 `expectedMediaId` 并在 `prepareTrack` / `playNextInPlaylist` 入口递增 `commandGeneration`、立即 `stopProgressPolling()`；`syncPlayerState()` 严格过滤非目标曲目的轮询状态，且仅在同一 `mediaId` 缓冲时保留进度，杜绝跨歌进度污染。
+3. **封面稳态（`core:player`、`feature:player`）**：[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 自动换源合并曲目时优先保留原曲已有封面；[PlayerViewModel.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerViewModel.kt) 在自动换源继承刚解析的封面时直接复用、避免二次重拉闪烁。
+4. **静态门禁与单测验证**：[build.gradle.kts](../build.gradle.kts) `checkCodeGuardrails` 新增第 8 类「单一播放通道出口红线」；[AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt) 新增 3 项回归（自动换源保留原封面、旧进度与预置切项拦截、连续快切乱序返回仅起播最终目标）；全量 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（未提交 Git）。
+
+2026-12-18 · 中英文 README 顶部导航下方已同步 Telegram 技术交流社群入口。链接和说明使用各自语言的 HTML 文本，仅共用 [Telegram 小图标](assets/telegram.svg)。
+已用本地 Edge 渲染两版导航与社群区块，在 820 像素宽的浅色预览中，图标与链接均正常显示，两版说明均为单行。
+
+2026-12-18 · 根据 [logo.svg](assets/logo.svg) 导出 [logo.png](assets/logo.png)，已核对 256×256 尺寸和透明圆角。仅新增文档图标，未改动应用资源。
+
+2026-12-18 · 完成 P0 第一梯队收口：全局搜索「热搜词 + 实时联想词（Suggest）」全链路落地（H5 原型确认 → KMP 元数据层 → Compose UI → 单测与全量门禁通过）：
+1. **模型与公开元数据适配（`core:model`、`core:source`）**：新增 [SearchHotKeyword.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/SearchHotKeyword.kt) 与 [SearchDiscoveryParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/SearchDiscoveryParser.kt)；扩展 [MusicMetadataProvider.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/MusicMetadataProvider.kt) 与 [MusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/MusicSourceRepository.kt)，在 KW/WY/TX/KG 四个元数据适配器中接入公开热搜与实时联想接口；[DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt) 实现 30 分钟热搜内存缓存（`Mutex` 保护）、单平台不支持自动回退与聚合并发合并去重（超时 3.5s/2.2s）。
+2. **UI 原型、状态与 Compose 同步（`docs/ui-prototype`、`core:designsystem`、`feature:search`、`composeApp`）**：按已确认的 [index.html](ui-prototype/index.html) 同步落地 [XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt)（新增 `NorthWest` / `Refresh`）、[SearchUiState.kt](../feature/search/src/commonMain/kotlin/com/xmusic/feature/search/SearchUiState.kt)、[SearchViewModel.kt](../feature/search/src/commonMain/kotlin/com/xmusic/feature/search/SearchViewModel.kt)（220ms 防抖实时联想、平台切换联动与「换一批」轮换）、[SearchScreen.kt](../feature/search/src/commonMain/kotlin/com/xmusic/feature/search/SearchScreen.kt)（紧凑胶囊流搜索历史、双列序号热门搜索榜、命中高亮实时联想列表与 `↖` 填入编辑）及 [App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 接线。
+3. **单测与门禁**：新增 [SearchDiscoveryParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/SearchDiscoveryParserTest.kt) 并扩展 [SearchViewModelTest.kt](../feature/search/src/commonTest/kotlin/com/xmusic/feature/search/SearchViewModelTest.kt)；全量 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（未提交 Git）。下一步按路线图切入 P1 第 1 步「歌词生态进阶」。
+
+2026-12-18 · 参照现有 H5 双列歌单首页生成羊年春节主题静态效果图，已在会话中展示，待确认。未修改 H5 或应用代码。
+
+2026-12-18 · 按 Bugly 合规指南升级许可协议至 `v1.1` 并补齐非隐私设备/ROM 诊断信息：
+1. **许可协议同步升级至 `v1.1`（`VERSION = 2`）**：同步更新 [docs/ui-prototype/index.html](ui-prototype/index.html)、[docs/COMPLIANCE.md](COMPLIANCE.md) 与 [AgreementDocument.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/AgreementDocument.kt)，在「六、隐私与本地数据」中透明披露同意协议后接入腾讯 Bugly SDK 进行脱敏崩溃分析的用途与采集范围，不采集 IMEI/定位/通讯录等敏感信息。
+2. **非隐私诊断字段增强**：[BuglyCrashReporter.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/diagnostics/BuglyCrashReporter.kt) 升级设备型号为「厂商 + 型号」，新增纯本地随机匿名安装 UUID（卸载即重置，通过 `setDeviceID`/`setDeviceId` 上报以准确统计影响设备数），并在崩溃回调附随 `os_version`、`rom_display` 及 `battery_opt_ignored`（电池优化白名单状态）。
+3. **门禁验证**：全量 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（未提交 Git）。
+
 2026-12-18 · 完成 `v1.1.1` 发版准备（版本说明、默认版本号与全量门禁均已就绪，待确认提交并推送 `v1.1.1` 标签触发 GitHub Release）：
 1. 更新 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts) 无标签默认版本号为 `1.1.1`；
 2. 新增 [docs/releases/v1.1.1.md](releases/v1.1.1.md) 发布说明（涵盖后台播放稳定性加固与 Media3 `1.11.1`、厂商岛通知适配、换源弹窗与顶栏极简单选重构、可插拔崩溃诊断上报与 CI 符号表自动上传）；
