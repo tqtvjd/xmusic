@@ -9,17 +9,17 @@ data class AgreementSection(
 )
 
 /**
- * 用户许可协议与免责声明（v1.0）。
+ * 用户许可协议与免责声明（v1.1）。
  *
  * 文案与 `docs/COMPLIANCE.md` 第 4 节及 `docs/ui-prototype/index.html` 保持一致。
  */
 object AgreementDocument {
     /** 协议版本号，用于判断用户是否已同意当前版本。 */
-    const val VERSION: Int = 1
+    const val VERSION: Int = 2
 
-    const val VERSION_NAME: String = "v1.0"
+    const val VERSION_NAME: String = "v1.1"
 
-    const val UPDATED_DATE: String = "2026-12-10"
+    const val UPDATED_DATE: String = "2026-12-18"
 
     val tags: List<String> = listOf(
         "空壳播放器",
@@ -78,7 +78,8 @@ object AgreementDocument {
         AgreementSection(
             title = "六、隐私与本地数据",
             items = listOf(
-                "本软件不收集、不上传您的个人信息；偏好、收藏、试听记录与播放进度默认仅保存在本地。",
+                "偏好、收藏、试听记录与播放进度默认仅保存在本地，本软件不会上传您的歌单或个人隐私内容。",
+                "为排查闪退与提升稳定性，在您同意本协议后，本软件会接入第三方崩溃分析服务（腾讯 Bugly SDK，运营主体：深圳市腾讯计算机系统有限公司），仅在发生异常或崩溃时上报脱敏后的崩溃堆栈、运行轨迹、设备型号、系统版本、应用版本及匿名安装标识，不采集 IMEI、定位、通讯录等敏感个人信息。",
                 "WebDAV 同步由您自行配置，数据直接传输至您指定的服务器。",
                 "卸载应用或清除应用数据后，本地数据将被删除且无法恢复。"
             )
