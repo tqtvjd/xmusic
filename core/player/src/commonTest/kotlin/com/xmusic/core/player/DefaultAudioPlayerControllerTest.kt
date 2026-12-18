@@ -115,8 +115,9 @@ class DefaultAudioPlayerControllerTest {
             return true
         }
 
-        override fun playNextInPlaylist(): Boolean {
+        override fun playNextInPlaylist(targetMediaId: String): Boolean {
             playNextInPlaylistCalls++
+            if (playlist.firstOrNull()?.id != targetMediaId) return false
             val next = playlist.removeFirstOrNull() ?: return false
             reportPrepared(next, 0L, true)
             onMediaItemChanged?.invoke(next.id, false)
@@ -127,10 +128,14 @@ class DefaultAudioPlayerControllerTest {
             onMediaItemChanged = listener
         }
 
+        fun repeatCurrentCallback(naturallyEnded: Boolean) {
+            onMediaItemChanged?.invoke(checkNotNull(_engineState.value.mediaId), naturallyEnded)
+        }
+
         /** 模拟播放器自动播完当前项并切到预置项（与真实引擎一致先同步当前 mediaId 再回调切项）。 */
-        fun simulateMediaItemChanged(mediaId: String) {
+        fun simulateMediaItemChanged(mediaId: String, positionMs: Long = 0L) {
             playlist.removeAll { it.id == mediaId }
-            _engineState.value = _engineState.value.copy(mediaId = mediaId, positionMs = 0L)
+            _engineState.value = _engineState.value.copy(mediaId = mediaId, positionMs = positionMs)
             onMediaItemChanged?.invoke(mediaId, true)
         }
 
@@ -792,6 +797,107 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         assertEquals(error, controller.state.value.error)
         assertEquals(firstFailure.errorRevision + 1, controller.state.value.errorRevision)
+    }
+
+    @Test
+    fun `预置期间重复报告当前项不能归零也不能触发睡眠或再次预置`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"))
+        controller.playQueue(songs)
+        runCurrent()
+        val timer = SleepTimer(controller, backgroundScope)
+        timer.setPreset(SleepTimerPreset.END_OF_CURRENT_TRACK)
+        for ((index, position) in listOf(116_000L, 118_700L, 121_400L).withIndex()) {
+            engine.seekTo(position)
+            runCurrent()
+            engine.repeatCurrentCallback(naturallyEnded = index != 0)
+            assertEquals(position, controller.captureSnapshot().positionMs)
+            runCurrent()
+            assertTrue(timer.state.value.isActive)
+            assertEquals(1, engine.appendedTracks.size)
+        }
+        controller.seekTo(0L)
+        runCurrent()
+        assertEquals(0L, controller.state.value.positionMs)
+        engine.simulateMediaItemChanged(songs.last().id)
+        runCurrent()
+        assertEquals(songs.last(), controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+    }
+
+    @Test
+    fun `单曲循环真正进入同名媒体项时采用引擎位置并继续预置`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"))
+        controller.playQueue(songs)
+        runCurrent()
+        controller.cyclePlaybackMode()
+        runCurrent()
+        engine.seekTo(116_000L)
+        runCurrent()
+        engine.simulateMediaItemChanged(songs.first().id, 132L)
+        assertEquals(132L, controller.captureSnapshot().positionMs)
+        runCurrent()
+        assertEquals(listOf(songs.first(), songs.first()), engine.appendedTracks.map { it.first })
+    }
+
+    @Test
+    fun `改模式时引擎已实际切入刚撤销的预置项仍能接管进度`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"))
+        controller.playQueue(songs)
+        runCurrent()
+        controller.setPlaybackMode(PlaybackMode.REPEAT_ONE)
+        engine.simulateMediaItemChanged(songs.last().id, 280L)
+        runCurrent()
+        assertEquals(songs.last(), controller.state.value.currentTrack)
+        assertEquals(280L, controller.captureSnapshot().positionMs)
+        assertEquals(songs.last(), engine.appendedTracks.single().first)
+        assertEquals(1, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `移除预置项后引擎恰好切入已删除歌曲时按新队列恢复`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"), track("3"))
+        controller.playQueue(songs)
+        runCurrent()
+        controller.removeFromQueue(1)
+        engine.simulateMediaItemChanged(songs[1].id)
+        runCurrent()
+        assertEquals(songs.last(), controller.state.value.currentTrack)
+        assertEquals(songs.last().id, engine.engineState.value.mediaId)
+        assertEquals(listOf(songs.first(), songs.last()), controller.state.value.queue)
+    }
+
+    @Test
+    fun `引擎实际下一项与业务目标不符时回退重建目标`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"), track("3"))
+        controller.playQueue(songs)
+        runCurrent()
+        engine.clearUpcoming()
+        engine.appendCachedToPlaylist(songs.last(), controller.state.value.currentQuality)
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[1], controller.state.value.currentTrack)
+        assertEquals(songs[1].id, engine.engineState.value.mediaId)
+        assertEquals(2, engine.preparedTracks.size)
     }
 
     @Test

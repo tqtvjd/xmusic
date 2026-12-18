@@ -37,6 +37,32 @@ private const val TAG = "Media3AudioEngine"
 private const val PROGRESS_POLL_INTERVAL_MS = 500L
 private const val MAX_PENDING_ACTIONS = 16
 
+/** 只在同一播放轮次的临时缓冲中保留进度，真实切项和主动定位允许回到零。 */
+internal fun PlayerEngineState.resolvePosition(
+    status: PlaybackStatus,
+    currentId: String?,
+    position: Long,
+    allowBufferingReset: Boolean
+): Long = if (!allowBufferingReset && status == PlaybackStatus.BUFFERING &&
+    position == 0L && currentId != null && currentId == mediaId && positionMs > 0L
+) positionMs else position
+
+/** 窗口首项是原曲，单曲循环也通过追加同 ID 的下一项实现。 */
+internal fun isPreloadedTransition(
+    reason: Int,
+    currentIndex: Int,
+    currentId: String?,
+    reportedId: String,
+    expectedId: String?
+): Boolean {
+    if (currentIndex <= 0 || currentId != reportedId) return false
+    return when (reason) {
+        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO, Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> true
+        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> reportedId == expectedId
+        else -> false
+    }
+}
+
 /**
  * Android 端基于 Jetpack Media3 MediaController 的音频播放引擎实现。
  */
@@ -101,21 +127,23 @@ class Media3AudioPlayerEngine(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val mediaId = mediaItem?.mediaId ?: return
-            // 首次设置媒体项由上层主动发起，不视为切歌。
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
-            val expected = expectedMediaId
-            val isAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-            if (expected != null && expected != mediaId && !isAutoAdvance) {
+            val player = mediaController ?: return
+            val indexAtTransition = player.currentMediaItemIndex
+            val currentId = player.currentMediaItem?.mediaId
+            if (!isPreloadedTransition(reason, indexAtTransition, currentId, mediaId, expectedMediaId)) {
+                logger.d(TAG, "忽略未进入预置项的回调，原因=$reason，索引=$indexAtTransition")
                 return
             }
+            val isAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             expectedMediaId = mediaId
-            logger.d(TAG, "播放器切换媒体项: $mediaId")
-            syncPlayerState()
+            logger.d(TAG, "播放器切换媒体项: $mediaId，原因=$reason，索引=$indexAtTransition")
+            syncPlayerState(allowBufferingReset = true)
+            if (player.isPlaying) startProgressPolling()
             onMediaItemChangedListener?.invoke(mediaId, isAutoAdvance)
             // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
             mainHandler.post {
-                val controller = mediaController ?: return@post
+                val controller = mediaController?.takeIf { it === player } ?: return@post
                 try {
                     val index = controller.currentMediaItemIndex
                     val count = controller.mediaItemCount
@@ -327,27 +355,25 @@ class Media3AudioPlayerEngine(
         return true
     }
 
-    override fun playNextInPlaylist(): Boolean {
+    override fun playNextInPlaylist(targetMediaId: String): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper()) return false
         val controller = mediaController ?: return false
         val currentIndex = controller.currentMediaItemIndex
         if (currentIndex < 0 || currentIndex >= controller.mediaItemCount - 1) return false
-        val nextMediaId = runCatching { controller.getMediaItemAt(currentIndex + 1).mediaId }.getOrNull()
-        val generation = commandGeneration.incrementAndGet()
-        stopProgressPolling()
-        if (!nextMediaId.isNullOrEmpty()) {
-            expectedMediaId = nextMediaId
+        // 已在主线程，校验和定位之间不能再排队，否则插队或清理历史可能改变索引。
+        return try {
+            if (!controller.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) ||
+                controller.getMediaItemAt(currentIndex + 1).mediaId != targetMediaId
+            ) return false
+            commandGeneration.incrementAndGet()
+            expectedMediaId = targetMediaId
+            controller.seekTo(currentIndex + 1, 0L)
+            controller.play()
+            true
+        } catch (e: RuntimeException) {
+            logger.w(TAG, "定位预置项失败，回退重建", e)
+            false
         }
-        // 业务层已经选定预置项，直接定位，避免再次进入会话的“下一首”回调。
-        withControllerOnMain(generation) {
-            if (it === controller && it.currentMediaItemIndex == currentIndex &&
-                currentIndex + 1 < it.mediaItemCount
-            ) {
-                it.seekTo(currentIndex + 1, 0L)
-                it.play()
-            }
-        }
-        return true
     }
 
     override fun setOnMediaItemChangedListener(listener: (mediaId: String, naturallyEnded: Boolean) -> Unit) {
@@ -380,7 +406,7 @@ class Media3AudioPlayerEngine(
     override fun seekTo(positionMs: Long) {
         withControllerOnMain { controller ->
             controller.seekTo(positionMs.coerceAtLeast(0L))
-            syncPlayerState()
+            syncPlayerState(allowBufferingReset = true)
         }
     }
 
@@ -504,7 +530,7 @@ class Media3AudioPlayerEngine(
         }
     }
 
-    private fun syncPlayerState() {
+    private fun syncPlayerState(allowBufferingReset: Boolean = false) {
         val controller = mediaController ?: return
         val status: PlaybackStatus
         val duration: Long
@@ -532,19 +558,9 @@ class Media3AudioPlayerEngine(
             return
         }
         _engineState.update { current ->
-            val isSameMedia = currentMediaId != null && currentMediaId == current.mediaId
-            val effectivePosition = if (status == PlaybackStatus.BUFFERING &&
-                position == 0L &&
-                isSameMedia &&
-                current.positionMs > 0L
-            ) {
-                current.positionMs
-            } else {
-                position
-            }
             current.copy(
                 status = status,
-                positionMs = effectivePosition,
+                positionMs = current.resolvePosition(status, currentMediaId, position, allowBufferingReset),
                 durationMs = duration,
                 error = if (status == PlaybackStatus.ERROR) current.error else null,
                 mediaId = currentMediaId

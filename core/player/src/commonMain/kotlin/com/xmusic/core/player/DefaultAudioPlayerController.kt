@@ -80,6 +80,7 @@ class DefaultAudioPlayerController(
     private var checkedDurationTrackId: String? = null
     private var isCurrentTrackSwitched: Boolean = false
     private var preloadedTrackId: String? = null
+    private var invalidatedPreloadId: String? = null
     private var preloadedIndex: Int = -1
     private var preloadedSwitchedTrackId: String? = null
     private var preloadedSwitchNotice: String? = null
@@ -301,9 +302,9 @@ class DefaultAudioPlayerController(
         val next = nextTargetIndex() ?: return
         consecutiveErrorCount = 0
         // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
-        if (next == preloadedIndex &&
-            queueManager.queue.getOrNull(next)?.id == preloadedTrackId &&
-            engine.playNextInPlaylist()
+        val targetId = queueManager.queue.getOrNull(next)?.id
+        if (next == preloadedIndex && targetId != null && targetId == preloadedTrackId &&
+            engine.playNextInPlaylist(targetId)
         ) {
             return
         }
@@ -343,7 +344,7 @@ class DefaultAudioPlayerController(
     override fun setPlaybackMode(mode: PlaybackMode) {
         if (mode == queueManager.playbackMode) return
         prefetchJob?.cancel()
-        clearPreloadedState()
+        clearPreloadedState(queueEdited = true)
         queueManager.setPlaybackMode(mode)
         _state.update { it.copy(playbackMode = mode) }
         if (hasPreparedCurrentTrack) {
@@ -401,9 +402,7 @@ class DefaultAudioPlayerController(
             loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
         } else {
             prefetchJob?.cancel()
-            preloadedTrackId = null
-            preloadedIndex = -1
-            pendingNextIndex = null
+            clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (hasPreparedCurrentTrack && !isResolving) {
                 prefetchNextTrack(_state.value.currentQuality)
@@ -442,9 +441,7 @@ class DefaultAudioPlayerController(
         } else {
             // 非当前项变更可能影响已预置的下一首索引或曲目，强制刷新预加载队列。
             prefetchJob?.cancel()
-            preloadedTrackId = null
-            preloadedIndex = -1
-            pendingNextIndex = null
+            clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (hasPreparedCurrentTrack && !isResolving) {
                 prefetchNextTrack(_state.value.currentQuality)
@@ -634,11 +631,27 @@ class DefaultAudioPlayerController(
      * 若当前通道正在主动切歌解析（isResolving），直接忽略旧队列的自动切项，避免抢占目标曲目。
      */
     private fun handleEngineMediaItemChanged(mediaId: String, naturallyEnded: Boolean) {
-        if (isResolving) return
+        if (isResolving || !hasPreparedCurrentTrack) return
         val queue = queueManager.queue
-        val index = preloadedIndex.takeIf { it in queue.indices && queue[it].id == mediaId }
-            ?: queue.indexOfFirst { it.id == mediaId }
-        if (index < 0) return
+        val transitioned = engine.engineState.value.takeIf { it.mediaId == mediaId }
+        val index = if (mediaId == preloadedTrackId && queue.getOrNull(preloadedIndex)?.id == mediaId) {
+            preloadedIndex
+        } else {
+            // 改模式或插队时，服务可能在清除预置前已经真正推进。仅凭回调或同曲通知不能改队列。
+            if (transitioned == null || mediaId == activeEngineMediaId || mediaId != invalidatedPreloadId) return
+            val actual = queue.indices.singleOrNull { queue[it].id == mediaId }
+            if (actual == null) {
+                // 已删除或重复 ID 的目标无法可靠定位，按最新队列重新选取。
+                engine.pause()
+                val next = queueManager.nextIndex(fromAutoEnd = naturallyEnded)
+                val sleep = naturallyEnded && onNaturalTrackEnded?.invoke() == true
+                if (next != null) queueManager.selectIndex(next)
+                loadAndPlayCurrentTrack(0L, playWhenReady = next != null && !sleep)
+                return
+            }
+            engine.clearUpcoming()
+            actual
+        }
         val isSameTrack = index == queueManager.currentIndex
         val switchedFromPrefetch = !isSameTrack && preloadedSwitchedTrackId == mediaId
         val prefetchNotice = if (switchedFromPrefetch) preloadedSwitchNotice else null
@@ -664,8 +677,9 @@ class DefaultAudioPlayerController(
                 queue = queueManager.queue,
                 currentIndex = queueManager.currentIndex,
                 playbackMode = queueManager.playbackMode,
-                positionMs = 0L,
-                durationMs = queueManager.currentTrack?.durationMs ?: 0L,
+                positionMs = transitioned?.positionMs?.coerceAtLeast(0L) ?: 0L,
+                durationMs = transitioned?.durationMs?.takeIf { duration -> duration > 0L }
+                    ?: queueManager.currentTrack?.durationMs ?: 0L,
                 isSourceSwitched = isCurrentTrackSwitched,
                 sourceSwitchNotice = prefetchNotice ?: it.sourceSwitchNotice,
                 sourceSwitchRevision = it.sourceSwitchRevision + if (prefetchNotice != null) 1L else 0L,
@@ -677,7 +691,8 @@ class DefaultAudioPlayerController(
         prefetchNextTrack(_state.value.currentQuality)
     }
 
-    private fun clearPreloadedState() {
+    private fun clearPreloadedState(queueEdited: Boolean = false) {
+        invalidatedPreloadId = if (queueEdited) preloadedTrackId ?: invalidatedPreloadId else null
         prefetchAfterSystemResume = false
         preloadedTrackId = null
         preloadedIndex = -1

@@ -69,9 +69,9 @@ interface AudioPlayerEngine {
     fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean = false
 
     /**
-     * 切换到播放器队列中预置的下一项；没有预置项时返回 false，由调用方回退重建。
+     * 仅在播放器下一项与目标一致时切换，否则返回 false 由调用方重建。
      */
-    fun playNextInPlaylist(): Boolean = false
+    fun playNextInPlaylist(targetMediaId: String): Boolean = false
 
     /**
      * 底层播放器切换媒体项时回调媒体 ID，并区分曲目自然结束和主动切换。
