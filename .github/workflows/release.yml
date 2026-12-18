@@ -79,6 +79,7 @@ jobs:
         shell: bash
         env:
           XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
+          XMUSIC_BUGLY_APP_ID: ${{ secrets.XMUSIC_BUGLY_APP_ID }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -104,6 +105,25 @@ jobs:
           printf 'XMUSIC_RELEASE_ASSET=%s\n' "$asset" >> "$GITHUB_ENV"
 
           python3 scripts/release-manifest.py "$asset" "$XMUSIC_CHANGES"
+
+      - name: 归档 R8 混淆映射表（私有产物）
+        uses: actions/upload-artifact@v4
+        with:
+          name: xmusic-mapping-${{ github.ref_name }}
+          path: composeApp/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: 上传 R8 符号表（可插拔，不阻塞发版）
+        continue-on-error: true
+        shell: bash
+        env:
+          XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
+          XMUSIC_MAPPING_DIR: composeApp/build/outputs/mapping/release
+          XMUSIC_BUGLY_APP_ID: ${{ secrets.XMUSIC_BUGLY_APP_ID }}
+          XMUSIC_BUGLY_APP_KEY: ${{ secrets.XMUSIC_BUGLY_APP_KEY }}
+          XMUSIC_BUGLY_SYMBOL_JAR_URL: ${{ secrets.XMUSIC_BUGLY_SYMBOL_JAR_URL }}
+        run: bash scripts/upload-symbols.sh
 
       - name: 发布到 GitHub Releases
         shell: bash
