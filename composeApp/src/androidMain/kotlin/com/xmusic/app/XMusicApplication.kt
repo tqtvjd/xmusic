@@ -5,12 +5,14 @@ import android.app.PendingIntent
 import android.content.Intent
 import com.xmusic.app.di.androidAppModule
 import com.xmusic.app.di.commonAppModule
+import com.xmusic.app.diagnostics.CrashDiagnosticsManager
 import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.player.cachedQuality
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
@@ -25,6 +27,7 @@ import com.xmusic.core.player.reconcileSession
 import com.xmusic.core.player.XMusicPlaybackService
 import com.xmusic.core.player.PlayUrlResolver
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -54,15 +57,40 @@ class XMusicApplication : Application(), KoinComponent {
     }
 
     internal val playbackWidget by lazy {
-        PlaybackWidget(this, get(), get(), playerEntry)
+        PlaybackWidget(this, get(), get(), playerEntry, get())
     }
     private var notificationFavoriteJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
+        CrashDiagnosticsManager.install(this)
         startKoin {
             androidContext(this@XMusicApplication)
             modules(androidAppModule, commonAppModule)
+        }
+        CrashDiagnosticsManager.setPlaybackSummaryProvider {
+            val active = runCatching { get<PlaybackControls>().active?.state?.value }.getOrNull()
+            if (active == null) {
+                "controller=未激活"
+            } else {
+                val track = active.currentTrack
+                "status=${active.status}, platform=${track?.platform?.id ?: "-"}, " +
+                    "quality=${active.currentQuality.lxKey}, switched=${active.isSourceSwitched}, " +
+                    "queueSize=${active.queue.size}, index=${active.currentIndex}"
+            }
+        }
+        val crashReporter = get<CrashReporter>()
+        XMusicPlaybackService.crashReporter = crashReporter
+        // 合规门禁：仅在用户已同意当前版本许可协议后才初始化第三方崩溃上报插件。
+        if (get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION) {
+            crashReporter.initialize()
+            get<CoroutineScope>().launch(Dispatchers.IO) {
+                val exitSummary = CrashDiagnosticsManager.collectProcessExitSummary(this@XMusicApplication)
+                val latestLine = exitSummary.lineSequence().firstOrNull().orEmpty()
+                if (latestLine.isNotBlank()) {
+                    crashReporter.setContext("last_process_exit", latestLine)
+                }
+            }
         }
         get<AndroidWebDavRestoreStore>().recoverAtStartup()
         XMusicPlaybackService.sessionActivity = playerEntry

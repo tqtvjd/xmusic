@@ -25,6 +25,10 @@
 # 保活 QuickJS JNI 绑定（避免跨边界反射/原生回调丢失）
 -keep class com.dokar.quickjs.** { *; }
 
+# 保活 Bugly 崩溃上报 SDK 反射与原生回调类
+-dontwarn com.tencent.bugly.**
+-keep public class com.tencent.bugly.** { *; }
+
 # Release 构建剥离调试日志调用（保留 w / e）
 -assumenosideeffects class android.util.Log {
     public static int v(...);

@@ -107,9 +107,14 @@ class Media3AudioPlayerEngine(
             // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
             mainHandler.post {
                 val controller = mediaController ?: return@post
-                val index = controller.currentMediaItemIndex
-                if (index > 0) {
-                    controller.removeMediaItems(0, index.coerceAtMost(controller.mediaItemCount))
+                try {
+                    val index = controller.currentMediaItemIndex
+                    val count = controller.mediaItemCount
+                    if (index > 0 && count > 0) {
+                        controller.removeMediaItems(0, index.coerceAtMost(count))
+                    }
+                } catch (e: RuntimeException) {
+                    logger.w(TAG, "回收已播放历史媒体项失败", e)
                 }
             }
         }
@@ -174,7 +179,13 @@ class Media3AudioPlayerEngine(
                     }
                     val actions = pendingActions.toList()
                     pendingActions.clear()
-                    actions.forEach { it(controller) }
+                    actions.forEach { action ->
+                        try {
+                            action(controller)
+                        } catch (e: RuntimeException) {
+                            logger.e(TAG, "回放待执行 MediaController 指令失败", e)
+                        }
+                    }
                     if (desiredPlaybackSpeed != 1.0f) {
                         controller.setPlaybackSpeed(desiredPlaybackSpeed)
                     }
@@ -338,18 +349,7 @@ class Media3AudioPlayerEngine(
         }
     }
 
-    private fun buildMetadata(track: Track): MediaMetadata {
-        return MediaMetadata.Builder()
-            .setTitle(track.name)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .apply {
-                track.coverUrl?.takeIf { it.isNotBlank() }?.let { cover ->
-                    setArtworkUri(Uri.parse(cover))
-                }
-            }
-            .build()
-    }
+    private fun buildMetadata(track: Track): MediaMetadata = buildTrackMediaMetadata(track)
 
     override fun play() {
         withControllerOnMain { it.play() }
@@ -454,7 +454,11 @@ class Media3AudioPlayerEngine(
             if (generation != commandGeneration.get() || isReleased.get()) return@execute
             val controller = mediaController
             if (controller != null) {
-                action(controller)
+                try {
+                    action(controller)
+                } catch (e: RuntimeException) {
+                    logger.e(TAG, "执行 MediaController 指令失败", e)
+                }
             } else {
                 if (pendingActions.size >= MAX_PENDING_ACTIONS) pendingActions.removeAt(0)
                 pendingActions.add(action)
@@ -464,17 +468,27 @@ class Media3AudioPlayerEngine(
 
     private fun syncPlayerState() {
         val controller = mediaController ?: return
-        val status = when (controller.playbackState) {
-            Player.STATE_IDLE -> {
-                if (controller.playerError != null) PlaybackStatus.ERROR else PlaybackStatus.IDLE
+        val status: PlaybackStatus
+        val duration: Long
+        val position: Long
+        val currentMediaId: String?
+        try {
+            status = when (controller.playbackState) {
+                Player.STATE_IDLE -> {
+                    if (controller.playerError != null) PlaybackStatus.ERROR else PlaybackStatus.IDLE
+                }
+                Player.STATE_BUFFERING -> PlaybackStatus.BUFFERING
+                Player.STATE_READY -> if (controller.isPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
+                Player.STATE_ENDED -> PlaybackStatus.ENDED
+                else -> PlaybackStatus.IDLE
             }
-            Player.STATE_BUFFERING -> PlaybackStatus.BUFFERING
-            Player.STATE_READY -> if (controller.isPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
-            Player.STATE_ENDED -> PlaybackStatus.ENDED
-            else -> PlaybackStatus.IDLE
+            duration = controller.duration.takeIf { it > 0L } ?: 0L
+            position = controller.currentPosition.coerceAtLeast(0L)
+            currentMediaId = controller.currentMediaItem?.mediaId
+        } catch (e: RuntimeException) {
+            logger.w(TAG, "同步 MediaController 状态失败", e)
+            return
         }
-        val duration = controller.duration.takeIf { it > 0L } ?: 0L
-        val position = controller.currentPosition.coerceAtLeast(0L)
         _engineState.update { current ->
             val effectivePosition = if (status == PlaybackStatus.BUFFERING && position == 0L && current.positionMs > 0L) {
                 current.positionMs
@@ -486,7 +500,7 @@ class Media3AudioPlayerEngine(
                 positionMs = effectivePosition,
                 durationMs = duration,
                 error = if (status == PlaybackStatus.ERROR) current.error else null,
-                mediaId = controller.currentMediaItem?.mediaId
+                mediaId = currentMediaId
             )
         }
     }

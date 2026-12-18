@@ -14,10 +14,12 @@ class NotificationFavoriteButtonTest {
         assertEquals(CommandButton.ICON_HEART_UNFILLED, unfilled.icon)
         assertEquals("收藏", unfilled.displayName)
         assertEquals("com.xmusic.app.action.TOGGLE_FAVORITE", unfilled.customAction)
+        assertEquals(CommandButton.SLOT_BACK_SECONDARY, unfilled.slot)
 
         val filled = notificationFavoriteButtonSpec(isFavorite = true)
         assertEquals(CommandButton.ICON_HEART_FILLED, filled.icon)
         assertEquals("取消收藏", filled.displayName)
         assertEquals("com.xmusic.app.action.TOGGLE_FAVORITE", filled.customAction)
+        assertEquals(CommandButton.SLOT_BACK_SECONDARY, filled.slot)
     }
 }

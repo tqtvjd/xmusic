@@ -30,8 +30,8 @@ import java.util.concurrent.Executors
  * 应用能控制的只有交给系统的这张位图。Media3 默认把原图解码后直接 `setLargeIcon`，非正方形源图
  * 会被系统按容器比例铺满，表现为横向拉宽、四周贴边。因此这里统一在解码后处理：
  * 1. 居中裁切成正方形（等价 `centerCrop`），不做压缩变形；
- * 2. 烘焙固定圆角，贴合系统卡片的圆角语言；
- * 3. 默认铺满整个画布（不留额外透明内边距），避免在锁屏等紧凑媒体槽位里显得过小。
+ * 2. 满画布纯方图输出（不预烘焙圆角与透明内边距），把圆角或圆形裁切权完全交给系统与各厂商岛容器（原子岛 / 流体云 / 超级岛），
+ *    避免在圆形或自定义超椭圆胶囊槽位里出现透明暗角或二次裁切留边。
  *
  * 解码长边限制在 [ARTWORK_DECODE_LIMIT] 像素，封面超过该尺寸时由 `inSampleSize` 采样，避免超大图整幅
  * 解码造成 OOM；结果按 URI 缓存在进程内，同一 URI 的并发加载合并为一次解码，通知频繁刷新时不会重复请求网络。
@@ -39,7 +39,8 @@ import java.util.concurrent.Executors
 @OptIn(UnstableApi::class)
 internal class NotificationArtworkBitmapLoader(
     context: Context,
-    dataSourceFactory: DataSource.Factory
+    dataSourceFactory: DataSource.Factory,
+    private val onUnexpectedError: (Throwable) -> Unit = {}
 ) : BitmapLoader {
 
     private val delegate = DataSourceBitmapLoader(
@@ -66,20 +67,34 @@ internal class NotificationArtworkBitmapLoader(
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
         Futures.catching(
             decorate(delegate.decodeBitmap(data)),
-            Exception::class.java,
-            { placeholderArtwork },
+            Throwable::class.java,
+            { error ->
+                reportIfUnexpected(error)
+                placeholderArtwork
+            },
             artworkExecutor
         )
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
         artworkCache.get(uri.toString())?.let { return Futures.immediateFuture(it) }
-        // 网络异常或解码失败时退回占位封面，避免通知残留上一首的大图或只剩空白卡片。
+        // 网络异常、解码失败或极端内存不足(OOM)时退回占位封面，避免通知残留上一首的大图或崩溃。
         return Futures.catching(
             inFlightLoads.load(uri),
-            Exception::class.java,
-            { placeholderArtwork },
+            Throwable::class.java,
+            { error ->
+                reportIfUnexpected(error)
+                placeholderArtwork
+            },
             artworkExecutor
         )
+    }
+
+    private fun reportIfUnexpected(error: Throwable?) {
+        val cause = error ?: return
+        // 普通网络/IO 失败属于弱网常态不上报，仅上报 OOM 或运行时解码异常。
+        if (cause is Error || cause is RuntimeException) {
+            runCatching { onUnexpectedError(cause) }
+        }
     }
 
     override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap> {
@@ -135,8 +150,8 @@ private const val ARTWORK_SIZE = 320
 /** 单边透明内边距比例；设为 0 以铺满系统锁屏与通知栏的紧凑封面槽位。 */
 private const val ARTWORK_INSET_RATIO = 0f
 
-/** 圆角比例，约 32 像素。 */
-private const val ARTWORK_CORNER_RATIO = 0.10f
+/** 圆角比例；设为 0 输出满画布纯方图，交由系统媒体卡片及厂商原子岛/流体云原生裁切。 */
+internal const val ARTWORK_CORNER_RATIO = 0f
 
 /** 解码长边上限，避免超高分辨率封面整幅解码。 */
 private const val ARTWORK_DECODE_LIMIT = 1024
@@ -176,8 +191,9 @@ internal fun artworkSquareTransform(
     )
 }
 
-/** 居中裁切为正方形并烘焙圆角（默认铺满画布）。 */
+/** 居中裁切为正方形并铺满画布（不预烘焙圆角，避免厂商圆形/胶囊槽位出现暗角）。 */
 private fun Bitmap.toSquareArtwork(): Bitmap {
+    require(width > 0 && height > 0) { "无效封面尺寸: ${width}x${height}" }
     val inset = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
     val transform = artworkSquareTransform(width, height)
     val output = Bitmap.createBitmap(ARTWORK_SIZE, ARTWORK_SIZE, Bitmap.Config.ARGB_8888)
@@ -199,11 +215,15 @@ private fun Bitmap.toSquareArtwork(): Bitmap {
         }
     }
     val radius = ARTWORK_SIZE * ARTWORK_CORNER_RATIO
-    canvas.drawRoundRect(bounds, radius, radius, paint)
+    if (radius > 0f) {
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+    } else {
+        canvas.drawRect(bounds, paint)
+    }
     return output
 }
 
-/** 无封面或加载失败时的占位：圆角方块加音符，深色与浅色通知底色下都能辨认。 */
+/** 无封面或加载失败时的占位：纯方图加音符，由系统容器统一裁切圆角或圆形，深浅色底色下均可辨认。 */
 private fun createPlaceholderArtwork(): Bitmap {
     val inset = (ARTWORK_SIZE * ARTWORK_INSET_RATIO).toInt()
     val radius = ARTWORK_SIZE * ARTWORK_CORNER_RATIO
@@ -217,7 +237,11 @@ private fun createPlaceholderArtwork(): Bitmap {
     )
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     paint.color = Color.argb(0x1F, 0x80, 0x80, 0x80)
-    canvas.drawRoundRect(bounds, radius, radius, paint)
+    if (radius > 0f) {
+        canvas.drawRoundRect(bounds, radius, radius, paint)
+    } else {
+        canvas.drawRect(bounds, paint)
+    }
     paint.color = Color.argb(0xB3, 0x8A, 0x8A, 0x8A)
     paint.textAlign = Paint.Align.CENTER
     paint.textSize = bounds.width() * 0.44f

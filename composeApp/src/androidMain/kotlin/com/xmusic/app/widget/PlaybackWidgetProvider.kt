@@ -21,8 +21,10 @@ import androidx.core.content.ContextCompat
 import com.xmusic.app.R
 import com.xmusic.app.XMusicApplication
 import com.xmusic.app.PlaybackControls
+import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.NoOpCrashReporter
 import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.PlaybackMode
@@ -114,10 +116,12 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
                 if (!command.shouldExecute(widget.livePlaying() == true, widget.busy)) return
                 try {
                     ContextCompat.startForegroundService(context, command.asServiceIntent(context))
-                } catch (_: IllegalStateException) {
+                } catch (error: IllegalStateException) {
                     // 桌面启动器或系统限制启动时，保留打开播放页的入口。
+                    widget.reportNonFatal("小组件启动前台播放服务被系统限制", error)
                     widget.reportStartupFailure()
-                } catch (_: SecurityException) {
+                } catch (error: SecurityException) {
+                    widget.reportNonFatal("小组件启动前台播放服务缺少权限", error)
                     widget.reportStartupFailure()
                 }
             }
@@ -129,7 +133,8 @@ internal class PlaybackWidget(
     private val context: Context,
     private val controls: PlaybackControls,
     private val scope: CoroutineScope,
-    private val openPlayer: PendingIntent
+    private val openPlayer: PendingIntent,
+    private val crashReporter: CrashReporter = NoOpCrashReporter
 ) {
     private val manager = AppWidgetManager.getInstance(context)
     private val provider = ComponentName(context, PlaybackWidgetProvider::class.java)
@@ -137,9 +142,18 @@ internal class PlaybackWidget(
     private val _added = MutableStateFlow(false)
     val added: kotlinx.coroutines.flow.StateFlow<Boolean> = _added
 
+    internal fun reportNonFatal(message: String, error: Throwable) {
+        android.util.Log.w("PlaybackWidget", message, error)
+        crashReporter.recordNonFatal(error, "PlaybackWidget", message)
+    }
+
     fun checkAdded() {
-        _added.value = manager.getAppWidgetIds(provider).isNotEmpty() ||
-            manager.getAppWidgetIds(expandedProvider).isNotEmpty()
+        runCatching {
+            _added.value = manager.getAppWidgetIds(provider).isNotEmpty() ||
+                manager.getAppWidgetIds(expandedProvider).isNotEmpty()
+        }.onFailure { error ->
+            reportNonFatal("查询桌面小组件状态失败", error)
+        }
     }
 
     private var coverJob: Job? = null
@@ -304,8 +318,13 @@ internal class PlaybackWidget(
     private fun render(model: WidgetModel) {
         // 播放已恢复时清掉残留的启动失败状态。
         if (model.status == PlaybackStatus.PLAYING) startupStatus.compareAndSet(PlaybackStatus.ERROR, null)
-        val expandedIds = manager.getAppWidgetIds(expandedProvider)
-        val ids = manager.getAppWidgetIds(provider) + expandedIds
+        val expandedIds = runCatching { manager.getAppWidgetIds(expandedProvider) }
+            .onFailure { reportNonFatal("获取扩展小组件列表失败", it) }
+            .getOrDefault(IntArray(0))
+        val compactIds = runCatching { manager.getAppWidgetIds(provider) }
+            .onFailure { reportNonFatal("获取小组件列表失败", it) }
+            .getOrDefault(IntArray(0))
+        val ids = compactIds + expandedIds
         val url = model.track?.coverUrl?.takeIf { expandedIds.isNotEmpty() && it.isNotBlank() }
         if (url != coverUrl) {
             coverJob?.cancel()
@@ -326,6 +345,7 @@ internal class PlaybackWidget(
                     throw e
                 } catch (e: Throwable) {
                     android.util.Log.w("PlaybackWidget", "加载小组件封面失败", e)
+                    crashReporter.recordBreadcrumb("PlaybackWidget", "加载小组件封面失败: ${e::class.java.simpleName}")
                     null
                 }
                 if (loadedBitmap != null && coverUrl == url) {
@@ -370,110 +390,115 @@ internal class PlaybackWidget(
             PlaybackMode.ORDER -> R.drawable.playback_widget_repeat_muted
         }
         ids.forEach { id ->
-            val expanded = id in expandedIds
-            val options = manager.getAppWidgetOptions(id)
-            val landscape = context.resources.configuration.orientation ==
-                android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
-                else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
-            val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
-                else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: if (expanded) 170 else 69
-            val stacked = !expanded && width < 300 && height >= 66
-            val layout = when {
-                expanded -> R.layout.playback_widget_expanded
-                stacked -> R.layout.playback_widget_stacked
-                else -> R.layout.playback_widget
-            }
-            val views = RemoteViews(context.packageName, layout)
-            fun px(dp: Int) = (dp * context.resources.displayMetrics.density + 0.5f).toInt()
-            val edge = ((width - 240) / 2).coerceIn(0, if (expanded) 20 else 5)
-            when {
-                expanded -> {
-                    val bottom = ((height - 128) / 4).coerceIn(0, 10)
-                    views.setViewPadding(android.R.id.background, px(edge), 0, px(edge), px(bottom))
-                    val inset = px((14 - edge).coerceAtLeast(0))
-                    views.setViewPadding(R.id.playback_widget_info, inset, 0, inset, 0)
-                    if (Build.VERSION.SDK_INT >= 31) {
-                        val side = minOf(height - 82, (width * .265f).toInt().coerceIn(80, 104))
-                            .coerceAtLeast(48).toFloat()
-                        views.setViewLayoutWidth(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
-                        views.setViewLayoutHeight(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
-                    }
-                    val bitmap = cover
-                    if (bitmap == null) views.setImageViewResource(R.id.playback_widget_artwork, R.drawable.playback_widget_note)
-                    else views.setImageViewBitmap(R.id.playback_widget_artwork, bitmap)
-                    val subtitle = if (failed || loading) model.track?.name else model.track?.artist
-                    views.setTextViewText(R.id.playback_widget_artist, subtitle.orEmpty())
-                    views.setViewVisibility(R.id.playback_widget_artist,
-                        if (subtitle.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE)
+            try {
+                val expanded = id in expandedIds
+                val options = manager.getAppWidgetOptions(id)
+                val landscape = context.resources.configuration.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                    else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
+                val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                    else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: if (expanded) 170 else 69
+                val stacked = !expanded && width < 300 && height >= 66
+                val layout = when {
+                    expanded -> R.layout.playback_widget_expanded
+                    stacked -> R.layout.playback_widget_stacked
+                    else -> R.layout.playback_widget
                 }
-                stacked -> views.setViewPadding(android.R.id.background, px(edge), 0, px(edge), 0)
-                else -> {
-                    val compact = width < 360
-                    val start = if (width < 300) 0 else if (compact) 12 else 16
-                    val end = if (width < 300) 0 else if (compact) 6 else 12
-                    views.setViewPadding(android.R.id.background, px(start), 0, px(end), 0)
-                    views.setViewPadding(R.id.playback_widget_info, 0, 0, px(end), 0)
-                    val size = when {
-                        width >= 400 -> 16f
-                        width >= 360 -> 15f
-                        width >= 300 -> 14f
-                        else -> 13f
+                val views = RemoteViews(context.packageName, layout)
+                fun px(dp: Int) = (dp * context.resources.displayMetrics.density + 0.5f).toInt()
+                val edge = ((width - 240) / 2).coerceIn(0, if (expanded) 20 else 5)
+                when {
+                    expanded -> {
+                        val bottom = ((height - 128) / 4).coerceIn(0, 10)
+                        views.setViewPadding(android.R.id.background, px(edge), 0, px(edge), px(bottom))
+                        val inset = px((14 - edge).coerceAtLeast(0))
+                        views.setViewPadding(R.id.playback_widget_info, inset, 0, inset, 0)
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            val side = minOf(height - 82, (width * .265f).toInt().coerceIn(80, 104))
+                                .coerceAtLeast(48).toFloat()
+                            views.setViewLayoutWidth(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
+                            views.setViewLayoutHeight(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
+                        }
+                        val bitmap = cover
+                        if (bitmap == null) views.setImageViewResource(R.id.playback_widget_artwork, R.drawable.playback_widget_note)
+                        else views.setImageViewBitmap(R.id.playback_widget_artwork, bitmap)
+                        val subtitle = if (failed || loading) model.track?.name else model.track?.artist
+                        views.setTextViewText(R.id.playback_widget_artist, subtitle.orEmpty())
+                        views.setViewVisibility(R.id.playback_widget_artist,
+                            if (subtitle.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE)
                     }
-                    views.setTextViewTextSize(R.id.playback_widget_title, TypedValue.COMPLEX_UNIT_SP, size)
+                    stacked -> views.setViewPadding(android.R.id.background, px(edge), 0, px(edge), 0)
+                    else -> {
+                        val compact = width < 360
+                        val start = if (width < 300) 0 else if (compact) 12 else 16
+                        val end = if (width < 300) 0 else if (compact) 6 else 12
+                        views.setViewPadding(android.R.id.background, px(start), 0, px(end), 0)
+                        views.setViewPadding(R.id.playback_widget_info, 0, 0, px(end), 0)
+                        val size = when {
+                            width >= 400 -> 16f
+                            width >= 360 -> 15f
+                            width >= 300 -> 14f
+                            else -> 13f
+                        }
+                        views.setTextViewTextSize(R.id.playback_widget_title, TypedValue.COMPLEX_UNIT_SP, size)
+                    }
                 }
-            }
-            val artist = model.track?.artist?.trim()
-            val label = if (stacked && !failed && !loading && !artist.isNullOrEmpty()) {
-                "$title - $artist"
-            } else title
-            views.setTextViewText(R.id.playback_widget_title, label)
-            views.setContentDescription(R.id.playback_widget_info, label)
-            views.setOnClickPendingIntent(R.id.playback_widget_info, openPlayer)
-            views.setContentDescription(
-                R.id.playback_widget_mode,
-                context.getString(model.mode.labelRes)
-            )
-            bind(views, R.id.playback_widget_mode, WidgetControl.CYCLE_MODE, !locked, modeIcon)
-            views.setContentDescription(
-                R.id.playback_widget_favorite,
-                context.getString(
-                    if (model.favorite) R.string.playback_widget_unfavorite else R.string.playback_widget_favorite
+                val artist = model.track?.artist?.trim()
+                val label = if (stacked && !failed && !loading && !artist.isNullOrEmpty()) {
+                    "$title - $artist"
+                } else title
+                views.setTextViewText(R.id.playback_widget_title, label)
+                views.setContentDescription(R.id.playback_widget_info, label)
+                views.setOnClickPendingIntent(R.id.playback_widget_info, openPlayer)
+                views.setContentDescription(
+                    R.id.playback_widget_mode,
+                    context.getString(model.mode.labelRes)
                 )
-            )
-            bind(
-                views,
-                R.id.playback_widget_favorite,
-                WidgetControl.TOGGLE_FAVORITE,
-                !locked,
-                if (model.favorite) R.drawable.playback_widget_favorite else R.drawable.playback_widget_favorite_border,
-                favoriteTrack = model.track
-            )
-            views.setInt(
-                R.id.playback_widget_toggle,
-                "setBackgroundResource",
-                if (locked) R.drawable.playback_widget_primary_disabled else R.drawable.playback_widget_primary
-            )
-            // 切换内缩背景后重新指定图标内边距，避免 Drawable 的内边距顶替原布局。
-            views.setViewPadding(R.id.playback_widget_toggle, playIconPadding, playIconPadding, playIconPadding, playIconPadding)
-            views.setContentDescription(
-                R.id.playback_widget_toggle,
-                context.getString(if (playing) R.string.playback_widget_pause else R.string.playback_widget_play)
-            )
-            bind(
-                views,
-                R.id.playback_widget_toggle,
-                if (playing) WidgetControl.PAUSE else WidgetControl.PLAY,
-                !locked,
-                if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play,
-                // 加载中的旧视图也要能唤起新进程。当前进程仍在加载时由接收器去重。
-                recoverable = model.track != null && (rawLoading || loading || failed)
-            )
-            bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, !locked && model.hasPrevious,
-                R.drawable.playback_widget_skip_previous)
-            bind(views, R.id.playback_widget_next, WidgetControl.NEXT, !locked && model.hasNext,
-                R.drawable.playback_widget_skip_next)
-            manager.updateAppWidget(id, views)
+                bind(views, R.id.playback_widget_mode, WidgetControl.CYCLE_MODE, !locked, modeIcon)
+                views.setContentDescription(
+                    R.id.playback_widget_favorite,
+                    context.getString(
+                        if (model.favorite) R.string.playback_widget_unfavorite else R.string.playback_widget_favorite
+                    )
+                )
+                bind(
+                    views,
+                    R.id.playback_widget_favorite,
+                    WidgetControl.TOGGLE_FAVORITE,
+                    !locked,
+                    if (model.favorite) R.drawable.playback_widget_favorite else R.drawable.playback_widget_favorite_border,
+                    favoriteTrack = model.track
+                )
+                views.setInt(
+                    R.id.playback_widget_toggle,
+                    "setBackgroundResource",
+                    if (locked) R.drawable.playback_widget_primary_disabled else R.drawable.playback_widget_primary
+                )
+                // 切换内缩背景后重新指定图标内边距，避免 Drawable 的内边距顶替原布局。
+                views.setViewPadding(R.id.playback_widget_toggle, playIconPadding, playIconPadding, playIconPadding, playIconPadding)
+                views.setContentDescription(
+                    R.id.playback_widget_toggle,
+                    context.getString(if (playing) R.string.playback_widget_pause else R.string.playback_widget_play)
+                )
+                bind(
+                    views,
+                    R.id.playback_widget_toggle,
+                    if (playing) WidgetControl.PAUSE else WidgetControl.PLAY,
+                    !locked,
+                    if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play,
+                    // 加载中的旧视图也要能唤起新进程。当前进程仍在加载时由接收器去重。
+                    recoverable = model.track != null && (rawLoading || loading || failed)
+                )
+                bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, !locked && model.hasPrevious,
+                    R.drawable.playback_widget_skip_previous)
+                bind(views, R.id.playback_widget_next, WidgetControl.NEXT, !locked && model.hasNext,
+                    R.drawable.playback_widget_skip_next)
+                manager.updateAppWidget(id, views)
+            } catch (error: Throwable) {
+                if (error is Error && error !is OutOfMemoryError) throw error
+                reportNonFatal("刷新桌面小组件失败(id=$id)", error)
+            }
         }
     }
 

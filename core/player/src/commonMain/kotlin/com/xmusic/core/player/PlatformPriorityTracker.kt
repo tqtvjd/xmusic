@@ -74,15 +74,20 @@ class PlatformPriorityTracker(
     }
 
     /**
-     * 汇总当前非零平台健康分，供调试日志输出。
+     * 汇总当前非零平台健康分，供调试日志输出（纯只读快照，不触发状态变更）。
      */
     fun summary(): String {
-        if (scores.isEmpty()) return "默认(0)"
-        return scores.entries
+        val snapshot = scores.entries.toList()
+        if (snapshot.isEmpty()) return "默认(0)"
+        return snapshot
             .sortedByDescending { it.value }
             .joinToString(", ") { (platform, score) ->
                 val sign = if (score > 0) "+$score" else "$score"
-                val tag = if (isCircuitBroken(platform)) "·熔断" else ""
+                val openedAt = circuitOpenedAt[platform]
+                val broken = openedAt != null &&
+                    openedAt.elapsedNow() < circuitBreakDuration &&
+                    score <= circuitBreakThreshold
+                val tag = if (broken) "·熔断" else ""
                 "${platform.displayName}($sign$tag)"
             }
     }

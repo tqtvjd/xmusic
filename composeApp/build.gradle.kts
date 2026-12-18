@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
@@ -38,7 +39,21 @@ val gitTag: String? = runCatching {
 
 // 源码压缩包或无标签的浅克隆使用当前正式版。
 val projectVersionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
-    ?: gitTag?.removePrefix("v") ?: "1.1.0"
+    ?: gitTag?.removePrefix("v") ?: "1.1.1"
+
+// 从环境变量或 local.properties 读取可选崩溃上报 AppID（不把凭证硬编码进源码仓库）。
+val localProps: Properties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) {
+        file.inputStream().use(::load)
+    }
+}
+val buglyAppId: String = (
+    providers.environmentVariable("XMUSIC_BUGLY_APP_ID").orNull
+        ?: localProps.getProperty("xmusic.bugly.appId")
+        ?: ""
+    ).trim()
+val escapedBuglyAppId: String = buglyAppId.replace("\\", "\\\\").replace("\"", "\\\"")
 
 kotlin {
     androidTarget {
@@ -53,6 +68,7 @@ kotlin {
             // 显式对齐至 1.1.0，覆盖 Compose 传递引入的旧版以修复 16 KB 内存页对齐告警
             implementation(libs.androidx.graphics.path)
             implementation(libs.koin.android)
+            implementation(libs.bugly.crashreport)
         }
         commonMain.dependencies {
             implementation(projects.core.model)
@@ -106,6 +122,11 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = versionCodeFor(projectVersionName)
         versionName = projectVersionName
+        buildConfigField("String", "BUGLY_APP_ID", "\"$escapedBuglyAppId\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     packaging {

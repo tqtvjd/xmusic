@@ -34,7 +34,10 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
+import com.xmusic.core.model.CrashReporter
+import com.xmusic.core.model.NoOpCrashReporter
 import com.xmusic.core.model.Track
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,7 +59,10 @@ private const val RESUME_NOTIFICATION_ID = 7801
 class XMusicPlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        reportServiceError("后台播放服务协程异常", throwable)
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + serviceExceptionHandler)
     private var startingForeground: Job? = null
     private val widgetCommandStarts = WidgetCommandStarts()
     private var currentFavorite: Boolean = false
@@ -64,6 +70,16 @@ class XMusicPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                reportServiceError(
+                    "系统禁止后台启动媒体前台服务，已拦截避免闪退",
+                    IllegalStateException("ForegroundServiceStartNotAllowedException in XMusicPlaybackService")
+                )
+                runCatching { widgetStartupFailure?.invoke() }
+            }
+        })
+        setMediaNotificationProvider(createXMusicMediaNotificationProvider(this))
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -75,7 +91,13 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setReadTimeoutMs(15_000)
 
         // 通知封面交给统一的方图加载器，避免各路系统容器把原图拉满成横向长条。
-        val artworkBitmapLoader = NotificationArtworkBitmapLoader(this, httpDataSourceFactory)
+        val artworkBitmapLoader = NotificationArtworkBitmapLoader(
+            context = this,
+            dataSourceFactory = httpDataSourceFactory,
+            onUnexpectedError = { error ->
+                reportServiceError("通知封面解码发生非网络异常", error)
+            }
+        )
 
         val cacheDataSourceFactory = AndroidAudioCacheManager
             .getOrCreate(applicationContext)
@@ -280,7 +302,7 @@ class XMusicPlaybackService : MediaLibraryService() {
 
         mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, callback)
             .setLibraryErrorReplicationMode(MediaLibrarySession.LIBRARY_ERROR_REPLICATION_MODE_NONE)
-            .setCustomLayout(listOf(initialFavoriteButton))
+            .setMediaButtonPreferences(listOf(initialFavoriteButton))
             .setBitmapLoader(artworkBitmapLoader)
             .apply { sessionActivity?.let(::setSessionActivity) }
             .build()
@@ -367,7 +389,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        Log.w("XMusicPlaybackService", "桌面播放控制失败", error)
+                        reportServiceError("桌面播放控制失败", error)
                         widgetStartupFailure?.invoke()
                     } finally {
                         finishResumeForeground()
@@ -397,7 +419,7 @@ class XMusicPlaybackService : MediaLibraryService() {
             NotificationChannel(RESUME_CHANNEL_ID, "恢复播放", NotificationManager.IMPORTANCE_LOW)
         )
         val notification = Notification.Builder(this, RESUME_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_xmusic_notification)
             .setContentTitle("正在恢复播放")
             .setContentIntent(sessionActivity)
             .setOnlyAlertOnce(true)
@@ -409,10 +431,10 @@ class XMusicPlaybackService : MediaLibraryService() {
                 startForeground(RESUME_NOTIFICATION_ID, notification)
             }
         } catch (error: IllegalStateException) {
-            Log.w("XMusicPlaybackService", "系统限制了后台恢复播放", error)
+            reportServiceError("系统限制了后台恢复播放", error)
             return false
         } catch (error: SecurityException) {
-            Log.w("XMusicPlaybackService", "缺少前台媒体播放权限或系统限制", error)
+            reportServiceError("缺少前台媒体播放权限或系统限制", error)
             return false
         }
         startingForeground = serviceScope.launch {
@@ -435,30 +457,43 @@ class XMusicPlaybackService : MediaLibraryService() {
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         // 恢复期间媒体项可能尚未加载，先保留临时前台通知。正式媒体通知创建后立即交接。
         if (startingForeground != null && !startInForegroundRequired) return
-        super.onUpdateNotification(session, startInForegroundRequired)
+        try {
+            super.onUpdateNotification(session, startInForegroundRequired)
+        } catch (error: IllegalStateException) {
+            reportServiceError("更新媒体前台通知受系统限制", error)
+            runCatching { widgetStartupFailure?.invoke() }
+            return
+        } catch (error: SecurityException) {
+            reportServiceError("更新媒体前台通知缺少权限或受系统限制", error)
+            runCatching { widgetStartupFailure?.invoke() }
+            return
+        } catch (error: RuntimeException) {
+            reportServiceError("更新媒体通知发生意外异常", error)
+            return
+        }
         if (startingForeground != null && isPlaybackOngoing) finishResumeForeground()
     }
 
-    private fun Track.toMediaMetadata(): MediaMetadata = MediaMetadata.Builder()
-        .setTitle(name)
-        .setArtist(artist)
-        .setAlbumTitle(album)
-        .setIsBrowsable(false)
-        .setIsPlayable(true)
-        .apply { coverUrl?.takeIf(String::isNotBlank)?.let { setArtworkUri(Uri.parse(it)) } }
-        .build()
+    @OptIn(UnstableApi::class)
+    private fun Track.toMediaMetadata(): MediaMetadata = buildTrackMediaMetadata(
+        track = this,
+        markPlayable = true
+    )
 
     @OptIn(UnstableApi::class)
     private inline fun resumeInForeground(player: Player, play: () -> Unit) {
         val session = mediaSession
-        if (Build.VERSION.SDK_INT >= 35 && session != null &&
+        if (Build.VERSION.SDK_INT >= 31 && session != null &&
             player.currentMediaItem != null && !isPlaybackOngoing && startingForeground == null
         ) {
-            // Media3 1.5 在 Android 15 上不会在请求音频焦点前主动切回前台。
+            // Android 12+ 后台限制下，在请求音频焦点与起播前主动尝试切回前台并兜底系统拒绝异常。
             try {
                 onUpdateNotification(session, true)
-            } catch (error: android.app.ForegroundServiceStartNotAllowedException) {
-                Log.w("XMusicPlaybackService", "系统限制了恢复播放时启动前台服务", error)
+            } catch (error: IllegalStateException) {
+                reportServiceError("系统限制了恢复播放时启动前台服务", error)
+                return
+            } catch (error: SecurityException) {
+                reportServiceError("缺少前台媒体播放权限，取消恢复播放", error)
                 return
             }
         }
@@ -469,14 +504,25 @@ class XMusicPlaybackService : MediaLibraryService() {
     private fun updateFavoriteButton(isFavorite: Boolean) {
         if (currentFavorite == isFavorite) return
         currentFavorite = isFavorite
-        mediaSession?.setCustomLayout(listOf(buildNotificationFavoriteButton(isFavorite)))
+        runCatching {
+            mediaSession?.setMediaButtonPreferences(listOf(buildNotificationFavoriteButton(isFavorite)))
+        }.onFailure { error ->
+            reportServiceError("更新通知栏收藏按钮失败", error)
+        }
+    }
+
+    private fun reportServiceError(message: String, throwable: Throwable) {
+        Log.w("XMusicPlaybackService", message, throwable)
+        crashReporter.recordNonFatal(throwable, "XMusicPlaybackService", message)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 
+    @OptIn(UnstableApi::class)
     override fun onDestroy() {
+        clearListener()
         if (activeInstance === this) activeInstance = null
         finishResumeForeground()
         serviceScope.cancel()
@@ -532,6 +578,12 @@ class XMusicPlaybackService : MediaLibraryService() {
         }
 
         /**
+         * 可插拔崩溃上报契约，由宿主应用装配注入（用于上报后台前台服务受限等非致命异常）。
+         */
+        @Volatile
+        var crashReporter: CrashReporter = NoOpCrashReporter
+
+        /**
          * 由当前持有播放依赖图的进程注册；迁移到独立播放进程后在该进程注册。
          */
         @Volatile
@@ -540,12 +592,13 @@ class XMusicPlaybackService : MediaLibraryService() {
 }
 
 /**
- * 锁屏与通知栏收藏按钮的纯数据结构（便于在纯 JVM 单测中验证图标、文案与动作）。
+ * 锁屏、通知栏与厂商岛展开卡片中收藏按钮的纯数据结构（便于在纯 JVM 单测中验证图标、文案、动作与槽位）。
  */
 internal data class NotificationFavoriteButtonSpec(
     val icon: Int,
     val displayName: String,
-    val customAction: String
+    val customAction: String,
+    val slot: Int
 )
 
 @OptIn(UnstableApi::class)
@@ -553,11 +606,12 @@ internal fun notificationFavoriteButtonSpec(isFavorite: Boolean): NotificationFa
     NotificationFavoriteButtonSpec(
         icon = if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
         displayName = if (isFavorite) "取消收藏" else "收藏",
-        customAction = ACTION_TOGGLE_FAVORITE
+        customAction = ACTION_TOGGLE_FAVORITE,
+        slot = CommandButton.SLOT_BACK_SECONDARY
     )
 
 /**
- * 构建锁屏与通知栏媒体控制中的收藏按钮（空心/实心爱心）。
+ * 构建锁屏、通知栏与厂商岛媒体控制中的收藏按钮（空心/实心爱心，显式声明 Media3 标准副槽位）。
  */
 @OptIn(UnstableApi::class)
 internal fun buildNotificationFavoriteButton(isFavorite: Boolean): CommandButton {
@@ -565,5 +619,6 @@ internal fun buildNotificationFavoriteButton(isFavorite: Boolean): CommandButton
     return CommandButton.Builder(spec.icon)
         .setSessionCommand(SessionCommand(spec.customAction, Bundle.EMPTY))
         .setDisplayName(spec.displayName)
+        .setSlots(spec.slot)
         .build()
 }
