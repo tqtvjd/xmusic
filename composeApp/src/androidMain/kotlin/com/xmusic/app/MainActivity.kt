@@ -37,6 +37,7 @@ import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.ThemeMode
 import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.AudioPlayerEngine
 import org.koin.android.ext.android.get
 
 internal const val ACTION_OPEN_CURRENT_TRACK = "com.xmusic.app.action.OPEN_CURRENT_TRACK"
@@ -45,6 +46,19 @@ private const val MAX_SCRIPT_FILE_BYTES = 2 * 1024 * 1024
 class MainActivity : ComponentActivity() {
 
     private var playerOpenRequests by mutableStateOf(0)
+    private var isInForeground by mutableStateOf(true)
+
+    override fun onStart() {
+        super.onStart()
+        isInForeground = true
+        runCatching { get<AudioPlayerEngine>().setUiForeground(true) }
+    }
+
+    override fun onStop() {
+        isInForeground = false
+        runCatching { get<AudioPlayerEngine>().setUiForeground(false) }
+        super.onStop()
+    }
 
     override fun onResume() {
         super.onResume()
@@ -266,6 +280,7 @@ class MainActivity : ComponentActivity() {
 
             val widgetAdded by (application as XMusicApplication).playbackWidget.added.collectAsState()
             App(
+                isAppForeground = isInForeground,
                 widgetAdded = widgetAdded,
                 onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
                 onOpenAutoStart = {

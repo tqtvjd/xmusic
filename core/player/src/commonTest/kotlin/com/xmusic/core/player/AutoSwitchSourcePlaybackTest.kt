@@ -32,6 +32,17 @@ class AutoSwitchSourcePlaybackTest {
         val prepared = mutableListOf<Track>()
         val appended = mutableListOf<Track>()
         val appendedCached = mutableListOf<Track>()
+        var pauseCalls = 0
+        var clearUpcomingCalls = 0
+        private var mediaItemChangedListener: ((String, Boolean) -> Unit)? = null
+
+        fun emitState(state: PlayerEngineState) {
+            _engineState.value = state
+        }
+
+        fun emitMediaItemChanged(mediaId: String, naturallyEnded: Boolean = true) {
+            mediaItemChangedListener?.invoke(mediaId, naturallyEnded)
+        }
 
         override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
             prepareAndPlay(track, resolvedUrl, 0L, true)
@@ -63,10 +74,18 @@ class AutoSwitchSourcePlaybackTest {
         }
 
         override fun play() {}
-        override fun pause() {}
+        override fun pause() {
+            pauseCalls++
+        }
+        override fun clearUpcoming() {
+            clearUpcomingCalls++
+        }
         override fun seekTo(positionMs: Long) {}
         override fun stop() {
             _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+        }
+        override fun setOnMediaItemChangedListener(listener: (String, Boolean) -> Unit) {
+            mediaItemChangedListener = listener
         }
         override fun setOnTrackEndedListener(listener: () -> Unit) {}
         override fun release() {}
@@ -605,5 +624,139 @@ class AutoSwitchSourcePlaybackTest {
         assertEquals(0, wyResolveCalls, "熔断期间不应再请求原平台")
         assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
         assertTrue(controller.state.value.isSourceSwitched)
+    }
+
+    @Test
+    fun `自动换源命中自带不同封面的候选时优先保留原曲封面防止闪烁`() = runTest {
+        val engine = SimpleFakeEngine()
+        val txWithDifferentCover = txFallback.copy(coverUrl = "https://other-platform.example.com/different.jpg")
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track.platform == MusicPlatform.WY) {
+                    AppResult.Failure(AppError.PlaybackError("VIP受限"))
+                } else {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txWithDifferentCover) }
+        )
+
+        controller.playQueue(listOf(wyTrack), 0)
+        runCurrent()
+
+        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(
+            wyTrack.coverUrl,
+            controller.state.value.currentTrack?.coverUrl,
+            "原曲已有封面时，自动换源应保持原曲封面不变"
+        )
+    }
+
+    @Test
+    fun `切歌并发换源期间旧曲目延迟进度回调与预置切项均被拦截不抢进度条`() = runTest {
+        val engine = SimpleFakeEngine()
+        val thirdTrack = secondTrack.copy(id = "kw_3", name = "夜曲", coverUrl = "https://example.com/c3.jpg")
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track.id == secondTrack.id) {
+                    delay(500L)
+                }
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() }
+        )
+
+        // 先播放第 0 首，推进到 120 秒
+        controller.playQueue(listOf(wyTrack, secondTrack, thirdTrack), 0)
+        runCurrent()
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 120_000L,
+                durationMs = wyTrack.durationMs,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        assertEquals(120_000L, controller.state.value.positionMs)
+
+        // 切换到第 1 首（解析耗时 500ms），验证立即清理预置项并暂停旧曲目
+        val pauseBefore = engine.pauseCalls
+        val clearBefore = engine.clearUpcomingCalls
+        controller.playQueue(listOf(wyTrack, secondTrack, thirdTrack), 1)
+        assertTrue(engine.pauseCalls > pauseBefore, "切不同曲目时应立即暂停旧引擎")
+        assertTrue(engine.clearUpcomingCalls > clearBefore, "切歌时应立即清理旧预置项")
+
+        // 解析期间：旧曲目迟到回报 121 秒进度，且旧队列触发自动切项到第 2 首
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 121_000L,
+                durationMs = wyTrack.durationMs,
+                mediaId = wyTrack.id
+            )
+        )
+        engine.emitMediaItemChanged(thirdTrack.id, naturallyEnded = true)
+        runCurrent()
+
+        assertEquals(secondTrack.id, controller.state.value.currentTrack?.id, "旧队列自动切项不得抢占目标曲目")
+        assertEquals(0L, controller.state.value.positionMs, "旧曲目进度不得污染新曲目进度条")
+
+        // 目标曲目解析完成起播后，再次注入旧曲目迟到回调仍被拦截
+        advanceTimeBy(600L)
+        runCurrent()
+        assertEquals(secondTrack.id, controller.state.value.currentTrack?.id)
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 122_000L,
+                durationMs = wyTrack.durationMs,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        assertEquals(0L, controller.state.value.positionMs, "起播后旧曲目残留回调仍不得拉扯进度条")
+    }
+
+    @Test
+    fun `快速连续切歌3首且并发换源乱序返回时单一通道仅起播最终目标曲目`() = runTest {
+        val engine = SimpleFakeEngine()
+        val trackA = wyTrack.copy(id = "a_1", name = "歌曲A")
+        val trackB = wyTrack.copy(id = "b_2", name = "歌曲B")
+        val trackC = wyTrack.copy(id = "c_3", name = "歌曲C")
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                // 故意让先切出的 A/B 比最后切出的 C 更晚返回，制造乱序竞争
+                when (track.id) {
+                    trackA.id -> delay(900L)
+                    trackB.id -> delay(600L)
+                    trackC.id -> delay(200L)
+                }
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() }
+        )
+
+        val queue = listOf(trackA, trackB, trackC)
+        controller.playQueue(queue, 0)
+        advanceTimeBy(50L)
+        controller.playQueue(queue, 1)
+        advanceTimeBy(50L)
+        controller.playQueue(queue, 2)
+
+        advanceTimeBy(1_500L)
+        runCurrent()
+
+        assertEquals(trackC.id, controller.state.value.currentTrack?.id)
+        assertEquals(listOf(trackC.id), engine.prepared.map { it.id }, "单一播放通道应仅向引擎投递最终目标曲目")
     }
 }

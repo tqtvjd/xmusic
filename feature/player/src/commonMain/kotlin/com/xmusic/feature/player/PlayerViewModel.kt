@@ -68,11 +68,21 @@ class PlayerViewModel(
                 val track = playback.currentTrack
                 val trackKey = track?.metadataCacheKey()
                 if (trackKey != coverTrackKey) {
+                    val previousResolved = resolvedCoverUrl
+                    val inheritedResolvedCover = track != null &&
+                        playback.isSourceSwitched &&
+                        !track.coverUrl.isNullOrBlank() &&
+                        track.coverUrl == previousResolved
                     coverTrackKey = trackKey
-                    resolvedCoverUrl = null
                     coverJob?.cancel()
-                    if (track != null && (track.coverUrl.isNullOrBlank() || track.coverResolvedByRepository)) {
-                        loadCoverForTrack(track)
+                    if (inheritedResolvedCover) {
+                        // 自动换源保留了刚解析的原曲封面，直接复用，避免二次拉取导致迷你播放器封面闪变。
+                        resolvedCoverUrl = track.coverUrl
+                    } else {
+                        resolvedCoverUrl = null
+                        if (track != null && (track.coverUrl.isNullOrBlank() || track.coverResolvedByRepository)) {
+                            loadCoverForTrack(track)
+                        }
                     }
                 }
                 val cachedCover = resolvedCoverUrl
@@ -307,6 +317,13 @@ class PlayerViewModel(
      */
     private fun applyCover(track: Track, coverUrl: String) {
         resolvedCoverUrl = coverUrl
+        val currentTrackInState = _state.value.playback.currentTrack
+        if (currentTrackInState?.metadataCacheKey() == track.metadataCacheKey() &&
+            currentTrackInState.coverUrl == coverUrl &&
+            currentTrackInState.coverResolvedByRepository
+        ) {
+            return
+        }
         val updatedTrack = track.copy(coverUrl = coverUrl, coverResolvedByRepository = true)
         playerController.updateCurrentTrackMetadata(updatedTrack)
         _state.update { current ->

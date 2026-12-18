@@ -35,17 +35,26 @@ import kotlin.math.sin
 actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier) {
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val lifecycleOwner = LocalLifecycleOwner.current
-    val moving = active && scale > 0f
+    val waveVisible = LocalPlaybackWaveVisible.current
+    val moving = active && waveVisible && scale > 0f
     val phase = remember { mutableFloatStateOf(0f) }
     val gain = animateFloatAsState(if (moving) 1f else 0f, tween(250), label = "音波幅度")
-    LaunchedEffect(moving, scale, lifecycleOwner) {
+    val minFrameIntervalNs = if (style == WaveStyle.Background) {
+        BG_WAVE_FRAME_INTERVAL_NS
+    } else {
+        FG_WAVE_FRAME_INTERVAL_NS
+    }
+    LaunchedEffect(moving, scale, lifecycleOwner, minFrameIntervalNs) {
         if (!moving) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var previous = withFrameNanos { it }
+            var lastRenderedNs = withFrameNanos { it }
             while (true) {
                 withFrameNanos { now ->
-                    phase.floatValue += (now - previous).coerceAtMost(50_000_000L) / 1e9f / scale
-                    previous = now
+                    val elapsedNs = now - lastRenderedNs
+                    if (elapsedNs >= minFrameIntervalNs) {
+                        phase.floatValue += elapsedNs.coerceAtMost(66_000_000L) / 1e9f / scale
+                        lastRenderedNs = now
+                    }
                 }
             }
         }
@@ -150,6 +159,8 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
     }
 }
 
+private const val BG_WAVE_FRAME_INTERVAL_NS = 33_333_333L // ~30fps，柔和背景波浪无需 120Hz 刷帧
+private const val FG_WAVE_FRAME_INTERVAL_NS = 22_222_222L // ~45fps，兼顾流畅度与高刷屏功耗
 private const val RING_SAMPLES = 180
 private const val BG_LINES = 15
 private const val BG_STEPS = 54

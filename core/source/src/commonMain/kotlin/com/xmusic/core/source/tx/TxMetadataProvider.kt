@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
@@ -17,6 +18,7 @@ import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
+import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
 import kotlinx.serialization.json.buildJsonObject
@@ -79,6 +81,61 @@ class TxMetadataProvider(
                     )
                 } else {
                     TxResponseParser.parseSearchResponse(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
+        val request = HttpRequestSpec(
+            url = "https://c.y.qq.com/splcloud/fcgi-bin/gethotkey.fcg?format=json",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐热搜请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    SearchDiscoveryParser.parseTxHotKeywords(response.data.body)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSearchSuggestions(keyword: String): AppResult<List<String>> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return AppResult.Success(emptyList())
+        val encoded = UrlEncoder.encodeUrlComponent(trimmed)
+        val request = HttpRequestSpec(
+            url = "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?is_xml=0&format=json&key=$encoded",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "QQ音乐联想请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    SearchDiscoveryParser.parseTxSuggestions(response.data.body, query = trimmed)
                 }
             }
         }

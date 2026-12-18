@@ -127,9 +127,10 @@ class DefaultAudioPlayerControllerTest {
             onMediaItemChanged = listener
         }
 
-        /** 模拟播放器自动播完当前项并切到预置项。 */
+        /** 模拟播放器自动播完当前项并切到预置项（与真实引擎一致先同步当前 mediaId 再回调切项）。 */
         fun simulateMediaItemChanged(mediaId: String) {
             playlist.removeAll { it.id == mediaId }
+            _engineState.value = _engineState.value.copy(mediaId = mediaId, positionMs = 0L)
             onMediaItemChanged?.invoke(mediaId, true)
         }
 

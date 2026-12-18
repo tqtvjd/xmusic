@@ -583,6 +583,22 @@ object XMusicIcons {
         )
     }
 
+    val NorthWest: ImageVector by lazy {
+        icon(
+            "NorthWest",
+            Shape("M17 17L7 7", fillAlpha = 0f, strokeWidth = 2.0f),
+            Shape("M7 16V7h9", fillAlpha = 0f, strokeWidth = 2.0f)
+        )
+    }
+
+    val Refresh: ImageVector by lazy {
+        icon(
+            "Refresh",
+            Shape("M21 12a9 9 0 1 1-2.64-6.36", fillAlpha = 0f, strokeWidth = 2.0f),
+            Shape("M21 3v6h-6", fillAlpha = 0f, strokeWidth = 2.0f)
+        )
+    }
+
     val Settings: ImageVector by lazy {
         icon(
             "Settings",

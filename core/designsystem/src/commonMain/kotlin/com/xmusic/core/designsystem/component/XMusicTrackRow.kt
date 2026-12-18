@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,12 @@ import com.xmusic.core.model.Track
 data class TrackRowPlayback(val platform: MusicPlatform, val id: String, val status: PlaybackStatus)
 
 enum class WaveStyle { Index, Cover, Background, Ring, ColorRing }
+
+/**
+ * 控制当前子树内播放音波动效是否允许刷帧：
+ * 当应用退后台或列表被全屏播放页完全遮挡时置为 false，从源头杜绝不可见的高频 Canvas 重绘。
+ */
+val LocalPlaybackWaveVisible = compositionLocalOf { true }
 
 @Composable
 expect fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier = Modifier)

@@ -8,6 +8,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
@@ -17,6 +18,7 @@ import com.xmusic.core.source.SearchResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -35,6 +37,8 @@ class SearchViewModelTest {
         var lastSingleSearch: Pair<MusicPlatform, String>? = null
         var songSearchCount = 0
         var playlistSearchCount = 0
+        var hotLoadCount = 0
+        var suggestCalls = mutableListOf<Pair<MusicPlatform?, String>>()
         override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW, MusicPlatform.WY)
 
         override suspend fun search(
@@ -134,6 +138,30 @@ class SearchViewModelTest {
         override suspend fun getLyric(track: Track) = AppResult.Success(LyricData(""))
         override suspend fun resolvePlayUrl(track: Track, preferredQuality: AudioQuality, allowFallback: Boolean) =
             AppResult.Failure(AppError.UnsupportedAction("unused"))
+
+        override suspend fun getHotSearchKeywords(
+            platform: MusicPlatform?,
+            forceRefresh: Boolean
+        ): AppResult<List<SearchHotKeyword>> {
+            hotLoadCount++
+            val prefix = platform?.id ?: "all"
+            return AppResult.Success(
+                listOf(
+                    SearchHotKeyword("${prefix}_热词1", "热"),
+                    SearchHotKeyword("${prefix}_热词2", "热"),
+                    SearchHotKeyword("${prefix}_热词3"),
+                    SearchHotKeyword("${prefix}_热词4")
+                )
+            )
+        }
+
+        override suspend fun getSearchSuggestions(
+            keyword: String,
+            platform: MusicPlatform?
+        ): AppResult<List<String>> {
+            suggestCalls.add(platform to keyword)
+            return AppResult.Success(listOf("$keyword 精选", "$keyword Live"))
+        }
     }
 
     private class FakePlayerController : AudioPlayerController {
@@ -370,5 +398,75 @@ class SearchViewModelTest {
         runCurrent()
         assertNull(vm.state.value.playlistErrorMessage)
         assertEquals(2, vm.state.value.playlists.size)
+    }
+
+    @Test
+    fun `热搜词按平台加载且支持换一批与点选直搜`() = runTest {
+        val repo = FakeRepo()
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope)
+
+        vm.ensureHotKeywordsLoaded()
+        runCurrent()
+        assertEquals(listOf("all_热词1", "all_热词2", "all_热词3", "all_热词4"), vm.state.value.hotKeywords.map { it.keyword })
+        assertEquals(1, repo.hotLoadCount)
+
+        // 同平台再次 ensure 不重复请求
+        vm.ensureHotKeywordsLoaded()
+        runCurrent()
+        assertEquals(1, repo.hotLoadCount)
+
+        // 强制换一批后顺序轮转
+        vm.ensureHotKeywordsLoaded(forceRefresh = true)
+        runCurrent()
+        assertEquals(2, repo.hotLoadCount)
+        assertEquals(listOf("all_热词3", "all_热词4", "all_热词1", "all_热词2"), vm.state.value.hotKeywords.map { it.keyword })
+
+        // 切换平台自动刷新对应平台热搜
+        vm.onSelectPlatform(MusicPlatform.WY)
+        runCurrent()
+        assertEquals(listOf("wy_热词1", "wy_热词2", "wy_热词3", "wy_热词4"), vm.state.value.hotKeywords.map { it.keyword })
+
+        // 点击热搜直接触发搜索并退出待搜态
+        vm.onSelectHotKeyword("wy_热词1")
+        runCurrent()
+        assertFalse(vm.state.value.showHistory)
+        assertEquals("wy_热词1", vm.state.value.keyword)
+        assertEquals(MusicPlatform.WY to "wy_热词1", repo.lastSingleSearch)
+    }
+
+    @Test
+    fun `实时联想防抖生效且支持填入编辑与点选直搜`() = runTest {
+        val repo = FakeRepo()
+        val vm = SearchViewModel(repo, FakePlayerController(), backgroundScope, suggestDebounceMs = 200L)
+
+        // 连续快速输入只触发最后一次联想请求
+        vm.onKeywordChange("晴")
+        advanceTimeBy(100L)
+        vm.onKeywordChange("晴天")
+        advanceTimeBy(199L)
+        runCurrent()
+        assertTrue(repo.suggestCalls.isEmpty())
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf<Pair<MusicPlatform?, String>>(null to "晴天"), repo.suggestCalls)
+        assertEquals(listOf("晴天 精选", "晴天 Live"), vm.state.value.suggestions)
+        assertFalse(vm.state.value.isSuggestionsLoading)
+
+        // 填入联想词继续编辑，不立即提交搜索
+        vm.onFillSuggestion("晴天 精选")
+        advanceTimeBy(200L)
+        runCurrent()
+        assertTrue(vm.state.value.showHistory)
+        assertEquals("晴天 精选", vm.state.value.keyword)
+        assertEquals(0, repo.songSearchCount)
+        assertEquals(listOf("晴天 精选 精选", "晴天 精选 Live"), vm.state.value.suggestions)
+
+        // 点选联想词直接发起搜索
+        vm.onSelectSuggestion("晴天 精选 Live")
+        runCurrent()
+        assertFalse(vm.state.value.showHistory)
+        assertEquals("晴天 精选 Live", vm.state.value.keyword)
+        assertEquals(1, repo.songSearchCount)
     }
 }

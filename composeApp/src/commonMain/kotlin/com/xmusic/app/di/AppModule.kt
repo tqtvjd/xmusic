@@ -39,6 +39,8 @@ import com.xmusic.feature.source.SourceViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import org.koin.dsl.module
 
 /**
@@ -85,6 +87,13 @@ val commonAppModule = module {
     single { PlaybackControls(get(), get()) }
     single<AudioPlayerController> {
         val prefsStorage: UserPreferencesStorage = get()
+        // 播放快照落盘通过合并通道放到后台串行协程，避免主线程序列化大队列并自动合并高频写入。
+        val snapshotChannel = Channel<com.xmusic.core.model.PlaybackSnapshot>(Channel.CONFLATED)
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            for (snapshot in snapshotChannel) {
+                prefsStorage.savePlaybackSnapshot(snapshot)
+            }
+        }
         DefaultAudioPlayerController(
             urlResolver = get(),
             engine = get(),
@@ -92,9 +101,7 @@ val commonAppModule = module {
             logger = get(),
             audioCacheManager = get(),
             onSaveSnapshot = { snapshot ->
-                prefsStorage.savePlaybackSnapshot(
-                    snapshot.copy(savedAtEpochMs = currentEpochMillis())
-                )
+                snapshotChannel.trySend(snapshot.copy(savedAtEpochMs = currentEpochMillis()))
             },
             isAutoSwitchSourceEnabled = {
                 get<UserPreferencesViewModel>().playbackPreferences.value.autoSwitchSource
@@ -106,7 +113,8 @@ val commonAppModule = module {
             durationProber = getOrNull(),
             isSmartSkipEnabled = {
                 get<UserPreferencesViewModel>().playbackPreferences.value.smartSkipDurationMismatch
-            }
+            },
+            prefetchDelayMs = 2_500L
         ).also { get<PlaybackControls>().attach(it) }
     }
     single { SleepTimer(controller = get(), scope = get()) }

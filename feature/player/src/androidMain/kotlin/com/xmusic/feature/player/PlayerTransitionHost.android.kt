@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import kotlinx.coroutines.flow.first
@@ -193,27 +195,40 @@ actual fun PlayerTransitionHost(
     }
     // 与目标页、拖拽、播放进度刷新解耦；后台或静止歌词页停止旋转请求帧，暂停时保留最后绘制的相位。
     val lifecycleOwner = LocalLifecycleOwner.current
+    val waveVisible = LocalPlaybackWaveVisible.current
     val discVisible = hasTrack && (miniVisible || expanded || motion.present || motion.moving || motion.dragging)
-    val shouldSpin = playing && discVisible && !(expanded && lyrics && !motion.moving && !motion.dragging)
-    LaunchedEffect(shouldSpin, lifecycleOwner) {
+    val shouldSpin = playing && waveVisible && discVisible && !(expanded && lyrics && !motion.moving && !motion.dragging)
+    val isMiniOnly = !expanded && !motion.moving && !motion.dragging
+    val spinFrameIntervalNs = if (isMiniOnly) 33_333_333L else 16_666_666L
+    LaunchedEffect(shouldSpin, lifecycleOwner, spinFrameIntervalNs) {
         if (!shouldSpin) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var previous = 0L
+            var lastRenderedNs = 0L
             while (true) {
                 withFrameNanos { now ->
-                    if (previous != 0L) motion.angle = advanceVinyl(motion.angle, (now - previous) / 1_000_000f)
-                    previous = now
+                    if (lastRenderedNs == 0L) {
+                        lastRenderedNs = now
+                    } else {
+                        val elapsedNs = now - lastRenderedNs
+                        if (elapsedNs >= spinFrameIntervalNs) {
+                            motion.angle = advanceVinyl(motion.angle, elapsedNs / 1_000_000f)
+                            lastRenderedNs = now
+                        }
+                    }
                 }
             }
         }
     }
     val showDetail = hasTrack && (expanded || motion.present || motion.moving || motion.dragging)
+    val homeWaveVisible = waveVisible && (!showDetail || motion.moving || motion.dragging)
     Box(Modifier.fillMaxSize().onGloballyPositioned {
         motion.root = it.positionInRoot()
         motion.height = it.size.height.toFloat()
     }) {
-        Box(if (showDetail) Modifier.clearAndSetSemantics {} else Modifier) {
-            home(motion)
+        CompositionLocalProvider(LocalPlaybackWaveVisible provides homeWaveVisible) {
+            Box(if (showDetail) Modifier.clearAndSetSemantics {} else Modifier) {
+                home(motion)
+            }
         }
         if (showDetail) {
             Box(Modifier.fillMaxSize().graphicsLayer {

@@ -1,6 +1,7 @@
 package com.xmusic.feature.search
 
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
 
@@ -40,7 +41,11 @@ data class SearchUiState(
     val playlistLoadMoreError: String? = null,
     val hasLoadedPlaylists: Boolean = false,
     val history: List<SearchHistoryEntry> = emptyList(),
-    val showHistory: Boolean = true
+    val showHistory: Boolean = true,
+    val hotKeywords: List<SearchHotKeyword> = emptyList(),
+    val isHotKeywordsLoading: Boolean = false,
+    val suggestions: List<String> = emptyList(),
+    val isSuggestionsLoading: Boolean = false
 ) {
     /** 当前是否处于聚合搜索模式。 */
     val isAggregateSearch: Boolean get() = selectedPlatform == null

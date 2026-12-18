@@ -81,6 +81,7 @@ import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioCacheManager
@@ -119,6 +120,7 @@ private enum class MainTab(val title: String, val icon: ImageVector) {
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(
+    isAppForeground: Boolean = true,
     widgetAdded: Boolean = false,
     onPinWidget: (Boolean) -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
@@ -199,7 +201,13 @@ fun App(
     val leaderboardState by leaderboardViewModel.state.collectAsState()
     val sourceState by sourceViewModel.state.collectAsState()
     val searchState by searchViewModel.state.collectAsState()
-    val playerState by playerViewModel.state.collectAsState()
+    var playerState by remember { mutableStateOf(playerViewModel.state.value) }
+    LaunchedEffect(playerViewModel, isAppForeground) {
+        if (!isAppForeground) return@LaunchedEffect
+        // 回前台立即同步一次最新播放状态，退后台期间暂停订阅，避免后台每 500ms 触发 UI 重组。
+        playerState = playerViewModel.state.value
+        playerViewModel.state.collect { playerState = it }
+    }
     val switchSourceState by playerViewModel.switchSourceState.collectAsState()
     val importPlaylistState by externalPlaylistImportViewModel.state.collectAsState()
     val playbackPrefs by userPrefsViewModel.playbackPreferences.collectAsState()
@@ -346,7 +354,8 @@ fun App(
             }
         }
         CompositionLocalProvider(
-            LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName
+            LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName,
+            LocalPlaybackWaveVisible provides isAppForeground
         ) {
         SharedTransitionLayout {
             Box(
@@ -485,6 +494,11 @@ fun App(
                                                             searchViewModel.searchHistoryEntry(entry)
                                                             userPrefsViewModel.setLastSearchPlatform(entry.platform)
                                                         },
+                                                        onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
+                                                        onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
+                                                        onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
+                                                        onSelectSuggestion = searchViewModel::onSelectSuggestion,
+                                                        onFillSuggestion = searchViewModel::onFillSuggestion,
                                                         onSelectPlatform = { platform ->
                                                             userPrefsViewModel.setLastSearchPlatform(platform)
                                                             searchViewModel.onSelectPlatform(platform)

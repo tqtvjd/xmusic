@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
@@ -17,6 +18,7 @@ import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
+import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
 
@@ -69,6 +71,49 @@ class KwMetadataProvider(
                     )
                 } else {
                     KwResponseParser.parseSearchResponse(response.data.body, page = page, limit = limit)
+                }
+            }
+        }
+    }
+
+    override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
+        val url = "https://hotword.kuwo.cn/hotword.s?prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2" +
+            "&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0" +
+            "&plat=kwplayer_ar&rformat=json&encoding=utf8&tabid=1"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "酷我热搜请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    SearchDiscoveryParser.parseKwHotKeywords(response.data.body)
+                }
+            }
+        }
+    }
+
+    override suspend fun getSearchSuggestions(keyword: String): AppResult<List<String>> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return AppResult.Success(emptyList())
+        val encoded = UrlEncoder.encodeUrlComponent(trimmed)
+        val url = "https://tips.kuwo.cn/t.s?c=mbox&w=$encoded"
+        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "酷我联想请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    SearchDiscoveryParser.parseKwSuggestions(response.data.body, query = trimmed)
                 }
             }
         }

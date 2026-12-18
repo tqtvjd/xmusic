@@ -33,6 +33,9 @@ class AndroidAudioDurationProber(
         val deferred = CompletableDeferred<Long?>()
         val future = runCatching {
             probeExecutor.submit {
+                if (deferred.isCancelled || Thread.currentThread().isInterrupted) {
+                    return@submit
+                }
                 val retriever = MediaMetadataRetriever()
                 val duration = try {
                     retriever.setDataSource(trimmed, headers)

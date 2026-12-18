@@ -2,6 +2,7 @@ package com.xmusic.feature.search
 
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -9,6 +10,7 @@ import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.SearchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +26,8 @@ class SearchViewModel(
     private val playerController: AudioPlayerController,
     private val scope: CoroutineScope,
     initialPlatform: MusicPlatform? = null,
-    private val historyStore: SearchHistoryStore = SearchHistoryStore(NoOpSearchHistoryStorage)
+    private val historyStore: SearchHistoryStore = SearchHistoryStore(NoOpSearchHistoryStorage),
+    private val suggestDebounceMs: Long = 220L
 ) {
     private val _state = MutableStateFlow(
         run {
@@ -41,21 +44,153 @@ class SearchViewModel(
 
     private var songJob: Job? = null
     private var playlistJob: Job? = null
+    private var hotJob: Job? = null
+    private var suggestJob: Job? = null
+    private var hotLoadedPlatformKey: String? = null
+    private var hotRotationOffset: Int = 0
     private data class SearchQuery(val keyword: String, val platform: MusicPlatform?)
     private var submittedQuery: SearchQuery? = null
 
     fun onKeywordChange(keyword: String) {
+        val trimmed = keyword.trim()
         _state.update {
             it.copy(
                 keyword = keyword,
                 keywordError = null,
-                showHistory = it.showHistory || keyword.isEmpty()
+                showHistory = it.showHistory || keyword.isEmpty(),
+                suggestions = if (trimmed.isEmpty()) emptyList() else it.suggestions,
+                isSuggestionsLoading = trimmed.isNotEmpty()
             )
+        }
+        if (trimmed.isEmpty()) {
+            suggestJob?.cancel()
+            ensureHotKeywordsLoaded()
+        } else {
+            scheduleSuggestions(trimmed, _state.value.selectedPlatform)
         }
     }
 
     fun showHistory() {
+        val current = _state.value
         _state.update { it.copy(showHistory = true) }
+        val trimmed = current.keyword.trim()
+        if (trimmed.isEmpty()) {
+            ensureHotKeywordsLoaded()
+        } else if (current.suggestions.isEmpty() && !current.isSuggestionsLoading) {
+            scheduleSuggestions(trimmed, current.selectedPlatform)
+        }
+    }
+
+    fun ensureHotKeywordsLoaded(forceRefresh: Boolean = false) {
+        val platform = _state.value.selectedPlatform
+        val key = platform?.id ?: "all"
+        if (!forceRefresh && hotLoadedPlatformKey == key && _state.value.hotKeywords.isNotEmpty()) {
+            return
+        }
+        if (forceRefresh && hotLoadedPlatformKey == key) {
+            hotRotationOffset += 2
+        } else if (hotLoadedPlatformKey != key) {
+            hotRotationOffset = 0
+        }
+        hotJob?.cancel()
+        _state.update { it.copy(isHotKeywordsLoading = true) }
+        hotJob = scope.launch {
+            val result = sourceRepository.getHotSearchKeywords(
+                platform = platform,
+                forceRefresh = forceRefresh
+            )
+            ensureActive()
+            if (_state.value.selectedPlatform != platform) return@launch
+            when (result) {
+                is AppResult.Success -> {
+                    val raw = result.data
+                    val display = rotateHotKeywords(raw, hotRotationOffset)
+                    hotLoadedPlatformKey = key
+                    _state.update {
+                        it.copy(
+                            hotKeywords = display,
+                            isHotKeywordsLoading = false
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            hotKeywords = if (hotLoadedPlatformKey == key) it.hotKeywords else emptyList(),
+                            isHotKeywordsLoading = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onSelectHotKeyword(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        startSearch(SearchQuery(trimmed, _state.value.selectedPlatform))
+    }
+
+    fun onSelectSuggestion(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        startSearch(SearchQuery(trimmed, _state.value.selectedPlatform))
+    }
+
+    fun onFillSuggestion(keyword: String) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        _state.update {
+            it.copy(
+                keyword = trimmed,
+                keywordError = null,
+                showHistory = true,
+                isSuggestionsLoading = true
+            )
+        }
+        scheduleSuggestions(trimmed, _state.value.selectedPlatform)
+    }
+
+    private fun scheduleSuggestions(keyword: String, platform: MusicPlatform?) {
+        suggestJob?.cancel()
+        suggestJob = scope.launch {
+            if (suggestDebounceMs > 0L) {
+                delay(suggestDebounceMs)
+            }
+            ensureActive()
+            val result = sourceRepository.getSearchSuggestions(keyword = keyword, platform = platform)
+            ensureActive()
+            if (_state.value.keyword.trim() != keyword || _state.value.selectedPlatform != platform) {
+                return@launch
+            }
+            when (result) {
+                is AppResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            suggestions = result.data,
+                            isSuggestionsLoading = false
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            suggestions = emptyList(),
+                            isSuggestionsLoading = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rotateHotKeywords(
+        items: List<SearchHotKeyword>,
+        offset: Int
+    ): List<SearchHotKeyword> {
+        if (items.size <= 2 || offset <= 0) return items
+        val shift = offset % items.size
+        return items.drop(shift) + items.take(shift)
     }
 
     fun removeHistoryEntry(entry: SearchHistoryEntry) {
@@ -73,7 +208,18 @@ class SearchViewModel(
     }
 
     fun onSelectPlatform(platform: MusicPlatform?) {
+        val changed = _state.value.selectedPlatform != platform
         _state.update { it.copy(selectedPlatform = platform) }
+        if (!changed) return
+        val current = _state.value
+        if (current.showHistory) {
+            val trimmed = current.keyword.trim()
+            if (trimmed.isEmpty()) {
+                ensureHotKeywordsLoaded()
+            } else {
+                scheduleSuggestions(trimmed, platform)
+            }
+        }
     }
 
     fun onSelectCategory(category: SearchCategory) {
@@ -117,6 +263,7 @@ class SearchViewModel(
     private fun startSearch(query: SearchQuery, recordHistory: Boolean = true) {
         songJob?.cancel()
         playlistJob?.cancel()
+        suggestJob?.cancel()
         val history = if (recordHistory) historyStore.record(query.keyword, query.platform) else _state.value.history
         submittedQuery = query
         val activeCategory = _state.value.selectedCategory
@@ -142,7 +289,8 @@ class SearchViewModel(
                 playlistLoadMoreError = null,
                 hasLoadedPlaylists = false,
                 history = history,
-                showHistory = false
+                showHistory = false,
+                isSuggestionsLoading = false
             )
         }
         fetchCategoryFirstPage(query, activeCategory)

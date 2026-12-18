@@ -113,12 +113,30 @@ tasks.register("checkCodeGuardrails") {
             violations += "[构建红线] composeApp/build.gradle.kts 未在 release 配置引用 proguard-rules.pro"
         }
 
+        // 8. 单一播放通道出口红线：DefaultAudioPlayerController 仅允许在唯一出口 dispatchToEngine 调用底层起播
+        val controllerFile = File(
+            rootDirFile,
+            "core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt"
+        )
+        if (controllerFile.exists()) {
+            val codeLines = controllerFile.readLines().filter { line ->
+                val t = line.trim()
+                !t.startsWith("//") && !t.startsWith("*")
+            }
+            val prepareStreamCalls = codeLines.count { it.contains("engine.prepareAndPlay(") }
+            val prepareCachedCalls = codeLines.count { it.contains("engine.prepareCachedAndPlay(") }
+            if (prepareStreamCalls > 1 || prepareCachedCalls > 1) {
+                violations += "[播放通道红线] ${controllerFile.relPath()} 仅允许在唯一出口 dispatchToEngine 调用 engine.prepare* " +
+                    "(当前 prepareAndPlay=$prepareStreamCalls, prepareCachedAndPlay=$prepareCachedCalls)"
+            }
+        }
+
         if (violations.isNotEmpty()) {
             throw GradleException(
                 "代码红线门禁未通过（共 ${violations.size} 项违规）：\n" +
                     violations.joinToString("\n") { "  - $it" }
             )
         }
-        logger.lifecycle("checkCodeGuardrails: 全部 7 类代码红线检查通过。")
+        logger.lifecycle("checkCodeGuardrails: 全部 8 类代码红线检查通过。")
     }
 }

@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
@@ -73,4 +74,16 @@ interface MusicMetadataProvider {
         limit: Int = 50
     ): AppResult<SearchResult> =
         AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持排行榜"))
+
+    /**
+     * 获取该平台公开热门搜索词列表。
+     */
+    suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持热门搜索"))
+
+    /**
+     * 获取该平台公开实时搜索联想词（Suggest）。
+     */
+    suspend fun getSearchSuggestions(keyword: String): AppResult<List<String>> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持搜索联想"))
 }

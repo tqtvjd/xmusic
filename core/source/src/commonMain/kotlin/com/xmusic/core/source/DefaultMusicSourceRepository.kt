@@ -9,6 +9,7 @@ import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
@@ -21,6 +22,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.time.Clock
@@ -31,6 +34,9 @@ private const val TAG = "DefaultMusicSourceRepo"
 private const val MIN_LYRIC_MATCH_SCORE = 4
 private const val MAX_LYRIC_FALLBACK_TRIES = 3
 private const val AGGREGATE_PLATFORM_TIMEOUT_MS = 6_000L
+private const val HOT_SEARCH_TIMEOUT_MS = 3_500L
+private const val SUGGEST_TIMEOUT_MS = 2_200L
+private const val HOT_SEARCH_CACHE_TTL_MS = 30 * 60 * 1000L
 
 /**
  * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
@@ -47,6 +53,14 @@ class DefaultMusicSourceRepository(
 
     private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
         providers.associateBy { it.platform }
+    private val nowEpochMs: () -> Long = metadataNowEpochMs
+    private val hotKeywordMutex = Mutex()
+    private val hotKeywordCache = mutableMapOf<String, CachedHotKeywords>()
+
+    private data class CachedHotKeywords(
+        val items: List<SearchHotKeyword>,
+        val savedAtMs: Long
+    )
 
     private val playUrlResolver = ScriptPlayUrlResolver(scriptEngine, logger, playUrlTimeSource)
     private val lyricCache = TrackMetadataCache(
@@ -497,5 +511,154 @@ class DefaultMusicSourceRepository(
 
     override fun invalidatePlayUrlCache(track: Track, quality: AudioQuality?) {
         playUrlResolver.invalidate(track, quality)
+    }
+
+    override suspend fun getHotSearchKeywords(
+        platform: MusicPlatform?,
+        forceRefresh: Boolean
+    ): AppResult<List<SearchHotKeyword>> {
+        val cacheKey = platform?.id ?: "all"
+        if (!forceRefresh) {
+            val cached = hotKeywordMutex.withLock { hotKeywordCache[cacheKey] }
+            if (cached != null && nowEpochMs() - cached.savedAtMs < HOT_SEARCH_CACHE_TTL_MS) {
+                return AppResult.Success(cached.items)
+            }
+        }
+
+        val result = if (platform != null) {
+            fetchSinglePlatformHotKeywords(platform)
+        } else {
+            fetchAggregateHotKeywords()
+        }
+
+        if (result is AppResult.Success && result.data.isNotEmpty()) {
+            hotKeywordMutex.withLock {
+                hotKeywordCache[cacheKey] = CachedHotKeywords(result.data, nowEpochMs())
+            }
+        }
+        return result
+    }
+
+    override suspend fun getSearchSuggestions(
+        keyword: String,
+        platform: MusicPlatform?
+    ): AppResult<List<String>> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return AppResult.Success(emptyList())
+
+        if (platform != null) {
+            val provider = providerMap[platform]
+            if (provider != null) {
+                val res = safeFetchSuggestions(provider, trimmed)
+                if (res is AppResult.Success && res.data.isNotEmpty()) {
+                    return res
+                }
+                if (res is AppResult.Failure && res.error !is AppError.UnsupportedAction) {
+                    return res
+                }
+            }
+            // 若该平台暂不支持联想（如部分平台无公开联想接口），回退至首个支持联想的平台
+            return fetchAggregateSuggestions(trimmed)
+        }
+
+        return fetchAggregateSuggestions(trimmed)
+    }
+
+    private suspend fun fetchSinglePlatformHotKeywords(
+        platform: MusicPlatform
+    ): AppResult<List<SearchHotKeyword>> {
+        val provider = providerMap[platform]
+            ?: return fetchAggregateHotKeywords()
+        val outcome = safeFetchHotKeywords(provider)
+        if (outcome is AppResult.Success && outcome.data.isNotEmpty()) {
+            return outcome
+        }
+        if (outcome is AppResult.Failure && outcome.error is AppError.UnsupportedAction) {
+            return fetchAggregateHotKeywords()
+        }
+        return outcome
+    }
+
+    private suspend fun fetchAggregateHotKeywords(): AppResult<List<SearchHotKeyword>> {
+        val providers = providerMap.values.toList()
+        if (providers.isEmpty()) return AppResult.Success(emptyList())
+
+        val results = coroutineScope {
+            providers.map { provider ->
+                async { provider.platform to safeFetchHotKeywords(provider) }
+            }.awaitAll()
+        }
+
+        val lists = mutableListOf<List<SearchHotKeyword>>()
+        var firstFailure: AppResult.Failure? = null
+        for ((platform, res) in results) {
+            when (res) {
+                is AppResult.Success -> if (res.data.isNotEmpty()) lists.add(res.data)
+                is AppResult.Failure -> {
+                    if (res.error !is AppError.UnsupportedAction) {
+                        logger.w(TAG, "热搜请求失败 (${platform.displayName}): ${res.error.message}")
+                        if (firstFailure == null) firstFailure = res
+                    }
+                }
+            }
+        }
+
+        if (lists.isEmpty()) {
+            return firstFailure ?: AppResult.Success(emptyList())
+        }
+        return AppResult.Success(SearchDiscoveryParser.mergeHotKeywords(lists, maxCount = 12))
+    }
+
+    private suspend fun fetchAggregateSuggestions(keyword: String): AppResult<List<String>> {
+        val providers = providerMap.values.toList()
+        if (providers.isEmpty()) return AppResult.Success(emptyList())
+
+        val results = coroutineScope {
+            providers.map { provider ->
+                async { provider.platform to safeFetchSuggestions(provider, keyword) }
+            }.awaitAll()
+        }
+
+        val lists = mutableListOf<List<String>>()
+        for ((platform, res) in results) {
+            when (res) {
+                is AppResult.Success -> if (res.data.isNotEmpty()) lists.add(res.data)
+                is AppResult.Failure -> {
+                    if (res.error !is AppError.UnsupportedAction) {
+                        logger.w(TAG, "联想请求失败 (${platform.displayName}): ${res.error.message}")
+                    }
+                }
+            }
+        }
+        return AppResult.Success(SearchDiscoveryParser.mergeSuggestions(lists, query = keyword, maxCount = 8))
+    }
+
+    private suspend fun safeFetchHotKeywords(
+        provider: MusicMetadataProvider
+    ): AppResult<List<SearchHotKeyword>> {
+        return try {
+            withTimeoutOrNull(HOT_SEARCH_TIMEOUT_MS) {
+                provider.getHotSearchKeywords()
+            } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 热搜超时"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 热搜异常", e))
+        }
+    }
+
+    private suspend fun safeFetchSuggestions(
+        provider: MusicMetadataProvider,
+        keyword: String
+    ): AppResult<List<String>> {
+        return try {
+            withTimeoutOrNull(SUGGEST_TIMEOUT_MS) {
+                provider.getSearchSuggestions(keyword)
+            } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 联想超时"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 联想异常", e))
+        }
     }
 }

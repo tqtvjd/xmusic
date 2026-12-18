@@ -46,6 +46,8 @@ interface AudioPlayerEngine {
     fun seekTo(positionMs: Long)
     /** 设置播放倍速（默认 1.0f，支持 0.5f..2.0f）。 */
     fun setPlaybackSpeed(speed: Float) {}
+    /** 通知引擎宿主界面前后台状态：退后台停止高频进度轮询，回前台立即同步一次状态并恢复轮询。 */
+    fun setUiForeground(foreground: Boolean) {}
     /** 清除预置的后续媒体项，保留当前曲目和进度。 */
     fun clearUpcoming() {}
     fun stop()

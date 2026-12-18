@@ -69,6 +69,12 @@ class Media3AudioPlayerEngine(
     private val isReleased = java.util.concurrent.atomic.AtomicBoolean(false)
     private var progressPollingJob: Job? = null
     private var prepareStartMark: TimeMark? = null
+    /** 宿主界面是否在前台：退后台暂停 500ms 进度轮询，回前台同步一次最新状态后再恢复。 */
+    @Volatile
+    private var uiForeground: Boolean = true
+    /** 当前会话期望播放的唯一曲目 ID，在 MediaController 尚未完成切换前丢弃旧曲目轮询与回调。 */
+    @Volatile
+    private var expectedMediaId: String? = null
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -97,13 +103,16 @@ class Media3AudioPlayerEngine(
             val mediaId = mediaItem?.mediaId ?: return
             // 首次设置媒体项由上层主动发起，不视为切歌。
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return
+            val expected = expectedMediaId
+            val isAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            if (expected != null && expected != mediaId && !isAutoAdvance) {
+                return
+            }
+            expectedMediaId = mediaId
             logger.d(TAG, "播放器切换媒体项: $mediaId")
             syncPlayerState()
-            onMediaItemChangedListener?.invoke(
-                mediaId,
-                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-            )
+            onMediaItemChangedListener?.invoke(mediaId, isAutoAdvance)
             // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
             mainHandler.post {
                 val controller = mediaController ?: return@post
@@ -251,7 +260,10 @@ class Media3AudioPlayerEngine(
         startPositionMs: Long,
         playWhenReady: Boolean
     ) {
+        val generation = commandGeneration.incrementAndGet()
         prepareStartMark = TimeSource.Monotonic.markNow()
+        stopProgressPolling()
+        expectedMediaId = track.id
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         _engineState.update {
             it.copy(
@@ -262,7 +274,7 @@ class Media3AudioPlayerEngine(
                 mediaId = track.id
             )
         }
-        withControllerOnMain { controller ->
+        withControllerOnMain(generation) { controller ->
             val metadata = buildMetadata(track)
 
             val mediaItem = buildMediaItem(track, uri, quality, metadata)
@@ -320,8 +332,14 @@ class Media3AudioPlayerEngine(
         val controller = mediaController ?: return false
         val currentIndex = controller.currentMediaItemIndex
         if (currentIndex < 0 || currentIndex >= controller.mediaItemCount - 1) return false
+        val nextMediaId = runCatching { controller.getMediaItemAt(currentIndex + 1).mediaId }.getOrNull()
+        val generation = commandGeneration.incrementAndGet()
+        stopProgressPolling()
+        if (!nextMediaId.isNullOrEmpty()) {
+            expectedMediaId = nextMediaId
+        }
         // 业务层已经选定预置项，直接定位，避免再次进入会话的“下一首”回调。
-        withControllerOnMain {
+        withControllerOnMain(generation) {
             if (it === controller && it.currentMediaItemIndex == currentIndex &&
                 currentIndex + 1 < it.mediaItemCount
             ) {
@@ -372,6 +390,22 @@ class Media3AudioPlayerEngine(
         withControllerOnMain { it.setPlaybackSpeed(clamped) }
     }
 
+    override fun setUiForeground(foreground: Boolean) {
+        if (uiForeground == foreground) return
+        uiForeground = foreground
+        if (!foreground) {
+            stopProgressPolling()
+            return
+        }
+        mainExecutor.execute {
+            if (isReleased.get() || !uiForeground) return@execute
+            syncPlayerState()
+            if (mediaController?.isPlaying == true) {
+                startProgressPolling()
+            }
+        }
+    }
+
     override fun clearUpcoming() {
         withControllerOnMain { controller ->
             val first = controller.currentMediaItemIndex + 1
@@ -385,6 +419,7 @@ class Media3AudioPlayerEngine(
         // 会话尚未连接时，不能在重连后重放已经取消的准备、播放或预置命令。
         val generation = commandGeneration.incrementAndGet()
         prepareStartMark = null
+        expectedMediaId = null
         stopProgressPolling()
         mainExecutor.execute {
             if (generation != commandGeneration.get() || isReleased.get()) return@execute
@@ -404,6 +439,7 @@ class Media3AudioPlayerEngine(
         if (!isReleased.compareAndSet(false, true)) return
         commandGeneration.incrementAndGet()
         prepareStartMark = null
+        expectedMediaId = null
         stopProgressPolling()
         reconnectJob?.cancel()
         reconnectJob = null
@@ -448,8 +484,10 @@ class Media3AudioPlayerEngine(
 
     private val commandGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
-    private fun withControllerOnMain(action: (MediaController) -> Unit) {
-        val generation = commandGeneration.get()
+    private fun withControllerOnMain(
+        generation: Long = commandGeneration.get(),
+        action: (MediaController) -> Unit
+    ) {
         mainExecutor.execute {
             if (generation != commandGeneration.get() || isReleased.get()) return@execute
             val controller = mediaController
@@ -489,8 +527,17 @@ class Media3AudioPlayerEngine(
             logger.w(TAG, "同步 MediaController 状态失败", e)
             return
         }
+        val expected = expectedMediaId
+        if (expected != null && currentMediaId != expected) {
+            return
+        }
         _engineState.update { current ->
-            val effectivePosition = if (status == PlaybackStatus.BUFFERING && position == 0L && current.positionMs > 0L) {
+            val isSameMedia = currentMediaId != null && currentMediaId == current.mediaId
+            val effectivePosition = if (status == PlaybackStatus.BUFFERING &&
+                position == 0L &&
+                isSameMedia &&
+                current.positionMs > 0L
+            ) {
                 current.positionMs
             } else {
                 position
@@ -506,7 +553,7 @@ class Media3AudioPlayerEngine(
     }
 
     private fun startProgressPolling() {
-        if (progressPollingJob?.isActive == true) return
+        if (!uiForeground || progressPollingJob?.isActive == true) return
         progressPollingJob = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 syncPlayerState()

@@ -7,6 +7,7 @@ import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.SongListSort
@@ -61,6 +62,22 @@ interface MusicSourceRepository {
             ?: return AppResult.Failure(AppError.UnsupportedAction("暂无可用搜索平台"))
         return searchSongLists(fallbackPlatform, keyword, page, limit)
     }
+
+    /**
+     * 获取热门搜索词。`platform == null` 表示聚合多平台综合热搜。
+     */
+    suspend fun getHotSearchKeywords(
+        platform: MusicPlatform? = null,
+        forceRefresh: Boolean = false
+    ): AppResult<List<SearchHotKeyword>> = AppResult.Success(emptyList())
+
+    /**
+     * 获取实时搜索联想词（Suggest）。`platform == null` 表示聚合多平台联想。
+     */
+    suspend fun getSearchSuggestions(
+        keyword: String,
+        platform: MusicPlatform? = null
+    ): AppResult<List<String>> = AppResult.Success(emptyList())
 
     suspend fun getLyric(track: Track): AppResult<LyricData>
 

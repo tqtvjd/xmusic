@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -36,7 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +61,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -82,6 +89,7 @@ import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.localizedName
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
 
@@ -93,6 +101,7 @@ private val SEARCH_CATEGORY_TABS = listOf(
 /**
  * 音乐搜索页，支持歌曲与歌单分类搜索、输入框聚焦描边与滚动自动分页。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     state: SearchUiState,
@@ -103,6 +112,11 @@ fun SearchScreen(
     onClearHistory: () -> Unit,
     onRemoveHistoryEntry: (SearchHistoryEntry) -> Unit,
     onSearchHistoryEntry: (SearchHistoryEntry) -> Unit,
+    onLoadHotKeywords: () -> Unit = {},
+    onRefreshHotKeywords: () -> Unit = {},
+    onSelectHotKeyword: (String) -> Unit = {},
+    onSelectSuggestion: (String) -> Unit = {},
+    onFillSuggestion: (String) -> Unit = {},
     onSelectPlatform: (MusicPlatform?) -> Unit,
     onSelectCategory: (SearchCategory) -> Unit = {},
     onSearch: () -> Unit,
@@ -124,6 +138,10 @@ fun SearchScreen(
     }
     val songListState = rememberLazyListState()
     val playlistListState = rememberLazyListState()
+
+    LaunchedEffect(state.selectedPlatform) {
+        onLoadHotKeywords()
+    }
 
     Column(
         modifier = modifier
@@ -325,67 +343,41 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         when {
-            state.showHistory && state.history.isNotEmpty() -> {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = bottomContentPadding)
-                ) {
-                    item(key = "history_header") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "搜索历史",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            FilledTonalButton(onClick = onClearHistory) { Text("清除") }
-                        }
-                    }
-                    itemsIndexed(state.history) { _, entry ->
-                        val platform = entry.platform?.localizedName() ?: "聚合搜索"
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Row(
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button) {
-                                        focusManager.clearFocus()
-                                        onSearchHistoryEntry(entry)
-                                    }
-                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = XMusicIcons.History,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = entry.keyword,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    platform,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = { onRemoveHistoryEntry(entry) }) {
-                                Icon(
-                                    XMusicIcons.Close,
-                                    contentDescription = "删除搜索记录 ${entry.keyword}（$platform）",
-                                    modifier = Modifier.size(17.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
+            state.showHistory && state.keyword.isNotBlank() -> {
+                SearchSuggestionsList(
+                    query = state.keyword.trim(),
+                    suggestions = state.suggestions,
+                    isLoading = state.isSuggestionsLoading,
+                    bottomContentPadding = bottomContentPadding,
+                    onDirectSearch = submit,
+                    onSelectSuggestion = { keyword ->
+                        focusManager.clearFocus()
+                        onSelectSuggestion(keyword)
+                    },
+                    onFillSuggestion = onFillSuggestion,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            state.showHistory && (state.history.isNotEmpty() || state.hotKeywords.isNotEmpty() || state.isHotKeywordsLoading) -> {
+                SearchDiscoveryContent(
+                    history = state.history,
+                    hotKeywords = state.hotKeywords,
+                    isHotLoading = state.isHotKeywordsLoading,
+                    selectedPlatform = state.selectedPlatform,
+                    bottomContentPadding = bottomContentPadding,
+                    onClearHistory = onClearHistory,
+                    onRemoveHistoryEntry = onRemoveHistoryEntry,
+                    onSearchHistoryEntry = { entry ->
+                        focusManager.clearFocus()
+                        onSearchHistoryEntry(entry)
+                    },
+                    onRefreshHotKeywords = onRefreshHotKeywords,
+                    onSelectHotKeyword = { keyword ->
+                        focusManager.clearFocus()
+                        onSelectHotKeyword(keyword)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
             state.showHistory -> {
                 XMusicEmptyState(
@@ -733,4 +725,425 @@ private fun formatPlaylistPlayCount(count: Long): String = when {
         "${tenths / 10}.${tenths % 10}万"
     }
     else -> count.toString()
+}
+
+/**
+ * 搜索待搜态内容区：上方为紧凑胶囊流「搜索历史」，下方为双列序号「热门搜索」榜。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchDiscoveryContent(
+    history: List<SearchHistoryEntry>,
+    hotKeywords: List<SearchHotKeyword>,
+    isHotLoading: Boolean,
+    selectedPlatform: MusicPlatform?,
+    bottomContentPadding: Dp,
+    onClearHistory: () -> Unit,
+    onRemoveHistoryEntry: (SearchHistoryEntry) -> Unit,
+    onSearchHistoryEntry: (SearchHistoryEntry) -> Unit,
+    onRefreshHotKeywords: () -> Unit,
+    onSelectHotKeyword: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val platformBadgeText = selectedPlatform?.localizedName() ?: "综合热榜"
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        if (history.isNotEmpty()) {
+            item(key = "history_section") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 32.dp)
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "搜索历史",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onClearHistory)
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "清除",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        history.forEach { entry ->
+                            val platformFull = entry.platform?.localizedName() ?: "聚合搜索"
+                            val platformShort = entry.platform?.localizedName()?.removeSuffix("音乐")
+                            Row(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .clickable(role = Role.Button) { onSearchHistoryEntry(entry) }
+                                        .padding(start = 12.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = entry.keyword,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 168.dp)
+                                    )
+                                    if (!platformShort.isNullOrEmpty()) {
+                                        Text(
+                                            text = "· $platformShort",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .padding(end = 3.dp)
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            role = Role.Button,
+                                            onClickLabel = "删除搜索记录 ${entry.keyword}（$platformFull）"
+                                        ) { onRemoveHistoryEntry(entry) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = XMusicIcons.Close,
+                                        contentDescription = "删除搜索记录 ${entry.keyword}（$platformFull）",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isHotLoading || hotKeywords.isNotEmpty()) {
+            item(key = "hot_search_section") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 32.dp)
+                            .padding(bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "热门搜索",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = platformBadgeText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onRefreshHotKeywords)
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = XMusicIcons.Refresh,
+                                contentDescription = "刷新热门搜索",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "换一批",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isHotLoading && hotKeywords.isEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            repeat(5) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(24.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(24.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val displayItems = hotKeywords.take(10)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            displayItems.chunked(2).forEachIndexed { rowIndex, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEachIndexed { colIndex, item ->
+                                        val rank = rowIndex * 2 + colIndex + 1
+                                        HotKeywordCell(
+                                            rank = rank,
+                                            item = item,
+                                            onClick = { onSelectHotKeyword(item.keyword) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HotKeywordCell(
+    rank: Int,
+    item: SearchHotKeyword,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isTop = rank <= 3
+    Row(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = rank.toString(),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = if (isTop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(18.dp)
+        )
+        Text(
+            text = item.keyword,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!item.badge.isNullOrBlank()) {
+            Text(
+                text = item.badge!!,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 实时搜索联想词（Suggest）列表：首行直搜当前输入词，下方展示命中高亮联想词与填入按钮。
+ */
+@Composable
+private fun SearchSuggestionsList(
+    query: String,
+    suggestions: List<String>,
+    isLoading: Boolean,
+    bottomContentPadding: Dp,
+    onDirectSearch: () -> Unit,
+    onSelectSuggestion: (String) -> Unit,
+    onFillSuggestion: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding)
+    ) {
+        item(key = "direct_search") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onDirectSearch)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = XMusicIcons.Search,
+                    contentDescription = null,
+                    tint = primaryColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "搜索 “$query”",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = primaryColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (suggestions.isNotEmpty() || isLoading) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+
+        itemsIndexed(
+            items = suggestions,
+            key = { idx, item -> "sug_${idx}_$item" }
+        ) { idx, suggestion ->
+            val annotated = remember(suggestion, query, primaryColor) {
+                buildAnnotatedString {
+                    val matchIndex = suggestion.indexOf(query, ignoreCase = true)
+                    if (matchIndex < 0 || query.isEmpty()) {
+                        append(suggestion)
+                    } else {
+                        append(suggestion.substring(0, matchIndex))
+                        withStyle(SpanStyle(color = primaryColor, fontWeight = FontWeight.SemiBold)) {
+                            append(suggestion.substring(matchIndex, matchIndex + query.length))
+                        }
+                        append(suggestion.substring(matchIndex + query.length))
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { onSelectSuggestion(suggestion) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = XMusicIcons.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = annotated,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                IconButton(
+                    onClick = { onFillSuggestion(suggestion) },
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = XMusicIcons.NorthWest,
+                        contentDescription = "将「$suggestion」填入搜索框",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (idx < suggestions.lastIndex) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+
+        if (isLoading && suggestions.isEmpty()) {
+            item(key = "suggest_loading") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Text(
+                        text = "正在联想相关搜索词...",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
