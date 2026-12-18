@@ -2106,18 +2106,18 @@
       display: flex;
       gap: 6px;
       overflow-x: auto;
-      padding: 12px 0 4px;
+      padding: 10px 0 4px;
       scrollbar-width: none;
     }
     .source-filter-row::-webkit-scrollbar { display: none; }
     .source-filter-chip {
       height: 28px;
-      padding: 0 11px;
+      padding: 0 10px;
       border-radius: 999px;
       border: none;
       background: var(--color-surface-container);
       color: var(--color-on-surface-variant);
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
       white-space: nowrap;
       cursor: pointer;
@@ -2132,9 +2132,9 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 248px;
+      max-height: 312px;
       overflow-y: auto;
-      margin: 10px 0 12px;
+      margin: 12px 0 14px;
       scrollbar-width: none;
     }
     .switch-source-list::-webkit-scrollbar { display: none; }
@@ -2153,6 +2153,26 @@
       background: var(--color-primary-container);
       box-shadow: inset 0 0 0 1.5px var(--color-primary);
     }
+    .switch-source-row.active .fav-picker-checkbox {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+    }
+    .switch-source-row-head,
+    .switch-source-row-sub {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .source-meta-tail {
+      font-size: 10px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-on-surface-variant);
+      opacity: 0.68;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
     .source-platform-badge {
       padding: 2px 7px;
       border-radius: 999px;
@@ -2163,7 +2183,7 @@
       flex-shrink: 0;
     }
     .source-match-tag {
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 600;
       color: var(--color-on-surface-variant);
       flex-shrink: 0;
@@ -5842,9 +5862,12 @@
       if (sourceBtn) {
         const switchedPlatform = state.switchedTrackPlatforms[t.id];
         const effectivePlatform = switchedPlatform || t.platform;
-        const prefix = switchedPlatform ? '已换源 · ' : '';
+        const platformMeta = resolveSwitchSourcePlatform(effectivePlatform);
+        const label = switchedPlatform
+          ? `已换源 · ${platformMeta.short}`
+          : platformMeta.alias;
         sourceBtn.classList.toggle('switched', Boolean(switchedPlatform));
-        sourceBtn.innerHTML = `<span>${prefix}${effectivePlatform} · ${quality.label}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>`;
+        sourceBtn.innerHTML = `<span>${label}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>`;
       }
 
       renderLyricLines();
@@ -7537,15 +7560,20 @@
        自动 / 手动换源播放弹窗（原型演示）
        ============================================================ */
     const SWITCH_SOURCE_PLATFORMS = [
-      { id: 'wy', name: '网易云音乐', short: '小云' },
-      { id: 'tx', name: 'QQ音乐', short: '小企' },
-      { id: 'kw', name: '酷我音乐', short: '小蜗' },
-      { id: 'kg', name: '酷狗音乐', short: '小枸' },
-      { id: 'mg', name: '咪咕音乐', short: '小咪' },
-      { id: 'qs', name: '汽水音乐', short: '小汽' }
+      { id: 'wy', name: '网易云音乐', alias: '小云音乐', short: '小云', char: '云' },
+      { id: 'tx', name: 'QQ音乐', alias: '小企音乐', short: '小企', char: '企' },
+      { id: 'kw', name: '酷我音乐', alias: '小蜗音乐', short: '小蜗', char: '蜗' },
+      { id: 'kg', name: '酷狗音乐', alias: '小枸音乐', short: '小枸', char: '枸' },
+      { id: 'mg', name: '咪咕音乐', alias: '小咪音乐', short: '小咪', char: '咪' },
+      { id: 'qs', name: '汽水音乐', alias: '小汽音乐', short: '小汽', char: '汽' }
     ];
     let switchSourceTrackId = null;
-    let switchSourceFilter = 'all';
+
+    function resolveSwitchSourcePlatform(platformKey) {
+      return SWITCH_SOURCE_PLATFORMS.find(
+        p => p.name === platformKey || p.alias === platformKey || p.id === platformKey
+      ) || { id: 'other', name: platformKey, alias: platformKey, short: platformKey, char: String(platformKey || '源').slice(0, 1) };
+    }
 
     function buildSwitchSourceCandidates(track) {
       const currentPlatform = state.switchedTrackPlatforms[track.id] || track.platform;
@@ -7557,21 +7585,31 @@
         '咪咕音乐': '04:29',
         '汽水音乐': '04:31'
       };
-      return SWITCH_SOURCE_PLATFORMS.map((p, idx) => {
-        const isCurrent = p.name === currentPlatform;
-        const badge = isCurrent ? '当前播放' : (idx <= 2 ? '高匹配' : '同曲候选');
+      const items = SWITCH_SOURCE_PLATFORMS.map(p => {
+        const isCurrent = p.name === currentPlatform || p.alias === currentPlatform;
         return {
           platformId: p.id,
           platformName: p.name,
+          aliasName: p.alias,
           shortName: p.short,
+          compactChar: p.char,
           name: track.name,
           artist: track.artist,
           album: track.album || '单曲',
           duration: baseDurations[p.name] || '04:20',
           isCurrent,
-          matchLabel: badge
+          matchLabel: ''
         };
       });
+      // 当前播放源置顶，其余按匹配度依次排布
+      const currentItem = items.find(c => c.isCurrent);
+      const others = items.filter(c => !c.isCurrent).map((c, idx) => ({
+        ...c,
+        matchLabel: idx === 0 ? '最佳匹配' : (idx <= 2 ? '高匹配' : '同曲候选')
+      }));
+      return currentItem
+        ? [{ ...currentItem, matchLabel: '当前播放' }, ...others]
+        : others;
     }
 
     function openSwitchSourceDialog(trackId) {
@@ -7579,7 +7617,6 @@
       const t = findTrackById(targetId);
       if (!t) return;
       switchSourceTrackId = t.id;
-      switchSourceFilter = 'all';
       renderSwitchSourceDialog();
       document.getElementById('switch-source-scrim')?.classList.add('active');
     }
@@ -7592,6 +7629,11 @@
     function applySwitchSource(platformName, isAuto = false) {
       const t = findTrackById(switchSourceTrackId || state.currentTrackId);
       if (!t) return;
+      const currentPlatform = state.switchedTrackPlatforms[t.id] || t.platform;
+      if (!isAuto && platformName === currentPlatform) {
+        closeSwitchSourceDialog();
+        return;
+      }
       if (platformName === t.platform) {
         delete state.switchedTrackPlatforms[t.id];
       } else {
@@ -7604,7 +7646,8 @@
       }
       closeSwitchSourceDialog();
       if (!isAuto) {
-        showProtoToast(`已换源至 ${platformName} 播放`);
+        const meta = resolveSwitchSourcePlatform(platformName);
+        showProtoToast(`已换源至 ${meta.alias} 播放`);
       }
     }
 
@@ -7620,37 +7663,26 @@
       const sheet = document.getElementById('switch-source-sheet');
       const t = findTrackById(switchSourceTrackId);
       if (!sheet || !t) return;
-      const currentPlatform = state.switchedTrackPlatforms[t.id] || t.platform;
-      const allCandidates = buildSwitchSourceCandidates(t);
-      const visible = switchSourceFilter === 'all'
-        ? allCandidates
-        : allCandidates.filter(c => c.platformId === switchSourceFilter);
+      const candidates = buildSwitchSourceCandidates(t);
       sheet.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <h3 style="margin:0;font-size:18px;font-weight:700;">换源播放</h3>
           <button class="icon-btn" style="width:32px;height:32px;" onclick="closeSwitchSourceDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
         </div>
-        <div class="fav-picker-track-pill">
-          <span class="fav-picker-track-name">${t.name}</span>
-          <span style="color:var(--color-on-surface-variant);opacity:0.5;flex-shrink:0;">·</span>
-          <span class="fav-picker-track-artist">${t.artist}</span>
-          <span class="source-platform-badge" style="margin-left:auto;">${currentPlatform}</span>
-        </div>
-        <div class="source-filter-row">
-          <button class="source-filter-chip ${switchSourceFilter === 'all' ? 'active' : ''}" onclick="switchSourceFilter='all';renderSwitchSourceDialog()">全部平台</button>
-          ${SWITCH_SOURCE_PLATFORMS.map(p => `
-            <button class="source-filter-chip ${switchSourceFilter === p.id ? 'active' : ''}" onclick="switchSourceFilter='${p.id}';renderSwitchSourceDialog()">${p.short}</button>
-          `).join('')}
-        </div>
-        <div class="switch-source-list">
-          ${visible.map(c => `
-            <div class="switch-source-row ${c.isCurrent ? 'active' : ''}" onclick="applySwitchSource('${c.platformName}', false)">
-              <span class="source-platform-badge">${c.platformName}</span>
-              <div style="flex:1;min-width:0;">
-                <div style="font-size:13px;font-weight:600;color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
-                <div style="font-size:11px;color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface-variant)'};opacity:0.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.artist} · ${c.album} · ${c.duration}</div>
+        <div class="switch-source-list" role="radiogroup" aria-label="选择音源">
+          ${candidates.map(c => `
+            <div class="switch-source-row ${c.isCurrent ? 'active' : ''}" role="radio" aria-checked="${c.isCurrent ? 'true' : 'false'}" onclick="applySwitchSource('${c.platformName}', false)">
+              <span class="fav-picker-checkbox">${c.isCurrent ? '✓' : ''}</span>
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
+                <div class="switch-source-row-head">
+                  <div style="flex:1;min-width:0;font-size:13px;font-weight:600;color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
+                  <span class="source-match-tag" style="color:${c.isCurrent || c.matchLabel === '最佳匹配' ? 'var(--color-primary)' : 'var(--color-on-surface-variant)'};">${c.matchLabel}</span>
+                </div>
+                <div class="switch-source-row-sub">
+                  <div style="flex:1;min-width:0;font-size:11px;color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface-variant)'};opacity:0.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.artist} · ${c.album}</div>
+                  <span class="source-meta-tail" title="${c.aliasName}" style="color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface-variant)'};">${c.compactChar} · ${c.duration}</span>
+                </div>
               </div>
-              <span class="source-match-tag" style="color:${c.isCurrent ? 'var(--color-primary)' : 'var(--color-on-surface-variant)'};">${c.matchLabel}</span>
             </div>
           `).join('')}
         </div>

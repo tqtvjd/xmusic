@@ -79,6 +79,7 @@ import com.xmusic.feature.sync.WebDavSettingsScreen
 import com.xmusic.core.designsystem.theme.LocalShowOriginalPlatformName
 import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.network.UpdateRoute
+import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
@@ -149,6 +150,7 @@ fun App(
     onExitApp: () -> Unit = {}
 ) {
     val userPrefsStorage: UserPreferencesStorage = koinInject()
+    val crashReporter: CrashReporter = koinInject()
     val initialDisplayPrefs = remember { userPrefsStorage.loadDisplayPreferences() }
     var acceptedAgreementVersion by remember {
         mutableIntStateOf(userPrefsStorage.loadAcceptedAgreementVersion())
@@ -164,6 +166,7 @@ fun App(
             AgreementGateScreen(
                 onAccept = {
                     userPrefsStorage.saveAcceptedAgreementVersion(AgreementDocument.VERSION)
+                    crashReporter.initialize()
                     acceptedAgreementVersion = AgreementDocument.VERSION
                 },
                 onReject = onExitApp
@@ -861,6 +864,7 @@ fun App(
                             lyricTextAlign = displayPrefs.lyricTextAlign,
                             lyricFontSize = displayPrefs.lyricFontSize,
                             showLyricTranslation = displayPrefs.showLyricTranslation,
+                            showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
                             coverEffects = displayPrefs.coverEffects,
                             onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
                             onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
@@ -918,7 +922,6 @@ fun App(
                     SwitchSourceDialog(
                         state = switchSourceState,
                         showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
-                        onSelectPlatformFilter = playerViewModel::filterSwitchSourcePlatform,
                         onSelectCandidate = { candidate ->
                             playWithSource { playerViewModel.selectSwitchSourceCandidate(candidate) }
                         },

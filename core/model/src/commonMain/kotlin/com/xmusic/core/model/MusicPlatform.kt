@@ -9,15 +9,19 @@ import kotlinx.serialization.Serializable
 enum class MusicPlatform(
     val id: String,
     val aliasName: String,
-    val originalName: String
+    val originalName: String,
+    val shortAliasName: String,
+    val shortOriginalName: String,
+    val compactAliasChar: String,
+    val compactOriginalChar: String
 ) {
-    KW("kw", "小蜗音乐", "酷我音乐"),
-    WY("wy", "小云音乐", "网易云音乐"),
-    TX("tx", "小企音乐", "QQ音乐"),
-    KG("kg", "小枸音乐", "酷狗音乐"),
-    MG("mg", "小咪音乐", "咪咕音乐"),
-    QS("qs", "小汽音乐", "汽水音乐"),
-    LOCAL("local", "本地", "本地");
+    KW("kw", "小蜗音乐", "酷我音乐", "小蜗", "酷我", "蜗", "我"),
+    WY("wy", "小云音乐", "网易云音乐", "小云", "网易", "云", "网"),
+    TX("tx", "小企音乐", "QQ音乐", "小企", "QQ", "企", "Q"),
+    KG("kg", "小枸音乐", "酷狗音乐", "小枸", "酷狗", "枸", "狗"),
+    MG("mg", "小咪音乐", "咪咕音乐", "小咪", "咪咕", "咪", "咪"),
+    QS("qs", "小汽音乐", "汽水音乐", "小汽", "汽水", "汽", "汽"),
+    LOCAL("local", "本地", "本地", "本地", "本地", "本", "本");
 
     /**
      * 默认外显名称（自定义别名）。
@@ -30,6 +34,20 @@ enum class MusicPlatform(
      */
     fun resolveDisplayName(showOriginal: Boolean): String {
         return if (showOriginal) originalName else aliasName
+    }
+
+    /**
+     * 根据用户设置返回 2 字紧凑简称（如「小蜗」/「酷我」）。
+     */
+    fun resolveShortName(showOriginal: Boolean): String {
+        return if (showOriginal) shortOriginalName else shortAliasName
+    }
+
+    /**
+     * 根据用户设置返回单字紧凑标识（如「蜗」/「我」）。
+     */
+    fun resolveCompactChar(showOriginal: Boolean): String {
+        return if (showOriginal) compactOriginalChar else compactAliasChar
     }
 
     companion object {

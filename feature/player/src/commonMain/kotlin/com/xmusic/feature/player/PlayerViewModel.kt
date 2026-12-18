@@ -5,7 +5,6 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
-import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -329,7 +328,6 @@ class PlayerViewModel(
             targetTrack = track,
             isLoading = true,
             candidates = emptyList(),
-            selectedPlatformFilter = null,
             errorMessage = null
         )
         loadSwitchSourceCandidates(track)
@@ -338,10 +336,6 @@ class PlayerViewModel(
     fun dismissSwitchSource() {
         switchSourceJob?.cancel()
         _switchSourceState.value = SwitchSourceUiState()
-    }
-
-    fun filterSwitchSourcePlatform(platform: MusicPlatform?) {
-        _switchSourceState.update { it.copy(selectedPlatformFilter = platform) }
     }
 
     fun retrySwitchSource() {

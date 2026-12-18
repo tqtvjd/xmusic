@@ -1,9 +1,8 @@
 package com.xmusic.feature.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xmusic.core.designsystem.icon.XMusicIcons
-import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
 
@@ -52,36 +51,26 @@ data class SwitchSourceUiState(
     val targetTrack: Track? = null,
     val isLoading: Boolean = false,
     val candidates: List<SwitchSourceCandidate> = emptyList(),
-    val selectedPlatformFilter: MusicPlatform? = null,
     val errorMessage: String? = null
 )
 
-private val SWITCH_SOURCE_PLATFORMS = listOf(
-    MusicPlatform.WY,
-    MusicPlatform.TX,
-    MusicPlatform.KW,
-    MusicPlatform.KG,
-    MusicPlatform.MG,
-    MusicPlatform.QS
-)
-
 /**
- * 手动换源居中弹窗（24dp 圆角，与「收藏到分组」保持统一视觉语言）。
+ * 手动换源居中单选弹窗（24dp 圆角，背景与单选卡片严格对齐 H5 原型与「收藏到分组」弹窗）。
  */
 @Composable
 fun SwitchSourceDialog(
     state: SwitchSourceUiState,
     showOriginalPlatformName: Boolean,
-    onSelectPlatformFilter: (MusicPlatform?) -> Unit,
     onSelectCandidate: (Track) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val target = state.targetTrack ?: return
     val colors = MaterialTheme.colorScheme
-    val visibleCandidates = remember(state.candidates, state.selectedPlatformFilter) {
-        val filter = state.selectedPlatformFilter
-        if (filter == null) state.candidates else state.candidates.filter { it.track.platform == filter }
+    val otherCandidates = remember(state.candidates, target.platform, target.id) {
+        state.candidates.filterNot {
+            it.track.platform == target.platform && it.track.id == target.id
+        }
     }
 
     Dialog(
@@ -95,7 +84,7 @@ fun SwitchSourceDialog(
                 .widthIn(max = 360.dp),
             shape = RoundedCornerShape(24.dp),
             color = colors.surface,
-            tonalElevation = 6.dp
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -126,207 +115,114 @@ fun SwitchSourceDialog(
                     }
                 }
 
-                // 当前曲目淡主色胶囊条
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.primaryContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = target.name,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = "·",
-                            fontSize = 12.sp,
-                            color = colors.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                        Text(
-                            text = target.artist,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PlatformBadge(
-                            text = target.platform.resolveDisplayName(showOriginalPlatformName)
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(6.dp))
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 平台筛选胶囊行
-                Row(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .heightIn(max = 312.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChipPill(
-                        label = "全部平台",
-                        selected = state.selectedPlatformFilter == null,
-                        onClick = { onSelectPlatformFilter(null) }
-                    )
-                    SWITCH_SOURCE_PLATFORMS.forEach { platform ->
-                        if (platform != target.platform) {
-                            FilterChipPill(
-                                label = platform.resolveDisplayName(showOriginalPlatformName),
-                                selected = state.selectedPlatformFilter == platform,
-                                onClick = { onSelectPlatformFilter(platform) }
-                            )
-                        }
+                    // 当前播放源合并置顶为单选选中项
+                    item(key = "current_${target.platform.id}_${target.id}") {
+                        SwitchSourceOptionRow(
+                            track = target,
+                            selected = true,
+                            matchLabel = "当前播放",
+                            highlightLabel = true,
+                            showOriginalPlatformName = showOriginalPlatformName,
+                            onClick = onDismiss
+                        )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                when {
-                    state.isLoading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(28.dp),
-                                    strokeWidth = 2.6.dp
-                                )
-                                Text(
-                                    text = "正在搜索其他平台同曲…",
-                                    fontSize = 13.sp,
-                                    color = colors.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                    state.errorMessage != null -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = state.errorMessage,
-                                    fontSize = 13.sp,
-                                    color = colors.onSurfaceVariant
-                                )
-                                TextButton(onClick = onRetry) {
-                                    Text("重新搜索")
-                                }
-                            }
-                        }
-                    }
-                    visibleCandidates.isEmpty() -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(140.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "暂未找到可替换的同曲候选",
-                                fontSize = 13.sp,
-                                color = colors.onSurfaceVariant
-                            )
-                        }
-                    }
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 256.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(
-                                items = visibleCandidates,
-                                key = { "${it.track.platform.id}_${it.track.id}" }
-                            ) { candidate ->
-                                val item = candidate.track
-                                val meta = buildString {
-                                    append(item.artist)
-                                    if (item.album.isNotBlank()) {
-                                        append(" · ")
-                                        append(item.album)
-                                    }
-                                    if (item.durationMs > 0L) {
-                                        append(" · ")
-                                        append(formatDurationShort(item.durationMs))
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = colors.surfaceContainer,
+                    when {
+                        state.isLoading -> {
+                            item(key = "loading") {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { onSelectCandidate(item) }
+                                        .height(120.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        PlatformBadge(
-                                            text = item.platform.resolveDisplayName(showOriginalPlatformName)
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(26.dp),
+                                            strokeWidth = 2.4.dp
                                         )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.name,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = meta,
-                                                fontSize = 11.sp,
-                                                color = colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                         Text(
-                                            text = candidate.matchLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.primary
+                                            text = "正在搜索其他平台同曲…",
+                                            fontSize = 12.sp,
+                                            color = colors.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
                         }
+
+                        state.errorMessage != null -> {
+                            item(key = "error") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = state.errorMessage,
+                                            fontSize = 12.sp,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                        TextButton(onClick = onRetry) {
+                                            Text("重新搜索")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        otherCandidates.isEmpty() -> {
+                            item(key = "empty") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(96.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "暂未找到其他平台可替换同曲",
+                                        fontSize = 12.sp,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            items(
+                                items = otherCandidates,
+                                key = { "${it.track.platform.id}_${it.track.id}" }
+                            ) { candidate ->
+                                SwitchSourceOptionRow(
+                                    track = candidate.track,
+                                    selected = false,
+                                    matchLabel = candidate.matchLabel,
+                                    highlightLabel = candidate.matchLabel == "最佳匹配",
+                                    showOriginalPlatformName = showOriginalPlatformName,
+                                    onClick = { onSelectCandidate(candidate.track) }
+                                )
+                            }
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
@@ -334,6 +230,7 @@ fun SwitchSourceDialog(
                     Surface(
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
+                        tonalElevation = 0.dp,
                         modifier = Modifier
                             .height(36.dp)
                             .clip(CircleShape)
@@ -358,51 +255,128 @@ fun SwitchSourceDialog(
 }
 
 @Composable
-private fun PlatformBadge(text: String) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(colors.primary.copy(alpha = 0.14f))
-            .padding(horizontal = 7.dp, vertical = 2.dp)
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.primary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun FilterChipPill(
-    label: String,
+private fun SwitchSourceOptionRow(
+    track: Track,
     selected: Boolean,
+    matchLabel: String,
+    highlightLabel: Boolean,
+    showOriginalPlatformName: Boolean,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = if (selected) colors.primaryContainer else colors.surfaceContainer,
-        border = if (selected) BorderStroke(1.2.dp, colors.primary) else null,
+    val rowShape = RoundedCornerShape(14.dp)
+    val rowBg = if (selected) colors.primaryContainer else colors.surfaceContainer
+    val titleColor = if (selected) colors.onPrimaryContainer else colors.onSurface
+    val subColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val artistAlbum = remember(track.artist, track.album) {
+        if (track.album.isNotBlank()) "${track.artist} · ${track.album}" else track.artist
+    }
+    val tailMeta = remember(track.platform, track.durationMs, showOriginalPlatformName) {
+        val compactPlatform = track.platform.resolveCompactChar(showOriginalPlatformName)
+        if (track.durationMs > 0L) {
+            "$compactPlatform · ${formatDurationShort(track.durationMs)}"
+        } else {
+            compactPlatform
+        }
+    }
+
+    Row(
         modifier = Modifier
-            .height(30.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(rowBg)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, colors.primary, rowShape)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // 与「收藏到分组」统一的 18dp 圆形单选标
         Box(
-            modifier = Modifier.padding(horizontal = 11.dp),
+            modifier = Modifier
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(if (selected) colors.primary else Color.Transparent)
+                .border(
+                    width = 1.6.dp,
+                    color = if (selected) {
+                        colors.primary
+                    } else {
+                        colors.onSurfaceVariant.copy(alpha = 0.55f)
+                    },
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                maxLines = 1
-            )
+            if (selected) {
+                Icon(
+                    imageVector = XMusicIcons.Check,
+                    contentDescription = null,
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = track.name,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (matchLabel.isNotBlank()) {
+                    Text(
+                        text = matchLabel,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (highlightLabel) colors.primary else subColor.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = artistAlbum,
+                    fontSize = 11.sp,
+                    color = subColor.copy(alpha = 0.86f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = tailMeta,
+                    style = TextStyle(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = subColor.copy(alpha = 0.68f),
+                    maxLines = 1
+                )
+            }
         }
     }
 }

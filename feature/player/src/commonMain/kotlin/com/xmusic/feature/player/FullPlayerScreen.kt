@@ -90,6 +90,7 @@ fun FullPlayerScreen(
     lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
     showLyricTranslation: Boolean = true,
+    showOriginalPlatformName: Boolean = false,
     coverEffects: CoverEffects,
     onCoverEffectsChange: (CoverEffects) -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
@@ -159,7 +160,11 @@ fun FullPlayerScreen(
                 }
 
                 val switched = playback.isSourceSwitched
-                val sourcePrefix = if (switched) "已换源 · " else ""
+                val sourceLabel = if (switched) {
+                    "已换源 · ${track.platform.resolveShortName(showOriginalPlatformName)}"
+                } else {
+                    track.platform.resolveDisplayName(showOriginalPlatformName)
+                }
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
@@ -182,7 +187,7 @@ fun FullPlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "$sourcePrefix${track.platform.displayName} · ${playback.currentQuality.displayName}",
+                                text = sourceLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (switched) {
