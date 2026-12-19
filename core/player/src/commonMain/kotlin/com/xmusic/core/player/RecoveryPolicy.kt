@@ -6,12 +6,23 @@ internal class RecoveryPolicy(private val smartSkip: SmartSkipPlugin) {
     val failedIndices: Set<Int> get() = failed
     private var retried = false
 
+    private var evidence: Resolution.Failed? = null
+
+    /** 后续普通失败不能抹去已确认的时长异常或全局故障。 */
+    fun record(failure: Resolution.Failed): Resolution.Failed {
+        val strongest = evidence?.takeIf { it.kind > failure.kind } ?: failure
+        evidence = strongest
+        return strongest
+    }
+
     fun begin(retry: Boolean) {
+        if (!retry) evidence = null
         retried = retry
     }
 
     fun reset() {
         failed.clear()
+        evidence = null
         retried = false
     }
 

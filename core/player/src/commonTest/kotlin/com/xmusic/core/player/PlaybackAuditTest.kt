@@ -1,0 +1,132 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaybackAuditTest {
+    private val a = Track(id = "a", songMid = "a", name = "甲", artist = "歌手", durationMs = 240_000, platform = MusicPlatform.KW)
+    private val b = a.copy(id = "b", songMid = "b", name = "乙")
+    private val alternative = a.copy(id = "alt", platform = MusicPlatform.WY)
+    private fun ok(track: Track, quality: AudioQuality) =
+        AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}", quality, track.platform))
+
+    private val c = a.copy(id = "c", name = "丙")
+    private fun fail() = AppResult.Failure(AppError.PlaybackError("单曲无效"))
+
+    @Test fun `时长不符重试遇到普通失败不能绕过关闭的智能跳过`() = runTest {
+        var n=0
+        val p = DefaultAudioPlayerController(PlayUrlResolver {t,q -> if(t==a && ++n==2) fail() else ok(t,q)},
+            RecordingEngine(),backgroundScope,durationProber=AudioDurationProber {url,_-> if(url.endsWith("/a")) 30000L else 240000L })
+        p.setPlaybackMode(PlaybackMode.ORDER); p.playQueue(listOf(a,b)); runCurrent()
+        assertEquals(a.id,p.state.value.currentTrack?.id)
+        assertEquals(PlaybackStatus.ERROR,p.state.value.status)
+    }
+
+    @Test fun `手动换源后保留原条目`() = runTest {
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),RecordingEngine(),backgroundScope)
+        p.playTrack(a);runCurrent();p.switchTrackSource(alternative,a);runCurrent()
+        assertEquals(a.id,p.captureSnapshot().queue.first().id)
+    }
+
+    @Test fun `手动来源解码失败不能被第三平台抢占`() = runTest {
+        val e=RecordingEngine()
+        val other=a.copy(id="other",platform=MusicPlatform.TX)
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q -> if(t.id==alternative.id && e.actions.any {it.startsWith("装载 alt")}) fail() else ok(t,q)},
+            e,backgroundScope,isAutoSwitchSourceEnabled={true},
+            fallbackProvider=TrackSourceFallbackProvider { if(it.id==alternative.id) listOf(other) else emptyList() })
+        p.playTrack(a);runCurrent();p.switchTrackSource(alternative,a);runCurrent()
+        e.engineState.value=e.engineState.value.copy(status=PlaybackStatus.ERROR,error=AppError.PlaybackError("解码失败"))
+        runCurrent()
+        assertFalse(e.actions.any {it.startsWith("装载 other")},e.actions.toString())
+    }
+
+    @Test fun `不能覆盖目标位置的快来源应让位给完整来源`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> if(t==alternative) delay(100);ok(t,q)},
+            e,backgroundScope,isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {listOf(alternative)},
+            durationProber=AudioDurationProber{url,_->if(url.endsWith("/a")) 220000 else 240000})
+        p.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a),0,230000L),true)
+        advanceTimeBy(2000)
+        assertEquals("装载 alt 230000 true",e.actions.lastOrNull())
+    }
+
+    @Test fun `用户点暂停后手动换源不能恢复播放`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playTrack(a);runCurrent();p.pause();p.switchTrackSource(alternative,a);runCurrent()
+        assertEquals("装载 alt 0 false",e.actions.last())
+    }
+
+    @Test fun `实际时长从正常变为试听仍应触发保护`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playTrack(a);runCurrent()
+        e.engineState.value=e.engineState.value.copy(durationMs=30000);runCurrent()
+        assertTrue(e.actions.contains("暂停"),e.actions.toString())
+    }
+
+    @Test fun `候选提供方异常不影响已开始的原平台`() = runTest {
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),RecordingEngine(),backgroundScope,
+            isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {error("模拟候选异常")})
+        p.playTrack(a);runCurrent()
+        assertEquals(PlaybackStatus.PLAYING,p.state.value.status)
+    }
+
+    @Test fun `网络全局失败不能遍历队列`() = runTest {
+        val p=DefaultAudioPlayerController(PlayUrlResolver {_,_->AppResult.Failure(AppError.Network("无网络"))},RecordingEngine(),backgroundScope)
+        p.playQueue(listOf(a,b,c));runCurrent()
+        assertEquals(a.id,p.state.value.currentTrack?.id)
+        assertEquals(PlaybackStatus.ERROR,p.state.value.status)
+    }
+
+    @Test fun `未知时长初查和补查耗尽分支预算也应停留`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope,
+            isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {emptyList()},
+            durationProber=AudioDurationProber {url,_->if(url.endsWith("/a")) { delay(3500);null } else 240000 })
+        p.setPlaybackMode(PlaybackMode.ORDER);p.playQueue(listOf(a,b));advanceTimeBy(20000)
+        assertEquals(a.id,p.state.value.currentTrack?.id)
+        assertEquals(PlaybackStatus.ERROR,p.state.value.status)
+    }
+
+    @Test fun `无可用音源不能扣分也不能切走`() = runTest {
+        val scores=PlatformPriorityTracker()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {_,_->AppResult.Failure(AppError.ScriptInitFailed("没有音源"))},
+            RecordingEngine(),backgroundScope,platformPriorityTracker=scores,isAutoSwitchSourceEnabled={true},
+            fallbackProvider=TrackSourceFallbackProvider {emptyList()})
+        p.playQueue(listOf(a,b));runCurrent()
+        assertEquals(0,scores.scoreOf(a.platform))
+        assertEquals(a.id,p.state.value.currentTrack?.id)
+        assertEquals(PlaybackStatus.ERROR,p.state.value.status)
+    }
+
+    @Test fun `无候选时原来源熔断不能导致零请求失败`() = runTest {
+        val scores=PlatformPriorityTracker()
+        repeat(2) { scores.recordFailure(a.platform) }
+        var calls=0
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q->calls++;ok(t,q)},RecordingEngine(),backgroundScope,
+            platformPriorityTracker=scores,isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {emptyList()})
+        p.playTrack(a);runCurrent()
+        assertTrue(calls>0,"请求次数="+calls+"，状态="+p.state.value.status)
+    }
+
+}

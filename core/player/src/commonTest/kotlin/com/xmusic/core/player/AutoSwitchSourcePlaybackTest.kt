@@ -206,7 +206,7 @@ class AutoSwitchSourcePlaybackTest {
     }
 
     @Test
-    fun `手动换源应替换当前曲目并标记已换源立即起播`() = runTest {
+    fun `手动换源应保持原曲身份并使用指定平台`() = runTest {
         val engine = SimpleFakeEngine()
         val controller = DefaultAudioPlayerController(
             urlResolver = PlayUrlResolver { track, quality ->
@@ -223,7 +223,8 @@ class AutoSwitchSourcePlaybackTest {
         controller.switchTrackSource(txFallback, wyTrack)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals("https://example.com/cover.jpg", controller.state.value.currentTrack?.coverUrl)
         assertTrue(controller.state.value.isSourceSwitched)
         assertEquals(0, controller.state.value.currentIndex)

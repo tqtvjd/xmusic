@@ -57,7 +57,8 @@ internal class TrackResolver(
 
     suspend fun resolve(
         original: Track, quality: AudioQuality, auto: Boolean,
-        selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false
+        selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false,
+        position: () -> Long = { 0L }
     ): Resolution {
         val round = if (auto) plugin.begin() else null
         var rejected: Resolution.Failed? = null
@@ -77,15 +78,17 @@ internal class TrackResolver(
                     attempt { cache.evictTrackCache(id, platform, q.lxKey) }
                     continue
                 }
+                if (position() >= measured) continue
                 return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
             }
         }
-        val result = race(original, selected, quality, round, alternativesOnly, onlineOnly)
+        val result = race(original, selected, quality, round, alternativesOnly, onlineOnly, position)
         return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
     }
 
-    private suspend fun online(original: Track, candidate: Track, quality: AudioQuality): Resolution {
-        return when (val result = urls.resolve(candidate, quality)) {
+    private suspend fun online(original: Track, candidate: Track, quality: AudioQuality, timeout: Long): Resolution {
+        return when (val result = withTimeoutOrNull(timeout) { urls.resolve(candidate, quality) }
+            ?: return Resolution.Failed(AppError.Timeout("解析超时"))) {
             is AppResult.Failure -> {
                 val e = result.error
                 val global = e is AppError.ScriptInitFailed || e is AppError.Network && e.statusCode == null
@@ -94,7 +97,9 @@ internal class TrackResolver(
             is AppResult.Success -> {
                 val url = result.data
                 if (url.url.isBlank()) return Resolution.Failed(AppError.PlaybackError("播放链接为空"))
-                val actual = prober?.let { duration { it.probeDurationMs(url.url, url.headers) } }
+                val actual = prober?.let {
+                    withTimeoutOrNull(7_200L) { duration { it.probeDurationMs(url.url, url.headers) } }
+                }
                 if (prober != null && (actual == null || original.durationMs <= 0)) return unknown
                 if (actual != null && TrialClipDetector.isTrialClip(actual, original.durationMs)) return mismatch
                 Resolution.Ready(candidate, EnginePlayTarget.Stream(url), actual)
@@ -109,7 +114,7 @@ internal class TrackResolver(
 
     private suspend fun race(
         original: Track, selected: Track, quality: AudioQuality, round: AutoSwitchPlugin.Round?, alternativesOnly: Boolean,
-        refresh: Boolean
+        refresh: Boolean, position: () -> Long
     ): Resolution = coroutineScope {
         val replies = Channel<Reply>(16)
         val jobs = mutableListOf<kotlinx.coroutines.Job>()
@@ -121,8 +126,7 @@ internal class TrackResolver(
             val job = launch {
                 val result = attempt {
                     if (refresh) invalidateUrl(track)
-                    withTimeoutOrNull(if (round != null) 5_000L else 15_000L) { online(original, track, quality) }
-                        ?: Resolution.Failed(AppError.Timeout("解析超时"))
+                    online(original, track, quality, if (round != null) 5_000L else 15_000L)
                 }
                 replies.send(Reply.Completed(track.platform, result))
             }
@@ -135,7 +139,8 @@ internal class TrackResolver(
             }
         }
         val attempted = mutableSetOf(selected.platform)
-        if (!alternativesOnly && round?.skip(selected.platform) != true) start(selected)
+        var deferredPrimary = !alternativesOnly && round?.skip(selected.platform) == true
+        if (!alternativesOnly && !deferredPrimary) start(selected)
         if (round != null && round.valid) {
             val searches = runCatching { round.searches(original) }.getOrDefault(emptyList())
             for (search in searches) {
@@ -152,7 +157,12 @@ internal class TrackResolver(
             }
         }
         try {
-            while (pending > 0) {
+            while (pending > 0 || deferredPrimary) {
+                // 熔断只影响请求顺序，候选耗尽时给原平台一次探测机会。
+                if (pending == 0) {
+                    deferredPrimary = false
+                    start(selected)
+                }
                 val reply = replies.receive()
                 pending--
                 currentCoroutineContext().ensureActive()
@@ -167,6 +177,10 @@ internal class TrackResolver(
                         when (val result = reply.result) {
                             null -> Unit
                             is Resolution.Ready -> {
+                                if (result.duration != null && position() >= result.duration) {
+                                    if (failure.kind < unknown.kind) failure = unknown
+                                    continue
+                                }
                                 round?.finish(failed, reply.platform)
                                 return@coroutineScope result
                             }

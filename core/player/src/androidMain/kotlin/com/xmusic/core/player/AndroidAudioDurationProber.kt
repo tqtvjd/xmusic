@@ -60,7 +60,7 @@ class AndroidAudioDurationProber(
         }
         val costMs = (System.nanoTime() - startNs) / 1_000_000L
         if (result == null && !deferred.isCompleted) {
-            logger.w(PROBER_TAG, "时长探测超时(${costMs}ms > ${timeoutMs}ms)，立即放行不阻塞起播")
+            logger.w(PROBER_TAG, "时长探测超时(${costMs}ms > ${timeoutMs}ms)，交由解析器补查或停留")
         } else {
             logger.d(PROBER_TAG, "时长探测完成: ${result ?: -1}ms (${costMs}ms)")
         }
