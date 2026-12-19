@@ -255,6 +255,7 @@ function ringGradient(ctx,j){
  gradient.addColorStop(1,palette[0])
  return gradient
 }
+const RING_SAMPLES = 480
 // 各谐波只改变相位，整圈平均半径恒定。平方曲线让波谷贴近唱盘、波峰向外凸起。
 function paintRing(ctx,w,t){
  if(!gain)return
@@ -263,8 +264,8 @@ function paintRing(ctx,w,t){
  ctx.lineJoin='round'
  for(let j=0;j<2;j++){
    const path=new Path2D()
-   for(let i=0;i<480;i++){
-     const a=2*PI*i/480
+   for(let i=0;i<RING_SAMPLES;i++){
+     const a=2*PI*i/RING_SAMPLES
      const wave=.56*sin(10*a-3*t+j*2.8)+.29*sin(15*a+4*t-j*2)+.15*cos(23*a-5*t+j)
      const radius=w*(.403+.089*((1+wave)/2)**2)
      path.lineTo(radius*cos(a),radius*sin(a))

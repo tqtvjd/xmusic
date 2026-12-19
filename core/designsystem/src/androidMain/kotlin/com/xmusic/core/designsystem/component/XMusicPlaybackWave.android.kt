@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
@@ -39,22 +40,14 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
     val moving = active && waveVisible && scale > 0f
     val phase = remember { mutableFloatStateOf(0f) }
     val gain = animateFloatAsState(if (moving) 1f else 0f, tween(250), label = "音波幅度")
-    val minFrameIntervalNs = if (style == WaveStyle.Background) {
-        BG_WAVE_FRAME_INTERVAL_NS
-    } else {
-        FG_WAVE_FRAME_INTERVAL_NS
-    }
-    LaunchedEffect(moving, scale, lifecycleOwner, minFrameIntervalNs) {
+    LaunchedEffect(moving, scale, lifecycleOwner) {
         if (!moving) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var lastRenderedNs = withFrameNanos { it }
+            var previous = withFrameNanos { it }
             while (true) {
                 withFrameNanos { now ->
-                    val elapsedNs = now - lastRenderedNs
-                    if (elapsedNs >= minFrameIntervalNs) {
-                        phase.floatValue += elapsedNs.coerceAtMost(66_000_000L) / 1e9f / scale
-                        lastRenderedNs = now
-                    }
+                    phase.floatValue += (now - previous).coerceAtMost(50_000_000L) / 1e9f / scale
+                    previous = now
                 }
             }
         }
@@ -84,21 +77,31 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
             val strokeWidth = size.width * .005f
             if (strokeCache.width != strokeWidth) {
                 strokeCache.width = strokeWidth
-                strokeCache.stroke = Stroke(width = strokeWidth)
+                strokeCache.stroke = Stroke(width = strokeWidth, join = StrokeJoin.Round)
             }
             val stroke = strokeCache.stroke
+            val ring = RingSamples
             brushes.forEachIndexed { line, brush ->
                 path.rewind()
+                // 用和角公式拆开固定角度和动态相位，每条线每帧只计算六次三角函数。
+                val a = line * 2.8f - 3 * t
+                val b = 4 * t - line * 2
+                val c = line - 5 * t
+                val cosA = .56f * cos(a)
+                val sinA = .56f * sin(a)
+                val cosB = .29f * cos(b)
+                val sinB = .29f * sin(b)
+                val cosC = .15f * cos(c)
+                val sinC = .15f * sin(c)
                 for (i in 0 until RING_SAMPLES) {
-                    val a = angles[i]
-                    val wave = .56f * sin(10 * a - 3 * t + line * 2.8f) +
-                        .29f * sin(15 * a + 4 * t - line * 2) +
-                        .15f * cos(23 * a - 5 * t + line)
+                    val wave = ring.sin10[i] * cosA + ring.cos10[i] * sinA +
+                        ring.sin15[i] * cosB + ring.cos15[i] * sinB +
+                        ring.cos23[i] * cosC - ring.sin23[i] * sinC
                     // 只移动局部波峰，整圈半径不跟随节拍缩放。
                     val crest = (1 + wave) / 2
                     val radius = size.width * (.403f + .089f * crest * crest)
-                    val x = center.x + radius * unitX[i]
-                    val y = center.y + radius * unitY[i]
+                    val x = center.x + radius * ring.unitX[i]
+                    val y = center.y + radius * ring.unitY[i]
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
                 path.close()
@@ -159,11 +162,18 @@ actual fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modif
     }
 }
 
-private const val BG_WAVE_FRAME_INTERVAL_NS = 33_333_333L // ~30fps，柔和背景波浪无需 120Hz 刷帧
-private const val FG_WAVE_FRAME_INTERVAL_NS = 22_222_222L // ~45fps，兼顾流畅度与高刷屏功耗
-private const val RING_SAMPLES = 180
+private const val RING_SAMPLES = 480
 private const val BG_LINES = 15
 private const val BG_STEPS = 54
-private val angles = FloatArray(RING_SAMPLES) { (2 * kotlin.math.PI * it / RING_SAMPLES).toFloat() }
-private val unitX = FloatArray(RING_SAMPLES) { cos(angles[it]) }
-private val unitY = FloatArray(RING_SAMPLES) { sin(angles[it]) }
+/** 首次绘制光环时初始化，两条线共享采样表。 */
+private object RingSamples {
+    private fun angle(i: Int) = (2 * kotlin.math.PI * i / RING_SAMPLES).toFloat()
+    val unitX = FloatArray(RING_SAMPLES) { cos(angle(it)) }
+    val unitY = FloatArray(RING_SAMPLES) { sin(angle(it)) }
+    val sin10 = FloatArray(RING_SAMPLES) { sin(10 * angle(it)) }
+    val cos10 = FloatArray(RING_SAMPLES) { cos(10 * angle(it)) }
+    val sin15 = FloatArray(RING_SAMPLES) { sin(15 * angle(it)) }
+    val cos15 = FloatArray(RING_SAMPLES) { cos(15 * angle(it)) }
+    val sin23 = FloatArray(RING_SAMPLES) { sin(23 * angle(it)) }
+    val cos23 = FloatArray(RING_SAMPLES) { cos(23 * angle(it)) }
+}
