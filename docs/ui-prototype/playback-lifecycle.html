@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XMusic · 播放全流程</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#182f3b;--dim:#506772;--line:#a4b8bb;--a:#09645c;--bg:#f2f5f3;--border:#d5e0de}
+body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Microsoft YaHei",system-ui,sans-serif}
+main,nav div{width:min(1140px,96%);margin:auto}main{padding:20px 0 52px}
+header,.row,nav div,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.row{justify-content:space-between}
+header{padding:0 7px 12px}header b{font-size:18px;letter-spacing:1px}header span,small{font-size:13px;color:var(--dim)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,3vw,31px);letter-spacing:-.5px}h2{font-size:23px}h3{font-size:17px}p{color:var(--dim);margin:4px 0 12px}
+section{background:#fff;border:1px solid var(--border);border-radius:18px;padding:25px 30px;margin:0 0 20px;scroll-margin-top:74px}
+a{color:var(--a);text-decoration:none}a:hover{text-decoration:underline}button,select,input{font:inherit;color:inherit;border:1px solid #b7cac8;background:white;border-radius:8px;padding:7px 10px}button,select{cursor:pointer}button:hover{background:#e5f6f1}a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #cc813b;outline-offset:2px}
+nav{position:sticky;top:0;z-index:5;background:#17343d;border-radius:13px;margin-bottom:20px}nav div{padding:12px 6px;justify-content:space-between;flex-wrap:nowrap;overflow:auto;gap:19px}nav a{color:#fff;white-space:nowrap;font-size:14px}
+.mark{color:var(--a);font-size:14px;font-weight:bold;margin:0 12px 0 0;letter-spacing:.8px}
+.chart{margin:16px auto 4px;text-align:center}
+.n,.wide,.choice{padding:12px 10px;border:1px solid var(--border);border-radius:11px;background:#f2f6f7;display:flex;flex-direction:column;justify-content:center;min-width:0;color:var(--ink)}
+.n b,.wide b,.choice b{font-size:16px;line-height:1.45}.n small,.wide small,.choice small{display:block;margin-top:3px;line-height:1.5}
+.teal{background:#dcf5ec;border-color:#99d4c2;color:#07584e}.blue{background:#eaf2fd;border-color:#c5d8f2;color:#244e7a}.amber{background:#fff0df;border-color:#f1cd9d;color:#81440f}.lilac{background:#f1eefb;border-color:#dbd4f0;color:#554588}.dark{background:var(--a);color:white;border-color:var(--a)}.dark small{color:#e0fcf6}.dark:hover{color:white}
+.fork{--count:3;display:grid;grid-template-columns:repeat(var(--count),minmax(0,1fr));gap:16px;position:relative;margin:0 auto;padding:19px 0}
+.fork:before,.fork:after{content:"";position:absolute;left:calc((100% + 16px) / (2 * var(--count)) - 8px);right:calc((100% + 16px) / (2 * var(--count)) - 8px);height:18px;top:0;border:solid var(--line);border-width:1.5px 1.5px 0;border-radius:9px 9px 0 0}
+.fork:after{bottom:0;top:auto;transform:rotate(180deg)}.fork .n{position:relative}.fork .n:not(:first-child):not(:last-child):before,.fork .n:not(:first-child):not(:last-child):after{content:"";position:absolute;top:-20px;left:50%;height:19px;border-left:1.5px solid var(--line)}.fork .n:not(:first-child):not(:last-child):after{top:auto;bottom:-20px}
+.ends{padding-bottom:0}.ends:after,.ends .n:after{display:none}.down{display:grid;place-items:center;height:27px;color:#52767b;font:21px/1 system-ui}.down:after{content:"↓"}
+.route{display:flex;gap:9px;align-items:stretch}.route>.n{flex:1}.route .arr{align-self:center;color:#52767b;font-size:22px}.route .arr:before{content:"→"}
+.choice{max-width:690px;margin:auto;background:#fff;border:1.5px solid #80a7a7}.choice b:before{content:"◇ ";color:var(--a)}
+.rule,.hint{font-size:14px;line-height:1.7;margin-top:14px;padding:12px 16px;text-align:left;background:#e9f6f2;border-left:3px solid #248375;border-radius:0 8px 8px 0}
+.hint{background:#fff7ea;border-color:#cb8534;color:#76491d}.hint b:before{content:"建议 · "}.rule b:before{content:"已确认 · "}
+#map{padding:20px 28px}#map .chart{margin-top:12px}#map .n,#map .wide{padding:9px 8px}#map .down{height:23px}#map .fork{padding-top:15px;padding-bottom:15px}#map .fork.ends{padding-bottom:0}#map .n{z-index:1}#map .fork .n:before{top:-16px;height:15px}#map .fork .n:after{bottom:-16px;height:15px}#map .fork:before,#map .fork:after{height:15px}
+#map .n b,#map .wide b{font-size:16px}#map .n small{font-size:13px}#map .wide small{margin-top:0}
+#map .strip{display:flex;align-items:center;gap:14px;margin-bottom:9px}#map .strip span{font-size:13px;color:var(--dim)}
+.band{text-align:left;font-size:14px;font-weight:bold;color:#436368;margin:18px 0 9px;border-top:1px solid #dce5e4;padding-top:12px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:14px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce4e4;padding:12px 10px}th{background:#eff5f3}td:first-child{font-weight:bold}tr.selected{background:#e0f5ee}.scroll{overflow-x:auto}.tools{margin-top:14px;padding:15px;background:#f5f7f6;border-radius:12px}.tools label{display:flex;align-items:center;gap:8px}.tools input{width:105px}.tools select{max-width:100%}output{display:block;flex:1 0 100%;color:var(--a);font-weight:bold}
+.pill{font-size:13px;background:#e7f4ef;padding:5px 12px;color:#076056;border-radius:20px;white-space:nowrap}.pill:hover{background:#d8f1e7}footer{text-align:center;color:var(--dim);font-size:13px}
+@media(max-width:760px){section,#map{padding:17px 13px}.fork,.route{display:flex;flex-direction:column;gap:6px;padding:0!important}.fork:after,.fork:before,.fork .n:before,.fork .n:after{display:none}.fork{border-left:2px solid #a3bdb8;padding-left:8px!important}.route .arr:before{content:"↓"}.route .arr{font-size:19px;line-height:1}h2{font-size:19px}.n,.wide{padding:10px 7px}.chart .n b{font-size:15px}header{gap:4px}#map .strip{display:block}.tools{padding:10px;gap:8px}.tools label{flex-wrap:wrap}th,td{padding:8px 5px;font-size:13px}table{min-width:560px}.hint,.rule{padding:9px}.row{gap:6px}nav div{padding:10px;gap:16px}}
+@media print{main{width:100%;padding:0}section{break-before:page;break-inside:avoid;border:0;padding:10px}nav,button{display:none}#map{break-before:auto}*{print-color-adjust:exact}body{background:white}}
+@media(min-width:761px){#map .fork.ends[style="--count:2"]+.down{margin-left:calc(50% + 8px)}}
+@media(max-width:760px){.row h1{font-size:22px}.row .pill{white-space:normal}header span{font-size:12px}}
+</style></head><body><main>
+<header><b>XMusic　/　播放产品流程</b><span>评审稿 02　 ·　 从选择歌曲到结束播放</span></header>
+
+<section id="map"><div class="row"><h1>从起播到下一首</h1><a class="pill" href="playback-product-flow.html#demo">试用三处联动的切歌演示 ↗</a></div>
+<p>先选定歌曲条目，再为它找可用音频。当前播放和后台预加载共用同一套缓存、时长校验与选源规则。</p>
+
+<div class="chart"><a href="#start" class="wide dark"><b>应用内点歌或播控　／　桌面小组件　／　通知栏</b><small>进程已回收时，先恢复入口和历史状态，再执行这一次操作。</small></a>
+<div class="down"></div><div class="fork" style="--count:3"><a href="#start" class="n blue"><b>01　点歌、继续播放</b><small>新歌从头播，续播保留断点</small></a><a href="#mode" class="n blue"><b>02　切歌、自然结束</b><small>按播放模式确定唯一的目标条目</small></a><a href="#switch" class="n blue"><b>05　同曲换源</b><small>保留当前位置，手动选择指定来源</small></a></div>
+<div class="down"></div><a href="#start" class="wide teal"><b>目标确定　·　前台立即更新三处，后台只准备资源</b><small>切歌立即换歌名与封面，加载中主按钮只显示等待，仍可切歌。换源保留原进度。</small></a>
+<div class="down"></div><div class="fork ends" style="--count:2"><a href="#cache" class="n teal"><b>03　缓存可播且时长差 &lt; 30 秒</b><small>直接用于前台播放或静默预备，跳过并行查找。</small></a><a href="#cache" class="n amber"><b>无合格资源 → 继续下方查找</b><small>未缓存、无法播放，或时长绝对差 ≥ 30 秒。</small></a></div>
+<div class="down"></div><a href="#race" class="wide blue"><b>04　缓存不可用时，重新加载这一首</b><small>自动换源时并行寻找。手动指定来源时只查选中的平台。</small></a>
+<div class="down"></div><div class="fork" style="--count:3"><a href="#race" class="n "><b>原平台</b><small>获取可播放音频并校验时长</small></a><a href="#race" class="n "><b>其他平台候选 ①</b><small>同时查找同曲并校验时长</small></a><a href="#race" class="n "><b>其他平台候选 ② …</b><small>同时查找同曲并校验时长</small></a></div>
+<div class="down"></div><a href="#race" class="wide dark"><b>首个合格结果胜出　·　取消其他请求，丢弃迟到结果</b><small>胜出平台 +1，明确失败的平台 −1。全部失败进入对应的失败流程。</small></a>
+<div class="down"></div><div class="fork ends" style="--count:3"><a href="#playing" class="n teal"><b>前台成功 → 播放</b><small>从目标位置出声，进度与歌词同步</small></a><a href="#preload" class="n lilac"><b>06　后台准备 → 等待切歌</b><small>成功只留给目标，失败不打断当前歌</small></a><a href="#failure" class="n amber"><b>07　前台失败 → 先重试</b><small>仍失败才跳过，无可选项则停止等待</small></a></div></div>
+<div class="band">08　播完当前歌曲后，先检查停止条件，再决定是否进入下一首</div>
+<div class="fork ends" style="--count:3"><a href="#finish" class="n amber"><b>要求播完即停 → 保留当前画面</b><small>不切歌，不消费已准备好的下一首</small></a><a href="#mode" class="n blue"><b>否则按模式决定下一首</b><small>顺序末尾停止，循环或随机按约定推进</small></a><a href="#preload" class="n teal"><b>有下一首 → 回到目标确定</b><small>优先复用同一条目已准备好的资源</small></a></div></section>
+<nav aria-label="流程导航"><div><a href="#map">总图</a><a href="#start">01 起播</a><a href="#mode">02 模式</a><a href="#cache">03 缓存</a><a href="#race">04 竞速</a><a href="#switch">05 换源</a><a href="#preload">06 预加载</a><a href="#failure">07 失败</a><a href="#finish">08 结束</a><a href="#review">待定细节</a></div></nav>
+
+<section id="start"><div class="row"><h2><span class="mark">01</span>正常起播与进程恢复</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>入口决定用户做了什么。是否需要重新查找音频，取决于这首歌的准备状态。</p>
+<div class="chart"><div class="wide dark"><b>应用内 · 迷你播放器 / 全屏 / 队列 / 搜索 / 歌单　｜　桌面小组件　｜　通知栏</b><small>先记下这次点的是播放、暂停、上一首、下一首，还是指定歌曲。</small></div>
+<div class="down"></div><div class="choice "><b>入口和播放状态是否已经可用？</b></div>
+<div class="down"></div><div class="fork" style="--count:2"><div class="n teal"><b>已可用</b><small>沿用当前队列、播放模式和真实播放位置。</small></div><div class="n blue"><b>进程已回收</b><small>先恢复组件或通知的初始状态，再读取队列、模式、当前歌和断点。恢复本身不出声。</small></div></div>
+<div class="down"></div><div class="wide "><b>恢复完成后，只执行一次原始操作</b><small>若原本点了下一首，直接选下一首。不能先恢复旧歌播放再切歌。</small></div>
+<div class="down"></div><div class="fork ends" style="--count:4"><a href="#cache" class="n blue"><b>指定歌曲 / 播放全部</b><small>建立目标队列，选中指定条目或首曲，起点 00:00。→ 03</small></a><a href="#cache" class="n teal"><b>播放 / 继续</b><small>有记录从断点继续，已准备好直接播放。无记录不假装起播。→ 03</small></a><a href="#mode" class="n blue"><b>上一首 / 下一首</b><small>按当前模式确定目标，不重复选择。→ 02</small></a><div class="n "><b>暂停 / 收藏 / 模式</b><small>按所示条目执行。只改偏好不唤起音频，已暂停再暂停保持安静。</small></div></div></div>
+<div class="band">前台已选中目标后</div>
+
+<div class="chart"><div class="route"><div class="n "><b>新歌 B</b><small>歌名、歌手、收藏和封面立即跟随 B。无图先占位。</small></div><i class="arr"></i><div class="n blue"><b>需要等待</b><small>旧歌停止，主按钮仅等待。仍可切换上下曲。</small></div><i class="arr"></i><div class="n teal"><b>音频就绪</b><small>最新目标才可出声。实际播放才推进歌词和进度。</small></div></div></div>
+<div class="rule"><b>跨入口连续操作</b>　通知栏点 B 后，不用等 B 加载就能从桌面再点 C。B 的声音、封面、歌词和错误都不能覆盖 C。</div>
+<div class="hint"><b>无记录</b>　桌面提供打开应用选歌的入口。无历史时不自动选择陌生歌曲。若有记录但没有音源，先检查可用缓存。</div></section>
+<section id="mode"><div class="row"><h2><span class="mark">02</span>先确定下一曲条目</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>队列示例为 A、B、C。即使同一首歌出现多次，也按它在队列中的那一条处理。下表和演示展示建议细则。</p>
+<div class="chart"><div class="choice "><b>这次是自然播完、手动切歌，还是失败后跳过？</b></div>
+<div class="down"></div><div class="fork" style="--count:4"><div class="n blue"><b>顺序播放</b><small>按队列向前或向后。末尾自然结束时停止，首尾不绕回。</small></div><div class="n teal"><b>列表循环</b><small>按顺序推进，末尾回首曲。只有一首时可自然重播。</small></div><div class="n lilac"><b>单曲循环</b><small>自然结束再播当前条目。手动切歌或失败跳过时选择其他条目。</small></div><div class="n blue"><b>随机播放</b><small>提前选定一个不同条目。自然推进和手动下一首复用同一选择。</small></div></div>
+<div class="down"></div><div class="wide dark"><b>有合适条目 → 确定这一次的目标　｜　没有合适条目 → 停止或保持当前画面</b><small>预加载只准备选定条目。发生新选择、插队、删除或改模式后重新核对目标。</small></div></div>
+<div class="scroll"><table><tr><th>模式</th><th>自然播完 B / 为 B 之后预加载</th><th>手动下一首</th><th>手动上一首</th><th>重试耗尽后</th></tr><tr><td>顺序</td><td>C，若已在 C 则无下一首</td><td>C，末尾不可用</td><td>A，首曲不可用</td><td>向后找未失败条目，不回绕</td></tr><tr><td>列表循环</td><td>C，末尾回 A</td><td>C，末尾回 A</td><td>A，首曲回 C</td><td>顺序绕回，排除本轮失败项</td></tr><tr><td>单曲循环</td><td>B 自身，复用合格资源</td><td>C，不消耗 B 的循环预备项</td><td>A</td><td>跳出当前条目，避免循环重试 B</td></tr><tr><td>随机</td><td>例如抽到 A，就只准备 A</td><td>直接用已抽到的 A</td><td>建议回到实际播放历史</td><td>优先已选的有效项，否则从未失败项中抽取</td></tr></table></div>
+<div class="tools" id="modeTools"><label>播放模式<select id="mode"><option>顺序播放</option><option>列表循环</option><option>单曲循环</option><option selected>随机播放</option></select></label><label>当前条目<select id="track"><option>A</option><option selected>B</option><option>C</option></select></label><label><input type="checkbox" style="width:auto" id="stop">播完本首停止</label><button id="draw">模拟另一次随机选择</button><output id="modeOut" aria-live="polite"></output></div>
+<div class="hint"><b>单条队列与边界</b>　手动上下曲没有其他条目就不可用。只有一首时，列表循环与单曲循环允许自然重播，随机模式建议也重播本首。失败跳过绝不重新选中同一失败条目。</div></section>
+
+<section id="cache"><div class="row"><h2><span class="mark">03</span>缓存命中与时长校验</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>当前起播、恢复、下一首预加载使用相同的有效性标准。参考时长取自原目标歌曲，换源后也用它作为比较基准。</p>
+<div class="chart"><div class="wide dark"><b>已确定目标歌曲、起播位置和音质</b><small>手动指定来源时，只复用该来源的资源。</small></div>
+<div class="down"></div><div class="choice "><b>同一目标是否有可复用的预加载结果或完整缓存？</b></div>
+<div class="down"></div><div class="fork ends" style="--count:2"><div class="n blue"><b>有 → 核对可用性与时长</b><small>检查资源能否读取、是否对应目标，比较真实音频时长与原曲时长。</small></div><a href="#race" class="n amber"><b>无 / 不完整 / 已失效 → 04</b><small>跳过无效缓存，重新加载这一首。缓存缺失不算平台失败。</small></a></div></div>
+
+<div class="chart"><div class="wide "><b>时长差 = </b><small> 实际音频时长 − 原目标歌曲时长 </small></div>
+<div class="down"></div><div class="fork ends" style="--count:3"><div class="n teal"><b>差值 &lt; 30 秒</b><small>合格且可播放 → 前台按起点播放，后台仅保留结果。</small></div><a href="#race" class="n amber"><b>差值 ≥ 30 秒</b><small>不采用该缓存，重新加载。更长或更短都按相同规则。→ 04</small></a><a href="#race" class="n lilac"><b>时长未知 · 建议</b><small>先尝试补齐时长。仍未知就不判定为合格，查找可验证资源。→ 04</small></a></div></div>
+<div class="tools" id="durationTools"><label>原曲时长（秒）<input type="number" min="0" step="0.001" id="ref" value="240"></label><label>音频时长（秒）<input type="number" min="0" step="0.001" id="actual" value="210"></label><button data-sec="210.001">差 29.999 秒</button><button data-sec="210">差 30 秒</button><button data-sec="270">长 30 秒</button><output id="durationOut" aria-live="polite"></output></div>
+<div class="rule"><b>30 秒含边界</b>　原曲 04:00，缓存 03:30 或 04:30 都要重新加载。不能只凭缓存存在、文件大小或链接返回成功通过校验。</div>
+<div class="hint"><b>未知时长与离线</b>　未核实的缓存先保留，不直接删除。若离线且没有合格资源，提示用户检查网络或重试，避免整张歌单被连续跳过。</div></section>
+<section id="race"><div class="row"><h2><span class="mark">04</span>重新加载与并行选源</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>原平台和允许的其他平台同时寻找这首歌。权重帮助安排候选。一旦并行开始，先通过校验的结果获胜。</p>
+<div class="chart"><div class="wide dark"><b>缓存未命中、校验不合格或原音频无法继续播放</b><small>自动换源关闭时建议仅重试原来源；指定来源走手动分支。</small></div>
+<div class="down"></div><div class="fork" style="--count:3"><div class="n blue"><b>原平台</b><small>查找当前歌曲的有效音频。</small></div><div class="n blue"><b>备选平台甲</b><small>匹配同一首歌，获取可播放音频。</small></div><div class="n blue"><b>备选平台乙 …</b><small>并行查找，不等最慢平台全部结束。</small></div></div>
+<div class="down"></div><div class="choice "><b>各路独立判断　·　歌曲匹配、资源可播、与原曲时长差 &lt; 30 秒？</b></div>
+<div class="down"></div><div class="fork ends" style="--count:3"><div class="n amber"><b>这一路不合格</b><small>丢弃该结果，明确失败的平台 −1。若仍有其他请求则继续等。</small></div><div class="n teal"><b>第一路合格</b><small>胜出平台 +1，立即采用，取消剩余请求。后到结果一律丢弃。</small></div><a href="#failure" class="n lilac"><b>全部无可用结果</b><small>前台进入整轮重试。后台仅记录本次未准备好，不推动队列。→ 07</small></a></div></div>
+<div class="band">一次并行查找示例　·　原曲 04:00，三个平台初始权重均为 0</div>
+<div class="scroll"><table><tr><th>完成顺序</th><th>返回内容</th><th>产品判定</th><th>权重变化</th></tr><tr><td>甲 · 0.20 秒</td><td>音频 03:30</td><td>差 30 秒，丢弃，继续等</td><td>0 → −1</td></tr><tr><td>乙 · 0.45 秒</td><td>音频 03:59</td><td>首个合格结果，立即使用</td><td>0 → +1</td></tr><tr><td>原平台 · 0.70 秒</td><td>取消后仍返回 04:00</td><td>乙已胜出，忽略旧结果</td><td>建议保持 0</td></tr></table></div>
+<div class="hint"><b>计分边界</b>　明确解析失败、超时或时长不合格记 −1。被动取消、用户切歌、缓存未命中和未执行请求不扣分。每轮每个平台只记一次；若同时合格，建议以较高权重打破平局。</div></section>
+
+<section id="switch"><div class="row"><h2><span class="mark">05</span>自动换源与手动换源</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>示例为正在播放 A，已听到 01:56。换源只改变这首歌用哪份音频，不会把它当作下一首从头播放。</p><div class="band">自动换源</div>
+
+<div class="chart"><div class="route"><div class="n "><b>原音频中断或不合格</b><small>保留 A 的歌名、封面和最后有效位置 01:56。</small></div><i class="arr"></i><div class="n blue"><b>继续为 A 寻找可用资源</b><small>不切队列，不改成候选曲名，不归零。</small></div><i class="arr"></i><a href="#race" class="n blue"><b>按 03、04 校验与竞速</b><small>缓存合格可复用，否则并行找同曲。</small></a></div>
+<div class="down"></div><div class="fork ends" style="--count:2"><div class="n teal"><b>成功 → 从 01:56 继续</b><small>仍显示 A 的歌名、歌手和封面。歌词按真实位置对齐。</small></div><a href="#failure" class="n amber"><b>全部失败 → 先重试 A</b><small>保留 A 的显示与进度。达到重试上限才考虑跳过。</small></a></div></div>
+<div class="band">手动换源</div>
+
+<div class="chart"><div class="route"><div class="n "><b>用户打开换源列表</b><small>浏览不打断原歌，取消不改变播放。</small></div><i class="arr"></i><div class="n lilac"><b>选定来源 X</b><small>以确认选择时的实际位置为起点，保持已播放的进度。</small></div><i class="arr"></i><div class="n blue"><b>只检查 X 对应的音频</b><small>缓存优先，仍须校验时长。不可被其他平台抢先替换。</small></div></div>
+<div class="down"></div><div class="fork ends" style="--count:2"><div class="n teal"><b>X 合格 → 从当前位置接上</b><small>原来播放就继续，原来暂停就保持暂停。</small></div><div class="n amber"><b>X 不可用 → 重试 X</b><small>仍失败时，原音频可用则保留原歌并允许重选；原音频也不可用才进入失败处理。</small></div></div></div>
+<div class="rule"><b>换源时的位置</b>　自动换源保留原歌曲信息和位置；手动换源沿用当前位置。期间如接受了新定位，以最后一次定位为准。</div>
+<div class="hint"><b>手动换源的显示与失败</b>　建议保留原曲身份，仅更新来源标识。若替代音频略短且当前位置已到其末尾，继续寻找可覆盖该位置的版本，不强制回到开头。</div></section>
+<section id="preload"><div class="row"><h2><span class="mark">06</span>下一曲与预加载</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>先选定下一条，再准备它。预加载成功不会提前换歌，预加载失败也不能替用户跳过它。</p>
+<div class="chart"><a href="#mode" class="wide dark"><b>当前正在播放 A　·　进度、歌词、收藏与断点继续属于 A</b><small>先查播完停止条件，再按 02 确定自然下一条。</small></a>
+<div class="down"></div><div class="fork ends" style="--count:2"><a href="#finish" class="n amber"><b>没有下一条 / 要求播完即停</b><small>不新建预加载。已准备的结果不能触发切歌。→ 08</small></a><a href="#cache" class="n blue"><b>已确定下一条 B</b><small>包括单曲循环的下一轮 A。先验缓存，无合格资源再并行加载。→ 03</small></a></div></div>
+<div class="band">已选定 B 时，后台准备与用户操作如何交汇</div>
+
+<div class="chart"><div class="fork" style="--count:3"><div class="n teal"><b>已准备好 B</b><small>只保留合格音频，A 的歌名与封面保持不变。</small></div><div class="n blue"><b>仍在准备 B</b><small>只要目标仍为 B，转入前台时沿用进行中的查找。</small></div><div class="n amber"><b>预加载 B 失败</b><small>保持 A 正常播放，不弹错误，不跳到 C。前台需要时再尝试。</small></div></div>
+<div class="down"></div><div class="choice "><b>自然结束或用户切歌时，实际要播放的仍是 B 吗？</b></div>
+<div class="down"></div><div class="fork ends" style="--count:3"><div class="n teal"><b>是 → 立即选中 B</b><small>复用可用结果，失效再查。未就绪时等待，仍可切歌。</small></div><div class="n lilac"><b>否 → 重新确定目标</b><small>模式变化、插队、删除、直接点 C 等使目标改变。忽略 B 的结果。</small></div><a href="#finish" class="n amber"><b>停止条件优先</b><small>命中播完即停时，即使 B 已就绪，也不显示或播放 B。</small></a></div></div>
+<div class="rule"><b>先决定歌曲，再找资源</b>　随机抽到 B 后，手动下一首与自然推进使用同一选择。不能因 C 更早加载好就把 B 换成 C。</div>
+<div class="hint"><b>哪些变化影响预加载</b>　暂停、恢复、同曲拖动保留有效准备结果。更改音质或可用音源后重新校验资源；队列调整后按条目重新核对。单曲循环手动切歌时不复用当前曲的循环结果。</div></section>
+<section id="playing"><div class="row"><h2><span class="mark">06a</span>播放中的操作</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>全屏页、迷你播放器、桌面和通知栏反映同一首歌。仅同步各入口提供的能力。</p>
+<div class="chart"><div class="wide dark"><b>正在播放 A　·　真实音频位置决定进度与歌词</b><small>界面展开、收起、切换入口和加载封面都不重启歌曲。</small></div>
+<div class="down"></div><div class="fork ends" style="--count:4"><a href="#start" class="n teal"><b>暂停 / 继续</b><small>暂停保留画面与断点，恢复用原位置。进程已回收则先走 01。</small></a><div class="n blue"><b>拖动 / 点歌词 / 改音质</b><small>更新到最新位置，歌词跟随。需重新加载时保留目标和位置。</small></div><a href="#switch" class="n lilac"><b>切歌 / 换源</b><small>换歌立即切到新条目；换源仍是这首歌，沿用当前位置。</small></a><a href="#finish" class="n amber"><b>中断 / 自然结束</b><small>播放异常走 07。自然结束检查睡眠定时与模式，走 08。</small></a></div></div>
+<div class="rule"><b>主按钮</b>　正在加载时只显示等待，不执行播放、暂停或取消。上一首和下一首只受队列边界限制。正常播放时主按钮可暂停，暂停后可继续。</div></section>
+
+<section id="failure"><div class="row"><h2><span class="mark">07</span>播放失败、重试与跳过</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>一路来源失败不等于整首失败。同轮其余来源继续查找，全部不可用才算本轮失败。</p>
+<div class="chart"><div class="wide dark"><b>当前歌曲加载失败 / 播放中断且没有可用音频</b><small>跳过已证实无效的资源，保留当前画面与最后位置。</small></div>
+<div class="down"></div><div class="wide blue"><b>先重试同一首　·　重新查找音频，不使用刚失败的链接</b><small>成功就从原位置继续。用户已改选时停止旧流程，以新选择为准。</small></div>
+<div class="down"></div><div class="choice "><b>若重试仍失败，是否还有允许跳过到的条目？</b></div>
+<div class="down"></div><div class="fork ends" style="--count:3"><a href="#mode" class="n blue"><b>有 → 按模式跳过</b><small>从当前轮未失败的目标中选一个。选定后立即更新三处，并从 00:00 起播。→ 02</small></a><div class="n amber"><b>无 → 结束等待</b><small>保留失败歌曲、位置和重试入口，允许手动切歌。避免所有歌曲反复循环。</small></div><div class="n lilac"><b>全局不可用 → 停下</b><small>例如无网络且无可用缓存、没有可用音源。给出处理入口，不连续跳完整个列表。</small></div></div></div>
+<div class="rule"><b>先重试，再跳过</b>　跳过前必须先尝试恢复当前歌曲。后台预加载失败不会直接消耗用户的前台重试机会。</div>
+<div class="hint"><b>次数与终止</b>　建议初次失败后自动重试 1 轮，仍失败才跳过。当前轮已失败的条目不再重复选，成功播放或用户主动点歌后开启新一轮。若已要求播完即停，重试失败也不跳到别的歌。</div></section>
+<section id="finish"><div class="row"><h2><span class="mark">08</span>自然结束与播完停止</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>歌曲到达实际末尾，才进入自然结束流程。预加载完成、同曲资料更新、普通缓冲均不算自然结束。</p>
+<div class="chart"><div class="choice "><b>A 已经播完，是否设置了「播完当前歌曲停止」？</b></div>
+<div class="down"></div><div class="fork ends" style="--count:2"><div class="n amber"><b>是 → 保留 A 的画面</b><small>停止出声，保留 A 的歌名、封面与末尾位置。即使 B 已就绪也不切换。</small></div><a href="#mode" class="n blue"><b>否 → 按当前模式推进</b><small>检查顺序末尾、列表循环、单曲循环或已选的随机条目。→ 02</small></a></div></div>
+<div class="band">没有停止要求时</div>
+
+<div class="chart"><div class="fork" style="--count:3"><div class="n amber"><b>顺序末尾</b><small>保留末曲画面，停止播放。</small></div><div class="n teal"><b>同一首下一轮</b><small>真正进入新一轮时才从 00:00 开始。</small></div><div class="n blue"><b>进入不同条目</b><small>立刻切换目标资料，使用已准备好的资源或重新加载。</small></div></div>
+<div class="down"></div><div class="wide dark"><b>新一轮有声播放后，再为其准备下一条。停止状态下不自动唤醒。</b><small>主动点选其他歌曲时按新指令处理。</small></div></div>
+<div class="rule"><b>播完当前歌曲停止</b>　停止条件优先于循环和随机。停止后仍然显示刚刚听完的歌曲。</div>
+<div class="hint"><b>再次点击播放</b>　建议自然结束停留在末尾时，播放键从这一首开头重播；手动暂停时继续原断点。</div></section>
+<section id="review"><div class="row"><h2><span class="mark">评审</span>建议先核对这四个边界</h2><a href="#map" class="pill">回到总图 ↑</a></div><p>下列细节是为使流程可执行而补充的默认建议，不代表已经确定。其余分支可按图号逐项修订。</p><div class="scroll"><table><tr><th>编号</th><th>边界</th><th>本稿建议</th></tr><tr><td>03</td></tr><tr><td>原曲或音频时长未知</td></tr><tr><td>补查后仍未知，不自动认定为合格；保留缓存，不直接删除。</td></tr><tr><td>04</td></tr><tr><td>权重如何记账</td></tr><tr><td>首个合格平台 +1，明确失败 −1，取消或迟到不计分；同平台同轮仅记一次。</td></tr><tr><td>05</td></tr><tr><td>用户指定的来源失败</td></tr><tr><td>先重试指定来源。旧音频可用则保留并允许重选，不暗中切成第三个来源。</td></tr><tr><td>07</td></tr><tr><td>自动重试次数</td></tr><tr><td>每首额外重试一轮再跳过。没有可跳目标时停下，避免循环。</td></tr></table></div>
+<p style="margin-top:16px"><a href="playback-product-flow.html">查看三入口切歌分图与交互演示 ↗</a></p></section>
+<footer>XMusic　·　产品行为评审稿　/　图中示例时间仅用于说明规则　/　<a href="#map">返回总图 ↑</a></footer></main>
+<script>
+const get=id=>document.getElementById(id)
+let seed=0
+function syncMode(){
+ const mode=get('mode').selectedIndex,i=get('track').selectedIndex,stop=get('stop').checked
+ const next=(i+1)%3,random=(i+1+seed)%3,manual=mode===0&&i===2?null:mode===3?random:next
+ const natural=mode===2?i:manual
+ const name=x=>x===null?'无':'ABC'[x]
+ get('draw').disabled=mode!==3
+ const end=stop||natural===null?'停止并保留 '+name(i):natural===i?'重播 '+name(i):'进入 '+name(natural)
+ get('modeOut').textContent='下一轮预备项 '+(stop?'无':name(natural))+'　／　自然结束 → '+end+'　／　手动下一首 → '+name(manual)
+ document.querySelectorAll('#mode tr').forEach((r,j)=>r.classList.toggle('selected',j===mode+1))
+}
+get('modeTools').onchange=()=>{seed=0;syncMode()}
+get('draw').onclick=()=>{seed=1-seed;syncMode()}
+function duration(){
+ const ref=Math.round(get('ref').valueAsNumber*1000),audio=Math.round(get('actual').valueAsNumber*1000)
+ const delta=Math.abs(ref-audio)
+ get('durationOut').textContent=ref>0&&audio>0?'相差 '+(delta/1000)+' 秒　／　'+(delta>=30000?'不合格，重新加载':'时长合格，资源可播即可复用'):'时长未知或无效，需补查'
+}
+get('durationTools').oninput=duration
+document.querySelectorAll('[data-sec]').forEach(b=>b.onclick=()=>{get('ref').value=240;get('actual').value=b.dataset.sec;duration()})
+duration();syncMode()
+</script></body></html>

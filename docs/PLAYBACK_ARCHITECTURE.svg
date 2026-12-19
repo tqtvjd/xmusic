@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="1120" viewBox="0 0 1320 1120" role="img" aria-labelledby="title desc"><title id="title">XMusic 播放模块重构架构图</title><desc id="desc">三个播放入口共用会话，队列、预加载与资源解析独立。自动换源及智能跳过按开关接入，执行结果回到会话。</desc><defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#556f7b" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#097367" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#9a5c10" d="M0 0L10 5L0 10Z"/></marker></defs><g font-family="Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<rect x="0" y="0" width="1320" height="1120" rx="0" fill="#f6f8f7" stroke="none" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="44" y="50" font-size="32" fill="#123749" font-weight="700" text-anchor="start">XMusic  /  播放模块重构架构图</text>
+<text x="1276" y="47" font-size="18" fill="#536a74" font-weight="500" text-anchor="end">设计评审稿   ·   01</text>
+<text x="44" y="83" font-size="20" fill="#48616c" font-weight="400" text-anchor="start">一个会话决定当前播放内容。所有入口读取同一份状态，插件只提供候选或建议。</text>
+<rect x="44" y="109" width="386" height="101" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="64" y="142" font-size="21" fill="#153648" font-weight="700" text-anchor="start">应用内播放</text>
+<text x="64" y="171" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">迷你播放器、全屏、搜索与队列</text>
+<text x="64" y="197" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">发出指令，订阅当前曲目与播放状态</text>
+<rect x="467" y="109" width="386" height="101" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="487" y="142" font-size="21" fill="#153648" font-weight="700" text-anchor="start">桌面小组件</text>
+<text x="487" y="171" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">先恢复组件，再派发用户操作</text>
+<text x="487" y="197" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">只更新曲目、按钮等必要信息</text>
+<rect x="890" y="109" width="386" height="101" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="910" y="142" font-size="21" fill="#153648" font-weight="700" text-anchor="start">通知栏与系统媒体控制</text>
+<text x="910" y="171" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">系统媒体会话接收命令</text>
+<text x="910" y="197" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">切歌时先显示目标，不等音频就绪</text>
+<path d="M237 212V248" fill="none" stroke="#097367" stroke-width="2.2" marker-start="url(#a1)" marker-end="url(#a1)"/>
+<path d="M660 212V248" fill="none" stroke="#097367" stroke-width="2.2" marker-start="url(#a1)" marker-end="url(#a1)"/>
+<path d="M1083 212V248" fill="none" stroke="#097367" stroke-width="2.2" marker-start="url(#a1)" marker-end="url(#a1)"/>
+<rect x="44" y="250" width="1232" height="164" rx="15" fill="#0b625e" stroke="none" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="68" y="287" font-size="23" fill="white" font-weight="700" text-anchor="start">统一播控入口   AudioPlayerController</text>
+<text x="1250" y="286" font-size="17" fill="#cbefe6" font-weight="400" text-anchor="end">指令进入 ↓    状态发布 ↑</text>
+<rect x="67" y="305" width="1185" height="88" rx="12" fill="#114e4e" stroke="none" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="87" y="339" font-size="22" fill="white" font-weight="700" text-anchor="start">会话调度   PlaybackCoordinator</text>
+<text x="87" y="372" font-size="19" fill="#e0faf2" font-weight="400" text-anchor="start">串行处理用户操作、设置变化与执行结果。只有这里能提交当前条目、播放意图、进度与队列变更。</text>
+<path d="M239 415V479" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M655 415V479" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M1072 415V479" fill="none" stroke="#9a5c10" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#a2)"/>
+<text x="257" y="454" font-size="16" fill="#173544" font-weight="400" text-anchor="start">请求决策 / 返回计划</text>
+<text x="674" y="454" font-size="16" fill="#173544" font-weight="400" text-anchor="start">安排任务 / 回传结果</text>
+<text x="1090" y="437" font-size="16" fill="#8c5310" font-weight="400" text-anchor="start">开关与策略版本</text>
+<rect x="44" y="481" width="390" height="132" rx="14" fill="#e4f6f0" stroke="#94cfc1" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="64" y="514" font-size="21" fill="#065e55" font-weight="700" text-anchor="start">队列与播放模式</text>
+<text x="64" y="543" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">按条目选曲，随机目标只抽一次</text>
+<text x="64" y="569" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">自然结束、手动切换分开判断</text>
+<text x="64" y="595" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">播完即停优先于循环与预加载</text>
+<rect x="44" y="636" width="390" height="130" rx="14" fill="#e4f6f0" stroke="#94cfc1" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="64" y="669" font-size="21" fill="#065e55" font-weight="700" text-anchor="start">失败恢复与手动选择</text>
+<text x="64" y="698" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">整轮失败再重试一次，限制跳过范围</text>
+<text x="64" y="724" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">手动指定来源优先，保留当前位置</text>
+<text x="64" y="750" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">断点恢复、用户改选与停止条件</text>
+<rect x="460" y="481" width="390" height="132" rx="14" fill="#eaf1fd" stroke="#aec7eb" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="480" y="514" font-size="21" fill="#284c78" font-weight="700" text-anchor="start">前台播放与后台预加载</text>
+<text x="480" y="543" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">前台接收目标，后台只准备下一项</text>
+<text x="480" y="569" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">同一目标复用任务，切歌时接管</text>
+<text x="480" y="595" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">取消过期工作，校验返回结果</text>
+<rect x="460" y="636" width="390" height="130" rx="14" fill="#eaf1fd" stroke="#aec7eb" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="480" y="669" font-size="21" fill="#284c78" font-weight="700" text-anchor="start">统一音频解析</text>
+<text x="480" y="698" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">查缓存、校验时长、并行择优</text>
+<text x="480" y="724" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">首个合格者胜出，取消其余请求</text>
+<text x="480" y="750" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">输出可播放资源或明确失败原因</text>
+<rect x="876" y="481" width="400" height="132" rx="14" fill="#fff6e5" stroke="#d9a14b" stroke-width="1.6" stroke-dasharray="7 4"/>
+<text x="896" y="514" font-size="21" fill="#814508" font-weight="700" text-anchor="start">插件 A   自动换源</text>
+<text x="896" y="543" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">开启时扩展同曲候选并维护平台权重</text>
+<text x="896" y="569" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">关闭时只走原来源或手动指定来源</text>
+<text x="896" y="595" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">不改队列，不直接操作播放器</text>
+<rect x="876" y="636" width="400" height="130" rx="14" fill="#fff6e5" stroke="#d9a14b" stroke-width="1.6" stroke-dasharray="7 4"/>
+<text x="896" y="669" font-size="21" fill="#814508" font-weight="700" text-anchor="start">插件 B   智能跳过</text>
+<text x="896" y="698" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">时长异常且重试耗尽时给出跳过建议</text>
+<text x="896" y="724" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">关闭时保留时长异常曲目，可重试</text>
+<text x="896" y="750" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">不替代普通失败恢复与停止规则</text>
+<path d="M655 614V635" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M876 587H864V683H851" fill="none" stroke="#9a5c10" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#a2)"/>
+<path d="M1076 768V797H241V768" fill="none" stroke="#9a5c10" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#a2)"/>
+<rect x="481" y="782" width="330" height="30" rx="4" fill="#f6f8f7" stroke="none" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="653" y="802" font-size="16" fill="#8c5310" font-weight="500" text-anchor="middle">仅提供建议，最终决定回到会话调度</text>
+<rect x="44" y="829" width="1232" height="55" rx="12" fill="#dce8eb" stroke="none" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="660" y="864" font-size="19" fill="#183e50" font-weight="600" text-anchor="middle">执行边界   ·   会话发出播放指令，解析任务请求资源。所有结果带上所属条目和任务标识返回。</text>
+<path d="M237 885V922" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M660 885V922" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M1083 885V922" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<rect x="44" y="924" width="386" height="104" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="64" y="957" font-size="21" fill="#153648" font-weight="700" text-anchor="start">Android 播放引擎</text>
+<text x="64" y="986" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">Media3 装载、暂停、定位与预置</text>
+<text x="64" y="1012" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">上报真实位置、音频就绪与切项确认</text>
+<rect x="467" y="924" width="386" height="104" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="487" y="957" font-size="21" fill="#153648" font-weight="700" text-anchor="start">音源与缓存能力</text>
+<text x="487" y="986" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">音源脚本、候选搜索、缓存与时长探测</text>
+<text x="487" y="1012" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">只返回结果，不改变用户选择</text>
+<rect x="890" y="924" width="386" height="104" rx="14" fill="#fff" stroke="#bdcfd4" stroke-width="1.6" stroke-dasharray="none"/>
+<text x="910" y="957" font-size="21" fill="#153648" font-weight="700" text-anchor="start">偏好、快照与展示数据</text>
+<text x="910" y="986" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">开关与断点持久化，歌词和封面补齐</text>
+<text x="910" y="1012" font-size="17" fill="#38505c" font-weight="400" text-anchor="start">迟到的数据不能覆盖新条目</text>
+<text x="44" y="1079" font-size="17" fill="#48616c" font-weight="400" text-anchor="start">实线双向箭头表示请求和回传</text>
+<text x="454" y="1079" font-size="17" fill="#8c5310" font-weight="400" text-anchor="start">虚线表示可撤销的插件参与</text>
+<text x="1276" y="1079" font-size="17" fill="#48616c" font-weight="400" text-anchor="end">逻辑职责图   /   不要求新增 Gradle 模块</text><path d="M43 350H22V856H43" fill="none" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M823 768V828" stroke="#f6f8f7" stroke-width="9"/><path d="M823 768V828" stroke="#556f7b" stroke-width="2.2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M239 614V635" stroke="#556f7b" stroke-width="2" marker-start="url(#a0)" marker-end="url(#a0)"/>
+<path d="M1072 446H1295V700H1277" fill="none" stroke="#9a5c10" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a2)"/>
+</g></svg>
