@@ -114,6 +114,14 @@ object XMusicIcons {
         )
     }
 
+    val AudioOffload: ImageVector by lazy {
+        icon(
+            "AudioOffload",
+            Shape("M6 6h10a3.5 3.5 0 0 1 3.5 3.5v5A3.5 3.5 0 0 1 16 18H6a3.5 3.5 0 0 1-3.5-3.5v-5A3.5 3.5 0 0 1 6 6Z", fillAlpha = 0.14f, strokeWidth = 1.9f),
+            Shape("M22 10.5v3M6.5 12h2l2-3 1.5 6 1.5-3h2", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
     val AutoSwitchSource: ImageVector by lazy {
         icon(
             "AutoSwitchSource",

@@ -10,6 +10,14 @@ import kotlin.test.assertTrue
 class DomainModelsTest {
 
     @Test
+    fun `旧播放偏好默认关闭省电播放且开关可以持久化`() {
+        val old = Json.decodeFromString<PlaybackPreferences>("""{"autoPlayOnLaunch":true}""")
+        assertEquals(false, old.audioOffload)
+        val enabled = old.copy(audioOffload = true)
+        assertEquals(enabled, Json.decodeFromString<PlaybackPreferences>(Json.encodeToString(enabled)))
+    }
+
+    @Test
     fun `音乐平台与音质枚举解析`() {
         assertEquals(MusicPlatform.KW, MusicPlatform.fromId("KW"))
         assertEquals(MusicPlatform.WY, MusicPlatform.fromId(" wy "))

@@ -668,6 +668,7 @@ fun App(
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
                                     onSelectQuality = playerViewModel::setPreferredQuality,
+                                    onToggleAudioOffload = userPrefsViewModel::setAudioOffload,
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
                                     onToggleAutoSwitchSource = userPrefsViewModel::setAutoSwitchSource,
                                     onToggleSmartSkipDurationMismatch = userPrefsViewModel::setSmartSkipDurationMismatch,

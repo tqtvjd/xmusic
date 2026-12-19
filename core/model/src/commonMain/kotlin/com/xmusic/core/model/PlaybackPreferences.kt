@@ -22,7 +22,9 @@ data class PlaybackPreferences(
     /** 自动换源播放：解析失败或仅 30 秒试听时，自动匹配其他平台同曲播放 */
     val autoSwitchSource: Boolean = true,
     /** 智能跳过：实际音频时长与标称时长相差超过 30 秒且换源失败时自动跳过 */
-    val smartSkipDurationMismatch: Boolean = false
+    val smartSkipDurationMismatch: Boolean = false,
+    /** 允许在设备与音频格式兼容时优先使用省电播放。 */
+    val audioOffload: Boolean = false
 ) {
     companion object {
         const val CACHE_DISABLED: Long = 0L

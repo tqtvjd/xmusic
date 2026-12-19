@@ -7,6 +7,7 @@ import com.xmusic.app.di.androidAppModule
 import com.xmusic.app.di.commonAppModule
 import com.xmusic.app.diagnostics.CrashDiagnosticsManager
 import com.xmusic.feature.settings.AgreementDocument
+import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.widget.PlaybackWidget
@@ -89,6 +90,9 @@ class XMusicApplication : Application(), KoinComponent {
         }
         get<AndroidWebDavRestoreStore>().recoverAtStartup()
         XMusicPlaybackService.sessionActivity = playerEntry
+        XMusicPlaybackService.playbackPreferencesProvider = {
+            get<UserPreferencesViewModel>().playbackPreferences
+        }
         XMusicPlaybackService.isFavoriteProvider = {
             get<PlaybackControls>().isCurrentTrackFavorite()
         }

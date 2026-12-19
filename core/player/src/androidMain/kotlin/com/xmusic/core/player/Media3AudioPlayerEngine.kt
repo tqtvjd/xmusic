@@ -105,7 +105,7 @@ class Media3AudioPlayerEngine(
     private var prepareStartMark: TimeMark? = null
     /** 宿主界面是否在前台：退后台暂停 500ms 进度轮询，回前台同步一次最新状态后再恢复。 */
     @Volatile
-    private var uiForeground: Boolean = true
+    private var uiForeground: Boolean = false
     /** 当前会话期望播放的唯一曲目 ID，在 MediaController 尚未完成切换前丢弃旧曲目轮询与回调。 */
     @Volatile
     private var expectedMediaId: String? = null

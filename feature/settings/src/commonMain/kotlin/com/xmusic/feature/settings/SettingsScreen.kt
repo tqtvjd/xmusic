@@ -81,6 +81,7 @@ fun SettingsScreen(
     onOpenDisplaySettings: () -> Unit,
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
+    onToggleAudioOffload: (Boolean) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
     onToggleAutoSwitchSource: (Boolean) -> Unit = {},
     onToggleSmartSkipDurationMismatch: (Boolean) -> Unit,
@@ -181,6 +182,14 @@ fun SettingsScreen(
                         title = "偏好音质",
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = XMusicIcons.AudioOffload,
+                        title = "省电播放",
+                        subtitle = "优先用专用音频芯片播放，降低耗电。不支持时自动使用常规播放。",
+                        checked = playbackPreferences.audioOffload,
+                        onCheckedChange = onToggleAudioOffload
                     )
                     SettingsDivider()
                     SettingsSwitchRow(

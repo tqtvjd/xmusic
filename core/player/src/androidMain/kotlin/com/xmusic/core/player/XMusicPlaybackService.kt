@@ -17,10 +17,13 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
@@ -36,6 +39,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.NoOpCrashReporter
+import com.xmusic.core.model.PlaybackPreferences
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -46,12 +50,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 private const val ACTION_TOGGLE_FAVORITE = "com.xmusic.app.action.TOGGLE_FAVORITE"
 private const val RECENT_ROOT_ID = "xmusic.recent"
 private const val RECENT_TRACK_ID = "xmusic.recent.track"
 private const val RESUME_CHANNEL_ID = "xmusic.playback.resumption"
 private const val RESUME_NOTIFICATION_ID = 7801
+private const val STREAM_MAX_BUFFER_MS = 90_000
 
 /**
  * Android 后台音频播放服务，托管 ExoPlayer 与系统 MediaSession（支持跨协议 302 重定向、通知栏与锁屏完整控制）。
@@ -103,18 +109,60 @@ class XMusicPlaybackService : MediaLibraryService() {
             .getOrCreate(applicationContext)
             .createDataSourceFactory(httpDataSourceFactory)
 
+        // 只拉开网络补缓冲的上下限，保留默认起播、卡顿恢复、本地播放和字节预算。
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMsForStreaming(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                STREAM_MAX_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            )
+            .build()
+        // 旧系统保留息屏 Wi-Fi 兼容策略，新系统由播放器管理 CPU 唤醒锁。
+        val wakeMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            C.WAKE_MODE_LOCAL
+        } else {
+            C.WAKE_MODE_NETWORK
+        }
+        val offload = AudioOffloadSession(Build.VERSION.SDK_INT)
+        val selector = DefaultTrackSelector(this)
+        val preferences = playbackPreferencesProvider?.invoke()
+        offload.setRequested(selector, preferences?.value?.audioOffload == true)
         val exoPlayer = ExoPlayer.Builder(this)
+            .setTrackSelector(selector)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(cacheDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setWakeMode(wakeMode)
             .build()
+
+        // 在 MediaSession 注册监听前处理卸载错误，避免控制器先触发自动跳歌。
+        offload.attach(this, exoPlayer, selector)
+        if (preferences != null) {
+            serviceScope.launch {
+                preferences.collect { offload.setRequested(selector, it.audioOffload) }
+            }
+        }
 
         val projection = SessionTargetPlayer(exoPlayer)
         MediaActionBridge.refresh = projection::refresh
         MediaActionBridge.showTarget = projection::show
         projection.show(MediaActionBridge.pending)
         val forwardingPlayer = object : ForwardingPlayer(projection) {
+            // 先让不支持变速的卸载输出退出，再将变速请求交给播放器。
+            // 恢复原速时等播放器确认参数后再放宽限制。
+            override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+                if (playbackParameters.speed != 1f || playbackParameters.pitch != 1f) {
+                    offload.setSpeed(selector, playbackParameters.speed, playbackParameters.pitch)
+                }
+                super.setPlaybackParameters(playbackParameters)
+            }
+
+            override fun setPlaybackSpeed(speed: Float) {
+                setPlaybackParameters(playbackParameters.withSpeed(speed))
+            }
+
             // 应用引擎回写和系统冷恢复的首次播放已经经过会话，避免递归派发。
             private fun externalControls(): SessionControls? {
                 val caller = mediaSession?.controllerForCurrentRequest ?: return null
@@ -571,6 +619,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         private var activeInstance: XMusicPlaybackService? = null
 
         var sessionActivity: PendingIntent? = null
+        var playbackPreferencesProvider: (() -> StateFlow<PlaybackPreferences>)? = null
         var recentTrack: (() -> Track?)? = null
         var isFavoriteProvider: (() -> Boolean)? = null
         var toggleFavoriteAction: (() -> Boolean)? = null

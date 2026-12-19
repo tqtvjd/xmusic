@@ -168,6 +168,10 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(showLyricTranslation = show) }
     }
 
+    fun setAudioOffload(enabled: Boolean) {
+        updatePlaybackPrefs { it.copy(audioOffload = enabled) }
+    }
+
     fun setAutoPlayOnLaunch(enabled: Boolean) {
         updatePlaybackPrefs { it.copy(autoPlayOnLaunch = enabled) }
     }
