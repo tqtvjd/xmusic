@@ -1,0 +1,164 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal sealed interface EnginePlayTarget {
+    data class Stream(val resolvedUrl: ResolvedMusicUrl) : EnginePlayTarget
+    data class Cached(val quality: AudioQuality) : EnginePlayTarget
+}
+
+internal enum class FailureKind { UNAVAILABLE, GLOBAL, UNKNOWN_DURATION, MISMATCH }
+
+internal sealed interface Resolution {
+    data class Ready(val track: Track, val target: EnginePlayTarget, val duration: Long?) : Resolution
+    data class Failed(val error: AppError, val kind: FailureKind = FailureKind.UNAVAILABLE) : Resolution
+}
+
+/** 只返回可用资源。播放意图、重试次数、跳曲与引擎提交由会话决定。 */
+internal class TrackResolver(
+    private val urls: PlayUrlResolver,
+    private val cache: AudioCacheManager?,
+    private val prober: AudioDurationProber?,
+    private val provider: TrackSourceFallbackProvider?,
+    private val scores: PlatformPriorityTracker
+) {
+    private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
+    private val unknown = Resolution.Failed(AppError.PlaybackError("无法确认音频时长"), FailureKind.UNKNOWN_DURATION)
+
+    private suspend fun <T> attempt(block: suspend () -> T?): T? = try {
+        block()
+    } catch (_: Exception) {
+        // 单路脚本可能自行取消，父任务被取消则必须继续传播。
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    private suspend fun duration(read: suspend () -> Long?): Long? {
+        repeat(2) {
+            val value = attempt(read)
+            if (value != null && value > 0) return value
+        }
+        return null
+    }
+
+    suspend fun resolve(
+        original: Track, quality: AudioQuality, auto: Boolean,
+        selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false
+    ): Resolution {
+        var rejected: Resolution.Failed? = null
+        if (!onlineOnly && !alternativesOnly && cache != null) {
+            for (q in (listOf(quality) + AudioQuality.entries).distinct()) {
+                val id = selected.id
+                val platform = selected.platform.id
+                if (attempt { cache.isTrackFullyCached(id, platform, q.lxKey) } != true) continue
+                val measured = duration { cache.cachedDurationMs(id, platform, q.lxKey) }
+                if (measured == null || original.durationMs <= 0) {
+                    rejected = unknown
+                    continue
+                }
+                if (TrialClipDetector.isTrialClip(measured, original.durationMs)) {
+                    rejected = mismatch
+                    // 只有已实测不合格才移除，防止同键在线播放读回旧文件。
+                    attempt { cache.evictTrackCache(id, platform, q.lxKey) }
+                    continue
+                }
+                return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
+            }
+        }
+        val result = race(original, selected, quality, auto && provider != null, alternativesOnly)
+        return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
+    }
+
+    private suspend fun online(original: Track, candidate: Track, quality: AudioQuality): Resolution {
+        return when (val result = urls.resolve(candidate, quality)) {
+            is AppResult.Failure -> {
+                val e = result.error
+                val global = e is AppError.ScriptInitFailed || e is AppError.Network && e.statusCode == null
+                Resolution.Failed(e, if (global) FailureKind.GLOBAL else FailureKind.UNAVAILABLE)
+            }
+            is AppResult.Success -> {
+                val url = result.data
+                if (url.url.isBlank()) return Resolution.Failed(AppError.PlaybackError("播放链接为空"))
+                val actual = prober?.let { duration { it.probeDurationMs(url.url, url.headers) } }
+                if (prober != null && (actual == null || original.durationMs <= 0)) return unknown
+                if (actual != null && TrialClipDetector.isTrialClip(actual, original.durationMs)) return mismatch
+                Resolution.Ready(candidate, EnginePlayTarget.Stream(url), actual)
+            }
+        }
+    }
+
+    private sealed interface Reply {
+        data class Candidates(val tracks: List<Track>) : Reply
+        data class Completed(val platform: MusicPlatform, val result: Resolution?) : Reply
+    }
+
+    private suspend fun race(
+        original: Track, selected: Track, quality: AudioQuality, auto: Boolean, alternativesOnly: Boolean
+    ): Resolution = coroutineScope {
+        val replies = Channel<Reply>(8)
+        val jobs = mutableListOf<kotlinx.coroutines.Job>()
+        val failed = mutableSetOf<MusicPlatform>()
+        var failure = Resolution.Failed(AppError.PlaybackError("没有可播放的资源"))
+        var pending = 0
+        fun start(track: Track) {
+            pending++
+            jobs += launch {
+                val result = attempt {
+                    withTimeoutOrNull(if (auto) 5_000L else 15_000L) { online(original, track, quality) }
+                        ?: Resolution.Failed(AppError.Timeout("解析超时"))
+                }
+                replies.send(Reply.Completed(track.platform, result))
+            }
+        }
+        if (!alternativesOnly && (!auto || !scores.isCircuitBroken(selected.platform))) start(selected)
+        if (auto) {
+            pending++
+            jobs += launch {
+                val tracks = attempt { withTimeoutOrNull(3500L) { provider?.findFallbackCandidates(original) } }
+                replies.send(Reply.Candidates(tracks.orEmpty()))
+            }
+        }
+        try {
+            while (pending > 0) {
+                val reply = replies.receive()
+                pending--
+                currentCoroutineContext().ensureActive()
+                when (reply) {
+                    is Reply.Candidates -> scores.sortCandidatesByPriority(
+                        reply.tracks.filter { it.platform != selected.platform }.distinctBy { it.platform }
+                    ).take(4).forEach(::start)
+                    is Reply.Completed -> when (val result = reply.result) {
+                        null -> Unit
+                        is Resolution.Ready -> {
+                            if (auto) {
+                                failed.forEach(scores::recordFailure)
+                                scores.recordSuccess(reply.platform)
+                            }
+                            return@coroutineScope result
+                        }
+                        is Resolution.Failed -> {
+                            if (result.kind != FailureKind.GLOBAL) failed += reply.platform
+                            if (result.kind >= failure.kind) failure = result
+                        }
+                    }
+                }
+            }
+            if (auto) failed.forEach(scores::recordFailure)
+            failure
+        } finally {
+            jobs.forEach { it.cancel() }
+            replies.cancel()
+        }
+    }
+}

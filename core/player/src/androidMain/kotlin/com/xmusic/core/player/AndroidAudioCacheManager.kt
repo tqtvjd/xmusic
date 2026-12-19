@@ -107,6 +107,35 @@ class AndroidAudioCacheManager private constructor(
         isFullyCached(audioCacheKey(trackId, platformId, qualityKey))
     }
 
+    override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
+        withContext(Dispatchers.IO) {
+            val key = audioCacheKey(trackId, platformId, qualityKey)
+            if (!isFullyCached(key)) return@withContext null
+            val spans = simpleCache.getCachedSpans(key)
+            val length = ContentMetadata.getContentLength(simpleCache.getContentMetadata(key))
+            val source = object : android.media.MediaDataSource() {
+                override fun getSize() = length
+                override fun close() = Unit
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= length) return -1
+                    val span = spans.firstOrNull { position >= it.position && position - it.position < it.length }
+                        ?: return -1
+                    val file = span.file ?: return -1
+                    return java.io.RandomAccessFile(file, "r").use { input ->
+                        input.seek(position - span.position)
+                        input.read(buffer, offset, minOf(size.toLong(), span.length - input.filePointer).toInt())
+                    }
+                }
+            }
+            val reader = android.media.MediaMetadataRetriever()
+            try {
+                reader.setDataSource(source)
+                reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            } finally {
+                reader.release()
+            }
+        }
+
     override suspend fun getCachedContentLength(
         trackId: String,
         platformId: String,

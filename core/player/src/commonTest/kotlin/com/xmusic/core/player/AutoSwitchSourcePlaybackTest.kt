@@ -140,7 +140,8 @@ class AutoSwitchSourcePlaybackTest {
         controller.playQueue(listOf(wyTrack, secondTrack), 0)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals("https://example.com/cover.jpg", controller.state.value.currentTrack?.coverUrl)
         assertTrue(controller.state.value.isSourceSwitched)
         assertNotNull(controller.state.value.sourceSwitchNotice)
@@ -169,7 +170,8 @@ class AutoSwitchSourcePlaybackTest {
         controller.playQueue(listOf(wyTrack, secondTrack), 0)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals(0, controller.state.value.currentIndex)
         assertTrue(controller.state.value.isSourceSwitched)
     }
@@ -291,6 +293,7 @@ class AutoSwitchSourcePlaybackTest {
             },
             durationProber = AudioDurationProber { url, _ ->
                 when {
+                    "wy_1" in url -> wyTrack.durationMs
                     "kw_2" in url || "kg_trial" in url -> 30_000L
                     else -> 299_000L
                 }
@@ -316,6 +319,7 @@ class AutoSwitchSourcePlaybackTest {
             override suspend fun clearCache() {}
             override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
                 trackId == secondTrack.id
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String) = 30_000L
             override suspend fun getCachedContentLength(trackId: String, platformId: String, qualityKey: String): Long? =
                 if (trackId == secondTrack.id) 480L * 1024L else null
             override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
@@ -339,7 +343,13 @@ class AutoSwitchSourcePlaybackTest {
             audioCacheManager = fakeCache,
             isAutoSwitchSourceEnabled = { true },
             fallbackProvider = TrackSourceFallbackProvider { listOf(fullCandidate) },
-            durationProber = AudioDurationProber { _, _ -> 299_000L }
+            durationProber = AudioDurationProber { url, _ ->
+                when {
+                    wyTrack.id in url -> wyTrack.durationMs
+                    secondTrack.id in url -> 30_000L
+                    else -> secondTrack.durationMs
+                }
+            }
         )
 
         controller.playQueue(listOf(wyTrack, secondTrack), 0)
@@ -448,7 +458,8 @@ class AutoSwitchSourcePlaybackTest {
         advanceTimeBy(300L)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals(1, tracker.scoreOf(MusicPlatform.TX))
         assertEquals(-1, tracker.scoreOf(MusicPlatform.WY))
     }
@@ -501,7 +512,8 @@ class AutoSwitchSourcePlaybackTest {
         advanceTimeBy(500L)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals(-1, tracker.scoreOf(MusicPlatform.KG))
         assertEquals(1, tracker.scoreOf(MusicPlatform.TX))
     }
@@ -530,7 +542,8 @@ class AutoSwitchSourcePlaybackTest {
         advanceTimeBy(5_200L)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertTrue(controller.state.value.isSourceSwitched)
     }
 
@@ -558,7 +571,8 @@ class AutoSwitchSourcePlaybackTest {
         advanceTimeBy(1_500L)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertTrue(controller.state.value.isSourceSwitched)
     }
 
@@ -589,7 +603,8 @@ class AutoSwitchSourcePlaybackTest {
         advanceTimeBy(200L)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertTrue(controller.state.value.isSourceSwitched)
     }
 
@@ -622,7 +637,8 @@ class AutoSwitchSourcePlaybackTest {
         runCurrent()
 
         assertEquals(0, wyResolveCalls, "熔断期间不应再请求原平台")
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertTrue(controller.state.value.isSourceSwitched)
     }
 
@@ -647,7 +663,8 @@ class AutoSwitchSourcePlaybackTest {
         controller.playQueue(listOf(wyTrack), 0)
         runCurrent()
 
-        assertEquals(MusicPlatform.TX, controller.state.value.currentTrack?.platform)
+        assertEquals(wyTrack, controller.state.value.currentTrack)
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
         assertEquals(
             wyTrack.coverUrl,
             controller.state.value.currentTrack?.coverUrl,

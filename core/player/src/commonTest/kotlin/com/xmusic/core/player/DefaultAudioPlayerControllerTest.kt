@@ -182,6 +182,7 @@ class DefaultAudioPlayerControllerTest {
         override fun getMaxCacheSizeBytes() = 0L
         override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
         override suspend fun clearCache() = Unit
+        override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String) = 200_000L
         override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String) =
             hasCompleteAudio(trackId, platformId, qualityKey)
     }
@@ -283,7 +284,8 @@ class DefaultAudioPlayerControllerTest {
         val old = async {
             controller.awaitPlaybackStart(controller::togglePlayPause)
         }
-        advanceTimeBy(21_000)
+        // 在首路解析截止时间前切换，让旧回执在新任务期间完成。
+        advanceTimeBy(14_000)
         controller.skipToNext()
         runCurrent()
         advanceTimeBy(10_001)

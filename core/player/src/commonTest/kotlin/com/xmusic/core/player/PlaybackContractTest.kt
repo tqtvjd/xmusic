@@ -165,7 +165,6 @@ class PlaybackContractTest {
         assertEquals(a.id, player.captureSnapshot().queue.first().id)
     }
 
-    @kotlin.test.Ignore // P3 修复后启用
     @Test
     fun `P3 单路取消必须结束等待`() = runTest {
         val engine = RecordingEngine()
@@ -235,6 +234,43 @@ class PlaybackContractTest {
             assertEquals(if (stop) songs[i] else next ?: songs[i], player.state.value.currentTrack)
             player.release()
         }
+    }
+
+
+    @Test
+    fun `时长差以毫秒双向判定且未知时长补查一次`() = runTest {
+        for (diff in listOf(-30_000L, -29_999L, 29_999L, 30_000L)) {
+            var probes = 0
+            val resolver = TrackResolver(PlayUrlResolver(::ok), null, AudioDurationProber { _, _ ->
+                if (++probes == 1) null else a.durationMs + diff
+            }, null, PlatformPriorityTracker())
+            val result = resolver.resolve(a, AudioQuality.STANDARD_128K, false)
+            assertEquals(2, probes)
+            assertEquals(kotlin.math.abs(diff) < 30_000L, result is Resolution.Ready)
+        }
+    }
+
+    @Test
+    fun `手动换源失败重试后保留旧音频且暂停换源不自动播放`() = runTest {
+        val engine = RecordingEngine()
+        var attempts = 0
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q ->
+            if (t == alternative && ++attempts < 3) AppResult.Failure(AppError.PlaybackError("请求失败")) else ok(t, q)
+        }, engine, backgroundScope)
+        player.playTrack(a)
+        runCurrent()
+        player.seekTo(42_000)
+        player.pause()
+        runCurrent()
+        player.switchTrackSource(alternative, a)
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(a, player.state.value.currentTrack)
+        assertEquals(1, engine.actions.count { it.startsWith("装载") })
+        player.switchTrackSource(alternative, a)
+        runCurrent()
+        assertEquals("装载 alt 42000 false", engine.actions.last())
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
     }
 
 }

@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 /**
  * 轻量音频时长探测器：仅通过文件头/元数据读取音频真实时长（毫秒），不下载整首音频也不写入本地缓存。
- * 返回 null 表示探测失败或超时（不阻断正常播放）。
+ * 返回 null 表示探测失败或超时，由解析器补查。
  */
 fun interface AudioDurationProber {
     suspend fun probeDurationMs(url: String, headers: Map<String, String>): Long?
@@ -22,7 +22,7 @@ object TrialClipDetector {
 
     /**
      * 判断探测出的实际音频时长是否为非正式试听片段。
-     * - 有标称时长：若 <=32s 且比标称短超过 20s，或绝对差值超过阈值，判为试听；真实短曲（如标称 25s、实际 25s）不误杀。
+     * - 有标称时长时按毫秒绝对差判定，差值达到阈值即拒绝。
      * - 无标称时长（<=0）：实际时长在 1..32s 之间判为试听。
      */
     fun isTrialClip(
@@ -32,9 +32,7 @@ object TrialClipDetector {
     ): Boolean {
         if (probedDurationMs <= 0L) return false
         if (nominalDurationMs > 0L) {
-            val shortTrial = probedDurationMs <= MAX_TRIAL_DURATION_MS &&
-                (nominalDurationMs - probedDurationMs) > 20_000L
-            return shortTrial || abs(probedDurationMs - nominalDurationMs) > mismatchThresholdMs
+            return abs(probedDurationMs - nominalDurationMs) >= mismatchThresholdMs
         }
         return probedDurationMs <= MAX_TRIAL_DURATION_MS
     }

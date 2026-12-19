@@ -11,6 +11,9 @@ interface AudioCacheManager {
     /** 检查指定音质是否有从文件开头到末尾的连续缓存。 */
     suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean
 
+    /** 读取完整缓存的音频时长，未知时禁止按文件大小推断。 */
+    suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? = null
+
     /** 读取指定缓存条目的完整字节大小（未知时返回 null），用于零网络识别疑似 30 秒试听脏缓存。 */
     suspend fun getCachedContentLength(trackId: String, platformId: String, qualityKey: String): Long? = null
 
