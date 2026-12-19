@@ -63,31 +63,48 @@ internal class TrackResolver(
         selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false,
         position: () -> Long = { 0L }
     ): Resolution {
-        var rejected: Resolution.Failed? = null
-        if (!onlineOnly && !alternativesOnly && cache != null) {
-            for (q in (listOf(quality) + AudioQuality.entries).distinct()) {
-                val id = selected.id
-                val platform = selected.platform.id
-                if (attempt { cache.isTrackFullyCached(id, platform, q.lxKey) } != true) continue
-                val measured = duration { cache.cachedDurationMs(id, platform, q.lxKey) }
-                if (measured == null || original.durationMs <= 0) {
-                    rejected = unknown
-                    continue
-                }
-                if (TrialClipDetector.isTrialClip(measured, original.durationMs)) {
-                    rejected = mismatch
-                    // 只有已实测不合格才移除，防止同键在线播放读回旧文件。
-                    attempt { cache.evictTrackCache(id, platform, q.lxKey) }
-                    continue
-                }
-                if (position() >= measured) continue
-                return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
-            }
-        }
+        val checked = if (!onlineOnly && !alternativesOnly && cache != null) {
+            var rejection: Resolution.Failed? = null
+            withTimeoutOrNull(2_000L) {
+                checkCache(cache, selected, original, quality, position) { rejection = it }
+            } ?: rejection ?: unknown
+        } else null
+        if (checked is Resolution.Ready) return checked
         val result = withTimeoutOrNull(23_000L) {
             race(original, selected, quality, auto, alternativesOnly, onlineOnly, position)
         } ?: Resolution.Failed(AppError.Timeout("查找音频超时"), FailureKind.GLOBAL)
+        val rejected = checked as? Resolution.Failed
         return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
+    }
+
+    private suspend fun checkCache(
+        cache: AudioCacheManager, selected: Track, original: Track, quality: AudioQuality,
+        position: () -> Long, onMismatch: (Resolution.Failed) -> Unit
+    ): Resolution {
+        var rejected: Resolution.Failed? = null
+        for (q in (listOf(quality) + AudioQuality.entries).distinct()) {
+            val id = selected.id
+            val platform = selected.platform.id
+            if (attempt { cache.isTrackFullyCached(id, platform, q.lxKey) } != true) continue
+            val measured = duration { cache.cachedDurationMs(id, platform, q.lxKey) }
+            if (measured == null || original.durationMs <= 0) {
+                if (rejected == null) rejected = unknown
+                continue
+            }
+            if (TrialClipDetector.isTrialClip(measured, original.durationMs)) {
+                rejected = mismatch
+                onMismatch(mismatch)
+                // 只有已实测不合格才移除，防止同键在线播放读回旧文件。
+                attempt { cache.evictTrackCache(id, platform, q.lxKey) }
+                continue
+            }
+            if (position() >= measured) {
+                if (rejected == null) rejected = unknown
+                continue
+            }
+            return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
+        }
+        return rejected ?: Resolution.Failed(AppError.PlaybackError("无完整缓存"))
     }
 
     private suspend fun online(original: Track, candidate: Track, quality: AudioQuality, timeout: Long): Resolution {

@@ -828,7 +828,7 @@ class DefaultAudioPlayerControllerTest {
         engine.simulateMediaItemChanged(songs.last().id)
         runCurrent()
         assertEquals(songs.first(), controller.state.value.currentTrack)
-        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        assertEquals(PlaybackStatus.ENDED, controller.state.value.status)
     }
 
     @Test
@@ -949,7 +949,7 @@ class DefaultAudioPlayerControllerTest {
         engine.simulateTrackEnded()
         runCurrent()
         assertEquals(second, controller.state.value.currentTrack)
-        assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+        assertEquals(PlaybackStatus.ENDED, controller.state.value.status)
         assertEquals(null, timer.state.value.preset)
         assertEquals(2, engine.preparedTracks.size)
     }

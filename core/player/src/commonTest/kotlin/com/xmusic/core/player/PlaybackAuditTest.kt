@@ -330,4 +330,87 @@ class PlaybackAuditTest {
         assertFalse(fresh.accept())
         assertTrue(player.ownsResource(a.id))
     }
+
+    @Test
+    fun `自然结束保留末尾且冷恢复和主动重播都从零开始`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope)
+        player.setPlaybackMode(PlaybackMode.ORDER)
+        player.playTrack(a)
+        runCurrent()
+        engine.ended?.invoke()
+        engine.pause()
+        runCurrent()
+        val end = player.captureSnapshot()
+        assertTrue(end.ended)
+        assertEquals(a.durationMs, end.positionMs)
+        player.restoreSnapshot(end, false)
+        val request = requireNotNull(player.resolveSystemResume())
+        assertEquals(0L, request.positionMs)
+        request.reject()
+        assertEquals(end, player.captureSnapshot())
+        player.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(0L, player.state.value.positionMs)
+        assertEquals(PlaybackStatus.PLAYING, player.state.value.status)
+    }
+
+    @Test
+    fun `撤销多个预置后睡眠停止仍能拦住第一项且不误判同曲通知`() = runTest {
+        val sink = RecordingEngine()
+        val engine = object : AudioPlayerEngine by sink {
+            override val appendedInstance get() = 2L + sink.appended.size
+        }
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope)
+        player.setPlaybackMode(PlaybackMode.REPEAT_ONE)
+        player.playQueue(listOf(a, b))
+        runCurrent()
+        player.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+        runCurrent()
+        player.setStopAfterCurrent(true)
+        sink.transition?.invoke(a.id, true)
+        assertEquals(PlaybackStatus.PLAYING, player.state.value.status)
+        sink.engineState.value = sink.engineState.value.copy(instance = 3L, positionMs = 0L)
+        sink.transition?.invoke(a.id, true)
+        runCurrent()
+        assertEquals(PlaybackStatus.ENDED, player.state.value.status)
+        assertEquals(a.durationMs, player.state.value.positionMs)
+    }
+
+    @Test
+    fun `脚本版本变化后迟到的系统链接不能交付`() = runTest {
+        var generation = 1L
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), RecordingEngine(), backgroundScope,
+            scriptGeneration = { generation })
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a), 0, 35_000L), false)
+        val old = requireNotNull(player.resolveSystemResume())
+        generation++
+        assertFalse(old.accept())
+        assertFalse(player.ownsResource(a.id))
+        assertEquals(35_000L, player.state.value.positionMs)
+    }
+
+    @Test
+    fun `缓存探测未返回也要在预算内回退且保留文件`() = runTest {
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes() = 0L
+            override fun getMaxCacheSizeBytes() = 0L
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String) = true
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long {
+                delay(60_000L)
+                return 240_000L
+            }
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                throw AssertionError("未知时长不得删除缓存")
+            }
+        }
+        val sink = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), sink, backgroundScope, audioCacheManager = cache)
+        player.playTrack(a)
+        advanceTimeBy(2_001L)
+        assertEquals(PlaybackStatus.PLAYING, player.state.value.status)
+        assertEquals(listOf("装载 a 0 true"), sink.actions)
+    }
 }

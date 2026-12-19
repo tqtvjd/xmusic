@@ -397,6 +397,9 @@ class Media3AudioPlayerEngine(
             .build()
     }
 
+    override var appendedInstance: Long = 0L
+        private set
+
     private fun appendConfirmed(item: MediaItem): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper()) return false
         val controller = mediaController ?: return false
@@ -405,7 +408,9 @@ class Media3AudioPlayerEngine(
         if (next <= 0 || next != controller.mediaItemCount) return false
         return try {
             controller.addMediaItem(item)
-            controller.mediaItemCount == next + 1 && controller.getMediaItemAt(next).mediaId == item.mediaId
+            val confirmed = controller.mediaItemCount == next + 1 && controller.getMediaItemAt(next).mediaId == item.mediaId
+            if (confirmed) appendedInstance = item.mediaId.instanceNumber()
+            confirmed
         } catch (_: IllegalStateException) {
             false
         }

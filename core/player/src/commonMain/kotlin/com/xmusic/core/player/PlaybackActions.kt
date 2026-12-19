@@ -7,7 +7,11 @@ import com.xmusic.core.model.PlaybackStatus
 /** 三端只读取当前选择对应的手动操作，自动结束由队列策略决定。 */
 data class PlaybackActions(val previous: Boolean, val next: Boolean, val toggle: Boolean)
 
-fun playbackActions(size: Int, index: Int, mode: PlaybackMode, status: PlaybackStatus,
+fun playbackActions(
+    size: Int,
+    index: Int,
+    mode: PlaybackMode,
+    status: PlaybackStatus,
     hasPlayedPrevious: Boolean = false
 ): PlaybackActions {
     val valid = index in 0 until size

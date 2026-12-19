@@ -65,5 +65,7 @@ data class PlaybackSnapshot(
     val savedAtEpochMs: Long = 0L,
     /** 旧快照按原始条目顺序生成标识，重复歌曲的标识也各自独立。 */
     val entryIds: List<Long> = queue.indices.map { it.toLong() + 1 },
-    val playedEntryIds: List<Long> = emptyList()
+    val playedEntryIds: List<Long> = emptyList(),
+    /** 保留末尾画面，下一次显式播放从零开始。旧快照按普通暂停处理。 */
+    val ended: Boolean = false
 )

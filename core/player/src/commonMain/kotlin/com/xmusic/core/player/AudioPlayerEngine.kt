@@ -26,6 +26,9 @@ data class PlayerEngineState(
  * 平台无关的底层音频播放引擎抽象（Android 由 Media3 实现）。
  */
 interface AudioPlayerEngine {
+    /** 最近一次确认追加的装载编号。零表示引擎没有编号能力。 */
+    val appendedInstance: Long get() = 0L
+
     fun registerControls(controls: SessionControls) {}
     fun refreshActions() {}
     fun reserveWindow(track: Track): String = track.id

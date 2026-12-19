@@ -18,6 +18,8 @@ import androidx.media3.datasource.cache.SimpleCache
 import com.xmusic.core.model.PlaybackPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.Executors
 import java.io.File
 import java.io.IOException
 import java.util.TreeSet
@@ -40,6 +42,10 @@ class AndroidAudioCacheManager private constructor(
     private val cacheDir = File(appContext.cacheDir, "audio_cache")
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     private val simpleCache: SimpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
+    // 原生元数据调用可能不响应中断。单独限制并发，超时后调用者无需等待线程返回。
+    private val metadataReaders = Executors.newFixedThreadPool(2) { task ->
+        Thread(task, "xmusic-cache-duration").apply { isDaemon = true }
+    }
     private val cacheWrites = AudioCacheWritePolicy(simpleCache, maxBytesRef)
     @Volatile
     private var limitConfigured = initialMaxBytes != null
@@ -108,33 +114,40 @@ class AndroidAudioCacheManager private constructor(
     }
 
     override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
-        withContext(Dispatchers.IO) {
+        suspendCancellableCoroutine { continuation ->
             val key = audioCacheKey(trackId, platformId, qualityKey)
-            if (!isFullyCached(key)) return@withContext null
-            val spans = simpleCache.getCachedSpans(key)
-            val length = ContentMetadata.getContentLength(simpleCache.getContentMetadata(key))
-            val source = object : android.media.MediaDataSource() {
-                override fun getSize() = length
-                override fun close() = Unit
-                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-                    if (position >= length) return -1
-                    val span = spans.firstOrNull { position >= it.position && position - it.position < it.length }
-                        ?: return -1
-                    val file = span.file ?: return -1
-                    return java.io.RandomAccessFile(file, "r").use { input ->
-                        input.seek(position - span.position)
-                        input.read(buffer, offset, minOf(size.toLong(), span.length - input.filePointer).toInt())
-                    }
+            val future = metadataReaders.submit {
+                if (continuation.isActive) continuation.resumeWith(runCatching { readDuration(key) })
+            }
+            continuation.invokeOnCancellation { future.cancel(true) }
+        }
+
+    private fun readDuration(key: String): Long? {
+        if (!isFullyCached(key)) return null
+        val spans = simpleCache.getCachedSpans(key)
+        val length = ContentMetadata.getContentLength(simpleCache.getContentMetadata(key))
+        val source = object : android.media.MediaDataSource() {
+            override fun getSize() = length
+            override fun close() = Unit
+            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                if (position >= length) return -1
+                val span = spans.firstOrNull { position >= it.position && position - it.position < it.length }
+                    ?: return -1
+                val file = span.file ?: return -1
+                return java.io.RandomAccessFile(file, "r").use { input ->
+                    input.seek(position - span.position)
+                    input.read(buffer, offset, minOf(size.toLong(), span.length - input.filePointer).toInt())
                 }
             }
-            val reader = android.media.MediaMetadataRetriever()
-            try {
-                reader.setDataSource(source)
-                reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-            } finally {
-                reader.release()
-            }
         }
+        val reader = android.media.MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(source)
+            reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } finally {
+            reader.release()
+        }
+    }
 
     override suspend fun evictTrackCache(
         trackId: String,

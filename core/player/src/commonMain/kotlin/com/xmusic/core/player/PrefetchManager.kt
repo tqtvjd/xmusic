@@ -14,6 +14,10 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     class Plan(var index: Int, val original: Track, val entryId: Long) {
         var ready: Resolution.Ready? = null
         var resource: Track? = null
+        var instance: Long = 0L
+
+        fun matches(id: String, window: Long) =
+            resource?.id == id && (instance == 0L || instance == window)
     }
 
     /** 只有真实条目仍是同一条时，索引变化才可以沿用资源。 */
@@ -25,8 +29,9 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     }
     var plan: Plan? = null
         private set
-    var revokedId: String? = null
-        private set
+    // 仅跟踪本次装载期间最近撤销的少量窗口，不把重复歌曲视作同一条目。
+    private val revoked = ArrayDeque<Plan>()
+    fun revoked(id: String, window: Long): Plan? = revoked.lastOrNull { it.matches(id, window) }
     private var job: Job? = null
     private var lookup: Deferred<Resolution.Ready?>? = null
 
@@ -40,7 +45,11 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     }
 
     fun clear(edited: Boolean = false) {
-        revokedId = if (edited) plan?.resource?.id ?: revokedId else null
+        if (!edited) revoked.clear()
+        else plan?.takeIf { it.resource != null }?.let {
+            revoked.addLast(it)
+            if (revoked.size > 8) revoked.removeFirst()
+        }
         plan = null
         job?.cancel()
         job = null
