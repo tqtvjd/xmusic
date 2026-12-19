@@ -231,12 +231,12 @@ class AutoSwitchSourcePlaybackTest {
     }
 
     @Test
-    fun `试听判定应识别30秒切片与老脏缓存且不误杀真实短曲`() {
+    fun `试听判定应识别30秒切片与时长偏差且不误杀真实短曲`() {
         assertTrue(TrialClipDetector.isTrialClip(probedDurationMs = 30_500L, nominalDurationMs = 240_000L))
         assertTrue(TrialClipDetector.isTrialClip(probedDurationMs = 30_000L, nominalDurationMs = 0L))
         assertFalse(TrialClipDetector.isTrialClip(probedDurationMs = 25_000L, nominalDurationMs = 25_000L))
-        assertTrue(TrialClipDetector.isSuspectedTrialCacheSize(480L * 1024L, 240_000L, AudioQuality.STANDARD_128K))
-        assertFalse(TrialClipDetector.isSuspectedTrialCacheSize(4_000L * 1024L, 240_000L, AudioQuality.STANDARD_128K))
+        assertTrue(TrialClipDetector.isTrialClip(210_000L, 240_000L))
+        assertFalse(TrialClipDetector.isTrialClip(210_001L, 240_000L))
     }
 
     @Test
@@ -321,8 +321,6 @@ class AutoSwitchSourcePlaybackTest {
             override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
                 trackId == secondTrack.id
             override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String) = 30_000L
-            override suspend fun getCachedContentLength(trackId: String, platformId: String, qualityKey: String): Long? =
-                if (trackId == secondTrack.id) 480L * 1024L else null
             override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
                 evictedKeys.add("${platformId}_${trackId}_${qualityKey}")
             }
@@ -372,8 +370,6 @@ class AutoSwitchSourcePlaybackTest {
             override suspend fun clearCache() {}
             override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
                 trackId == secondTrack.id
-            override suspend fun getCachedContentLength(trackId: String, platformId: String, qualityKey: String): Long? =
-                if (trackId == secondTrack.id) 480L * 1024L else null
             override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
                 evictedKeys.add("${platformId}_${trackId}_${qualityKey}")
             }

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.player.actions
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import kotlin.math.roundToLong
@@ -264,6 +265,7 @@ fun PlayerControlsSection(
             }
 
             IconButton(
+                enabled = playback.actions().previous,
                 onClick = onSkipToPrevious,
                 modifier = Modifier.size(48.dp).then(transition.fade(PlayerFade.Toolbar))
             ) {
@@ -276,6 +278,7 @@ fun PlayerControlsSection(
             }
 
             FilledIconButton(
+                enabled = playback.actions().toggle,
                 onClick = onTogglePlayPause,
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
@@ -300,6 +303,7 @@ fun PlayerControlsSection(
             }
 
             IconButton(
+                enabled = playback.actions().next,
                 onClick = onSkipToNext,
                 modifier = Modifier.size(48.dp).then(transition.anchor(PlayerSlot.Next))
             ) {

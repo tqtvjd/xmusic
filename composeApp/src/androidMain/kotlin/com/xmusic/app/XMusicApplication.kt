@@ -16,6 +16,7 @@ import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.StartResult
 import com.xmusic.core.player.PlaybackResumeRequest
 import com.xmusic.core.player.PlaybackResumptionProvider
 import com.xmusic.core.player.PlaybackWidgetCommand
@@ -199,13 +200,13 @@ class XMusicApplication : Application(), KoinComponent {
         val revision = ++widgetRevision
         playbackWidget.setStartupStatus(PlaybackStatus.LOADING)
         val logger = get<AppLogger>()
-        val played = try {
+        val result = try {
             logger.d("XMusicWidget", "开始处理桌面指令 $action")
             controls.dispatchAndAwaitStart(controller, action)
         } finally {
             if (widgetRevision == revision) playbackWidget.setStartupStatus(null)
         }
-        logger.d("XMusicWidget", "桌面指令结束，状态=${controller.state.value.status}，完成=$played")
-        if (!played && widgetRevision == revision) playbackWidget.reportStartupFailure()
+        logger.d("XMusicWidget", "桌面指令结束，状态=${controller.state.value.status}，回执=$result")
+        if (result == StartResult.FAILED && widgetRevision == revision) playbackWidget.reportStartupFailure()
     }
 }

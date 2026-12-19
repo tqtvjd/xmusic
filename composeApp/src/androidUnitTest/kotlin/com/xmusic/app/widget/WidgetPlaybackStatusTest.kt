@@ -2,6 +2,9 @@ package com.xmusic.app.widget
 
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.PlaybackWidgetCommand
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.player.playbackActions
+import com.xmusic.core.player.PlaybackActions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -46,48 +49,22 @@ class WidgetPlaybackStatusTest {
     }
 
     @Test
-    fun `220ms内恢复完成时不显示恢复提示`() {
-        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
-        val first = gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
-        assertEquals(false, first.showLoading)
-        assertEquals(220L, first.nextCheckDelayMs)
-
-        val stillShort = gate.update(loading = true, immediateClear = false, nowMs = 1_180L)
-        assertEquals(false, stillShort.showLoading)
-        assertEquals(40L, stillShort.nextCheckDelayMs)
-
-        val done = gate.update(loading = false, immediateClear = false, nowMs = 1_200L)
-        assertEquals(false, done.showLoading)
-        assertEquals(null, done.nextCheckDelayMs)
+    fun `加载中仅开放有效方向`() {
+        assertEquals(PlaybackActions(false, true, false), playbackActions(2, 0, PlaybackMode.ORDER, PlaybackStatus.LOADING))
+        assertEquals(PlaybackActions(true, false, false), playbackActions(2, 1, PlaybackMode.ORDER, PlaybackStatus.BUFFERING))
     }
 
     @Test
-    fun `超过220ms才显示恢复提示且至少驻留450ms`() {
-        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
-        gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
-        val shown = gate.update(loading = true, immediateClear = false, nowMs = 1_220L)
-        assertEquals(true, shown.showLoading)
-        assertEquals(null, shown.nextCheckDelayMs)
-
-        // 很快播放就绪：仍保持显示直到满 450ms
-        val holding = gate.update(loading = false, immediateClear = false, nowMs = 1_300L)
-        assertEquals(true, holding.showLoading)
-        assertEquals(370L, holding.nextCheckDelayMs)
-
-        // 满 450ms 后恢复正常标题
-        val cleared = gate.update(loading = false, immediateClear = false, nowMs = 1_670L)
-        assertEquals(false, cleared.showLoading)
-        assertEquals(null, cleared.nextCheckDelayMs)
+    fun `循环与随机模式允许等待时连续切歌`() {
+        assertEquals(false, playbackActions(2, 1, PlaybackMode.SHUFFLE, PlaybackStatus.PLAYING).previous)
+        PlaybackMode.entries.filter { it != PlaybackMode.ORDER }.forEach {
+            assertEquals(PlaybackActions(true, true, false), playbackActions(2, 1, it, PlaybackStatus.LOADING, hasPlayedPrevious = true))
+        }
     }
 
     @Test
-    fun `加载失败或空队列时立即退出恢复提示不等待驻留`() {
-        val gate = WidgetLoadingIndicatorGate(showDelayMs = 220L, minVisibleMs = 450L)
-        gate.update(loading = true, immediateClear = false, nowMs = 1_000L)
-        assertEquals(true, gate.update(loading = true, immediateClear = false, nowMs = 1_250L).showLoading)
-
-        val failed = gate.update(loading = false, immediateClear = true, nowMs = 1_260L)
-        assertEquals(false, failed.showLoading)
-        assertEquals(null, failed.nextCheckDelayMs)
+    fun `空队列无操作且单曲失败只能重试`() {
+        assertEquals(PlaybackActions(false, false, false), playbackActions(0, -1, PlaybackMode.ORDER, PlaybackStatus.IDLE))
+        assertEquals(PlaybackActions(false, false, true), playbackActions(1, 0, PlaybackMode.REPEAT_ALL, PlaybackStatus.ERROR))
     }
 }

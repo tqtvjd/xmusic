@@ -26,6 +26,11 @@ data class PlayerEngineState(
  * 平台无关的底层音频播放引擎抽象（Android 由 Media3 实现）。
  */
 interface AudioPlayerEngine {
+    fun registerControls(controls: SessionControls) {}
+    fun refreshActions() {}
+    fun reserveWindow(track: Track): String = track.id
+    fun acceptWindow(id: String) {}
+
     /** 音频未就绪时供系统面板展示的歌曲，空值撤销展示。 */
     fun showTarget(target: PlaybackTarget?) {}
 

@@ -31,7 +31,8 @@ internal class AudioCacheReadException(cause: IOException? = null) :
 internal class AudioPlaybackDataSource(
     private val streamingFactory: DataSource.Factory,
     private val cacheOnlyFactory: DataSource.Factory,
-    private val isFullyCached: (String) -> Boolean
+    private val isFullyCached: (String) -> Boolean,
+    private val upstreamFactory: DataSource.Factory
 ) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var current: DataSource? = null
@@ -51,7 +52,12 @@ internal class AudioPlaybackDataSource(
         } else {
             dataSpec
         }
-        val source = (if (cacheOnly) cacheOnlyFactory else streamingFactory).createDataSource()
+        // 已验证的完整缓存只从专用 URI 读取。线上回退不可再命中同键的未知或拒绝资源。
+        val source = when {
+            cacheOnly -> cacheOnlyFactory
+            dataSpec.key?.let(isFullyCached) == true -> upstreamFactory
+            else -> streamingFactory
+        }.createDataSource()
         current = source
         listeners.forEach(source::addTransferListener)
         return readFromSource { source.open(request) }

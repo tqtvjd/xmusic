@@ -10,7 +10,10 @@ data class PlaybackResumeRequest(
     val track: Track,
     val quality: AudioQuality,
     val streamUrl: String?,
-    val positionMs: Long
+    val positionMs: Long,
+    val mediaId: String = track.id,
+    val accept: () -> Boolean = { true },
+    val reject: () -> Unit = {}
 )
 
 /**

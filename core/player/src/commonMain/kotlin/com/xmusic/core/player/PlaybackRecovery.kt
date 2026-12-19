@@ -1,8 +1,6 @@
 package com.xmusic.core.player
 
-import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.PlaybackStatus
-import com.xmusic.core.model.Track
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -39,12 +37,6 @@ suspend fun AudioPlayerController.awaitStartResult(start: () -> Unit): StartResu
 
 suspend fun AudioPlayerController.awaitPlaybackStart(start: () -> Unit): Boolean =
     awaitStartResult(start) == StartResult.PLAYING
-
-/** 系统媒体恢复和应用播放共用完整缓存的音质优先级。 */
-suspend fun AudioCacheManager.cachedQuality(track: Track, preferred: AudioQuality): AudioQuality? =
-    (listOf(preferred) + AudioQuality.entries).distinct().firstOrNull {
-        isTrackFullyCached(track.id, track.platform.id, it.lxKey)
-    }
 
 /** 命令到达时直接采样平台播放器，避免以桌面上的旧图标决定播放方向。 */
 data class PlaybackSessionSnapshot(

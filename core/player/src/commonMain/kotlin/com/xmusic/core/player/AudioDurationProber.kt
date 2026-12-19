@@ -1,6 +1,5 @@
 package com.xmusic.core.player
 
-import com.xmusic.core.model.AudioQuality
 import kotlin.math.abs
 
 /**
@@ -12,7 +11,7 @@ fun interface AudioDurationProber {
 }
 
 /**
- * 试听片段（<= 30 秒非正式音频）与老版本试听脏缓存判定规则。
+ * 按标称时长和实测时长判断试听片段。
  */
 object TrialClipDetector {
     /** 试听切片上限（留 2 秒容差，覆盖 30.1s~30.8s 常见平台切片）。 */
@@ -35,24 +34,5 @@ object TrialClipDetector {
             return abs(probedDurationMs - nominalDurationMs) >= mismatchThresholdMs
         }
         return probedDurationMs <= MAX_TRIAL_DURATION_MS
-    }
-
-    /**
-     * 基于本地缓存文件字节数与标称时长，零网络开销识别疑似老版本 30 秒试听脏缓存。
-     * 仅对标称 >= 90 秒的常规曲目生效，避免误判真实短曲目。
-     */
-    fun isSuspectedTrialCacheSize(
-        cachedBytes: Long,
-        nominalDurationMs: Long,
-        quality: AudioQuality
-    ): Boolean {
-        if (cachedBytes <= 0L || nominalDurationMs < 90_000L) return false
-        val maxTrialBytes = when (quality) {
-            AudioQuality.STANDARD_128K -> 620L * 1024L      // 128kbps × 35s ≈ 560 KB
-            AudioQuality.HIGH_320K -> 1_450L * 1024L        // 320kbps × 35s ≈ 1.4 MB
-            AudioQuality.FLAC,
-            AudioQuality.FLAC_24BIT -> 2_600L * 1024L       // 无损 30s 试听一般 < 2.6 MB
-        }
-        return cachedBytes <= maxTrialBytes
     }
 }

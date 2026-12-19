@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
+import com.xmusic.core.player.actions
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 
@@ -85,8 +86,8 @@ fun MiniPlayerBar(
                 .then(transition.anchor(PlayerSlot.MiniText, "${track.name} - ${track.artist}")))
             Spacer(Modifier.width(4.dp))
             val button = Modifier.size(40.dp).clip(CircleShape)
-            Box(button.clickable(onClick = onTogglePlayPause).then(transition.anchor(PlayerSlot.MiniPlay, playLabel)))
-            Box(button.clickable(onClick = onSkipToNext).then(transition.anchor(PlayerSlot.MiniNext, "下一首")))
+            Box(button.clickable(enabled = playback.actions().toggle, onClick = onTogglePlayPause).then(transition.anchor(PlayerSlot.MiniPlay, playLabel)))
+            Box(button.clickable(enabled = playback.actions().next, onClick = onSkipToNext).then(transition.anchor(PlayerSlot.MiniNext, "下一首")))
             Box(button.clickable(onClick = onOpenQueue).then(transition.anchor(PlayerSlot.MiniQueue, "播放队列")))
         }
     }

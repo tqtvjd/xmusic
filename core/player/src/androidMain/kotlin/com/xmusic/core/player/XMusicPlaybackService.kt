@@ -111,52 +111,46 @@ class XMusicPlaybackService : MediaLibraryService() {
             .build()
 
         val projection = SessionTargetPlayer(exoPlayer)
+        MediaActionBridge.refresh = projection::refresh
         MediaActionBridge.showTarget = projection::show
         projection.show(MediaActionBridge.pending)
         val forwardingPlayer = object : ForwardingPlayer(projection) {
-            override fun play() {
-                resumeInForeground(this) { super.play() }
+            // 应用引擎回写和系统冷恢复的首次播放已经经过会话，避免递归派发。
+            private fun externalControls(): SessionControls? {
+                val caller = mediaSession?.controllerForCurrentRequest ?: return null
+                if (caller.uid == Process.myUid() && caller.connectionHints.getBoolean(INTERNAL_PLAYBACK)) return null
+                return MediaActionBridge.controls
             }
 
+            override fun play() = setPlayWhenReady(true)
+
+            override fun pause() = setPlayWhenReady(false)
+
             override fun setPlayWhenReady(playWhenReady: Boolean) {
-                if (playWhenReady) {
+                val controls = externalControls()
+                if (controls != null && currentMediaItem != null && !projection.consumeResume(playWhenReady)) {
+                    if (!controls.actions().toggle) return
+                    if (playWhenReady) resumeInForeground(this, controls.play) else controls.pause()
+                } else if (playWhenReady) {
                     resumeInForeground(this) { super.setPlayWhenReady(true) }
                 } else {
                     super.setPlayWhenReady(false)
                 }
             }
 
-            override fun getAvailableCommands(): Player.Commands {
-                return super.getAvailableCommands()
-                    .buildUpon()
-                    .addAll(
-                        COMMAND_PLAY_PAUSE,
-                        COMMAND_STOP,
-                        COMMAND_SEEK_TO_PREVIOUS,
-                        COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                        COMMAND_SEEK_TO_NEXT,
-                        COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                        COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM
-                    )
-                    .build()
+            override fun seekTo(positionMs: Long) {
+                externalControls()?.seek?.invoke(positionMs) ?: super.seekTo(positionMs)
             }
 
-            override fun isCommandAvailable(command: Int): Boolean {
-                return when (command) {
-                    COMMAND_PLAY_PAUSE,
-                    COMMAND_STOP,
-                    COMMAND_SEEK_TO_PREVIOUS,
-                    COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                    COMMAND_SEEK_TO_NEXT,
-                    COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                    COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> true
-                    else -> super.isCommandAvailable(command)
-                }
+            override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+                val controls = externalControls()
+                if (controls == null) super.seekTo(mediaItemIndex, positionMs)
+                else if (mediaItemIndex == currentMediaItemIndex) controls.seek(positionMs)
             }
 
-            override fun hasNextMediaItem(): Boolean = true
+            override fun hasNextMediaItem(): Boolean = MediaActionBridge.controls?.actions?.invoke()?.next == true
 
-            override fun hasPreviousMediaItem(): Boolean = true
+            override fun hasPreviousMediaItem(): Boolean = MediaActionBridge.controls?.actions?.invoke()?.previous == true
 
             override fun seekToNext() {
                 // 与应用内手动切歌共用队列规则，特别是单曲循环时需要跳过预置的同一首。
@@ -176,8 +170,8 @@ class XMusicPlaybackService : MediaLibraryService() {
             }
 
             override fun stop() {
-                super.stop()
-                MediaActionBridge.onStopPlayback?.invoke()
+                if (externalControls() == null) super.stop()
+                else MediaActionBridge.onStopPlayback?.invoke()
             }
         }
 
@@ -346,12 +340,16 @@ class XMusicPlaybackService : MediaLibraryService() {
                 val track = request.track
                 val cacheKey = audioCacheKey(track.id, track.platform.id, request.quality.lxKey)
                 val item = MediaItem.Builder()
-                    .setMediaId(track.id)
+                    .setMediaId(request.mediaId)
                     .setUri(request.streamUrl?.let(Uri::parse) ?: cachedAudioUri(cacheKey))
                     .setCustomCacheKey(cacheKey)
                     .setMediaMetadata(track.toMediaMetadata())
                     .build()
-                future.set(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, request.positionMs))
+                MediaActionBridge.resume = request
+                if (!future.set(MediaSession.MediaItemsWithStartPosition(listOf(item), 0, request.positionMs))) {
+                    MediaActionBridge.resume = null
+                    request.reject()
+                }
             } catch (error: CancellationException) {
                 finishResumeForeground()
                 throw error
@@ -460,7 +458,7 @@ class XMusicPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         // 恢复期间媒体项可能尚未加载，先保留临时前台通知。正式媒体通知创建后立即交接。
-        if (startingForeground != null && !startInForegroundRequired) return
+        if (startingForeground != null && !startInForegroundRequired && MediaActionBridge.pending == null) return
         try {
             super.onUpdateNotification(session, startInForegroundRequired)
         } catch (error: IllegalStateException) {
@@ -531,6 +529,9 @@ class XMusicPlaybackService : MediaLibraryService() {
         finishResumeForeground()
         serviceScope.cancel()
         widgetServiceDestroyed?.invoke()
+        MediaActionBridge.resume?.reject?.invoke()
+        MediaActionBridge.resume = null
+        MediaActionBridge.refresh = null
         MediaActionBridge.showTarget = null
         MediaActionBridge.onSkipNext = null
         MediaActionBridge.onSkipPrevious = null
@@ -547,6 +548,10 @@ class XMusicPlaybackService : MediaLibraryService() {
      * 进程内媒体控制动作桥接：将锁屏/通知栏/线控指令转发给 DefaultAudioPlayerController。
      */
     object MediaActionBridge {
+        internal var controls: SessionControls? = null
+        internal var refresh: (() -> Unit)? = null
+        internal var resume: PlaybackResumeRequest? = null
+        internal var expectedWindow: String? = null
         internal var pending: PlaybackTarget? = null
         internal var showTarget: ((PlaybackTarget?) -> Unit)? = null
 

@@ -158,4 +158,5 @@ function duration(){
 get('durationTools').oninput=duration
 document.querySelectorAll('[data-sec]').forEach(b=>b.onclick=()=>{get('ref').value=240;get('actual').value=b.dataset.sec;duration()})
 duration();syncMode()
-</script></body></html>
+</script><p>三端共用操作规则。加载和缓冲期间主按钮等待，仍可切歌。顺序模式首曲禁用上一首、尾曲禁用下一首，单条队列禁用上下曲。随机模式有已播放历史才开放上一首。</p>
+</body></html>

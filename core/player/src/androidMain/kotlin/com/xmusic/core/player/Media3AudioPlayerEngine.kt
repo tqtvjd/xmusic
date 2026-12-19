@@ -217,6 +217,7 @@ class Media3AudioPlayerEngine(
             ComponentName(appContext, XMusicPlaybackService::class.java)
         )
         val future = MediaController.Builder(appContext, token)
+            .setConnectionHints(android.os.Bundle().apply { putBoolean(INTERNAL_PLAYBACK, true) })
             .setListener(controllerListener)
             .buildAsync()
         controllerFuture = future
@@ -274,12 +275,33 @@ class Media3AudioPlayerEngine(
         }
     }
 
+    private var controls: SessionControls? = null
+
+    override fun reserveWindow(track: Track): String = newWindow(track)
+
+    override fun acceptWindow(id: String) {
+        commandGeneration.incrementAndGet()
+        pendingActions.clear()
+        expectedMediaId = id
+    }
+
+    override fun registerControls(controls: SessionControls) {
+        this.controls = controls
+        XMusicPlaybackService.MediaActionBridge.controls = controls
+        refreshActions()
+    }
+
+    override fun refreshActions() {
+        XMusicPlaybackService.MediaActionBridge.refresh?.invoke()
+    }
+
     override fun showTarget(target: PlaybackTarget?) {
         if (target != null && !target.failed) {
             commandGeneration.incrementAndGet()
             pendingActions.clear()
         }
         val bridge = XMusicPlaybackService.MediaActionBridge
+        bridge.expectedWindow = null
         bridge.pending = target
         bridge.showTarget?.invoke(target)
     }
@@ -342,7 +364,7 @@ class Media3AudioPlayerEngine(
 
             val mediaItem = buildMediaItem(track, uri, quality, metadata, window)
 
-            XMusicPlaybackService.MediaActionBridge.pending = null
+            XMusicPlaybackService.MediaActionBridge.expectedWindow = window
             controller.setMediaItem(mediaItem, safeStartMs)
             controller.setPlaybackSpeed(desiredPlaybackSpeed)
             controller.prepare()
@@ -517,7 +539,11 @@ class Media3AudioPlayerEngine(
         stopProgressPolling()
         reconnectJob?.cancel()
         reconnectJob = null
-        applyTransportActions(null, null, null)
+        if (controls === XMusicPlaybackService.MediaActionBridge.controls) {
+            showTarget(null)
+            controls = null
+            applyTransportActions(null, null, null)
+        }
         mainExecutor.execute {
             pendingActions.clear()
             playerListener?.let { mediaController?.removeListener(it) }
@@ -552,6 +578,7 @@ class Media3AudioPlayerEngine(
         onPrevious: (() -> Unit)?,
         onStop: (() -> Unit)?
     ) {
+        XMusicPlaybackService.MediaActionBridge.controls = controls
         XMusicPlaybackService.MediaActionBridge.onSkipNext = onNext
         XMusicPlaybackService.MediaActionBridge.onSkipPrevious = onPrevious
         XMusicPlaybackService.MediaActionBridge.onStopPlayback = onStop

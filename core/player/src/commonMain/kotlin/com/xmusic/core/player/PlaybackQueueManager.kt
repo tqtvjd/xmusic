@@ -26,6 +26,7 @@ class PlaybackQueueManager(
     private var nextId = 0L
     val currentId get() = ids.getOrNull(currentIndex)
     val entryIds get() = ids.toList()
+    val hasPlayedPrevious get() = history.any { it != currentId }
     val playedIds get() = history.toList()
     fun idAt(index: Int) = ids.getOrNull(index)
 
@@ -142,15 +143,6 @@ class PlaybackQueueManager(
         return _queue[currentIndex]
     }
 
-    /**
-     * 显式替换指定条目。预加载不允许写入队列。
-     */
-    fun replaceAt(index: Int, track: Track): Track? {
-        if (index !in _queue.indices) return null
-        _queue[index] = track
-        return _queue[index]
-    }
-
     fun setPlaybackMode(mode: PlaybackMode) {
         history.clear()
         playbackMode = mode
@@ -199,7 +191,7 @@ class PlaybackQueueManager(
 
     fun selectPrevious(): Boolean {
         val index = if (playbackMode == PlaybackMode.SHUFFLE) {
-            if (history.lastOrNull() == currentId) history.removeLastOrNull()
+            while (history.isNotEmpty() && history.last() == currentId) history.removeLast()
             ids.indexOf(history.lastOrNull() ?: return false)
         } else previousIndex() ?: return false
         if (index !in ids.indices || index == currentIndex) return false

@@ -88,8 +88,8 @@ internal class PlaybackControls(
     suspend fun dispatchAndAwaitStart(
         controller: AudioPlayerController,
         action: Action
-    ): Boolean {
-        if (controller.state.value.currentTrack == null) return false
-        return controller.awaitStartResult { dispatch(action) } != StartResult.FAILED
+    ): StartResult {
+        if (controller.state.value.currentTrack == null) return StartResult.FAILED
+        return controller.awaitStartResult { dispatch(action) }
     }
 }

@@ -287,4 +287,47 @@ class PlaybackAuditTest {
         p.skipToNext();runCurrent();assertEquals(2,scores.scoreOf(a.platform))
     }
 
+    @Test
+    fun `预置定位缺失回调时接管原目标并保留暂停意图`() = runTest {
+        val sink = RecordingEngine()
+        val engine = object : AudioPlayerEngine by sink {
+            override fun playNextInPlaylist(targetMediaId: String) = true
+        }
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope)
+        player.playQueue(listOf(a, b))
+        runCurrent()
+        player.skipToNext()
+        player.pause()
+        advanceTimeBy(1_501L)
+        runCurrent()
+        assertEquals(b, player.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
+        assertTrue("装载 b 0 false" in sink.actions)
+    }
+
+    @Test
+    fun `恢复链接已返回但系统未装载时暂停撤回交付权`() = runTest {
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), RecordingEngine(), backgroundScope)
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a), 0, 25_000L), false)
+        val pending = requireNotNull(player.resolveSystemResume())
+        assertFalse(player.ownsResource(a.id))
+        player.pause()
+        assertFalse(pending.accept())
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
+        assertEquals(25_000L, player.state.value.positionMs)
+    }
+
+    @Test
+    fun `交付超时允许重试且只有最新系统请求可确认一次`() = runTest {
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), RecordingEngine(), backgroundScope)
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a), 0, 25_000L), false)
+        val stale = requireNotNull(player.resolveSystemResume())
+        advanceTimeBy(PLAYBACK_START_TIMEOUT_MS + 1)
+        assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
+        val fresh = requireNotNull(player.resolveSystemResume())
+        assertFalse(stale.accept())
+        assertTrue(fresh.accept())
+        assertFalse(fresh.accept())
+        assertTrue(player.ownsResource(a.id))
+    }
 }

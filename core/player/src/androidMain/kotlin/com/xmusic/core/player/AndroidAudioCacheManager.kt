@@ -57,7 +57,7 @@ class AndroidAudioCacheManager private constructor(
             if (isCacheEnabled()) streamingFactory.createDataSource() else upstreamFactory.createDataSource()
         }
         return DataSource.Factory {
-            AudioPlaybackDataSource(onlineFactory, cacheOnlyFactory, ::isFullyCached)
+            AudioPlaybackDataSource(onlineFactory, cacheOnlyFactory, ::isFullyCached, upstreamFactory)
         }
     }
 
@@ -135,19 +135,6 @@ class AndroidAudioCacheManager private constructor(
                 reader.release()
             }
         }
-
-    override suspend fun getCachedContentLength(
-        trackId: String,
-        platformId: String,
-        qualityKey: String
-    ): Long? = withContext(Dispatchers.IO) {
-        val key = audioCacheKey(trackId, platformId, qualityKey)
-        synchronized(simpleCache) {
-            if (!isCacheEnabled()) return@synchronized null
-            val contentLength = ContentMetadata.getContentLength(simpleCache.getContentMetadata(key))
-            if (contentLength > 0L) contentLength else null
-        }
-    }
 
     override suspend fun evictTrackCache(
         trackId: String,
