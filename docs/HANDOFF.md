@@ -28,6 +28,8 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-19 · 拆分提交 `d654f68` 的对抗式审查修复：`commitReady` 重载请求恢复为不继承 `onlineOnly/alternativesOnly`（缓存交付失败重载显式 `retried=false`），与旧实现一致；撤销目标重选时恢复先 `nextIndex` 后回调 `onNaturalTrackEnded` 的顺序；系统恢复进度按原逻辑钳制非负。门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过；PLW110 覆盖安装 `com.xmusic.app.debug` 成功（`lastUpdateTime=2026-12-19 19:17:43`，`versionName=1.1.2`）。
+
 2026-12-19 · 控制器拆分后的第二轮收敛（纯重构，行为不变；未提交、未装机）：
 1. **会话状态只读化**：[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt) 全部字段改为 `private set`，控制器原有 37 处直接赋值全部改为命名意图方法（用户意图 `requestPlay/requestPause/requestResume/requestSeek`、装载与交付 `beginLoad/beginSourceSwitch/bindEngine/markDelivery/...`、场景迁移 `abortLoad/endPlayback/adoptRestoredPosition/acceptSystemResume/...`，含原有方法共 37 个）。`beginLoad` 增加起始位置与失败回退断点两个参数。
 2. **切项决策纯函数化**：`EngineItemChangeInput` 去掉 `entryIdAt/nextIndex` 两个 lambda 与 `queueSize`，改由控制器预先算好 `planIndex/revokedIndex`；`mediaId/activeEngineMediaId/transitioned` 收敛为 `leftCurrentItem/transitioned` 两个布尔值（14 个入参）。撤销目标已删除时返回 `Rebuild(followQueue = true)`，由控制器读取队列选下一项，保证随机模式不多消耗随机数。
