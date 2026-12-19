@@ -18,8 +18,9 @@ suspend fun AudioPlayerController.awaitPlaybackStart(
     try {
         completed = withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) {
             start()
-            owned = requestId.takeIf { it != initial }
-            if (owned == null) return@withTimeoutOrNull true
+            val receipt = StartReceipt(initial, requestId)
+            owned = receipt.owned
+            if (owned == null) return@withTimeoutOrNull state.value.status == PlaybackStatus.PLAYING
             val state = this@awaitPlaybackStart.state.first {
                 owned != requestId || it.status == PlaybackStatus.PLAYING ||
                     it.status == PlaybackStatus.ERROR

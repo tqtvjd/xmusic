@@ -90,7 +90,6 @@ class PlaybackContractTest {
         assertEquals(listOf("装载 c 0 true"), engine.actions)
     }
 
-    @kotlin.test.Ignore // P1 修复后启用
     @Test
     fun `P1 解析期间定位以最后一次为准`() = runTest {
         val engine = RecordingEngine()
@@ -103,7 +102,6 @@ class PlaybackContractTest {
         assertEquals(42_000L, engine.engineState.value.positionMs)
     }
 
-    @kotlin.test.Ignore // P1 修复后启用
     @Test
     fun `P1 解析期间改音质后只交付新音质`() = runTest {
         val engine = RecordingEngine()
@@ -123,7 +121,6 @@ class PlaybackContractTest {
             fallbackProvider = TrackSourceFallbackProvider { delay(500); emptyList() }
         )
 
-    @kotlin.test.Ignore // P1 修复后启用
     @Test
     fun `P1 换源期间明确暂停后不能误续播`() = runTest {
         val engine = RecordingEngine(30_000)
@@ -192,5 +189,28 @@ class PlaybackContractTest {
         player.playTrack(a)
         advanceTimeBy(60_000)
         assertEquals(PlaybackStatus.ERROR, player.state.value.status)
+    }
+
+    @Test
+    fun `同步回调不能在上一条命令中间切换曲目`() {
+        val session = PlaybackCoordinator()
+        val events = mutableListOf<String>()
+        session.dispatch {
+            events += "选择"
+            session.dispatch { events += "引擎确认" }
+            events += "提交"
+        }
+        assertEquals(listOf("选择", "提交", "引擎确认"), events)
+        session.close()
+        assertFalse(session.insert { true })
+    }
+
+    @Test
+    fun `空队列没有提交播放时不能提前报告成功`() = runTest {
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), RecordingEngine(), backgroundScope)
+        assertFalse(player.awaitPlaybackStart { player.resumeCurrentTrack() })
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a), 0, 12_000L), false)
+        assertEquals(a.id, player.captureSnapshot().queue.single().id)
+        assertTrue(player.awaitPlaybackStart { player.resumeCurrentTrack() })
     }
 }
