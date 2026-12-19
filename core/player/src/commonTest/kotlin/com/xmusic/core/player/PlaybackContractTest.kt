@@ -10,6 +10,7 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
@@ -25,6 +26,16 @@ internal class RecordingEngine(private val actualDuration: Long? = null) : Audio
     override val engineState = MutableStateFlow(PlayerEngineState())
     val actions = mutableListOf<String>()
     val appended = mutableListOf<Track>()
+    val targets = mutableListOf<PlaybackTarget>()
+    var next: (() -> Unit)? = null
+    override fun showTarget(target: PlaybackTarget?) {
+        if (target != null) targets.add(target)
+    }
+
+    override fun setOnTransportActionsListener(onNext: () -> Unit, onPrevious: () -> Unit, onStop: () -> Unit) {
+        next = onNext
+    }
+
     var quality: AudioQuality? = null
     var onPrepare: (() -> Unit)? = null
     var transition: ((String, Boolean) -> Unit)? = null
@@ -329,6 +340,84 @@ class PlaybackContractTest {
         runCurrent()
         assertEquals(mapOf("a" to 2, "b" to 2, "alt" to 2), attempts.groupingBy { it }.eachCount())
         assertEquals(PlaybackStatus.ERROR, player.state.value.status)
+    }
+
+
+    @Test
+    fun `通知切歌先投影目标且前台接管正在查询的资源`() = runTest {
+        val engine = RecordingEngine()
+        var calls = 0
+        val player = DefaultAudioPlayerController(PlayUrlResolver { track, q ->
+            if (track == b) {
+                calls++
+                delay(1000)
+            }
+            ok(track, q)
+        }, engine, backgroundScope)
+        player.setPlaybackMode(PlaybackMode.ORDER)
+        player.playQueue(listOf(a, b))
+        runCurrent()
+        advanceTimeBy(400)
+        engine.next?.invoke()
+        assertEquals(b, engine.targets.last().track)
+        assertEquals(PlaybackStatus.LOADING, player.state.value.status)
+        assertEquals(1, engine.actions.count { it.startsWith("装载") })
+        advanceTimeBy(601)
+        assertEquals(1, calls)
+        assertTrue(engine.appended.isEmpty())
+        assertEquals("装载 b 0 true", engine.actions.last())
+    }
+
+    @Test
+    fun `系统恢复交给平台起播且应用不重复装载`() = runTest {
+        val engine = RecordingEngine()
+        var calls = 0
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q ->
+            calls++
+            ok(t, q)
+        }, engine, backgroundScope)
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a), 0, 68_000L), false)
+        val request = player.resolveSystemResume()
+        assertEquals(68_000L, request?.positionMs)
+        assertEquals(a, request?.track)
+        assertEquals(1, calls)
+        assertTrue(engine.actions.isEmpty())
+    }
+
+    @Test
+    fun `冷恢复被桌面切歌抢占后旧回执不能替换新歌`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q ->
+            if (t == a) delay(500)
+            ok(t, q)
+        }, engine, backgroundScope)
+        player.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a, b), 0, 12_000L, PlaybackMode.ORDER), false)
+        val pending = async { player.resolveSystemResume() }
+        runCurrent()
+        assertTrue(player.awaitPlaybackStart { player.skipToNext() })
+        assertEquals(null, pending.await())
+        assertEquals(b, player.state.value.currentTrack)
+        assertEquals(listOf("装载 b 0 true"), engine.actions)
+    }
+
+    @Test
+    fun `最先返回的合格平台不等慢平台且不扣被取消平台的分`() = runTest {
+        val scores = PlatformPriorityTracker()
+        var cancelled = 0
+        val resolver = TrackResolver(PlayUrlResolver { t, q ->
+            if (t == a) delay(4000)
+            ok(t, q)
+        }, null, AudioDurationProber { _, _ -> 240_000 }, PlatformSearches { _, platform ->
+            if (platform == alternative.platform) listOf(alternative)
+            else try { delay(3000); emptyList() } finally { cancelled++ }
+        }, scores)
+        val result = async { resolver.resolve(a, AudioQuality.STANDARD_128K, true) }
+        runCurrent()
+        assertTrue(result.isCompleted)
+        assertEquals(alternative, (result.await() as Resolution.Ready).track)
+        assertTrue(cancelled > 0)
+        assertEquals(0, scores.scoreOf(a.platform))
+        assertEquals(1, scores.scoreOf(alternative.platform))
     }
 
 }

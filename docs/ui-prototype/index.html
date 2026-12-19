@@ -5710,7 +5710,7 @@
             <span class="settings-icon-box">${ICONS.autoSwitchSource}</span>
             <span class="settings-row-copy">
               <span class="track-title" id="auto-switch-source-label">自动换源播放</span>
-              <span class="track-sub" id="auto-switch-source-description">解析失败或仅 30 秒试听时自动换源</span>
+              <span class="track-sub" id="auto-switch-source-description">并行查找同曲音源，优先播放最先通过校验的版本</span>
             </span>
             <span class="m3-switch ${state.autoSwitchSource ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>
@@ -5719,7 +5719,7 @@
             <span class="settings-icon-box">${ICONS.smartSkip}</span>
             <span class="settings-row-copy">
               <span class="track-title" id="smart-skip-label">智能跳过</span>
-              <span class="track-sub" id="smart-skip-description">时长异常超 30 秒且换源失败时跳过</span>
+              <span class="track-sub" id="smart-skip-description">时长相差 30 秒及以上且重试失败时跳过</span>
             </span>
             <span class="m3-switch ${state.smartSkipDurationMismatch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>

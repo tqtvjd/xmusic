@@ -269,7 +269,7 @@ function buildControls(root) {
     <button class="btn" data-action="mode" aria-label="播放模式"></button>
     <button class="btn" data-action="prev" aria-label="上一首">${ICONS.prev}</button>
     <button class="btn primary" data-action="play" aria-label="播放">
-      <span data-icon-play>${ICONS.play}</span><span data-icon-pause hidden>${ICONS.pause}</span>
+      <span data-icon-wait hidden><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M6 2h12v5l-5 5 5 5v5H6v-5l5-5-5-5zM8 4v2l4 4 4-4V4zM8 20h8v-2l-4-4-4 4z"/></svg></span><span data-icon-play>${ICONS.play}</span><span data-icon-pause hidden>${ICONS.pause}</span>
     </button>
     <button class="btn" data-action="next" aria-label="下一首">${ICONS.next}</button>
     <button class="btn" data-action="favorite" aria-label="收藏" aria-pressed="false"></button>`;
@@ -320,7 +320,7 @@ function render() {
   const error = state === 'error';
   const busy = state === 'loading';
   const playing = state === 'playing';
-  const locked = empty || error || busy;
+  const locked = empty || busy;
   const mode = modes[modeIndex];
   const track = tracks[trackIndex];
 
@@ -330,13 +330,12 @@ function render() {
     const title = stacked && track.artist?.trim() ? `${track.name} - ${track.artist.trim()}` : track.name;
     setLine(titleRun, empty ? '打开 XMusic'
       : error ? '无法续播，点此打开 XMusic'
-      : busy ? '正在恢复播放…'
       : title);
 
     const artist = root.querySelector('.artist');
     if (artist) {
       artist.parentElement.hidden = empty;
-      setLine(artist, empty ? '' : error || busy ? track.name : track.artist);
+      setLine(artist, empty ? '' : error ? track.name : track.artist);
     }
 
     const modeBtn = root.querySelector('[data-action="mode"]');
@@ -347,15 +346,16 @@ function render() {
 
     const playBtn = root.querySelector('[data-action="play"], [data-action="pause"]');
     playBtn.dataset.action = playing ? 'pause' : 'play';
-    playBtn.querySelector('[data-icon-play]').hidden = playing;
+    playBtn.querySelector('[data-icon-wait]').hidden = !busy;
+    playBtn.querySelector('[data-icon-play]').hidden = playing || busy;
     playBtn.querySelector('[data-icon-pause]').hidden = !playing;
-    playBtn.setAttribute('aria-label', playing ? '暂停' : '播放');
+    playBtn.setAttribute('aria-label', busy ? '加载中' : playing ? '暂停' : '播放');
     playBtn.disabled = locked;
 
     const boundaryLocked = mode.id === 'ORDER';
-    root.querySelector('[data-action="prev"]').disabled = locked || (boundaryLocked && trackIndex === 0);
+    root.querySelector('[data-action="prev"]').disabled = empty || (boundaryLocked && trackIndex === 0);
     root.querySelector('[data-action="next"]').disabled =
-      locked || (boundaryLocked && trackIndex === tracks.length - 1);
+      empty || (boundaryLocked && trackIndex === tracks.length - 1);
 
     const favBtn = root.querySelector('[data-action="favorite"]');
     favBtn.innerHTML = ICONS[favorite ? 'fav-filled' : 'fav-outline'];
@@ -372,7 +372,7 @@ function measure() {
     const title = root.querySelector('.title-line');
     const readout = syncLine(title);
     const artist = root.querySelector('.artist-line');
-    const subtitle = artist && !artist.hidden ? ' · ' + describeLine(syncLine(artist), state === 'error' || state === 'loading' ? '原曲' : '歌手') : '';
+    const subtitle = artist && !artist.hidden ? ' · ' + describeLine(syncLine(artist), state === 'error' ? '原曲' : '歌手') : '';
     root.closest('.sample').querySelector('[data-metrics]').textContent =
       '标题区 ' + title.clientWidth + ' px · ' + describeLine(readout, '曲名') + subtitle;
   });

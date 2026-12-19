@@ -32,7 +32,8 @@ internal class TrackResolver(
     private val prober: AudioDurationProber?,
     provider: TrackSourceFallbackProvider?,
     scores: PlatformPriorityTracker,
-    enabled: () -> Boolean = { true }
+    enabled: () -> Boolean = { true },
+    private val invalidateUrl: (Track) -> Unit = {}
 ) {
     val plugin = AutoSwitchPlugin(provider, scores, enabled)
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -79,7 +80,7 @@ internal class TrackResolver(
                 return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
             }
         }
-        val result = race(original, selected, quality, round, alternativesOnly)
+        val result = race(original, selected, quality, round, alternativesOnly, onlineOnly)
         return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
     }
 
@@ -107,7 +108,8 @@ internal class TrackResolver(
     }
 
     private suspend fun race(
-        original: Track, selected: Track, quality: AudioQuality, round: AutoSwitchPlugin.Round?, alternativesOnly: Boolean
+        original: Track, selected: Track, quality: AudioQuality, round: AutoSwitchPlugin.Round?, alternativesOnly: Boolean,
+        refresh: Boolean
     ): Resolution = coroutineScope {
         val replies = Channel<Reply>(16)
         val jobs = mutableListOf<kotlinx.coroutines.Job>()
@@ -118,6 +120,7 @@ internal class TrackResolver(
             pending++
             val job = launch {
                 val result = attempt {
+                    if (refresh) invalidateUrl(track)
                     withTimeoutOrNull(if (round != null) 5_000L else 15_000L) { online(original, track, quality) }
                         ?: Resolution.Failed(AppError.Timeout("解析超时"))
                 }

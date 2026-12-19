@@ -119,7 +119,7 @@ class PlaybackQueueManager(
     }
 
     /**
-     * 替换队列中指定位置的曲目（如预加载阶段自动换源成功后直接就位）。
+     * 显式替换指定条目。预加载不允许写入队列。
      */
     fun replaceAt(index: Int, track: Track): Track? {
         if (index !in _queue.indices) return null

@@ -38,8 +38,12 @@ internal class WidgetCommandStarts {
     private var latestStartId: Int? = null
     private var mayStopService = true
 
-    fun receive(startId: Int): Boolean {
-        val shouldHandle = latestStartId == null
+    private var count = 0
+    val busy get() = count > 0
+
+    fun receive(startId: Int, navigation: Boolean = false): Boolean {
+        val shouldHandle = !busy || navigation
+        if (shouldHandle) count++
         latestStartId = startId
         return shouldHandle
     }
@@ -49,6 +53,7 @@ internal class WidgetCommandStarts {
     }
 
     fun finish(): Int? {
+        if (!busy || --count > 0) return null
         val stopId = latestStartId.takeIf { mayStopService }
         latestStartId = null
         mayStopService = true

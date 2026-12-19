@@ -51,6 +51,9 @@ data class PlaybackSessionSnapshot(
 fun AudioPlayerController.reconcileSession(session: PlaybackSessionSnapshot, restored: Boolean) {
     val current = state.value
     if (current.queue.isEmpty() || current.status == PlaybackStatus.LOADING) return
+    if (!restored && session.prepared && session.mediaId != null &&
+        current.currentTrack?.id != session.mediaId && ownsResource(session.mediaId)
+    ) return
     val index = if (current.currentTrack?.id == session.mediaId) current.currentIndex
         else current.queue.indexOfFirst { it.id == session.mediaId }
     val stale = (current.status == PlaybackStatus.PLAYING) != session.playing

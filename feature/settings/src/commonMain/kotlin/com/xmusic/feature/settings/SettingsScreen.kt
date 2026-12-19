@@ -194,7 +194,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = XMusicIcons.AutoSwitchSource,
                         title = "自动换源播放",
-                        subtitle = "解析失败或仅 30 秒试听时自动换源",
+                        subtitle = "并行查找同曲音源，优先播放最先通过校验的版本",
                         checked = playbackPreferences.autoSwitchSource,
                         onCheckedChange = onToggleAutoSwitchSource
                     )
@@ -202,7 +202,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = XMusicIcons.SmartSkip,
                         title = "智能跳过",
-                        subtitle = "时长异常超 30 秒且换源失败时跳过",
+                        subtitle = "时长相差 30 秒及以上且重试失败时跳过",
                         checked = playbackPreferences.smartSkipDurationMismatch,
                         onCheckedChange = onToggleSmartSkipDurationMismatch
                     )

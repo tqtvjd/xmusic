@@ -373,12 +373,11 @@ internal class PlaybackWidget(
             }
         }
         val loading = gateDecision.showLoading
-        val locked = model.track == null || loading || failed
+        val locked = model.track == null || rawLoading
         // 单行形态只有一行文字：曲名与状态文案共用这一行，任何状态都不额外占行。
         val title = when {
             model.track == null -> context.getString(R.string.playback_widget_empty_title)
             failed -> context.getString(R.string.playback_widget_failed)
-            loading -> context.getString(R.string.playback_widget_loading)
             else -> model.track.name
         }
         val playIconPadding = context.resources.getDimensionPixelSize(R.dimen.playback_widget_play_icon_padding)
@@ -423,7 +422,7 @@ internal class PlaybackWidget(
                         val bitmap = cover
                         if (bitmap == null) views.setImageViewResource(R.id.playback_widget_artwork, R.drawable.playback_widget_note)
                         else views.setImageViewBitmap(R.id.playback_widget_artwork, bitmap)
-                        val subtitle = if (failed || loading) model.track?.name else model.track?.artist
+                        val subtitle = if (failed) model.track?.name else model.track?.artist
                         views.setTextViewText(R.id.playback_widget_artist, subtitle.orEmpty())
                         views.setViewVisibility(R.id.playback_widget_artist,
                             if (subtitle.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE)
@@ -479,20 +478,28 @@ internal class PlaybackWidget(
                 views.setViewPadding(R.id.playback_widget_toggle, playIconPadding, playIconPadding, playIconPadding, playIconPadding)
                 views.setContentDescription(
                     R.id.playback_widget_toggle,
-                    context.getString(if (playing) R.string.playback_widget_pause else R.string.playback_widget_play)
+                    context.getString(when {
+                        rawLoading -> R.string.playback_widget_loading
+                        playing -> R.string.playback_widget_pause
+                        else -> R.string.playback_widget_play
+                    })
                 )
                 bind(
                     views,
                     R.id.playback_widget_toggle,
                     if (playing) WidgetControl.PAUSE else WidgetControl.PLAY,
                     !locked,
-                    if (playing) R.drawable.playback_widget_pause else R.drawable.playback_widget_play,
+                    when {
+                        rawLoading -> R.drawable.playback_widget_wait
+                        playing -> R.drawable.playback_widget_pause
+                        else -> R.drawable.playback_widget_play
+                    },
                     // 加载中的旧视图也要能唤起新进程。当前进程仍在加载时由接收器去重。
                     recoverable = model.track != null && (rawLoading || loading || failed)
                 )
-                bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, !locked && model.hasPrevious,
+                bind(views, R.id.playback_widget_previous, WidgetControl.PREVIOUS, model.hasPrevious,
                     R.drawable.playback_widget_skip_previous)
-                bind(views, R.id.playback_widget_next, WidgetControl.NEXT, !locked && model.hasNext,
+                bind(views, R.id.playback_widget_next, WidgetControl.NEXT, model.hasNext,
                     R.drawable.playback_widget_skip_next)
                 manager.updateAppWidget(id, views)
             } catch (error: Throwable) {

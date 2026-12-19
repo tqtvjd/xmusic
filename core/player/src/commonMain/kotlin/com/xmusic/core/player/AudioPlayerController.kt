@@ -58,6 +58,8 @@ interface AudioPlayerController {
 
     /** 系统会话即将装载快照中的媒体项，应用播控接管对应的完整队列。 */
     fun adoptResumedSnapshot(snapshot: PlaybackSnapshot) = restoreSnapshot(snapshot, autoPlay = false)
+    fun ownsResource(mediaId: String): Boolean = state.value.currentTrack?.id == mediaId
+    suspend fun resolveSystemResume(): PlaybackResumeRequest? = null
     fun captureSnapshot(): PlaybackSnapshot = PlaybackSnapshot()
     fun release()
 }

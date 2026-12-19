@@ -250,6 +250,12 @@ class Media3AudioPlayerEngine(
         }
     }
 
+    override fun showTarget(target: PlaybackTarget?) {
+        val bridge = XMusicPlaybackService.MediaActionBridge
+        bridge.pending = target
+        bridge.showTarget?.invoke(target)
+    }
+
     override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
         prepareAndPlay(track, resolvedUrl, startPositionMs = 0L, playWhenReady = true)
     }
@@ -307,6 +313,7 @@ class Media3AudioPlayerEngine(
 
             val mediaItem = buildMediaItem(track, uri, quality, metadata)
 
+            XMusicPlaybackService.MediaActionBridge.pending = null
             controller.setMediaItem(mediaItem, safeStartMs)
             controller.setPlaybackSpeed(desiredPlaybackSpeed)
             controller.prepare()
@@ -450,6 +457,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun stop() {
+        showTarget(null)
         // 会话尚未连接时，不能在重连后重放已经取消的准备、播放或预置命令。
         val generation = commandGeneration.incrementAndGet()
         prepareStartMark = null
@@ -470,6 +478,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun release() {
+        showTarget(null)
         if (!isReleased.compareAndSet(false, true)) return
         commandGeneration.incrementAndGet()
         prepareStartMark = null

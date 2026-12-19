@@ -110,7 +110,10 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        val forwardingPlayer = object : ForwardingPlayer(exoPlayer) {
+        val projection = SessionTargetPlayer(exoPlayer)
+        MediaActionBridge.showTarget = projection::show
+        projection.show(MediaActionBridge.pending)
+        val forwardingPlayer = object : ForwardingPlayer(projection) {
             override fun play() {
                 resumeInForeground(this) { super.play() }
             }
@@ -374,7 +377,8 @@ class XMusicPlaybackService : MediaLibraryService() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
-            if (widgetCommandStarts.receive(startId)) {
+            if (widgetCommandStarts.receive(startId, widgetCommand == PlaybackWidgetCommand.NEXT ||
+                    widgetCommand == PlaybackWidgetCommand.PREVIOUS)) {
                 serviceScope.launch {
                     try {
                         val player = checkNotNull(mediaSession).player
@@ -392,8 +396,8 @@ class XMusicPlaybackService : MediaLibraryService() {
                         reportServiceError("桌面播放控制失败", error)
                         widgetStartupFailure?.invoke()
                     } finally {
-                        finishResumeForeground()
                         val stopId = widgetCommandStarts.finish()
+                        if (!widgetCommandStarts.busy) finishResumeForeground()
                         if (stopId != null && !isPlaybackOngoing) stopSelf(stopId)
                     }
                 }
@@ -527,6 +531,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         finishResumeForeground()
         serviceScope.cancel()
         widgetServiceDestroyed?.invoke()
+        MediaActionBridge.showTarget = null
         MediaActionBridge.onSkipNext = null
         MediaActionBridge.onSkipPrevious = null
         MediaActionBridge.onStopPlayback = null
@@ -542,6 +547,9 @@ class XMusicPlaybackService : MediaLibraryService() {
      * 进程内媒体控制动作桥接：将锁屏/通知栏/线控指令转发给 DefaultAudioPlayerController。
      */
     object MediaActionBridge {
+        internal var pending: PlaybackTarget? = null
+        internal var showTarget: ((PlaybackTarget?) -> Unit)? = null
+
         @Volatile
         var onSkipNext: (() -> Unit)? = null
 

@@ -106,6 +106,7 @@ val commonAppModule = module {
             isAutoSwitchSourceEnabled = {
                 get<UserPreferencesViewModel>().playbackPreferences.value.autoSwitchSource
             },
+            invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
             pluginSettings = get<UserPreferencesViewModel>().playbackPreferences,
             fallbackProvider = PlatformSearches { track, platform ->
                 val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track, platforms = listOf(platform))
