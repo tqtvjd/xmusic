@@ -246,7 +246,7 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         controller.togglePlayPause()
         runCurrent()
-        assertEquals(2, attempts)
+        assertEquals(4, attempts)
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         assertEquals(snapshot, controller.captureSnapshot())
     }
@@ -709,7 +709,7 @@ class DefaultAudioPlayerControllerTest {
         var requests = 0
         val controller = createController(engine) { song, quality ->
             requests++
-            if (requests == 1) {
+            if (requests <= 2) {
                 firstResult.await()
                 AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
             } else {
@@ -731,7 +731,7 @@ class DefaultAudioPlayerControllerTest {
 
         controller.togglePlayPause()
         runCurrent()
-        assertEquals(2, requests)
+        assertEquals(3, requests)
         assertEquals(38_000L, engine.preparedStartPositions.single())
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
     }
@@ -744,14 +744,14 @@ class DefaultAudioPlayerControllerTest {
         val snapshots = mutableListOf<PlaybackSnapshot>()
         val controller = createController(engine, onSaveSnapshot = snapshots::add) { song, quality ->
             attempts += song.id
-            if (attempts.size == 1) AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
+            if (attempts.size <= 2) AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
             else AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
         }
         controller.restoreSnapshot(PlaybackSnapshot(queue, currentIndex = 1, positionMs = 38_000L), autoPlay = false)
         controller.resumeCurrentTrack()
         runCurrent()
 
-        assertEquals(listOf(queue[1].id), attempts)
+        assertEquals(listOf(queue[1].id, queue[1].id), attempts)
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
         assertEquals(queue, snapshots.last().queue)
         assertEquals(1, snapshots.last().currentIndex)
@@ -764,7 +764,7 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
-    fun `小组件恢复底层媒体出错时保留暂停断点并禁止切歌`() = runTest {
+    fun `小组件恢复底层媒体出错时从原断点重试且禁止切歌`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val queue = listOf(track("1"), track("2"), track("3"))
         val controller = createController(engine) { song, quality ->
@@ -777,10 +777,11 @@ class DefaultAudioPlayerControllerTest {
         runCurrent()
 
         val snapshot = controller.captureSnapshot()
-        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
         assertEquals(1, snapshot.currentIndex)
         assertEquals(38_000L, snapshot.positionMs)
-        assertTrue(engine.preparedTracks.isEmpty())
+        assertEquals(listOf(queue[1]), engine.preparedTracks.map { it.first })
+        assertEquals(listOf(38_000L), engine.preparedStartPositions)
     }
 
     @Test
@@ -1033,7 +1034,7 @@ class DefaultAudioPlayerControllerTest {
         // t1 解析失败，自动切到 t2 并播放；同时后台预加载仅尝试 t3
         assertEquals(t2, controller.state.value.currentTrack)
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
-        assertEquals(listOf("1", "2", "3"), resolvedCalls)
+        assertEquals(listOf("1", "1", "2", "3"), resolvedCalls)
     }
 
     @Test

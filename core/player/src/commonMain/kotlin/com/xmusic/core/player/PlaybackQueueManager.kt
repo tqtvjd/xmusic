@@ -164,6 +164,15 @@ class PlaybackQueueManager(
         }
     }
 
+    fun nextAfterFailure(failed: Set<Int>, planned: Int?): Int? {
+        val remaining = _queue.indices.filterNot { it in failed }
+        return when (playbackMode) {
+            PlaybackMode.ORDER -> remaining.firstOrNull { it > currentIndex }
+            PlaybackMode.SHUFFLE -> planned?.takeIf { it in remaining } ?: remaining.randomOrNull(random)
+            else -> remaining.firstOrNull { it > currentIndex } ?: remaining.firstOrNull()
+        }
+    }
+
     fun selectPrevious() {
         val index = if (playbackMode == PlaybackMode.SHUFFLE) history.removeLastOrNull() else null
         selectIndex(index ?: previousIndex() ?: return, remember = false)

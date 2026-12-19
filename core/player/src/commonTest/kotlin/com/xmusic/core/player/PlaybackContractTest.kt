@@ -178,7 +178,6 @@ class PlaybackContractTest {
         assertEquals(PlaybackStatus.ERROR, player.state.value.status)
     }
 
-    @kotlin.test.Ignore // P4 修复后启用
     @Test
     fun `P4 时长异常无下一首时退出等待`() = runTest {
         val engine = RecordingEngine(30_000)
@@ -271,6 +270,65 @@ class PlaybackContractTest {
         runCurrent()
         assertEquals("装载 alt 42000 false", engine.actions.last())
         assertEquals(PlaybackStatus.PAUSED, player.state.value.status)
+    }
+
+
+    @Test
+    fun `四种插件组合时长不合格不能绕开智能跳过开关`() = runTest {
+        for (auto in listOf(true, false)) for (smart in listOf(true, false)) {
+            val engine = RecordingEngine()
+            val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope,
+                isAutoSwitchSourceEnabled = { auto }, isSmartSkipEnabled = { smart },
+                fallbackProvider = TrackSourceFallbackProvider { if (it == a) listOf(alternative) else emptyList() },
+                durationProber = AudioDurationProber { url, _ -> if (url.endsWith("/a")) 30_000 else 240_000 },
+                prefetchDelayMs = 5000)
+            player.playQueue(listOf(a, b))
+            runCurrent()
+            assertEquals(if (!auto && !smart) PlaybackStatus.ERROR else PlaybackStatus.PLAYING, player.state.value.status)
+            assertEquals(if (!auto && smart) b else a, player.state.value.currentTrack)
+            assertEquals(if (auto) "alt" else if (smart) "b" else null, engine.engineState.value.mediaId)
+            player.release()
+        }
+    }
+
+    @Test
+    fun `关闭再打开自动换源取消旧候选且不打断原来源`() = runTest {
+        val settings = MutableStateFlow(com.xmusic.core.model.PlaybackPreferences(autoSwitchSource = true))
+        var cancelled = false
+        val engine = RecordingEngine()
+        val scores = PlatformPriorityTracker()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { track, quality ->
+            if (track == alternative) {
+                try { delay(400) } finally { cancelled = true }
+            } else delay(800)
+            ok(track, quality)
+        }, engine, backgroundScope, platformPriorityTracker = scores,
+            isAutoSwitchSourceEnabled = { settings.value.autoSwitchSource }, pluginSettings = settings,
+            fallbackProvider = TrackSourceFallbackProvider { listOf(alternative) })
+        player.playTrack(a)
+        runCurrent()
+        settings.value = settings.value.copy(autoSwitchSource = false)
+        runCurrent()
+        assertTrue(cancelled)
+        settings.value = settings.value.copy(autoSwitchSource = true)
+        advanceTimeBy(900)
+        assertEquals(listOf("装载 a 0 true"), engine.actions)
+        assertEquals(0, scores.scoreOf(alternative.platform))
+        assertEquals(0, scores.scoreOf(a.platform))
+    }
+
+    @Test
+    fun `普通失败每条只尝试两次且随机播放不重复访问失败条目`() = runTest {
+        val attempts = mutableListOf<String>()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { track, _ ->
+            attempts += track.id
+            AppResult.Failure(AppError.PlaybackError("资源失效"))
+        }, RecordingEngine(), backgroundScope)
+        player.setPlaybackMode(PlaybackMode.SHUFFLE)
+        player.playQueue(listOf(a, b, alternative))
+        runCurrent()
+        assertEquals(mapOf("a" to 2, "b" to 2, "alt" to 2), attempts.groupingBy { it }.eachCount())
+        assertEquals(PlaybackStatus.ERROR, player.state.value.status)
     }
 
 }

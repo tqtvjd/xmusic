@@ -30,9 +30,11 @@ internal class TrackResolver(
     private val urls: PlayUrlResolver,
     private val cache: AudioCacheManager?,
     private val prober: AudioDurationProber?,
-    private val provider: TrackSourceFallbackProvider?,
-    private val scores: PlatformPriorityTracker
+    provider: TrackSourceFallbackProvider?,
+    scores: PlatformPriorityTracker,
+    enabled: () -> Boolean = { true }
 ) {
+    val plugin = AutoSwitchPlugin(provider, scores, enabled)
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
     private val unknown = Resolution.Failed(AppError.PlaybackError("无法确认音频时长"), FailureKind.UNKNOWN_DURATION)
 
@@ -56,6 +58,7 @@ internal class TrackResolver(
         original: Track, quality: AudioQuality, auto: Boolean,
         selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false
     ): Resolution {
+        val round = if (auto) plugin.begin() else null
         var rejected: Resolution.Failed? = null
         if (!onlineOnly && !alternativesOnly && cache != null) {
             for (q in (listOf(quality) + AudioQuality.entries).distinct()) {
@@ -76,7 +79,7 @@ internal class TrackResolver(
                 return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
             }
         }
-        val result = race(original, selected, quality, auto && provider != null, alternativesOnly)
+        val result = race(original, selected, quality, round, alternativesOnly)
         return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
     }
 
@@ -104,29 +107,45 @@ internal class TrackResolver(
     }
 
     private suspend fun race(
-        original: Track, selected: Track, quality: AudioQuality, auto: Boolean, alternativesOnly: Boolean
+        original: Track, selected: Track, quality: AudioQuality, round: AutoSwitchPlugin.Round?, alternativesOnly: Boolean
     ): Resolution = coroutineScope {
-        val replies = Channel<Reply>(8)
+        val replies = Channel<Reply>(16)
         val jobs = mutableListOf<kotlinx.coroutines.Job>()
         val failed = mutableSetOf<MusicPlatform>()
         var failure = Resolution.Failed(AppError.PlaybackError("没有可播放的资源"))
         var pending = 0
         fun start(track: Track) {
             pending++
-            jobs += launch {
+            val job = launch {
                 val result = attempt {
-                    withTimeoutOrNull(if (auto) 5_000L else 15_000L) { online(original, track, quality) }
+                    withTimeoutOrNull(if (round != null) 5_000L else 15_000L) { online(original, track, quality) }
                         ?: Resolution.Failed(AppError.Timeout("解析超时"))
                 }
                 replies.send(Reply.Completed(track.platform, result))
             }
+            jobs += job
+            if (track.platform != selected.platform) {
+                job.invokeOnCompletion { cause ->
+                    if (cause != null) replies.trySend(Reply.Completed(track.platform, null))
+                }
+                round?.attach(job)
+            }
         }
-        if (!alternativesOnly && (!auto || !scores.isCircuitBroken(selected.platform))) start(selected)
-        if (auto) {
-            pending++
-            jobs += launch {
-                val tracks = attempt { withTimeoutOrNull(3500L) { provider?.findFallbackCandidates(original) } }
-                replies.send(Reply.Candidates(tracks.orEmpty()))
+        val attempted = mutableSetOf(selected.platform)
+        if (!alternativesOnly && round?.skip(selected.platform) != true) start(selected)
+        if (round != null && round.valid) {
+            val searches = runCatching { round.searches(original) }.getOrDefault(emptyList())
+            for (search in searches) {
+                pending++
+                val job = launch {
+                    val tracks = attempt { withTimeoutOrNull(3500L) { search() } }
+                    replies.send(Reply.Candidates(tracks.orEmpty()))
+                }
+                job.invokeOnCompletion { cause ->
+                    if (cause != null) replies.trySend(Reply.Candidates(emptyList()))
+                }
+                jobs += job
+                round.attach(job)
             }
         }
         try {
@@ -135,26 +154,28 @@ internal class TrackResolver(
                 pending--
                 currentCoroutineContext().ensureActive()
                 when (reply) {
-                    is Reply.Candidates -> scores.sortCandidatesByPriority(
-                        reply.tracks.filter { it.platform != selected.platform }.distinctBy { it.platform }
-                    ).take(4).forEach(::start)
-                    is Reply.Completed -> when (val result = reply.result) {
-                        null -> Unit
-                        is Resolution.Ready -> {
-                            if (auto) {
-                                failed.forEach(scores::recordFailure)
-                                scores.recordSuccess(reply.platform)
-                            }
-                            return@coroutineScope result
+                    is Reply.Candidates -> if (round != null && round.valid) {
+                        round.order(reply.tracks).forEach {
+                            if (attempted.size < 5 && attempted.add(it.platform)) start(it)
                         }
-                        is Resolution.Failed -> {
-                            if (result.kind != FailureKind.GLOBAL) failed += reply.platform
-                            if (result.kind >= failure.kind) failure = result
+                    }
+                    is Reply.Completed -> {
+                        if (reply.platform != selected.platform && round?.valid != true) continue
+                        when (val result = reply.result) {
+                            null -> Unit
+                            is Resolution.Ready -> {
+                                round?.finish(failed, reply.platform)
+                                return@coroutineScope result
+                            }
+                            is Resolution.Failed -> {
+                                if (result.kind != FailureKind.GLOBAL) failed += reply.platform
+                                if (result.kind >= failure.kind) failure = result
+                            }
                         }
                     }
                 }
             }
-            if (auto) failed.forEach(scores::recordFailure)
+            round?.finish(failed)
             failure
         } finally {
             jobs.forEach { it.cancel() }

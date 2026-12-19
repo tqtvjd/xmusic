@@ -18,7 +18,7 @@ import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.DefaultAudioPlayerController
 import com.xmusic.core.player.PlayUrlResolver
 import com.xmusic.core.player.SleepTimer
-import com.xmusic.core.player.TrackSourceFallbackProvider
+import com.xmusic.core.player.PlatformSearches
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.source.DefaultMusicSourceRepository
@@ -106,8 +106,9 @@ val commonAppModule = module {
             isAutoSwitchSourceEnabled = {
                 get<UserPreferencesViewModel>().playbackPreferences.value.autoSwitchSource
             },
-            fallbackProvider = TrackSourceFallbackProvider { track ->
-                val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track)
+            pluginSettings = get<UserPreferencesViewModel>().playbackPreferences,
+            fallbackProvider = PlatformSearches { track, platform ->
+                val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track, platforms = listOf(platform))
                 (result as? AppResult.Success)?.data?.map { it.track }.orEmpty()
             },
             durationProber = getOrNull(),
