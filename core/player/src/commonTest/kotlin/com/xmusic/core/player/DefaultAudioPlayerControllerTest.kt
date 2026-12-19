@@ -290,7 +290,7 @@ class DefaultAudioPlayerControllerTest {
         runCurrent()
         advanceTimeBy(10_001)
         runCurrent()
-        assertTrue(old.await())
+        assertEquals(false, old.await())
         assertEquals(track("2"), engine.preparedTracks.single().first)
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
     }

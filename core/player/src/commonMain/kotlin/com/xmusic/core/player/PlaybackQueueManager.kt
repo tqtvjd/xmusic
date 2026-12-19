@@ -21,7 +21,21 @@ data class QueueSnapshot(
 class PlaybackQueueManager(
     private val random: Random = Random.Default
 ) {
-    private val history = ArrayDeque<Int>()
+    private val history = ArrayDeque<Long>()
+    private val ids = mutableListOf<Long>()
+    private var nextId = 0L
+    val currentId get() = ids.getOrNull(currentIndex)
+    val entryIds get() = ids.toList()
+    val playedIds get() = history.toList()
+    fun idAt(index: Int) = ids.getOrNull(index)
+
+    fun markPlaying() {
+        val id = currentId ?: return
+        if (playbackMode != PlaybackMode.SHUFFLE || history.lastOrNull() == id) return
+        history.addLast(id)
+        if (history.size > ids.size + 1) history.removeFirst()
+    }
+
     private val _queue = mutableListOf<Track>()
     val queue: List<Track> get() = _queue.toList()
 
@@ -34,10 +48,21 @@ class PlaybackQueueManager(
     val currentTrack: Track?
         get() = _queue.getOrNull(currentIndex)
 
-    fun setQueue(tracks: List<Track>, startIndex: Int = 0): Track? {
+    fun setQueue(
+        tracks: List<Track>, startIndex: Int = 0,
+        restoredIds: List<Long> = emptyList(), played: List<Long> = emptyList()
+    ): Track? {
+        ids.clear()
+        if (restoredIds.size == tracks.size && restoredIds.all { it > 0 && it < Long.MAX_VALUE / 2 } &&
+            restoredIds.distinct().size == tracks.size
+        ) {
+            ids.addAll(restoredIds)
+            nextId = maxOf(nextId, ids.maxOrNull() ?: 0L)
+        } else repeat(tracks.size) { ids.add(++nextId) }
         history.clear()
         _queue.clear()
         _queue.addAll(tracks)
+        history.addAll(played.takeLast(tracks.size + 1).filter { it in ids })
         currentIndex = if (_queue.isEmpty()) {
             -1
         } else {
@@ -49,6 +74,7 @@ class PlaybackQueueManager(
     fun addToQueue(track: Track) {
         val wasEmpty = _queue.isEmpty()
         _queue.add(track)
+        ids.add(++nextId)
         if (wasEmpty) {
             currentIndex = 0
         }
@@ -59,16 +85,15 @@ class PlaybackQueueManager(
      */
     fun insertNext(track: Track): Boolean {
         if (_queue.isEmpty()) {
-            _queue.add(track)
-            currentIndex = 0
+            addToQueue(track)
             return true
         }
         val safeCurrent = currentIndex.coerceIn(0, _queue.lastIndex)
-        history.clear()
         val existingIdx = _queue.indexOfFirst { it.platform == track.platform && it.id == track.id }
         if (existingIdx == safeCurrent) {
             return false
         }
+        val id = if (existingIdx >= 0) ids.removeAt(existingIdx) else ++nextId
         if (existingIdx >= 0) {
             _queue.removeAt(existingIdx)
             if (existingIdx < currentIndex) {
@@ -77,12 +102,14 @@ class PlaybackQueueManager(
         }
         val insertIndex = (currentIndex + 1).coerceIn(0, _queue.size)
         _queue.add(insertIndex, track)
+        ids.add(insertIndex, id)
         return true
     }
 
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
-        history.clear()
+        val removed = ids.removeAt(index)
+        history.removeAll { it == removed }
         _queue.removeAt(index)
         currentIndex = when {
             _queue.isEmpty() -> -1
@@ -94,17 +121,14 @@ class PlaybackQueueManager(
     }
 
     fun clear() {
+        ids.clear()
         history.clear()
         _queue.clear()
         currentIndex = -1
     }
 
-    fun selectIndex(index: Int, remember: Boolean = true): Track? {
+    fun selectIndex(index: Int): Track? {
         if (index !in _queue.indices) return null
-        if (remember && playbackMode == PlaybackMode.SHUFFLE && index != currentIndex) {
-            history.addLast(currentIndex)
-            if (history.size > _queue.size) history.removeFirst()
-        }
         currentIndex = index
         return currentTrack
     }
@@ -164,8 +188,8 @@ class PlaybackQueueManager(
         }
     }
 
-    fun nextAfterFailure(failed: Set<Int>, planned: Int?): Int? {
-        val remaining = _queue.indices.filterNot { it in failed }
+    fun nextAfterFailure(failed: Set<Long>, planned: Int?): Int? {
+        val remaining = _queue.indices.filterNot { ids[it] in failed }
         return when (playbackMode) {
             PlaybackMode.ORDER -> remaining.firstOrNull { it > currentIndex }
             PlaybackMode.SHUFFLE -> planned?.takeIf { it in remaining } ?: remaining.randomOrNull(random)
@@ -173,9 +197,14 @@ class PlaybackQueueManager(
         }
     }
 
-    fun selectPrevious() {
-        val index = if (playbackMode == PlaybackMode.SHUFFLE) history.removeLastOrNull() else null
-        selectIndex(index ?: previousIndex() ?: return, remember = false)
+    fun selectPrevious(): Boolean {
+        val index = if (playbackMode == PlaybackMode.SHUFFLE) {
+            if (history.lastOrNull() == currentId) history.removeLastOrNull()
+            ids.indexOf(history.lastOrNull() ?: return false)
+        } else previousIndex() ?: return false
+        if (index !in ids.indices || index == currentIndex) return false
+        selectIndex(index)
+        return true
     }
 
     fun previousIndex(): Int? {

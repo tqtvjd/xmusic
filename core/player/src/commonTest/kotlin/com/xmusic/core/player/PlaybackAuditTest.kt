@@ -129,4 +129,107 @@ class PlaybackAuditTest {
         assertTrue(calls>0,"请求次数="+calls+"，状态="+p.state.value.status)
     }
 
+    @Test fun `预置切歌回调迟到连续两次下一首`() = runTest {
+        val e = object : AudioPlayerEngine by RecordingEngine() {
+            override fun playNextInPlaylist(targetMediaId: String) = true
+        }
+        val p = DefaultAudioPlayerController(PlayUrlResolver(::ok), e, backgroundScope)
+        p.playQueue(listOf(a,b,c)); runCurrent()
+        p.skipToNext(); p.skipToNext()
+        assertEquals(c.id,p.state.value.currentTrack?.id)
+    }
+
+    @Test fun `冷恢复期间明确暂停`() = runTest {
+        val p = DefaultAudioPlayerController(PlayUrlResolver {t,q-> delay(100); ok(t,q)}, RecordingEngine(), backgroundScope)
+        p.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a),0,25000L),false)
+        val r = async { p.resolveSystemResume() }; runCurrent(); p.pause()
+        assertEquals(null, r.await()?.track?.id)
+    }
+
+    @Test fun `晚到自然结束不得推进两次`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playQueue(listOf(a,b,c));runCurrent()
+        e.engineState.value=e.engineState.value.copy(mediaId=b.id)
+        e.transition?.invoke(b.id,true);runCurrent()
+        e.ended?.invoke();runCurrent()
+        assertEquals(b.id,p.state.value.currentTrack?.id)
+    }
+
+    @Test fun `重复队列条目之间切歌不应卡在加载`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playQueue(listOf(a,a));runCurrent()
+        p.skipToNext();runCurrent()
+        assertEquals(PlaybackStatus.PLAYING,p.state.value.status)
+    }
+
+    @Test fun `系统恢复不能和前台重复解析`() = runTest {
+        var n=0
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> n++;delay(500);ok(t,q)},RecordingEngine(),backgroundScope)
+        p.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a),0,25000L),false)
+        val r=async{p.resolveSystemResume()};runCurrent();p.resumeCurrentTrack();runCurrent();r.await()
+        assertEquals(1,n)
+    }
+
+    @Test fun `顺序首曲上一首不重播`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.setPlaybackMode(PlaybackMode.ORDER);p.playQueue(listOf(a,b));runCurrent()
+        p.seekTo(41000L);runCurrent();p.skipToPrevious();runCurrent()
+        assertEquals(41000L,p.state.value.positionMs)
+    }
+
+    @Test fun `播放恢复回执不应把请求被覆盖当作已经播放`() = runTest {
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> delay(500);ok(t,q)},RecordingEngine(),backgroundScope)
+        p.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a,b),0,25000L),false)
+        val old=async{p.awaitPlaybackStart {p.resumeCurrentTrack()}};runCurrent();p.skipToNext();runCurrent()
+        assertFalse(old.await())
+    }
+
+    @Test fun `同一曲目切音质后旧装载的迟到进度不能覆盖新定位`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playTrack(a);runCurrent();p.seekTo(115000);runCurrent()
+        val old=e.engineState.value
+        p.setPreferredQuality(AudioQuality.FLAC);runCurrent()
+        p.seekTo(42000);runCurrent();e.engineState.value=old;runCurrent()
+        assertEquals(42000L,p.state.value.positionMs)
+    }
+
+    @Test fun `迟到的系统恢复结果不应计分`() = runTest {
+        val scores=PlatformPriorityTracker()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q->delay(300);ok(t,q)},RecordingEngine(),backgroundScope,
+            isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {emptyList()},platformPriorityTracker=scores)
+        p.restoreSnapshot(com.xmusic.core.model.PlaybackSnapshot(listOf(a),0,25000L),false)
+        val r=async{p.resolveSystemResume()};runCurrent();p.clearQueue();r.await()
+        assertEquals(0,scores.scoreOf(a.platform))
+    }
+
+    @Test fun `准备同曲快照时暂停后可重新起播`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.playTrack(a);runCurrent();p.pause();runCurrent();p.resumeCurrentTrack();runCurrent()
+        assertEquals(PlaybackStatus.PLAYING,p.state.value.status)
+    }
+
+    @Test fun `预置自然切入后正在播放时手动上一首从历史返回`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope)
+        p.setPlaybackMode(PlaybackMode.SHUFFLE);p.playQueue(listOf(a,b));runCurrent()
+        val planned=e.appended.first()
+        e.engineState.value=e.engineState.value.copy(mediaId=planned.id)
+        e.transition?.invoke(planned.id,true);runCurrent();p.skipToPrevious();runCurrent()
+        assertEquals(a.id,p.state.value.currentTrack?.id)
+    }
+
+    @Test fun `随机历史不能包含未起播的失败条目`() = runTest {
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q->if(t==b) fail() else ok(t,q)},e,backgroundScope)
+        p.setPlaybackMode(PlaybackMode.SHUFFLE);p.playQueue(listOf(a,b));runCurrent()
+        p.skipToNext();runCurrent();assertEquals(a.id,p.state.value.currentTrack?.id)
+        p.skipToPrevious()
+        assertFalse(p.state.value.currentTrack==b,"刚跳过的失败歌曲再次被选中")
+    }
+
 }

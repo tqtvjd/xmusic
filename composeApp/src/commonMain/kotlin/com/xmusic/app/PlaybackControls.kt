@@ -9,7 +9,8 @@ import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.nextMode
-import com.xmusic.core.player.awaitPlaybackStart
+import com.xmusic.core.player.awaitStartResult
+import com.xmusic.core.player.StartResult
 
 /** 在应用主线程协调播控。仅修改快照或收藏时无需实例化 Media3。 */
 internal class PlaybackControls(
@@ -89,8 +90,6 @@ internal class PlaybackControls(
         action: Action
     ): Boolean {
         if (controller.state.value.currentTrack == null) return false
-        return controller.awaitPlaybackStart {
-            dispatch(action)
-        }
+        return controller.awaitStartResult { dispatch(action) } != StartResult.FAILED
     }
 }

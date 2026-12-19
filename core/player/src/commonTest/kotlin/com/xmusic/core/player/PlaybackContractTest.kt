@@ -36,6 +36,7 @@ internal class RecordingEngine(private val actualDuration: Long? = null) : Audio
         next = onNext
     }
 
+    private var instance = 0L
     var quality: AudioQuality? = null
     var onPrepare: (() -> Unit)? = null
     var transition: ((String, Boolean) -> Unit)? = null
@@ -49,7 +50,7 @@ internal class RecordingEngine(private val actualDuration: Long? = null) : Audio
         quality = resolvedUrl.quality
         engineState.value = PlayerEngineState(
             status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
-            mediaId = track.id, positionMs = startPositionMs, durationMs = actualDuration ?: track.durationMs
+            mediaId = track.id, instance = ++instance, positionMs = startPositionMs, durationMs = actualDuration ?: track.durationMs
         )
         onPrepare?.invoke()
     }
@@ -70,7 +71,7 @@ internal class RecordingEngine(private val actualDuration: Long? = null) : Audio
     }
 
     override fun seekTo(positionMs: Long) {
-        engineState.value = engineState.value.copy(positionMs = positionMs)
+        engineState.value = engineState.value.copy(positionMs = positionMs, seekRevision = engineState.value.seekRevision + 1)
     }
 
     override fun stop() { engineState.value = PlayerEngineState() }

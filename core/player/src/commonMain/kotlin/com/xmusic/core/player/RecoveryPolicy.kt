@@ -2,8 +2,8 @@ package com.xmusic.core.player
 
 /** 每条前台请求只允许重试一次，成功起播或用户重新选歌后重置失败集合。 */
 internal class RecoveryPolicy(private val smartSkip: SmartSkipPlugin) {
-    private val failed = mutableSetOf<Int>()
-    val failedIndices: Set<Int> get() = failed
+    private val failed = mutableSetOf<Long>()
+    val failedEntries: Set<Long> get() = failed
     private var retried = false
 
     private var evidence: Resolution.Failed? = null
@@ -29,10 +29,10 @@ internal class RecoveryPolicy(private val smartSkip: SmartSkipPlugin) {
     fun mayRetry(play: Boolean, manual: Boolean = false) = !retried && (play || manual)
 
     fun mayAdvance(
-        index: Int, reason: FailureKind, play: Boolean, stopping: Boolean, restoring: Boolean
+        entry: Long, reason: FailureKind, play: Boolean, stopping: Boolean, restoring: Boolean
     ): Boolean {
         if (!play || stopping || restoring || !smartSkip.accepts(reason)) return false
-        failed += index
+        failed += entry
         return true
     }
 }

@@ -37,6 +37,14 @@ private const val TAG = "Media3AudioEngine"
 private const val PROGRESS_POLL_INTERVAL_MS = 500L
 private const val MAX_PENDING_ACTIONS = 16
 
+/** Media3 窗口有独立身份。缓存和业务队列仍使用原资源标识。 */
+internal fun String.playbackTrackId(): String =
+    if (startsWith("xm-load:") && substringAfter(':').substringBefore(':').toLongOrNull() != null)
+        substringAfter(':').substringAfter(':') else this
+
+private fun String?.instanceNumber(): Long =
+    this?.takeIf { it.startsWith("xm-load:") }?.substringAfter(':')?.substringBefore(':')?.toLongOrNull() ?: 0L
+
 /** 只在同一播放轮次的临时缓冲中保留进度，真实切项和主动定位允许回到零。 */
 internal fun PlayerEngineState.resolvePosition(
     status: PlaybackStatus,
@@ -102,8 +110,13 @@ class Media3AudioPlayerEngine(
     @Volatile
     private var expectedMediaId: String? = null
 
-    private val playerListener = object : Player.Listener {
+    private var instanceCounter = 0L
+    private var seekRevision = 0L
+    private fun newWindow(track: Track) = "xm-load:" + (++instanceCounter) + ":" + track.id
+    private var playerListener: Player.Listener? = null
+    private fun listenerFor(owner: MediaController) = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (owner !== mediaController || isReleased.get()) return
             if (playbackState == Player.STATE_READY) {
                 prepareStartMark?.let { mark ->
                     logger.d(TAG, "Media3 缓冲就绪耗时: ${mark.elapsedNow().inWholeMilliseconds}ms")
@@ -111,12 +124,15 @@ class Media3AudioPlayerEngine(
                 }
             }
             syncPlayerState()
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_ENDED && owner.playbackState == Player.STATE_ENDED &&
+                owner.currentMediaItem?.mediaId == expectedMediaId
+            ) {
                 onTrackEndedListener?.invoke()
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (owner !== mediaController || isReleased.get()) return
             syncPlayerState()
             if (isPlaying) {
                 startProgressPolling()
@@ -126,6 +142,7 @@ class Media3AudioPlayerEngine(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (owner !== mediaController || isReleased.get()) return
             val mediaId = mediaItem?.mediaId ?: return
             val player = mediaController ?: return
             val indexAtTransition = player.currentMediaItemIndex
@@ -140,10 +157,11 @@ class Media3AudioPlayerEngine(
             logger.d(TAG, "播放器切换媒体项: $mediaId，原因=$reason，索引=$indexAtTransition")
             syncPlayerState(allowBufferingReset = true)
             if (player.isPlaying) startProgressPolling()
-            onMediaItemChangedListener?.invoke(mediaId, isAutoAdvance)
+            onMediaItemChangedListener?.invoke(mediaId.playbackTrackId(), isAutoAdvance)
             // 只保留「当前项 + 预置下一项」的窗口，回收已播放的历史项。
             mainHandler.post {
                 val controller = mediaController?.takeIf { it === player } ?: return@post
+                if (controller.currentMediaItem?.mediaId != mediaId || expectedMediaId != mediaId) return@post
                 try {
                     val index = controller.currentMediaItemIndex
                     val count = controller.mediaItemCount
@@ -157,6 +175,8 @@ class Media3AudioPlayerEngine(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (owner !== mediaController || isReleased.get()) return
+            if (owner.currentMediaItem?.mediaId != expectedMediaId || owner.playerError == null) return
             logger.e(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
             stopProgressPolling()
             _engineState.update {
@@ -170,6 +190,9 @@ class Media3AudioPlayerEngine(
 
     private val controllerListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
+            if (controller !== mediaController) return
+            playerListener?.let(controller::removeListener)
+            playerListener = null
             logger.w(TAG, "MediaSessionService 连接断开，准备重连")
             mediaController = null
             stopProgressPolling()
@@ -203,7 +226,7 @@ class Media3AudioPlayerEngine(
                 try {
                     val controller = future.get()
                     mediaController = controller
-                    controller.addListener(playerListener)
+                    playerListener = listenerFor(controller).also(controller::addListener)
                     reconnectAttempt = 0
                     val isReconnect = hasConnectedOnce
                     hasConnectedOnce = true
@@ -221,6 +244,7 @@ class Media3AudioPlayerEngine(
                             action(controller)
                         } catch (e: RuntimeException) {
                             logger.e(TAG, "回放待执行 MediaController 指令失败", e)
+                            reportCommandFailure("重连后播放命令执行失败")
                         }
                     }
                     if (desiredPlaybackSpeed != 1.0f) {
@@ -251,6 +275,10 @@ class Media3AudioPlayerEngine(
     }
 
     override fun showTarget(target: PlaybackTarget?) {
+        if (target != null && !target.failed) {
+            commandGeneration.incrementAndGet()
+            pendingActions.clear()
+        }
         val bridge = XMusicPlaybackService.MediaActionBridge
         bridge.pending = target
         bridge.showTarget?.invoke(target)
@@ -297,7 +325,8 @@ class Media3AudioPlayerEngine(
         val generation = commandGeneration.incrementAndGet()
         prepareStartMark = TimeSource.Monotonic.markNow()
         stopProgressPolling()
-        expectedMediaId = track.id
+        val window = newWindow(track)
+        expectedMediaId = window
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         _engineState.update {
             it.copy(
@@ -305,13 +334,13 @@ class Media3AudioPlayerEngine(
                 positionMs = safeStartMs,
                 durationMs = 0L,
                 error = null,
-                mediaId = track.id
+                mediaId = track.id, instance = instanceCounter, seekRevision = seekRevision
             )
         }
         withControllerOnMain(generation) { controller ->
             val metadata = buildMetadata(track)
 
-            val mediaItem = buildMediaItem(track, uri, quality, metadata)
+            val mediaItem = buildMediaItem(track, uri, quality, metadata, window)
 
             XMusicPlaybackService.MediaActionBridge.pending = null
             controller.setMediaItem(mediaItem, safeStartMs)
@@ -329,11 +358,12 @@ class Media3AudioPlayerEngine(
         track: Track,
         uri: Uri,
         quality: AudioQuality,
-        metadata: MediaMetadata = buildMetadata(track)
+        metadata: MediaMetadata = buildMetadata(track),
+        window: String = newWindow(track)
     ): MediaItem {
         val cacheKey = audioCacheKey(track.id, track.platform.id, quality.lxKey)
         return MediaItem.Builder()
-            .setMediaId(track.id)
+            .setMediaId(window)
             .setUri(uri)
             .setCustomCacheKey(cacheKey)
             .setMediaMetadata(metadata)
@@ -378,10 +408,10 @@ class Media3AudioPlayerEngine(
         // 已在主线程，校验和定位之间不能再排队，否则插队或清理历史可能改变索引。
         return try {
             if (!controller.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM) ||
-                controller.getMediaItemAt(currentIndex + 1).mediaId != targetMediaId
+                controller.getMediaItemAt(currentIndex + 1).mediaId.playbackTrackId() != targetMediaId
             ) return false
             commandGeneration.incrementAndGet()
-            expectedMediaId = targetMediaId
+            expectedMediaId = controller.getMediaItemAt(currentIndex + 1).mediaId
             controller.seekTo(currentIndex + 1, 0L)
             controller.play()
             true
@@ -398,7 +428,7 @@ class Media3AudioPlayerEngine(
     override fun updateTrackMetadata(track: Track) {
         withControllerOnMain { controller ->
             val currentItem = controller.currentMediaItem ?: return@withControllerOnMain
-            if (currentItem.mediaId != track.id) return@withControllerOnMain
+            if (currentItem.mediaId.playbackTrackId() != track.id) return@withControllerOnMain
             controller.replaceMediaItem(
                 controller.currentMediaItemIndex,
                 currentItem.buildUpon()
@@ -420,6 +450,7 @@ class Media3AudioPlayerEngine(
 
     override fun seekTo(positionMs: Long) {
         withControllerOnMain { controller ->
+            seekRevision++
             controller.seekTo(positionMs.coerceAtLeast(0L))
             syncPlayerState(allowBufferingReset = true)
         }
@@ -489,7 +520,8 @@ class Media3AudioPlayerEngine(
         applyTransportActions(null, null, null)
         mainExecutor.execute {
             pendingActions.clear()
-            mediaController?.removeListener(playerListener)
+            playerListener?.let { mediaController?.removeListener(it) }
+            playerListener = null
             mediaController = null
             controllerFuture?.let { MediaController.releaseFuture(it) }
             controllerFuture = null
@@ -539,12 +571,21 @@ class Media3AudioPlayerEngine(
                     action(controller)
                 } catch (e: RuntimeException) {
                     logger.e(TAG, "执行 MediaController 指令失败", e)
+                    reportCommandFailure("播放命令执行失败")
                 }
             } else {
-                if (pendingActions.size >= MAX_PENDING_ACTIONS) pendingActions.removeAt(0)
-                pendingActions.add(action)
+                if (pendingActions.size >= MAX_PENDING_ACTIONS) {
+                    pendingActions.clear()
+                    reportCommandFailure("待执行的播放命令过多")
+                } else pendingActions.add { connected ->
+                    if (generation == commandGeneration.get() && !isReleased.get()) action(connected)
+                }
             }
         }
+    }
+
+    private fun reportCommandFailure(message: String) {
+        _engineState.update { it.copy(status = PlaybackStatus.ERROR, error = AppError.PlaybackError(message)) }
     }
 
     private fun syncPlayerState(allowBufferingReset: Boolean = false) {
@@ -574,13 +615,17 @@ class Media3AudioPlayerEngine(
         if (expected != null && currentMediaId != expected) {
             return
         }
+        if (expected == null && currentMediaId != null && controller.playbackState != Player.STATE_IDLE) {
+            expectedMediaId = currentMediaId
+        }
+        val businessId = currentMediaId?.playbackTrackId()
         _engineState.update { current ->
             current.copy(
                 status = status,
-                positionMs = current.resolvePosition(status, currentMediaId, position, allowBufferingReset),
+                positionMs = current.resolvePosition(status, businessId, position, allowBufferingReset),
                 durationMs = duration,
                 error = if (status == PlaybackStatus.ERROR) current.error else null,
-                mediaId = currentMediaId
+                mediaId = businessId, instance = currentMediaId.instanceNumber(), seekRevision = seekRevision
             )
         }
     }

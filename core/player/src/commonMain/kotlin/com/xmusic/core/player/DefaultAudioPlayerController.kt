@@ -11,6 +11,9 @@ import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +49,22 @@ class DefaultAudioPlayerController(
 ) : AudioPlayerController {
 
     private val session = PlaybackCoordinator()
+    private var playbackRound = 0L
+    private var observedInstance = 0L
+    private var observedSeek = 0L
+    private var waitingForTransition = false
+    private val stateJob: Job
+    private fun bindEnd(requireEnded: Boolean = false) {
+        val round = ++playbackRound
+        engine.setOnTrackEndedListener {
+            session.dispatch {
+                if (round != playbackRound || isResolving || !hasPreparedCurrentTrack || waitingForTransition) return@dispatch
+                if (requireEnded && engine.engineState.value.status != PlaybackStatus.ENDED) return@dispatch
+                playbackRound++
+                handleTrackEnded()
+            }
+        }
+    }
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -92,9 +111,7 @@ class DefaultAudioPlayerController(
     private var onNaturalTrackEnded: (() -> Boolean)? = null
 
     init {
-        engine.setOnTrackEndedListener {
-            session.dispatch { if (!isResolving && hasPreparedCurrentTrack) handleTrackEnded() }
-        }
+        bindEnd()
         engine.setOnMediaItemChangedListener { id, natural ->
             session.dispatch { handleEngineMediaItemChanged(id, natural) }
         }
@@ -123,7 +140,7 @@ class DefaultAudioPlayerController(
             }
         }
 
-        scope.launch {
+        stateJob = scope.launch {
             engine.engineState.collect { engineState ->
                 session.dispatch { onEngineState(engineState) }
             }
@@ -139,6 +156,14 @@ class DefaultAudioPlayerController(
         ) {
             return
         }
+        if (engineState.instance > 0L) {
+            if (engineState.instance < observedInstance ||
+                engineState.instance == observedInstance && engineState.seekRevision < observedSeek
+            ) return
+            observedInstance = engineState.instance
+            observedSeek = engineState.seekRevision
+        }
+        if (waitingForTransition || systemLookup != null) return
         val wasPlaying = _state.value.status == PlaybackStatus.PLAYING
         val resumePosition = resumePositionUntilPlaying
         _state.update { current ->
@@ -199,6 +224,7 @@ class DefaultAudioPlayerController(
             return
         }
         if (hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
+            queueManager.markPlaying()
             resumePositionUntilPlaying = null
             if (prefetchAfterSystemResume) {
                 prefetchAfterSystemResume = false
@@ -231,7 +257,8 @@ class DefaultAudioPlayerController(
 
     override fun playTrack(track: Track, queue: List<Track>) {
         val targetQueue = queue.ifEmpty { listOf(track) }
-        val startIndex = targetQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val startIndex = targetQueue.indexOfFirst { it === track }.takeIf { it >= 0 }
+            ?: targetQueue.indexOfFirst { it.id == track.id && it.platform == track.platform }.coerceAtLeast(0)
         playQueue(targetQueue, startIndex)
     }
 
@@ -250,7 +277,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun play() = session.dispatch {
-        if (isResolving) return@dispatch
+        if (isResolving || systemLookup != null) return@dispatch
         playAfterResolve = true
         resumePositionUntilPlaying = null
         if (!hasPreparedCurrentTrack && queueManager.currentTrack != null) {
@@ -290,6 +317,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun cancelPendingPlayback() = session.dispatch {
+        cancelSystemLookup()
         if (_state.value.status == PlaybackStatus.PLAYING) return@dispatch
         requestId++
         val position = resumePositionUntilPlaying ?: _state.value.positionMs
@@ -310,6 +338,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun pause() = session.dispatch {
+        cancelSystemLookup()
         playAfterResolve = false
         engine.pause()
         persistSnapshot(force = true)
@@ -337,10 +366,18 @@ class DefaultAudioPlayerController(
         // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
         val plan = prefetch.plan
         val resource = plan?.resource
-        if (resource != null && next == plan.index && queueManager.queue.getOrNull(next) == plan.original &&
-            engine.playNextInPlaylist(resource.id)
+        if (!waitingForTransition && resource != null && next == plan.index &&
+            queueManager.queue.getOrNull(next) == plan.original
         ) {
-            return@dispatch
+            waitingForTransition = true
+            queueManager.selectIndex(next)
+            requestId++
+            playAfterResolve = true
+            _state.update { it.copy(currentTrack = plan.original, currentIndex = next,
+                status = PlaybackStatus.LOADING, positionMs = 0L, durationMs = plan.original.durationMs,
+                isSourceSwitched = false, error = null) }
+            if (engine.playNextInPlaylist(resource.id)) return@dispatch
+            waitingForTransition = false
         }
         queueManager.selectIndex(next)
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
@@ -349,7 +386,7 @@ class DefaultAudioPlayerController(
     private fun nextTargetIndex(): Int? {
         return when (queueManager.playbackMode) {
             // 随机模式复用预解析时选定的目标，保证预置项与切歌目标一致。
-            PlaybackMode.SHUFFLE -> prefetch.plan?.index ?: queueManager.nextIndex(fromAutoEnd = false)
+            PlaybackMode.SHUFFLE -> prefetch.plan?.index?.takeUnless { waitingForTransition } ?: queueManager.nextIndex(false)
             else -> queueManager.nextIndex(fromAutoEnd = false)
         }
     }
@@ -357,7 +394,7 @@ class DefaultAudioPlayerController(
     override fun skipToPrevious() = session.dispatch {
         if (queueManager.queue.size <= 1) return@dispatch
         recovery.reset()
-        queueManager.selectPrevious()
+        if (!queueManager.selectPrevious()) return@dispatch
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
     }
 
@@ -506,6 +543,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun clearQueue() = session.dispatch {
+        cancelSystemLookup()
         requestId++
         resolveJob?.cancel()
         isResolving = false
@@ -576,6 +614,12 @@ class DefaultAudioPlayerController(
 
     private fun applySnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {
         if (snapshot.queue.isEmpty()) return
+        cancelSystemLookup()
+        waitingForTransition = false
+        bindEnd()
+        manualSelection = null
+        rollback = null
+        activeResource = null
         requestId++
         resolveJob?.cancel()
         isResolving = false
@@ -583,7 +627,7 @@ class DefaultAudioPlayerController(
         val safeIndex = snapshot.currentIndex.coerceIn(0, snapshot.queue.lastIndex)
         val safePos = snapshot.positionMs.coerceAtLeast(0L)
         queueManager.setPlaybackMode(snapshot.playbackMode)
-        queueManager.setQueue(snapshot.queue, safeIndex)
+        queueManager.setQueue(snapshot.queue, safeIndex, snapshot.entryIds, snapshot.playedEntryIds)
         val restoredTrack = queueManager.currentTrack
 
         hasPreparedCurrentTrack = false
@@ -624,7 +668,9 @@ class DefaultAudioPlayerController(
             currentIndex = current.currentIndex,
             positionMs = current.positionMs.coerceAtLeast(0L),
             playbackMode = current.playbackMode,
-            preferredQuality = current.currentQuality
+            preferredQuality = current.currentQuality,
+            entryIds = queueManager.entryIds,
+            playedEntryIds = queueManager.playedIds
         )
     }
 
@@ -632,44 +678,72 @@ class DefaultAudioPlayerController(
     override suspend fun resolveSystemResume(): PlaybackResumeRequest? {
         val snapshot = captureSnapshot()
         val track = snapshot.queue.getOrNull(snapshot.currentIndex) ?: return null
-        if (isResolving || systemResolving) return null
-        val token = requestId
-        systemResolving = true
-        try {
+        if (isResolving || systemLookup != null || waitingForTransition) return null
+        val token = ++requestId
+        playAfterResolve = true
+        _state.update { it.copy(status = PlaybackStatus.LOADING, error = null) }
+        val task = scope.async {
             repeat(2) { attempt ->
                 val result = resolver.resolve(track, snapshot.preferredQuality, auto = true, onlineOnly = attempt > 0,
                     position = { _state.value.positionMs })
-                currentCoroutineContext().ensureActive()
-                val latest = captureSnapshot()
-                if (requestId != token || latest.currentIndex != snapshot.currentIndex ||
-                    latest.queue != snapshot.queue || latest.preferredQuality != snapshot.preferredQuality
-                ) return null
-                if (result is Resolution.Ready && (result.duration == null || latest.positionMs < result.duration)) {
-                    val resource = result.track.copy(name = track.name, artist = track.artist,
-                        coverUrl = track.coverUrl ?: result.track.coverUrl)
-                    val request = when (val target = result.target) {
-                        is EnginePlayTarget.Cached -> PlaybackResumeRequest(resource, target.quality, null, latest.positionMs)
-                        is EnginePlayTarget.Stream -> PlaybackResumeRequest(resource, target.resolvedUrl.quality,
-                            target.resolvedUrl.url, latest.positionMs)
-                    }
-                    session.dispatch {
-                        applySnapshot(latest, autoPlay = false)
-                        hasPreparedCurrentTrack = true
-                        activeEngineMediaId = resource.id
-                        isCurrentTrackSwitched = resource.platform != track.platform
-                        _state.update { it.copy(isSourceSwitched = isCurrentTrackSwitched) }
-                        prefetchAfterSystemResume = true
-                    }
-                    return request
+                if (result is Resolution.Ready) return@async result
+            }
+            null
+        }
+        systemLookup = task
+        try {
+            val result = task.await()
+            currentCoroutineContext().ensureActive()
+            if (systemLookup !== task || !playAfterResolve || result == null) return null
+            val latest = captureSnapshot()
+            if (requestId != token || latest.currentIndex != snapshot.currentIndex ||
+                latest.queue != snapshot.queue || latest.preferredQuality != snapshot.preferredQuality
+            ) return null
+            if (result.duration == null || latest.positionMs < result.duration) {
+                val resource = result.track.copy(name = track.name, artist = track.artist,
+                    coverUrl = track.coverUrl ?: result.track.coverUrl)
+                val request = when (val target = result.target) {
+                    is EnginePlayTarget.Cached -> PlaybackResumeRequest(resource, target.quality, null, latest.positionMs)
+                    is EnginePlayTarget.Stream -> PlaybackResumeRequest(resource, target.resolvedUrl.quality,
+                        target.resolvedUrl.url, latest.positionMs)
                 }
+                session.dispatch {
+                    bindEnd()
+                    activeResource = result.copy(track = resource)
+                    pendingRestorePositionMs = latest.positionMs
+                    resumePositionUntilPlaying = latest.positionMs
+                    hasPreparedCurrentTrack = true
+                    activeEngineMediaId = resource.id
+                    isCurrentTrackSwitched = resource.platform != track.platform
+                    _state.update { it.copy(isSourceSwitched = isCurrentTrackSwitched) }
+                    prefetchAfterSystemResume = true
+                }
+                return request
             }
             return null
+        } catch (cancel: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return null
         } finally {
-            systemResolving = false
+            task.cancel()
+            if (systemLookup === task) {
+                systemLookup = null
+                if (!hasPreparedCurrentTrack && requestId == token) {
+                    _state.update { it.copy(status = PlaybackStatus.PAUSED) }
+                }
+            }
         }
     }
 
-    private var systemResolving = false
+    private var systemLookup: Deferred<Resolution.Ready?>? = null
+
+    private fun cancelSystemLookup() {
+        val task = systemLookup ?: return
+        systemLookup = null
+        requestId++
+        task.cancel()
+        _state.update { it.copy(status = PlaybackStatus.PAUSED) }
+    }
 
     override fun adoptResumedSnapshot(snapshot: PlaybackSnapshot) = session.dispatch {
         applySnapshot(snapshot, autoPlay = false)
@@ -679,10 +753,12 @@ class DefaultAudioPlayerController(
     }
 
     override fun release() = session.dispatch {
+        cancelSystemLookup()
         persistSnapshot(force = true)
         resolveJob?.cancel()
         isResolving = false
         prefetch.clear()
+        stateJob.cancel()
         settingsJob?.cancel()
         resolver.plugin.disable()
         requestId++
@@ -738,11 +814,14 @@ class DefaultAudioPlayerController(
             actual
         }
         recovery.begin(false)
-        val isSameTrack = index == queueManager.currentIndex
+        val requested = waitingForTransition
+        waitingForTransition = false
+        bindEnd(requireEnded = true)
+        val isSameTrack = !requested && index == queueManager.currentIndex
         val switchedFromPrefetch = plan?.resource?.id == mediaId && plan.resource != plan.original
         val prefetchNotice = if (switchedFromPrefetch) "已自动换源至 ${plan.resource.platform.displayName}" else null
         isCurrentTrackSwitched = switchedFromPrefetch
-        requestId++
+        if (!requested) requestId++
         resolveJob?.cancel()
         clearPreloadedState()
         isResolving = false
@@ -775,6 +854,8 @@ class DefaultAudioPlayerController(
                 error = null
             )
         }
+        if (transitioned?.status == PlaybackStatus.PLAYING) queueManager.markPlaying()
+        if (transitioned != null) onEngineState(transitioned)
         if (naturallyEnded) onNaturalTrackEnded?.invoke()
         persistSnapshot(force = true)
         prefetchNextTrack(_state.value.currentQuality)
@@ -800,6 +881,7 @@ class DefaultAudioPlayerController(
         if (sessionId != requestId) return false
         isResolving = false
         activeEngineMediaId = track.id
+        bindEnd()
         val prepared = when (target) {
             is EnginePlayTarget.Stream -> {
                 engine.prepareAndPlay(
@@ -838,6 +920,8 @@ class DefaultAudioPlayerController(
         alternativesOnly: Boolean = false
     ) {
         val track = queueManager.currentTrack ?: return
+        cancelSystemLookup()
+        waitingForTransition = false
         val wasPrepared = hasPreparedCurrentTrack
         val switchingTrack = activeEngineMediaId != null && activeEngineMediaId != track.id
         if (!retried) requestId++
@@ -1003,10 +1087,10 @@ class DefaultAudioPlayerController(
     }
 
     private fun tryAutoSkipOnError(reason: FailureKind = FailureKind.UNAVAILABLE): Boolean {
-        if (!recovery.mayAdvance(queueManager.currentIndex, reason, playAfterResolve, stopAfterCurrent,
+        if (!recovery.mayAdvance(queueManager.currentId ?: return false, reason, playAfterResolve, stopAfterCurrent,
                 restoring = resumePositionUntilPlaying != null)
         ) return false
-        val next = queueManager.nextAfterFailure(recovery.failedIndices, prefetch.plan?.index) ?: return false
+        val next = queueManager.nextAfterFailure(recovery.failedEntries, prefetch.plan?.index) ?: return false
         queueManager.selectIndex(next)
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
         return true

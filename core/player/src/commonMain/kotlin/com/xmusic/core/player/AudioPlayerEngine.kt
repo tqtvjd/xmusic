@@ -16,7 +16,10 @@ data class PlayerEngineState(
     val durationMs: Long = 0L,
     val error: AppError? = null,
     /** 当前引擎装载的曲目 ID，用于防止切歌瞬间旧曲目时长串台。 */
-    val mediaId: String? = null
+    val mediaId: String? = null,
+    /** 按引擎单调递增，隔离同曲不同装载和定位之前的旧采样。 */
+    val instance: Long = 0L,
+    val seekRevision: Long = 0L
 )
 
 /**

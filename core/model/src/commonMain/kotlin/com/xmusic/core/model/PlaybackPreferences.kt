@@ -62,5 +62,8 @@ data class PlaybackSnapshot(
     val positionMs: Long = 0L,
     val playbackMode: PlaybackMode = PlaybackMode.REPEAT_ALL,
     val preferredQuality: AudioQuality = AudioQuality.STANDARD_128K,
-    val savedAtEpochMs: Long = 0L
+    val savedAtEpochMs: Long = 0L,
+    /** 旧快照按原始条目顺序生成标识，重复歌曲的标识也各自独立。 */
+    val entryIds: List<Long> = queue.indices.map { it.toLong() + 1 },
+    val playedEntryIds: List<Long> = emptyList()
 )

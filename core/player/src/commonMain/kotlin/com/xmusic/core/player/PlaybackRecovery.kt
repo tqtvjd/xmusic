@@ -8,30 +8,37 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 const val PLAYBACK_START_TIMEOUT_MS = 25_000L
 
-/** 从音源恢复到实际起播共用一个时限。后续播放请求接管后，旧任务不再干预播放器。 */
-suspend fun AudioPlayerController.awaitPlaybackStart(
-    start: () -> Unit
-): Boolean {
+enum class StartResult { PLAYING, SUPERSEDED, FAILED, CANCELLED }
+
+/** 已被接管的命令既没有起播，也不应报错或取消接管者。 */
+suspend fun AudioPlayerController.awaitStartResult(start: () -> Unit): StartResult {
     val initial = requestId
     var owned: Long? = null
     var completed = false
     try {
-        completed = withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) {
+        val result = withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) {
             start()
-            val receipt = StartReceipt(initial, requestId)
-            owned = receipt.owned
-            if (owned == null) return@withTimeoutOrNull state.value.status == PlaybackStatus.PLAYING
-            val state = this@awaitPlaybackStart.state.first {
-                owned != requestId || it.status == PlaybackStatus.PLAYING ||
-                    it.status == PlaybackStatus.ERROR
+            owned = StartReceipt(initial, requestId).owned
+            if (owned == null) return@withTimeoutOrNull if (state.value.status == PlaybackStatus.PLAYING)
+                StartResult.PLAYING else StartResult.CANCELLED
+            val observed = state.first {
+                owned != requestId || it.status == PlaybackStatus.PLAYING || it.status == PlaybackStatus.ERROR
             }
-            owned != requestId || state.status == PlaybackStatus.PLAYING
-        } == true
-        return completed || (owned ?: initial) != requestId
+            when {
+                owned != requestId -> StartResult.SUPERSEDED
+                observed.status == PlaybackStatus.PLAYING -> StartResult.PLAYING
+                else -> StartResult.FAILED
+            }
+        }
+        completed = result != null
+        return result ?: if (owned != requestId) StartResult.SUPERSEDED else StartResult.FAILED
     } finally {
         if (!completed && owned == requestId) cancelPendingPlayback()
     }
 }
+
+suspend fun AudioPlayerController.awaitPlaybackStart(start: () -> Unit): Boolean =
+    awaitStartResult(start) == StartResult.PLAYING
 
 /** 系统媒体恢复和应用播放共用完整缓存的音质优先级。 */
 suspend fun AudioCacheManager.cachedQuality(track: Track, preferred: AudioQuality): AudioQuality? =

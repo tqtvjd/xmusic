@@ -383,7 +383,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     try {
                         val player = checkNotNull(mediaSession).player
                         val session = PlaybackSessionSnapshot(
-                            mediaId = player.currentMediaItem?.mediaId,
+                            mediaId = player.currentMediaItem?.mediaId?.playbackTrackId(),
                             positionMs = player.currentPosition,
                             prepared = player.playbackState == Player.STATE_READY ||
                                 player.playbackState == Player.STATE_BUFFERING,
