@@ -1,0 +1,196 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.Track
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** 记录引擎实际收到的命令，避免只断言界面的乐观状态。 */
+internal class RecordingEngine(private val actualDuration: Long? = null) : AudioPlayerEngine {
+    override val engineState = MutableStateFlow(PlayerEngineState())
+    val actions = mutableListOf<String>()
+    val appended = mutableListOf<Track>()
+    var quality: AudioQuality? = null
+    var onPrepare: (() -> Unit)? = null
+    var transition: ((String, Boolean) -> Unit)? = null
+    var ended: (() -> Unit)? = null
+
+    override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) =
+        prepareAndPlay(track, resolvedUrl, 0L, true)
+
+    override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl, startPositionMs: Long, playWhenReady: Boolean) {
+        actions += "装载 ${track.id} $startPositionMs $playWhenReady"
+        quality = resolvedUrl.quality
+        engineState.value = PlayerEngineState(
+            status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+            mediaId = track.id, positionMs = startPositionMs, durationMs = actualDuration ?: track.durationMs
+        )
+        onPrepare?.invoke()
+    }
+
+    override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
+        appended += track
+        return true
+    }
+
+    override fun play() {
+        actions += "播放"
+        engineState.value = engineState.value.copy(status = PlaybackStatus.PLAYING)
+    }
+
+    override fun pause() {
+        actions += "暂停"
+        engineState.value = engineState.value.copy(status = PlaybackStatus.PAUSED)
+    }
+
+    override fun seekTo(positionMs: Long) {
+        engineState.value = engineState.value.copy(positionMs = positionMs)
+    }
+
+    override fun stop() { engineState.value = PlayerEngineState() }
+    override fun setOnTrackEndedListener(listener: () -> Unit) { ended = listener }
+    override fun setOnMediaItemChangedListener(listener: (String, Boolean) -> Unit) { transition = listener }
+    override fun release() = Unit
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaybackContractTest {
+    private val a = Track(id = "a", songMid = "a", name = "甲", artist = "歌手", durationMs = 240_000, platform = MusicPlatform.KW)
+    private val b = a.copy(id = "b", songMid = "b", name = "乙")
+    private val alternative = a.copy(id = "alt", platform = MusicPlatform.WY)
+    private fun ok(track: Track, quality: AudioQuality) =
+        AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}", quality, track.platform))
+
+    @Test
+    fun `连续两次下一首只装载最终条目`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q -> delay(200); ok(t, q) }, engine, backgroundScope)
+        player.playQueue(listOf(a, b, a.copy(id = "c")))
+        runCurrent()
+        player.skipToNext()
+        assertEquals("b", player.state.value.currentTrack?.id)
+        player.skipToNext()
+        assertEquals("c", player.state.value.currentTrack?.id)
+        advanceTimeBy(201)
+        assertEquals(listOf("装载 c 0 true"), engine.actions)
+    }
+
+    @kotlin.test.Ignore // P1 修复后启用
+    @Test
+    fun `P1 解析期间定位以最后一次为准`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q -> delay(500); ok(t, q) }, engine, backgroundScope)
+        player.playTrack(a)
+        runCurrent()
+        player.seekTo(10_000)
+        player.seekTo(42_000)
+        advanceTimeBy(501)
+        assertEquals(42_000L, engine.engineState.value.positionMs)
+    }
+
+    @kotlin.test.Ignore // P1 修复后启用
+    @Test
+    fun `P1 解析期间改音质后只交付新音质`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver { t, q -> delay(500); ok(t, q) }, engine, backgroundScope)
+        player.playTrack(a)
+        runCurrent()
+        player.setPreferredQuality(AudioQuality.FLAC)
+        advanceTimeBy(1001)
+        assertEquals(AudioQuality.FLAC, engine.quality)
+        assertEquals(1, engine.actions.count { it.startsWith("装载") })
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.trialPlayer(engine: RecordingEngine, smart: Boolean) =
+        DefaultAudioPlayerController(
+            PlayUrlResolver(::ok), engine, backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isSmartSkipEnabled = { smart },
+            fallbackProvider = TrackSourceFallbackProvider { delay(500); emptyList() }
+        )
+
+    @kotlin.test.Ignore // P1 修复后启用
+    @Test
+    fun `P1 换源期间明确暂停后不能误续播`() = runTest {
+        val engine = RecordingEngine(30_000)
+        val player = trialPlayer(engine, false)
+        player.playTrack(a)
+        runCurrent()
+        assertTrue("暂停" in engine.actions)
+        player.pause()
+        advanceTimeBy(60_000)
+        assertFalse("播放" in engine.actions)
+        assertFalse(engine.actions.drop(1).any { it.endsWith("true") })
+    }
+
+    @kotlin.test.Ignore // P2 修复后启用
+    @Test
+    fun `P2 暂停续播后仍然只预置一次`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope, prefetchDelayMs = 2500)
+        player.playQueue(listOf(a, b))
+        runCurrent()
+        player.pause()
+        runCurrent()
+        player.resumeCurrentTrack()
+        advanceTimeBy(3000)
+        assertEquals(listOf(b), engine.appended)
+    }
+
+    @kotlin.test.Ignore // P2 修复后启用
+    @Test
+    fun `P2 循环预置替代源不能改写正在播放的条目`() = runTest {
+        val engine = RecordingEngine()
+        var count = 0
+        val player = DefaultAudioPlayerController(
+            PlayUrlResolver { t, q ->
+                if (t.id == a.id && ++count > 1) AppResult.Failure(AppError.PlaybackError("模拟失效")) else ok(t, q)
+            }, engine, backgroundScope, isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(alternative) }, prefetchDelayMs = 2500
+        )
+        player.setPlaybackMode(PlaybackMode.REPEAT_ONE)
+        player.playQueue(listOf(a, b))
+        advanceTimeBy(3000)
+        assertEquals(alternative.id, engine.appended.single().id)
+        assertEquals(a.id, player.state.value.currentTrack?.id)
+        assertEquals(a.id, player.captureSnapshot().queue.first().id)
+    }
+
+    @kotlin.test.Ignore // P3 修复后启用
+    @Test
+    fun `P3 单路取消必须结束等待`() = runTest {
+        val engine = RecordingEngine()
+        val player = DefaultAudioPlayerController(
+            PlayUrlResolver { _, _ -> throw CancellationException("单个请求取消") },
+            engine, backgroundScope, isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() }
+        )
+        player.playTrack(a)
+        advanceTimeBy(60_000)
+        assertEquals(PlaybackStatus.ERROR, player.state.value.status)
+    }
+
+    @kotlin.test.Ignore // P4 修复后启用
+    @Test
+    fun `P4 时长异常无下一首时退出等待`() = runTest {
+        val engine = RecordingEngine(30_000)
+        val player = trialPlayer(engine, true)
+        player.playTrack(a)
+        advanceTimeBy(60_000)
+        assertEquals(PlaybackStatus.ERROR, player.state.value.status)
+    }
+}
