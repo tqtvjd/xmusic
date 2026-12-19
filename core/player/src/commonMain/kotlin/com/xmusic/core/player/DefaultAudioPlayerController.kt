@@ -30,7 +30,6 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
-private const val MAX_PREFETCH_CANDIDATES = 2
 private const val PREFETCH_RESOLVE_TIMEOUT_MS = 4_000L
 private const val AUTO_SWITCH_PRIMARY_TIMEOUT_MS = 3_500L
 private const val AUTO_SWITCH_HEDGE_DELAY_MS = 1_200L
@@ -68,7 +67,7 @@ class DefaultAudioPlayerController(
     override var requestId: Long = 0L
         private set
     private var resolveJob: Job? = null
-    private var prefetchJob: Job? = null
+    private val prefetch = PrefetchManager(scope, prefetchDelayMs)
     private var isResolving: Boolean = false
     private var playAfterResolve = true
     private var hasPreparedCurrentTrack: Boolean = false
@@ -80,12 +79,7 @@ class DefaultAudioPlayerController(
     private var hasHandledCurrentError: Boolean = false
     private var checkedDurationTrackId: String? = null
     private var isCurrentTrackSwitched: Boolean = false
-    private var preloadedTrackId: String? = null
-    private var invalidatedPreloadId: String? = null
-    private var preloadedIndex: Int = -1
-    private var preloadedSwitchedTrackId: String? = null
-    private var preloadedSwitchNotice: String? = null
-    private var pendingNextIndex: Int? = null
+    private var stopAfterCurrent = false
     private var prefetchAfterSystemResume = false
     private var onNaturalTrackEnded: (() -> Boolean)? = null
 
@@ -128,7 +122,7 @@ class DefaultAudioPlayerController(
     }
 
     private fun onEngineState(engineState: PlayerEngineState) {
-        val expectedMediaId = _state.value.currentTrack?.id
+        val expectedMediaId = activeEngineMediaId ?: _state.value.currentTrack?.id
         if (engineState.mediaId != null &&
             expectedMediaId != null &&
             engineState.mediaId != expectedMediaId
@@ -138,7 +132,7 @@ class DefaultAudioPlayerController(
         val wasPlaying = _state.value.status == PlaybackStatus.PLAYING
         val resumePosition = resumePositionUntilPlaying
         _state.update { current ->
-            val currentTrackId = current.currentTrack?.id
+            val currentTrackId = activeEngineMediaId ?: current.currentTrack?.id
             if (engineState.mediaId != null &&
                 currentTrackId != null &&
                 engineState.mediaId != currentTrackId
@@ -284,7 +278,6 @@ class DefaultAudioPlayerController(
         requestId++
         val position = resumePositionUntilPlaying ?: _state.value.positionMs
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         clearPreloadedState()
         isResolving = false
         playAfterResolve = false
@@ -306,17 +299,30 @@ class DefaultAudioPlayerController(
         persistSnapshot(force = true)
     }
 
+    override fun setStopAfterCurrent(enabled: Boolean) = session.dispatch {
+        if (enabled == stopAfterCurrent) return@dispatch
+        stopAfterCurrent = enabled
+        if (enabled) {
+            clearPreloadedState(queueEdited = true)
+            engine.clearUpcoming()
+        } else if (hasPreparedCurrentTrack) {
+            prefetchNextTrack(_state.value.currentQuality)
+        }
+    }
+
     override fun setOnNaturalTrackEndedListener(listener: () -> Boolean) {
         onNaturalTrackEnded = listener
     }
 
     override fun skipToNext() = session.dispatch {
+        if (queueManager.queue.size <= 1) return@dispatch
         val next = nextTargetIndex() ?: return@dispatch
         consecutiveErrorCount = 0
         // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
-        val targetId = queueManager.queue.getOrNull(next)?.id
-        if (next == preloadedIndex && targetId != null && targetId == preloadedTrackId &&
-            engine.playNextInPlaylist(targetId)
+        val plan = prefetch.plan
+        val resource = plan?.resource
+        if (resource != null && next == plan.index && queueManager.queue.getOrNull(next) == plan.original &&
+            engine.playNextInPlaylist(resource.id)
         ) {
             return@dispatch
         }
@@ -327,15 +333,15 @@ class DefaultAudioPlayerController(
     private fun nextTargetIndex(): Int? {
         return when (queueManager.playbackMode) {
             // 随机模式复用预解析时选定的目标，保证预置项与切歌目标一致。
-            PlaybackMode.SHUFFLE -> pendingNextIndex ?: queueManager.nextIndex(fromAutoEnd = false)
+            PlaybackMode.SHUFFLE -> prefetch.plan?.index ?: queueManager.nextIndex(fromAutoEnd = false)
             else -> queueManager.nextIndex(fromAutoEnd = false)
         }
     }
 
     override fun skipToPrevious() = session.dispatch {
-        val prev = queueManager.previousIndex() ?: return@dispatch
+        if (queueManager.queue.size <= 1) return@dispatch
         consecutiveErrorCount = 0
-        queueManager.selectIndex(prev)
+        queueManager.selectPrevious()
         loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
     }
 
@@ -355,7 +361,6 @@ class DefaultAudioPlayerController(
 
     override fun setPlaybackMode(mode: PlaybackMode) = session.dispatch {
         if (mode == queueManager.playbackMode) return@dispatch
-        prefetchJob?.cancel()
         clearPreloadedState(queueEdited = true)
         queueManager.setPlaybackMode(mode)
         _state.update { it.copy(playbackMode = mode) }
@@ -398,6 +403,13 @@ class DefaultAudioPlayerController(
     override fun addToQueue(track: Track) = session.dispatch {
         val wasEmpty = queueManager.queue.isEmpty()
         queueManager.addToQueue(track)
+        if (hasPreparedCurrentTrack && queueManager.playbackMode != PlaybackMode.SHUFFLE &&
+            prefetch.plan?.index != queueManager.nextIndex(true)
+        ) {
+            clearPreloadedState(queueEdited = true)
+            engine.clearUpcoming()
+        }
+        if (hasPreparedCurrentTrack) prefetchNextTrack(_state.value.currentQuality)
         syncQueueSnapshot()
         if (wasEmpty) {
             _state.update { it.copy(currentTrack = queueManager.currentTrack) }
@@ -420,7 +432,6 @@ class DefaultAudioPlayerController(
             consecutiveErrorCount = 0
             loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
         } else {
-            prefetchJob?.cancel()
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (hasPreparedCurrentTrack && !isResolving) {
@@ -436,9 +447,9 @@ class DefaultAudioPlayerController(
         val newCurrent = queueManager.removeAt(index)
         syncQueueSnapshot()
         if (queueManager.queue.isEmpty()) {
+            clearPreloadedState()
             requestId++
             resolveJob?.cancel()
-            prefetchJob?.cancel()
             isResolving = false
             hasPreparedCurrentTrack = false
             activeEngineMediaId = null
@@ -459,7 +470,6 @@ class DefaultAudioPlayerController(
             loadAndPlayCurrentTrack(startPositionMs = 0L, playWhenReady = true)
         } else {
             // 非当前项变更可能影响已预置的下一首索引或曲目，强制刷新预加载队列。
-            prefetchJob?.cancel()
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (hasPreparedCurrentTrack && !isResolving) {
@@ -472,7 +482,6 @@ class DefaultAudioPlayerController(
     override fun clearQueue() = session.dispatch {
         requestId++
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         isResolving = false
         hasPreparedCurrentTrack = false
         activeEngineMediaId = null
@@ -573,7 +582,6 @@ class DefaultAudioPlayerController(
         if (snapshot.queue.isEmpty()) return
         requestId++
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         isResolving = false
 
         val safeIndex = snapshot.currentIndex.coerceIn(0, snapshot.queue.lastIndex)
@@ -632,15 +640,16 @@ class DefaultAudioPlayerController(
     override fun release() = session.dispatch {
         persistSnapshot(force = true)
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         isResolving = false
+        prefetch.clear()
         session.close()
         engine.release()
     }
 
     private fun handleTrackEnded() {
+        stopAfterCurrent = false
         val handled = onNaturalTrackEnded?.invoke() == true
-        val next = if (handled) null else queueManager.nextIndex(fromAutoEnd = true)
+        val next = if (handled) null else prefetch.plan?.index ?: queueManager.nextIndex(fromAutoEnd = true)
         if (next == null) {
             _state.update { it.copy(status = PlaybackStatus.ENDED) }
             persistSnapshot(force = true)
@@ -658,11 +667,18 @@ class DefaultAudioPlayerController(
         if (isResolving || !hasPreparedCurrentTrack) return
         val queue = queueManager.queue
         val transitioned = engine.engineState.value.takeIf { it.mediaId == mediaId }
-        val index = if (mediaId == preloadedTrackId && queue.getOrNull(preloadedIndex)?.id == mediaId) {
-            preloadedIndex
+        val plan = prefetch.plan
+        if (naturallyEnded && stopAfterCurrent && transitioned != null && mediaId == prefetch.revokedId) {
+            engine.stop()
+            hasPreparedCurrentTrack = false
+            handleTrackEnded()
+            return
+        }
+        val index = if (plan?.resource?.id == mediaId && queue.getOrNull(plan.index) == plan.original) {
+            plan.index
         } else {
             // 改模式或插队时，服务可能在清除预置前已经真正推进。仅凭回调或同曲通知不能改队列。
-            if (transitioned == null || mediaId == activeEngineMediaId || mediaId != invalidatedPreloadId) return
+            if (transitioned == null || mediaId == activeEngineMediaId || mediaId != prefetch.revokedId) return
             val actual = queue.indices.singleOrNull { queue[it].id == mediaId }
             if (actual == null) {
                 // 已删除或重复 ID 的目标无法可靠定位，按最新队列重新选取。
@@ -677,15 +693,15 @@ class DefaultAudioPlayerController(
             actual
         }
         val isSameTrack = index == queueManager.currentIndex
-        val switchedFromPrefetch = !isSameTrack && preloadedSwitchedTrackId == mediaId
-        val prefetchNotice = if (switchedFromPrefetch) preloadedSwitchNotice else null
+        val switchedFromPrefetch = plan?.resource?.id == mediaId && plan.resource != plan.original
+        val prefetchNotice = if (switchedFromPrefetch) "已自动换源至 ${plan?.resource?.platform?.displayName}" else null
+        isCurrentTrackSwitched = switchedFromPrefetch
         requestId++
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         clearPreloadedState()
         isResolving = false
         hasPreparedCurrentTrack = true
-        activeEngineMediaId = queue[index].id
+        activeEngineMediaId = mediaId
         hasHandledCurrentError = false
         checkedDurationTrackId = null
         pendingRestorePositionMs = null
@@ -716,13 +732,8 @@ class DefaultAudioPlayerController(
     }
 
     private fun clearPreloadedState(queueEdited: Boolean = false) {
-        invalidatedPreloadId = if (queueEdited) preloadedTrackId ?: invalidatedPreloadId else null
+        prefetch.clear(queueEdited)
         prefetchAfterSystemResume = false
-        preloadedTrackId = null
-        preloadedIndex = -1
-        preloadedSwitchedTrackId = null
-        preloadedSwitchNotice = null
-        pendingNextIndex = null
     }
 
     private sealed interface EnginePlayTarget {
@@ -781,7 +792,6 @@ class DefaultAudioPlayerController(
         val switchingTrack = activeEngineMediaId != null && activeEngineMediaId != track.id
         requestId++
         resolveJob?.cancel()
-        prefetchJob?.cancel()
         clearPreloadedState()
         // 单一通道开新必关旧：清理旧预置项，切不同曲目时立即暂停旧曲目，避免解析期旧进度/自动切歌串台。
         engine.clearUpcoming()
@@ -1422,7 +1432,7 @@ class DefaultAudioPlayerController(
         if (!autoSwitch && !smartSkip) return false
         val currentTrack = queueManager.currentTrack ?: return false
         if (engineState.durationMs <= 0L) return false
-        if (engineState.mediaId != null && engineState.mediaId != currentTrack.id) return false
+        if (engineState.mediaId != null && engineState.mediaId != (activeEngineMediaId ?: currentTrack.id)) return false
         if (checkedDurationTrackId == currentTrack.id) return false
         checkedDurationTrackId = currentTrack.id
         if (!TrialClipDetector.isTrialClip(engineState.durationMs, currentTrack.durationMs, smartSkipDiffThresholdMs)) {
@@ -1435,7 +1445,6 @@ class DefaultAudioPlayerController(
             val myRequestId = requestId
             val quality = _state.value.currentQuality
             resolveJob?.cancel()
-            prefetchJob?.cancel()
             clearPreloadedState()
             engine.clearUpcoming()
             engine.pause()
@@ -1518,124 +1527,30 @@ class DefaultAudioPlayerController(
      * 预解析并按播放模式把下一首预置到播放器队列，使自动切歌不经过 IDLE。
      */
     private fun prefetchNextTrack(quality: AudioQuality) {
-        val queue = queueManager.queue
-        if (queue.size <= 1) {
-            pendingNextIndex = null
-            return
-        }
-        val firstIndex = queueManager.nextIndex(fromAutoEnd = true) ?: run {
-            pendingNextIndex = null
-            return
-        }
-        pendingNextIndex = firstIndex
-        val candidates = buildList {
-            add(firstIndex)
-            // 顺序与列表循环保留顺延能力；随机与单曲循环不做顺延，保持切歌目标可预期。
-            when (queueManager.playbackMode) {
-                PlaybackMode.ORDER -> addAll((firstIndex + 1)..queue.lastIndex)
-                PlaybackMode.REPEAT_ALL -> {
-                    var idx = firstIndex
-                    repeat(queue.size - 1) {
-                        idx = (idx + 1) % queue.size
-                        add(idx)
-                    }
-                }
-                PlaybackMode.REPEAT_ONE, PlaybackMode.SHUFFLE -> Unit
+        if (stopAfterCurrent || prefetch.plan != null || queueManager.queue.size <= 1) return
+        val index = queueManager.nextIndex(fromAutoEnd = true) ?: return
+        val track = queueManager.queue[index]
+        prefetch.schedule(index, track) {
+            val cached = findFullyCachedQuality(track, quality)
+            val suspect = cached != null && isSuspectedTrialCached(track, cached)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (cached != null && !suspect && engine.appendCachedToPlaylist(track, cached)) return@schedule track
+            val auto = isAutoSwitchSourceEnabled() && fallbackProvider != null
+            val primary = if (auto && (suspect || platformPriorityTracker.isCircuitBroken(track.platform))) null
+                else withTimeoutOrNull(PREFETCH_RESOLVE_TIMEOUT_MS) { urlResolver.resolve(track, quality) }
+            val resolved = (primary as? AppResult.Success)?.data
+            val valid = resolved != null && !isTrialResolvedUrl(track, resolved)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (valid && resolved != null) {
+                platformPriorityTracker.recordSuccess(track.platform)
+                return@schedule track.takeIf { engine.appendToPlaylist(it, resolved) }
             }
-        }.distinct().take(MAX_PREFETCH_CANDIDATES)
-
-        val myRequestId = requestId
-        prefetchJob = scope.launch {
-            if (prefetchDelayMs > 0L) {
-                delay(prefetchDelayMs)
-                ensureActive()
-                if (myRequestId != requestId) return@launch
-            }
-            for (index in candidates) {
-                if (myRequestId != requestId) return@launch
-                val candidate = queue.getOrNull(index) ?: continue
-                val cachedQuality = findFullyCachedQuality(candidate, quality)
-                val suspectedTrialCache = cachedQuality != null && isSuspectedTrialCached(candidate, cachedQuality)
-                ensureActive()
-                if (myRequestId != requestId) return@launch
-                if (cachedQuality != null && !suspectedTrialCache &&
-                    engine.appendCachedToPlaylist(candidate, cachedQuality)
-                ) {
-                    preloadedTrackId = candidate.id
-                    preloadedIndex = index
-                    logger.d(TAG, "下一首已预置本地缓存: ${candidate.name} (${cachedQuality.lxKey})")
-                    return@launch
-                }
-                val canAutoSwitch = isAutoSwitchSourceEnabled() && fallbackProvider != null
-                val primaryCircuitBroken = canAutoSwitch && platformPriorityTracker.isCircuitBroken(candidate.platform)
-                try {
-                    logger.d(TAG, "后台预解析并预置下一首: ${candidate.name} (${quality.lxKey})")
-                    val resolved = if ((suspectedTrialCache || primaryCircuitBroken) && canAutoSwitch) {
-                        AppResult.Failure(
-                            AppError.PlaybackError(
-                                if (primaryCircuitBroken) "原平台已熔断，优先预加载高分平台" else "疑似老版本试听缓存，优先尝试在线换源"
-                            )
-                        )
-                    } else {
-                        withTimeoutOrNull(PREFETCH_RESOLVE_TIMEOUT_MS) {
-                            urlResolver.resolve(candidate, quality)
-                        } ?: AppResult.Failure(AppError.Timeout("后台预解析超时"))
-                    }
-                    val resolvedSuccess = (resolved as? AppResult.Success)?.data
-                    val isTrial = resolvedSuccess != null &&
-                        (canAutoSwitch || isSmartSkipEnabled()) &&
-                        isTrialResolvedUrl(candidate, resolvedSuccess)
-                    ensureActive()
-                    if (myRequestId != requestId) return@launch
-                    if (resolvedSuccess != null && !isTrial) {
-                        platformPriorityTracker.recordSuccess(candidate.platform)
-                        if (engine.appendToPlaylist(candidate, resolvedSuccess)) {
-                            preloadedTrackId = candidate.id
-                            preloadedIndex = index
-                            logger.d(TAG, "预解析并预置成功: ${candidate.name}")
-                            return@launch
-                        }
-                    } else {
-                        if (!suspectedTrialCache) {
-                            platformPriorityTracker.recordFailure(candidate.platform)
-                        }
-                        if (canAutoSwitch && index == firstIndex) {
-                            val fallbackHit = findFallbackTrackAndUrl(candidate, quality, myRequestId)
-                            ensureActive()
-                            if (myRequestId != requestId) return@launch
-                            if (fallbackHit != null) {
-                                val (switchedTrack, switchedUrl) = fallbackHit
-                                if (suspectedTrialCache && cachedQuality != null) {
-                                    evictTrialCacheSilently(candidate, cachedQuality)
-                                }
-                                if (engine.appendToPlaylist(switchedTrack, switchedUrl)) {
-                                    queueManager.replaceAt(index, switchedTrack)
-                                    syncQueueSnapshot()
-                                    preloadedTrackId = switchedTrack.id
-                                    preloadedIndex = index
-                                    preloadedSwitchedTrackId = switchedTrack.id
-                                    preloadedSwitchNotice = "已自动换源至 ${switchedTrack.platform.displayName}"
-                                    logger.d(TAG, "预加载自动换源并预置成功: ${switchedTrack.name} (${switchedTrack.platform.displayName})")
-                                    return@launch
-                                }
-                            }
-                        }
-                        if (cachedQuality != null && suspectedTrialCache &&
-                            engine.appendCachedToPlaylist(candidate, cachedQuality)
-                        ) {
-                            preloadedTrackId = candidate.id
-                            preloadedIndex = index
-                            logger.d(TAG, "预加载换源不可用，回退预置本地缓存: ${candidate.name}")
-                            return@launch
-                        }
-                        logger.w(TAG, "预解析未命中完整版，顺延尝试下一首 (${candidate.name})")
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.w(TAG, "预解析异常，顺延尝试下一首 (${candidate.name}): ${e.message}")
-                }
-            }
+            if (primary != null) platformPriorityTracker.recordFailure(track.platform)
+            if (!auto) return@schedule null
+            val (resource, url) = findFallbackTrackAndUrl(track, quality, requestId) ?: return@schedule null
+            if (cached != null && suspect) evictTrialCacheSilently(track, cached)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            resource.takeIf { engine.appendToPlaylist(it, url) }
         }
     }
 

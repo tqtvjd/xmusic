@@ -817,14 +817,14 @@ class DefaultAudioPlayerControllerTest {
             assertEquals(position, controller.captureSnapshot().positionMs)
             runCurrent()
             assertTrue(timer.state.value.isActive)
-            assertEquals(1, engine.appendedTracks.size)
+            assertTrue(engine.appendedTracks.isEmpty())
         }
         controller.seekTo(0L)
         runCurrent()
         assertEquals(0L, controller.state.value.positionMs)
         engine.simulateMediaItemChanged(songs.last().id)
         runCurrent()
-        assertEquals(songs.last(), controller.state.value.currentTrack)
+        assertEquals(songs.first(), controller.state.value.currentTrack)
         assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
     }
 
@@ -943,12 +943,12 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
         assertTrue(timer.state.value.isActive)
 
-        engine.simulateMediaItemChanged(third.id)
+        engine.simulateTrackEnded()
         runCurrent()
-        assertEquals(third, controller.state.value.currentTrack)
+        assertEquals(second, controller.state.value.currentTrack)
         assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
         assertEquals(null, timer.state.value.preset)
-        assertEquals(1, engine.preparedTracks.size)
+        assertEquals(2, engine.preparedTracks.size)
     }
 
     @Test
@@ -1010,7 +1010,7 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
-    fun `播放失败自动切下一首且预加载顺延到可用曲目`() = runTest {
+    fun `播放失败自动切下一首且预加载不能跳过尚未前台尝试的歌曲`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val resolvedCalls = mutableListOf<String>()
         val controller = createController(engine) { t, q ->
@@ -1028,10 +1028,10 @@ class DefaultAudioPlayerControllerTest {
         controller.playQueue(listOf(t1, t2, t3, t4), startIndex = 0)
         runCurrent()
 
-        // t1 解析失败，自动切到 t2 并播放；同时后台预加载顺延跳过失败的 t3，成功预加载 t4
+        // t1 解析失败，自动切到 t2 并播放；同时后台预加载仅尝试 t3
         assertEquals(t2, controller.state.value.currentTrack)
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
-        assertEquals(listOf("1", "2", "3", "4"), resolvedCalls)
+        assertEquals(listOf("1", "2", "3"), resolvedCalls)
     }
 
     @Test

@@ -134,7 +134,6 @@ class PlaybackContractTest {
         assertFalse(engine.actions.drop(1).any { it.endsWith("true") })
     }
 
-    @kotlin.test.Ignore // P2 修复后启用
     @Test
     fun `P2 暂停续播后仍然只预置一次`() = runTest {
         val engine = RecordingEngine()
@@ -148,7 +147,6 @@ class PlaybackContractTest {
         assertEquals(listOf(b), engine.appended)
     }
 
-    @kotlin.test.Ignore // P2 修复后启用
     @Test
     fun `P2 循环预置替代源不能改写正在播放的条目`() = runTest {
         val engine = RecordingEngine()
@@ -213,4 +211,30 @@ class PlaybackContractTest {
         assertEquals(a.id, player.captureSnapshot().queue.single().id)
         assertTrue(player.awaitPlaybackStart { player.resumeCurrentTrack() })
     }
+
+    @Test
+    fun `四种模式首中尾与播完停止共二十四种下一项计划`() = runTest {
+        val songs = listOf(a, b, a.copy(id = "c"))
+        for (mode in PlaybackMode.entries) for (i in songs.indices) for (stop in listOf(true, false)) {
+            val engine = RecordingEngine()
+            val player = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope)
+            val timer = SleepTimer(player, backgroundScope)
+            player.setPlaybackMode(mode)
+            player.playQueue(songs, i)
+            if (stop) timer.setPreset(SleepTimerPreset.END_OF_CURRENT_TRACK)
+            runCurrent()
+            val next = when (mode) {
+                PlaybackMode.ORDER -> songs.getOrNull(i + 1)
+                PlaybackMode.REPEAT_ONE -> songs[i]
+                PlaybackMode.REPEAT_ALL -> songs[(i + 1) % 3]
+                PlaybackMode.SHUFFLE -> if (stop) null else engine.appended.single().also { assertTrue(it != songs[i]) }
+            }
+            assertEquals(if (stop) emptyList() else listOfNotNull(next), engine.appended)
+            engine.ended?.invoke()
+            runCurrent()
+            assertEquals(if (stop) songs[i] else next ?: songs[i], player.state.value.currentTrack)
+            player.release()
+        }
+    }
+
 }

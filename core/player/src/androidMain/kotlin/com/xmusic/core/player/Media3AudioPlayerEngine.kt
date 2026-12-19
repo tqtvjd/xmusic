@@ -338,21 +338,29 @@ class Media3AudioPlayerEngine(
             .build()
     }
 
+    private fun appendConfirmed(item: MediaItem): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper()) return false
+        val controller = mediaController ?: return false
+        if (!controller.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
+        val next = controller.currentMediaItemIndex + 1
+        if (next <= 0 || next != controller.mediaItemCount) return false
+        return try {
+            controller.addMediaItem(item)
+            controller.mediaItemCount == next + 1 && controller.getMediaItemAt(next).mediaId == item.mediaId
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
     override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
         val uri = Uri.parse(resolvedUrl.url)
         if (isCachedAudioUri(uri)) return false
-        withControllerOnMain { controller ->
-            controller.addMediaItem(buildMediaItem(track, uri, resolvedUrl.quality))
-        }
-        return true
+        return appendConfirmed(buildMediaItem(track, uri, resolvedUrl.quality))
     }
 
     override fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean {
         val uri = cachedAudioUri(audioCacheKey(track.id, track.platform.id, quality.lxKey))
-        withControllerOnMain { controller ->
-            controller.addMediaItem(buildMediaItem(track, uri, quality))
-        }
-        return true
+        return appendConfirmed(buildMediaItem(track, uri, quality))
     }
 
     override fun playNextInPlaylist(targetMediaId: String): Boolean {

@@ -80,6 +80,7 @@ class SleepTimer(
      */
     fun setPreset(preset: SleepTimerPreset) {
         stopCountdown()
+        controller.setStopAfterCurrent(preset.isEndOfCurrentTrack)
         if (preset.isEndOfCurrentTrack) {
             _state.value = SleepTimerState(
                 preset = preset,
@@ -100,6 +101,7 @@ class SleepTimer(
      * 取消睡眠定时，之后不再触发暂停。
      */
     fun cancel() {
+        controller.setStopAfterCurrent(false)
         stopCountdown()
         _state.value = SleepTimerState()
     }

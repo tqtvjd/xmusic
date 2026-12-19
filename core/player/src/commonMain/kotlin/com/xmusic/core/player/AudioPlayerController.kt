@@ -40,6 +40,8 @@ interface AudioPlayerController {
     fun clearQueue()
 
     /** 自然结束时调用，返回 true 表示应用已处理暂停，跳过控制器的自动续播。 */
+    fun setStopAfterCurrent(enabled: Boolean) {}
+
     fun setOnNaturalTrackEndedListener(listener: () -> Boolean) {}
 
     /**

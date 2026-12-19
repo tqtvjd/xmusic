@@ -21,6 +21,7 @@ data class QueueSnapshot(
 class PlaybackQueueManager(
     private val random: Random = Random.Default
 ) {
+    private val history = ArrayDeque<Int>()
     private val _queue = mutableListOf<Track>()
     val queue: List<Track> get() = _queue.toList()
 
@@ -34,6 +35,7 @@ class PlaybackQueueManager(
         get() = _queue.getOrNull(currentIndex)
 
     fun setQueue(tracks: List<Track>, startIndex: Int = 0): Track? {
+        history.clear()
         _queue.clear()
         _queue.addAll(tracks)
         currentIndex = if (_queue.isEmpty()) {
@@ -62,6 +64,7 @@ class PlaybackQueueManager(
             return true
         }
         val safeCurrent = currentIndex.coerceIn(0, _queue.lastIndex)
+        history.clear()
         val existingIdx = _queue.indexOfFirst { it.platform == track.platform && it.id == track.id }
         if (existingIdx == safeCurrent) {
             return false
@@ -79,6 +82,7 @@ class PlaybackQueueManager(
 
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
+        history.clear()
         _queue.removeAt(index)
         currentIndex = when {
             _queue.isEmpty() -> -1
@@ -90,12 +94,17 @@ class PlaybackQueueManager(
     }
 
     fun clear() {
+        history.clear()
         _queue.clear()
         currentIndex = -1
     }
 
-    fun selectIndex(index: Int): Track? {
+    fun selectIndex(index: Int, remember: Boolean = true): Track? {
         if (index !in _queue.indices) return null
+        if (remember && playbackMode == PlaybackMode.SHUFFLE && index != currentIndex) {
+            history.addLast(currentIndex)
+            if (history.size > _queue.size) history.removeFirst()
+        }
         currentIndex = index
         return currentTrack
     }
@@ -119,6 +128,7 @@ class PlaybackQueueManager(
     }
 
     fun setPlaybackMode(mode: PlaybackMode) {
+        history.clear()
         playbackMode = mode
     }
 
@@ -152,6 +162,11 @@ class PlaybackQueueManager(
                 }
             }
         }
+    }
+
+    fun selectPrevious() {
+        val index = if (playbackMode == PlaybackMode.SHUFFLE) history.removeLastOrNull() else null
+        selectIndex(index ?: previousIndex() ?: return, remember = false)
     }
 
     fun previousIndex(): Int? {

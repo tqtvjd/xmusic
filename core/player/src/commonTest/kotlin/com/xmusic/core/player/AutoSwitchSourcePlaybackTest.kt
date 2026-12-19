@@ -302,7 +302,7 @@ class AutoSwitchSourcePlaybackTest {
 
         assertEquals(1, engine.appended.size)
         assertEquals(fullCandidate.id, engine.appended.first().id)
-        assertEquals(fullCandidate.id, controller.state.value.queue[1].id)
+        assertEquals(secondTrack, controller.state.value.queue[1])
     }
 
     @Test
@@ -351,7 +351,7 @@ class AutoSwitchSourcePlaybackTest {
     }
 
     @Test
-    fun `纯离线换源失败时应保留疑似旧版缓存兜底且不误删`() = runTest {
+    fun `纯离线换源失败时应保留疑似旧版缓存但不能盲目预置`() = runTest {
         val engine = SimpleFakeEngine()
         val evictedKeys = mutableListOf<String>()
         val fakeCache = object : AudioCacheManager {
@@ -385,7 +385,7 @@ class AutoSwitchSourcePlaybackTest {
         controller.playQueue(listOf(wyTrack, secondTrack), 0)
         runCurrent()
 
-        assertEquals(secondTrack.id, engine.appendedCached.firstOrNull()?.id)
+        assertTrue(engine.appendedCached.isEmpty())
         assertTrue(evictedKeys.isEmpty(), "离线兜底期间不得误删本地缓存")
     }
 
