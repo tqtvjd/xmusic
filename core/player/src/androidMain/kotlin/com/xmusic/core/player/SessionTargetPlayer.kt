@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import android.os.Build
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -7,6 +8,18 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.ListenableFuture
 
 internal const val INTERNAL_PLAYBACK = "com.xmusic.app.INTERNAL_PLAYBACK"
+
+/**
+ * PLW110 的控制中心从播放进入 BUFFERING 时拦截上下曲。已装载旧媒体且允许切歌时，
+ * 等实际装载再投递播放意图。冷启动仍按原方式申请播放，业务层始终保留加载状态。
+ */
+internal fun pendingPlayWhenReady(
+    model: String, sdk: Int, hasLoadedItem: Boolean, actions: PlaybackActions?, failed: Boolean
+): Boolean {
+    if (failed) return false
+    val canSkip = actions?.next == true || actions?.previous == true
+    return !(model == "PLW110" && sdk == 37 && hasLoadedItem && canSkip)
+}
 
 /** 只向会话投影选中的曲目。实际播放器不接收临时链接，也不能播放上一个资源。 */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -55,11 +68,14 @@ internal class SessionTargetPlayer(private val audio: Player) : ForwardingSimple
             .setMediaMetadata(metadata)
             .apply { if (track.durationMs > 0) setDurationUs(track.durationMs * 1000L) }
             .build()
+        val playIntent = pendingPlayWhenReady(
+            Build.MODEL, Build.VERSION.SDK_INT, audio.currentMediaItem != null, actions, pending.failed
+        )
         return actual.buildUpon()
             .setPlaylist(listOf(data))
             .setCurrentMediaItemIndex(0)
             .setPlayerError(null)
-            .setPlayWhenReady(!pending.failed, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlayWhenReady(playIntent, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(if (pending.failed) Player.STATE_IDLE else Player.STATE_BUFFERING)
             .setIsLoading(!pending.failed)
             .setContentPositionMs(pending.positionMs)
@@ -89,8 +105,8 @@ internal class SessionTargetPlayer(private val audio: Player) : ForwardingSimple
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         val pending = target
-        if (playWhenReady && pending != null) {
-            if (pending.failed) pending.retry()
+        if (pending != null) {
+            if (playWhenReady && pending.failed) pending.retry()
             return com.google.common.util.concurrent.Futures.immediateVoidFuture()
         }
         return super.handleSetPlayWhenReady(playWhenReady)

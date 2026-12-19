@@ -1,6 +1,7 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.model.isSourceMaintenance
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
@@ -18,7 +19,7 @@ internal sealed interface EnginePlayTarget {
     data class Cached(val quality: AudioQuality) : EnginePlayTarget
 }
 
-internal enum class FailureKind { UNAVAILABLE, GLOBAL, UNKNOWN_DURATION, MISMATCH }
+internal enum class FailureKind { UNAVAILABLE, GLOBAL, UNKNOWN_DURATION, MISMATCH, MAINTENANCE }
 
 internal sealed interface Resolution {
     data class Ready(
@@ -112,6 +113,7 @@ internal class TrackResolver(
             ?: return Resolution.Failed(AppError.Timeout("解析超时"))) {
             is AppResult.Failure -> {
                 val e = result.error
+                if (e.isSourceMaintenance()) return Resolution.Failed(e, FailureKind.MAINTENANCE)
                 val global = e is AppError.ScriptInitFailed || e is AppError.Network && e.statusCode == null
                 Resolution.Failed(e, if (global) FailureKind.GLOBAL else FailureKind.UNAVAILABLE)
             }
@@ -233,7 +235,10 @@ internal class TrackResolver(
                         when (val result = reply.result) {
                             null -> Unit
                             is Resolution.Ready -> {
-                                if (result.duration != null && position() >= result.duration) {
+                                val latest = position()
+                                if (result.duration != null && latest >= result.duration) {
+                                    // 无效断点不能归咎于提供音频的平台。
+                                    if (latest < original.durationMs) failed += reply.platform
                                     if (failure.kind < unknown.kind) failure = unknown
                                     continue
                                 }
@@ -244,6 +249,8 @@ internal class TrackResolver(
                                 return@coroutineScope if (owner == null) result else result.copy(eligible = { owner.valid })
                             }
                             is Resolution.Failed -> {
+                                // 整个脚本不可用，终止本轮并取消仍在路上的候选，不提交平台评分。
+                                if (result.kind == FailureKind.MAINTENANCE) return@coroutineScope result
                                 if (result.kind != FailureKind.GLOBAL) failed += reply.platform
                                 if (result.kind >= failure.kind) failure = result
                             }

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.xmusic.core.player.PlaybackReauditTest" tests="39" skipped="0" failures="0" errors="0" timestamp="2026-12-19T07:15:36.460Z" hostname="LX" time="0.205">
+  <properties/>
+  <testcase name="R03 缓存边界 29999 合格 30000 与 30001 不合格并移除重载" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.02"/>
+  <testcase name="R16 自动换源失败重试期间用户切歌旧结果不覆盖新歌" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.007"/>
+  <testcase name="R18 加载中暂停后迟到的准备结果保持暂停" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="起播回执被新命令接管不会误报超时或停止新歌" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.006"/>
+  <testcase name="R15 时长边界 30000 触发保护 29999 不触发" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="断点超过原曲长度不影响平台评分" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="R11 删除预加载歌曲撤销预置并重新准备新目标" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="取消等待起播不会发布超时提示" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="P08 起播总时限中断重试后保留失败提示" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.01"/>
+  <testcase name="R05 连续二十次下一首最终只装载最后一个目标" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.01"/>
+  <testcase name="P05 位置超出候选时长时不合格候选平台不应被漏计" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.006"/>
+  <testcase name="切项等待失联重建时仍保留最后定位和暂停" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="P02 关闭自动换源后已追加的替代预置不应被自然切入" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="接管后脚本版本变化不能直接循环旧音频" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R10 重复媒体条目多次入队可逐条切换并保持身份" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.007"/>
+  <testcase name="P03 多曲队列单曲循环应复用已校验资源而非再次解析" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="P04 接管已恢复会话后单曲循环自然结束应复用现有资源" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R01 手动换源解码连续失败后恢复旧音频并保留错误" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="插件并发注销和关闭后旧轮次不能留下有效任务" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.023"/>
+  <testcase name="R07 预加载失败不打断当前播放也不触发跳过" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.005"/>
+  <testcase name="R02 手动换源时长不合格重试后回退旧音频" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.006"/>
+  <testcase name="R09 两个插件均缺失时基础点播与手动换源可用" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.005"/>
+  <testcase name="切项等待中编辑队列和模式后按目标条目定位" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="R13 预置已追加后关闭自动换源再切下一首不播放替代源" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="单曲维护仍按单曲失败重试一次后推进" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="P02 已推进到目标窗口但切项通知晚于关闭事件仍保留实际播放" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R06 下一首上一首交替快速点击最终与队列选择一致" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.005"/>
+  <testcase name="P07 时长不合格回滚后错误提示保留" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R08 全局断网带候选不遍历队列也不扣分" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="P07 手动换源失败回滚后错误提示不应被引擎回调清空" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.004"/>
+  <testcase name="P01 预置切换等待期间的定位不能被迟到切项回调归零" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.006"/>
+  <testcase name="P02 引擎先于关闭事件推进则保留已确认的替代音频" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="自动换源后补全封面使用引擎资源身份并保留队列原曲" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R14 同曲切换音质保留手动来源锁定" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="整源维护停止当前请求且不重试不扣分不推进队列" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.005"/>
+  <testcase name="R17 系统恢复请求在确认前被新定位撤销" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.002"/>
+  <testcase name="R04 缓存时长未知时保留文件并转入在线校验" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.003"/>
+  <testcase name="R12 释放播放器后迟到的解析结果不能提交" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.002"/>
+  <testcase name="P06 单曲循环下预加载不应覆盖当前歌曲的已确认进度" classname="com.xmusic.core.player.PlaybackReauditTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -15,6 +15,7 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
         var ready: Resolution.Ready? = null
         var resource: Track? = null
         var instance: Long = 0L
+        var invalidated = false
 
         fun matches(id: String, window: Long) =
             resource?.id == id && (instance == 0L || instance == window)

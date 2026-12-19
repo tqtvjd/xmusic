@@ -5,7 +5,9 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.NoOpAppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -56,6 +58,7 @@ class AndroidAudioDurationProber(
         } finally {
             if (!deferred.isCompleted) {
                 future.cancel(true)
+                probeExecutor.purge()
             }
         }
         val costMs = (System.nanoTime() - startNs) / 1_000_000L
@@ -69,8 +72,9 @@ class AndroidAudioDurationProber(
 
     private companion object {
         private val threadCounter = AtomicInteger(1)
-        private val probeExecutor = Executors.newFixedThreadPool(
-            2,
+        // 原生探测可能不响应中断。限制排队数量，饱和时沿用未知时长回退。
+        private val probeExecutor = ThreadPoolExecutor(
+            2, 2, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(4),
             ThreadFactory { runnable ->
                 Thread(runnable, "xmusic-duration-probe-${threadCounter.getAndIncrement()}").apply {
                     isDaemon = true

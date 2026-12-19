@@ -1,0 +1,7 @@
+2026-12-19 复验（R6/R6.1 工作区）
+命令: .\gradlew.bat --offline --rerun-tasks checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug
+结果: BUILD SUCCESSFUL in 1m 46s
+全量 JUnit: tests=477 fail=0 err=0 skip=0
+PlaybackReauditTest: tests=39 fail=0
+PlaybackAuditTest: tests=35 fail=0
+历史28项断言对比: COMPARED=28 DIFF=0

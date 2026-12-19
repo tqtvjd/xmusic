@@ -32,6 +32,8 @@ internal class RecoveryPolicy(private val smartSkip: DurationSkipPolicy? = null)
         entry: Long, reason: FailureKind, play: Boolean, stopping: Boolean, restoring: Boolean
     ): Boolean {
         if (!play || stopping || restoring) return false
+        // 失败集合只在成功起播或用户主动操作时清空，连续多首失败说明更像是整源或网络故障，继续跳过只会遍历整张队列。
+        if (failed.size >= MAX_AUTO_SKIPS_IN_A_ROW) return false
         when (reason) {
             FailureKind.UNAVAILABLE -> Unit
             FailureKind.MISMATCH -> if (smartSkip?.acceptsMismatch() != true) return false
@@ -39,5 +41,10 @@ internal class RecoveryPolicy(private val smartSkip: DurationSkipPolicy? = null)
         }
         failed += entry
         return true
+    }
+
+    private companion object {
+        /** 连续自动跳过的曲目上限；达到后后续失败停留并提示，由用户决定是否继续。 */
+        const val MAX_AUTO_SKIPS_IN_A_ROW = 3
     }
 }

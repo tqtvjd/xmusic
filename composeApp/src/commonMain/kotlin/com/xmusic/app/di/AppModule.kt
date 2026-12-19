@@ -115,8 +115,9 @@ val commonAppModule = module {
                 val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track, platforms = listOf(platform))
                 when (result) {
                     is AppResult.Success -> result.data.map { it.track }
-                    is AppResult.Failure -> when (result.error) {
-                        is AppError.Network, is AppError.ScriptInitFailed -> emptyList()
+                    is AppResult.Failure -> when (val cause = result.error) {
+                        is AppError.Network -> if (cause.statusCode == null) emptyList() else error("候选平台请求失败")
+                        is AppError.ScriptInitFailed -> emptyList()
                         else -> error("候选平台搜索失败")
                     }
                 }

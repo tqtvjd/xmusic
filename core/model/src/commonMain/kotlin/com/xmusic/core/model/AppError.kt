@@ -53,3 +53,11 @@ sealed class AppError(
         override val cause: Throwable? = null
     ) : AppError(message, cause)
 }
+
+/** LX 未规定维护错误码。仅识别明确指向整个音源的脚本错误，单曲、单平台故障仍可回退。 */
+fun AppError.isSourceMaintenance(): Boolean {
+    if (this !is AppError.ScriptExecutionFailed) return false
+    val reason = message.trimStart().removePrefix("Error:").trimStart()
+    return reason.startsWith("音源正在维护") || reason.startsWith("音源维护中") ||
+        reason.startsWith("当前音源正在维护") || reason.startsWith("当前音源维护中")
+}

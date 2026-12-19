@@ -1,0 +1,102 @@
+Type-safe project accessors is an incubating feature.
+
+> Configure project :composeApp
+w: Deprecated Gradle Version
+The used Gradle version (Gradle 8.13) is deprecated and will not be supported in future Kotlin Gradle Plugin releases.
+The minimum supported Gradle version will become Gradle 8.14.4 in Kotlin 2.5.0.
+
+This warning can be suppressed in 'gradle.properties':
+    kotlin.suppressGradlePluginWarnings=DeprecatedGradleVersionWarning
+Solution: Please update the Gradle version to at least Gradle 8.14.4.
+
+
+> Task :core:player:kmpPartiallyResolvedDependenciesChecker
+> Task :core:player:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:player:preBuild UP-TO-DATE
+> Task :core:player:preDebugBuild UP-TO-DATE
+> Task :core:player:generateDebugResValues
+> Task :core:model:kmpPartiallyResolvedDependenciesChecker
+> Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:model:preBuild UP-TO-DATE
+> Task :core:model:preDebugBuild UP-TO-DATE
+> Task :core:model:generateDebugResValues
+> Task :core:player:generateDebugResources
+> Task :core:model:generateDebugResources
+> Task :core:model:packageDebugResources
+> Task :core:model:processDebugNavigationResources
+> Task :core:player:packageDebugResources
+> Task :core:player:processDebugNavigationResources
+> Task :core:model:javaPreCompileDebug
+> Task :core:player:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:model:parseDebugLocalResources
+> Task :core:player:javaPreCompileDebugUnitTest
+> Task :core:player:javaPreCompileDebug
+> Task :core:player:parseDebugLocalResources
+> Task :core:model:generateDebugRFile
+> Task :core:player:generateDebugRFile
+> Task :core:player:generateDebugUnitTestStubRFile
+
+> Task :core:model:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/model/src/commonMain/kotlin/com/xmusic/core/model/AppResult.kt:11:1 Expected performance impact from inlining is insignificant. Inlining works best for functions with parameters of function types.
+
+> Task :core:model:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:model:processDebugJavaRes
+> Task :core:model:bundleLibRuntimeToJarDebug
+> Task :core:model:bundleLibCompileToJarDebug
+
+> Task :core:player:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoader.kt:46:28 'constructor(p0: ListeningExecutorService, p1: DataSource.Factory, p2: BitmapFactory.Options?, p3: Int): DataSourceBitmapLoader' is deprecated. Deprecated in Java.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt:320:54 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt:340:26 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+
+> Task :core:player:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugJavaRes
+> Task :core:player:bundleLibCompileToJarDebug
+> Task :core:player:bundleLibRuntimeToJarDebug
+
+> Task :core:player:compileDebugUnitTestKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoaderTest.kt:125:30 Unnecessary safe call on a non-null receiver of type 'ExecutionException'.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoaderTest.kt:126:31 Unnecessary safe call on a non-null receiver of type 'ExecutionException'.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackReauditTest.kt:148:62 Cast is redundant.
+
+> Task :core:player:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugUnitTestJavaRes
+
+> Task :core:player:testDebugUnitTest FAILED
+
+PlaybackReauditTest > P05 位置超出候选时长时不合格候选平台不应被漏计 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:407
+
+PlaybackReauditTest > P02 关闭自动换源后已追加的替代预置不应被自然切入 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:356
+
+PlaybackReauditTest > P03 多曲队列单曲循环应复用已校验资源而非再次解析 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:379
+
+PlaybackReauditTest > P04 接管已恢复会话后单曲循环自然结束应复用现有资源 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:391
+
+PlaybackReauditTest > P08 解析总时长超过前台起播时限时重试被中断且无失败提示 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:448
+
+PlaybackReauditTest > P07 手动换源失败回滚后错误提示不应被引擎回调清空 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:425
+
+PlaybackReauditTest > P01 预置切换等待期间的定位不能被迟到切项回调归零 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:335
+
+[Incubating] Problems report is available at: file:///D:/AndroidDev/Proj/XMusic/build/reports/problems/problems-report.html
+
+26 tests completed, 7 failed
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:player:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///D:/AndroidDev/Proj/XMusic/core/player/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 18s
+29 actionable tasks: 29 executed

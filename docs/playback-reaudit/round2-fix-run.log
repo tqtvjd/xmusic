@@ -1,0 +1,74 @@
+Type-safe project accessors is an incubating feature.
+
+> Configure project :composeApp
+w: Deprecated Gradle Version
+The used Gradle version (Gradle 8.13) is deprecated and will not be supported in future Kotlin Gradle Plugin releases.
+The minimum supported Gradle version will become Gradle 8.14.4 in Kotlin 2.5.0.
+
+This warning can be suppressed in 'gradle.properties':
+    kotlin.suppressGradlePluginWarnings=DeprecatedGradleVersionWarning
+Solution: Please update the Gradle version to at least Gradle 8.14.4.
+
+
+> Task :core:player:kmpPartiallyResolvedDependenciesChecker
+> Task :core:player:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:player:preBuild UP-TO-DATE
+> Task :core:player:preDebugBuild UP-TO-DATE
+> Task :core:player:generateDebugResValues UP-TO-DATE
+> Task :core:player:generateDebugResources UP-TO-DATE
+> Task :core:player:packageDebugResources UP-TO-DATE
+> Task :core:player:processDebugNavigationResources UP-TO-DATE
+> Task :core:player:parseDebugLocalResources UP-TO-DATE
+> Task :core:player:generateDebugRFile UP-TO-DATE
+> Task :core:player:javaPreCompileDebug UP-TO-DATE
+> Task :core:player:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:player:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:model:kmpPartiallyResolvedDependenciesChecker
+> Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:model:preBuild UP-TO-DATE
+> Task :core:model:preDebugBuild UP-TO-DATE
+> Task :core:model:generateDebugResValues UP-TO-DATE
+> Task :core:model:generateDebugResources UP-TO-DATE
+> Task :core:model:packageDebugResources UP-TO-DATE
+> Task :core:model:processDebugNavigationResources UP-TO-DATE
+> Task :core:model:parseDebugLocalResources UP-TO-DATE
+> Task :core:model:generateDebugRFile UP-TO-DATE
+> Task :core:model:compileDebugKotlinAndroid UP-TO-DATE
+> Task :core:model:javaPreCompileDebug UP-TO-DATE
+> Task :core:model:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:model:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:player:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:model:processDebugJavaRes UP-TO-DATE
+> Task :core:model:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:player:compileDebugKotlinAndroid UP-TO-DATE
+> Task :core:player:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:player:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:player:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:player:compileDebugUnitTestKotlinAndroid UP-TO-DATE
+> Task :core:player:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugJavaRes UP-TO-DATE
+> Task :core:player:processDebugUnitTestJavaRes UP-TO-DATE
+
+> Task :core:player:testDebugUnitTest FAILED
+
+PlaybackReauditRound2Test > N04 预置等待期间切换音质后切入的音频必须是最新音质 FAILED
+    java.lang.AssertionError at PlaybackReauditRound2Test.kt:130
+
+
+PlaybackReauditTest > 成功起播后连续失败计数重新开始 FAILED
+    java.lang.AssertionError at PlaybackReauditTest.kt:744
+
+[Incubating] Problems report is available at: file:///D:/AndroidDev/Proj/XMusic/build/reports/problems/problems-report.html
+170 tests completed, 2 failed
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:player:testDebugUnitTest'.
+> There were failing tests. See the report at: file:///D:/AndroidDev/Proj/XMusic/core/player/build/reports/tests/testDebugUnitTest/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 4s
+29 actionable tasks: 3 executed, 26 up-to-date

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.xmusic.core.player.PlaybackAuditTest" tests="35" skipped="0" failures="0" errors="0" timestamp="2026-12-19T07:15:36.185Z" hostname="LX" time="0.134">
+  <properties/>
+  <testcase name="无可用音源不能扣分也不能切走" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="恢复链接已返回但系统未装载时暂停撤回交付权" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.007"/>
+  <testcase name="重复队列条目之间切歌不应卡在加载" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.007"/>
+  <testcase name="系统恢复不能和前台重复解析" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="引擎追加失败也必须在关闭插件时撤销替代资源" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.007"/>
+  <testcase name="迟到的系统恢复结果不应计分" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.006"/>
+  <testcase name="随机历史不能包含未起播的失败条目" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="预置定位缺失回调时接管原目标并保留暂停意图" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="实际时长从正常变为试听仍应触发保护" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="时长不符重试遇到普通失败不能绕过关闭的智能跳过" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="交付超时允许重试且只有最新系统请求可确认一次" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.002"/>
+  <testcase name="晚到自然结束不得推进两次" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="预置自然切入后正在播放时手动上一首从历史返回" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="不能覆盖目标位置的快来源应让位给完整来源" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="同一曲目切音质后旧装载的迟到进度不能覆盖新定位" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="顺序首曲上一首不重播" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="准备同曲快照时暂停后可重新起播" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.002"/>
+  <testcase name="脚本版本变化后迟到的系统链接不能交付" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.002"/>
+  <testcase name="预置确认失败后前台复用原来源不重复计分" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="未知时长初查和补查耗尽分支预算也应停留" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.006"/>
+  <testcase name="未决查找时启用自动换源" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="冷恢复期间明确暂停" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="无候选时原来源熔断不能导致零请求失败" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="自然结束保留末尾且冷恢复和主动重播都从零开始" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="手动来源解码失败不能被第三平台抢占" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="用户点暂停后手动换源不能恢复播放" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.002"/>
+  <testcase name="候选提供方异常不影响已开始的原平台" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="预置切歌回调迟到连续两次下一首" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="自动换源关闭再开启且无调度间隔也应作废旧候选" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.005"/>
+  <testcase name="网络全局失败不能遍历队列" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.002"/>
+  <testcase name="单曲循环只有一首也复用已查到的资源" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="缓存探测未返回也要在预算内回退且保留文件" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="播放恢复回执不应把请求被覆盖当作已经播放" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.004"/>
+  <testcase name="手动换源后保留原条目" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <testcase name="撤销多个预置后睡眠停止仍能拦住第一项且不误判同曲通知" classname="com.xmusic.core.player.PlaybackAuditTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

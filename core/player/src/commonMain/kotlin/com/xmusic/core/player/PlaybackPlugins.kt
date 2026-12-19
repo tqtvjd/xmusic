@@ -3,6 +3,9 @@ package com.xmusic.core.player
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 /** 每次关闭都作废旧轮次。原平台任务始终归基础解析器所有。 */
 internal class AutoSwitchPlugin(
@@ -10,36 +13,40 @@ internal class AutoSwitchPlugin(
     private val scores: PlatformPriorityTracker,
     private val enabled: () -> Boolean
 ) {
-    private val tasks = mutableSetOf<Job>()
-    private var revision = 0L
-    private val waiting = mutableSetOf<(Round) -> Unit>()
+    // Job 完成回调可能来自其他线程。注销与关闭共享同一份原子快照。
+    private data class Registry(
+        val revision: Long = 0L,
+        val tasks: Set<Job> = emptySet(),
+        val waiting: Set<(Round) -> Unit> = emptySet()
+    )
+    private val registry = MutableStateFlow(Registry())
 
     fun observeEnabled(callback: (Round) -> Unit): () -> Unit {
-        waiting += callback
-        return { waiting.remove(callback) }
+        registry.update { it.copy(waiting = it.waiting + callback) }
+        return { registry.update { it.copy(waiting = it.waiting - callback) } }
     }
 
     fun enable() {
-        revision++
-        waiting.toList().forEach { callback -> begin()?.let(callback) }
+        val previous = registry.getAndUpdate { it.copy(revision = it.revision + 1) }
+        previous.waiting.forEach { callback -> begin()?.let(callback) }
     }
 
     fun disable() {
-        revision++
-        tasks.toList().forEach { it.cancel() }
-        tasks.clear()
+        val previous = registry.getAndUpdate { it.copy(revision = it.revision + 1, tasks = emptySet()) }
+        previous.tasks.forEach { it.cancel() }
     }
 
-    fun begin(): Round? = if (provider != null && runCatching(enabled).getOrDefault(false)) Round(revision) else null
+    fun begin(): Round? = if (provider != null && runCatching(enabled).getOrDefault(false)) Round(registry.value.revision) else null
 
     inner class Round(private val version: Long) {
-        val valid get() = version == revision && runCatching(enabled).getOrDefault(false)
+        val valid get() = version == registry.value.revision && runCatching(enabled).getOrDefault(false)
         fun skip(platform: MusicPlatform) = valid && scores.isCircuitBroken(platform)
         fun attach(job: Job) {
-            if (!valid) job.cancel() else {
-                tasks += job
-                job.invokeOnCompletion { tasks.remove(job) }
+            registry.update {
+                if (it.revision == version) it.copy(tasks = it.tasks + job) else it
             }
+            job.invokeOnCompletion { registry.update { it.copy(tasks = it.tasks - job) } }
+            if (!valid) job.cancel()
         }
 
         fun searches(original: Track): List<CandidateSearch> =

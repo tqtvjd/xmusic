@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.xmusic.core.player.PlaybackReauditRound2Test" tests="19" skipped="0" failures="1" errors="0" timestamp="2026-12-19T08:53:37.210Z" hostname="LX" time="0.518">
+  <properties/>
+  <testcase name="N18 释放后迟到的引擎状态结束与切项回调不得提交业务状态" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.239"/>
+  <testcase name="N15 插队后删除当前曲目应接着播放插队曲目" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.015"/>
+  <testcase name="N04 预置等待期间切换音质后切入的音频必须是最新音质" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.015">
+    <failure message="java.lang.AssertionError: 界面显示最新音质，但引擎仍在播放旧音质预置项；装载记录=[a:128k:0:true] 追加记录=[b:128k, c:320k]" type="java.lang.AssertionError">java.lang.AssertionError: 界面显示最新音质，但引擎仍在播放旧音质预置项；装载记录=[a:128k:0:true] 追加记录=[b:128k, c:320k]
+	at org.junit.Assert.fail(Assert.java:89)
+	at kotlin.test.junit.JUnitAsserter.fail(JUnitSupport.kt:56)
+	at kotlin.test.Asserter.assertTrue(Assertions.kt:1545)
+	at kotlin.test.junit.JUnitAsserter.assertTrue(JUnitSupport.kt:30)
+	at kotlin.test.Asserter.assertTrue(Assertions.kt:1555)
+	at kotlin.test.junit.JUnitAsserter.assertTrue(JUnitSupport.kt:30)
+	at kotlin.test.AssertionsKt__AssertionsKt.assertTrue(Assertions.kt:44)
+	at kotlin.test.AssertionsKt.assertTrue(Unknown Source)
+	at com.xmusic.core.player.PlaybackReauditRound2Test$N04 预置等待期间切换音质后切入的音频必须是最新音质$1.invokeSuspend(PlaybackReauditRound2Test.kt:144)
+	at com.xmusic.core.player.PlaybackReauditRound2Test$N04 预置等待期间切换音质后切入的音频必须是最新音质$1.invoke(PlaybackReauditRound2Test.kt)
+	at com.xmusic.core.player.PlaybackReauditRound2Test$N04 预置等待期间切换音质后切入的音频必须是最新音质$1.invoke(PlaybackReauditRound2Test.kt)
+	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$1.invokeSuspend(TestBuilders.kt:317)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+	at kotlinx.coroutines.test.TestDispatcher.processEvent$kotlinx_coroutines_test(TestDispatcher.kt:24)
+	at kotlinx.coroutines.test.TestCoroutineScheduler.tryRunNextTaskUnless$kotlinx_coroutines_test(TestCoroutineScheduler.kt:99)
+	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt$runTest$2$1$workRunner$1.invokeSuspend(TestBuilders.kt:326)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+	at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:263)
+	at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:95)
+	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking(Builders.kt:69)
+	at kotlinx.coroutines.BuildersKt.runBlocking(Unknown Source)
+	at kotlinx.coroutines.BuildersKt__BuildersKt.runBlocking$default(Builders.kt:47)
+	at kotlinx.coroutines.BuildersKt.runBlocking$default(Unknown Source)
+	at kotlinx.coroutines.test.TestBuildersJvmKt.createTestResult(TestBuildersJvm.kt:10)
+	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:309)
+	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source)
+	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0(TestBuilders.kt:167)
+	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0(Unknown Source)
+	at kotlinx.coroutines.test.TestBuildersKt__TestBuildersKt.runTest-8Mi8wO0$default(TestBuilders.kt:159)
+	at kotlinx.coroutines.test.TestBuildersKt.runTest-8Mi8wO0$default(Unknown Source)
+	at com.xmusic.core.player.PlaybackReauditRound2Test.N04 预置等待期间切换音质后切入的音频必须是最新音质(PlaybackReauditRound2Test.kt:130)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.runTestClass(JUnitTestClassExecutor.java:112)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:58)
+	at org.gradle.api.internal.tasks.testing.junit.JUnitTestClassExecutor.execute(JUnitTestClassExecutor.java:40)
+	at org.gradle.api.internal.tasks.testing.junit.AbstractJUnitTestClassProcessor.processTestClass(AbstractJUnitTestClassProcessor.java:54)
+	at org.gradle.api.internal.tasks.testing.SuiteTestClassProcessor.processTestClass(SuiteTestClassProcessor.java:53)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at java.base/jdk.internal.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:569)
+	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:36)
+	at org.gradle.internal.dispatch.ReflectionDispatch.dispatch(ReflectionDispatch.java:24)
+	at org.gradle.internal.dispatch.ContextClassLoaderDispatch.dispatch(ContextClassLoaderDispatch.java:33)
+	at org.gradle.internal.dispatch.ProxyDispatchAdapter$DispatchingInvocationHandler.invoke(ProxyDispatchAdapter.java:92)
+	at jdk.proxy1/jdk.proxy1.$Proxy4.processTestClass(Unknown Source)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker$2.run(TestWorker.java:183)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.executeAndMaintainThreadName(TestWorker.java:132)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:103)
+	at org.gradle.api.internal.tasks.testing.worker.TestWorker.execute(TestWorker.java:63)
+	at org.gradle.process.internal.worker.child.ActionExecutionWorker.execute(ActionExecutionWorker.java:56)
+	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:121)
+	at org.gradle.process.internal.worker.child.SystemApplicationClassLoaderWorker.call(SystemApplicationClassLoaderWorker.java:71)
+	at worker.org.gradle.process.internal.worker.GradleWorkerMain.run(GradleWorkerMain.java:69)
+	at worker.org.gradle.process.internal.worker.GradleWorkerMain.main(GradleWorkerMain.java:74)
+</failure>
+  </testcase>
+  <testcase name="N20 仅低音质有完整缓存时记录实际交付的音质" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.022"/>
+  <testcase name="N12 系统恢复期间切歌后旧恢复请求不得交付" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.016"/>
+  <testcase name="N08 同一自然结束重复通知最多推进一次" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.004"/>
+  <testcase name="N03 预置等待期间暂停后切入不得自动恢复播放" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.006"/>
+  <testcase name="N13 未导入音源时停下且不遍历队列" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.008"/>
+  <testcase name="N19 手动换源未完成时暂停定位并再次手选时以最后一次选择为准" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.016"/>
+  <testcase name="N02 切项通知先于引擎状态时最终仍收敛到目标且不卡在加载" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.007"/>
+  <testcase name="N06 加载中把位置拖到整曲末尾不得永久卡在加载" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.022"/>
+  <testcase name="N05 候选到达前把位置拖到候选时长之外时停留并保留位置" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.02"/>
+  <testcase name="N01 引擎先报告下一项状态后报告切项时按预置接管且不重复装载" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.006"/>
+  <testcase name="N09 播完即停开启后即使引擎已切入预置项也必须停在原曲末尾" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.004"/>
+  <testcase name="N14 所有请求都超时时不应把整张队列逐首跳完" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.014"/>
+  <testcase name="N16 重复入队的同一首歌各自保持独立身份" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.008"/>
+  <testcase name="N07 随机模式手动下一首必须复用预先确定的条目" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.007"/>
+  <testcase name="N11 系统恢复期间清空队列后不得交付媒体项也不得继续装载" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.012"/>
+  <testcase name="N21 固定种子随机操作序列下始终满足播放不变量" classname="com.xmusic.core.player.PlaybackReauditRound2Test" time="0.072"/>
+  <system-out><![CDATA[[N20] 偏好 FLAC、仅 128k 有完整缓存 -> Ready(track=Track(id=a, songMid=a, name=甲, artist=歌手, album=, durationMs=240000, coverUrl=null, platform=KW, availableQualities=[], extra={}, coverResolvedByRepository=false), target=Cached(quality=STANDARD_128K), duration=240000, eligible=com.xmusic.core.player.Resolution$Ready$$Lambda$119/0x0000023c12145a08@2250b9f2)
+[N06] 末尾定位结果 status=PLAYING error=null position=240000 loads=[a:128k:240000:true]
+[N05] status=ERROR position=230000 loads=[] calls=4 error=PlaybackError(message=无法确认音频时长, cause=null) trace=[a@0, alt@0, probe:alt, a@230000, alt@230000, probe:alt]
+[N14] 全部超时 calls=6 index=2 status=ERROR loads=[]
+[N21] steps=160 calls=91 final=PAUSED loads=52
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

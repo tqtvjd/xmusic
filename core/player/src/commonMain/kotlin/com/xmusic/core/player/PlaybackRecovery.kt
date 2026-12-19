@@ -28,8 +28,12 @@ suspend fun AudioPlayerController.awaitStartResult(start: () -> Unit): StartResu
                 else -> StartResult.FAILED
             }
         }
-        completed = result != null
-        return result ?: if (owned != requestId) StartResult.SUPERSEDED else StartResult.FAILED
+        completed = true
+        if (result != null) return result
+        val owner = owned ?: return StartResult.CANCELLED
+        if (owner != requestId) return StartResult.SUPERSEDED
+        onStartTimeout(owner)
+        return StartResult.FAILED
     } finally {
         if (!completed && owned == requestId) cancelPendingPlayback()
     }

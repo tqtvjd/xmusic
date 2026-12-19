@@ -133,6 +133,17 @@ class DefaultMusicSourceRepositoryTest {
     }
 
     @Test
+    fun `整源维护时不逐档重复解析`() = runTest {
+        val engine = FakeScriptEngine { _, _ ->
+            AppResult.Failure(AppError.ScriptExecutionFailed("音源正在维护，预计完成时间待定"))
+        }
+        val repo = DefaultMusicSourceRepository(listOf(FakeProvider(MusicPlatform.KW)), engine)
+        val result = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.FLAC, allowFallback = true)
+        assertIs<AppResult.Failure>(result)
+        assertEquals(1, engine.attemptedQualities.size)
+    }
+
+    @Test
     fun `高音质解析失败时自动降级到可用音质`() = runTest {
         val initResult = ScriptInitResult(
             meta = ScriptMeta("s1", "测试源"),

@@ -1,0 +1,854 @@
+Type-safe project accessors is an incubating feature.
+
+> Configure project :composeApp
+w: Deprecated Gradle Version
+The used Gradle version (Gradle 8.13) is deprecated and will not be supported in future Kotlin Gradle Plugin releases.
+The minimum supported Gradle version will become Gradle 8.14.4 in Kotlin 2.5.0.
+
+This warning can be suppressed in 'gradle.properties':
+    kotlin.suppressGradlePluginWarnings=DeprecatedGradleVersionWarning
+Solution: Please update the Gradle version to at least Gradle 8.14.4.
+
+
+> Task :feature:sync:preBuild UP-TO-DATE
+> Task :feature:source:preBuild UP-TO-DATE
+> Task :feature:sync:preDebugBuild UP-TO-DATE
+> Task :feature:source:preDebugBuild UP-TO-DATE
+> Task :feature:settings:preBuild UP-TO-DATE
+> Task :feature:search:preBuild UP-TO-DATE
+> Task :feature:search:preDebugBuild UP-TO-DATE
+> Task :feature:player:preBuild UP-TO-DATE
+> Task :feature:player:preDebugBuild UP-TO-DATE
+> Task :feature:settings:preDebugBuild UP-TO-DATE
+> Task :feature:mine:preBuild UP-TO-DATE
+> Task :feature:discover:preBuild UP-TO-DATE
+> Task :core:source:preBuild UP-TO-DATE
+> Task :feature:discover:preDebugBuild UP-TO-DATE
+> Task :feature:mine:preDebugBuild UP-TO-DATE
+> Task :core:player:preBuild UP-TO-DATE
+> Task :core:player:preDebugBuild UP-TO-DATE
+> Task :core:source:preDebugBuild UP-TO-DATE
+> Task :core:script:preBuild UP-TO-DATE
+> Task :core:network:preBuild UP-TO-DATE
+> Task :core:script:preDebugBuild UP-TO-DATE
+> Task :core:network:preDebugBuild UP-TO-DATE
+> Task :core:designsystem:preBuild UP-TO-DATE
+> Task :core:model:preBuild UP-TO-DATE
+> Task :core:model:preDebugBuild UP-TO-DATE
+> Task :core:designsystem:preDebugBuild UP-TO-DATE
+> Task :composeApp:kmpPartiallyResolvedDependenciesChecker
+> Task :composeApp:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :composeApp:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:mine:writeDebugAarMetadata
+> Task :composeApp:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :composeApp:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :composeApp:generateResourceAccessorsForCommonMain SKIPPED
+> Task :composeApp:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :composeApp:generateComposeResClass SKIPPED
+> Task :composeApp:preBuild UP-TO-DATE
+> Task :composeApp:preDebugBuild UP-TO-DATE
+> Task :core:model:writeDebugAarMetadata
+> Task :feature:search:writeDebugAarMetadata
+> Task :core:source:writeDebugAarMetadata
+> Task :feature:player:writeDebugAarMetadata
+> Task :core:script:writeDebugAarMetadata
+> Task :core:designsystem:writeDebugAarMetadata
+> Task :feature:settings:writeDebugAarMetadata
+> Task :feature:sync:writeDebugAarMetadata
+> Task :feature:discover:writeDebugAarMetadata
+> Task :core:player:writeDebugAarMetadata
+> Task :feature:source:writeDebugAarMetadata
+> Task :core:network:processDebugNavigationResources
+> Task :core:network:writeDebugAarMetadata
+> Task :core:script:processDebugNavigationResources
+> Task :core:player:processDebugNavigationResources
+> Task :core:model:processDebugNavigationResources
+> Task :core:network:generateDebugResValues
+> Task :core:designsystem:processDebugNavigationResources
+> Task :feature:settings:processDebugNavigationResources
+> Task :core:source:processDebugNavigationResources
+> Task :feature:mine:processDebugNavigationResources
+> Task :feature:sync:processDebugNavigationResources
+> Task :feature:discover:processDebugNavigationResources
+> Task :feature:source:processDebugNavigationResources
+> Task :feature:mine:generateDebugResValues
+> Task :core:player:generateDebugResValues
+> Task :core:script:generateDebugResValues
+> Task :core:model:generateDebugResValues
+> Task :feature:search:processDebugNavigationResources
+> Task :feature:player:processDebugNavigationResources
+> Task :core:source:generateDebugResValues
+> Task :feature:settings:generateDebugResValues
+> Task :core:designsystem:generateDebugResValues
+> Task :feature:sync:generateDebugResValues
+> Task :feature:discover:generateDebugResValues
+> Task :feature:source:generateDebugResValues
+> Task :feature:player:generateDebugResValues
+> Task :feature:search:generateDebugResValues
+> Task :feature:mine:generateDebugResources
+> Task :feature:discover:generateDebugResources
+> Task :core:network:generateDebugResources
+> Task :composeApp:generateDebugBuildConfig
+> Task :composeApp:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :composeApp:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :composeApp:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:source:generateDebugResources
+> Task :feature:settings:generateDebugResources
+> Task :core:model:generateDebugResources
+> Task :core:player:generateDebugResources
+> Task :core:source:generateDebugResources
+> Task :core:script:generateDebugResources
+> Task :core:designsystem:generateDebugResources
+> Task :core:player:extractDeepLinksDebug
+> Task :feature:search:generateDebugResources
+> Task :feature:sync:generateDebugResources
+> Task :feature:player:generateDebugResources
+> Task :core:designsystem:extractDeepLinksDebug
+> Task :core:player:kmpPartiallyResolvedDependenciesChecker
+> Task :core:player:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:player:extractDeepLinksDebug
+> Task :feature:sync:extractDeepLinksDebug
+> Task :feature:settings:packageDebugResources
+> Task :feature:search:extractDeepLinksDebug
+> Task :core:network:packageDebugResources
+> Task :core:model:packageDebugResources
+> Task :feature:mine:packageDebugResources
+> Task :core:source:packageDebugResources
+> Task :core:player:javaPreCompileDebug
+> Task :feature:discover:packageDebugResources
+> Task :feature:settings:extractDeepLinksDebug
+> Task :feature:source:packageDebugResources
+> Task :core:model:extractDeepLinksDebug
+> Task :core:script:packageDebugResources
+> Task :core:network:extractDeepLinksDebug
+> Task :core:source:extractDeepLinksDebug
+> Task :feature:discover:extractDeepLinksDebug
+> Task :core:script:extractDeepLinksDebug
+> Task :feature:sync:packageDebugResources
+> Task :feature:search:packageDebugResources
+> Task :core:designsystem:packageDebugResources
+> Task :feature:player:packageDebugResources
+> Task :feature:mine:extractDeepLinksDebug
+> Task :feature:source:extractDeepLinksDebug
+> Task :core:player:packageDebugResources
+> Task :core:designsystem:compileDebugLibraryResources
+> Task :core:designsystem:parseDebugLocalResources
+> Task :core:script:processDebugManifest
+> Task :core:model:processDebugManifest
+> Task :core:network:processDebugManifest
+> Task :core:source:processDebugManifest
+> Task :core:designsystem:processDebugManifest
+> Task :feature:sync:processDebugManifest
+> Task :core:script:compileDebugLibraryResources
+> Task :feature:discover:processDebugManifest
+> Task :feature:source:processDebugManifest
+> Task :feature:settings:processDebugManifest
+> Task :core:player:processDebugManifest
+> Task :core:designsystem:generateDebugRFile
+> Task :feature:player:processDebugManifest
+> Task :feature:mine:processDebugManifest
+> Task :feature:search:processDebugManifest
+> Task :core:model:parseDebugLocalResources
+> Task :core:script:parseDebugLocalResources
+> Task :feature:player:compileDebugLibraryResources
+> Task :core:player:parseDebugLocalResources
+> Task :core:network:compileDebugLibraryResources
+> Task :feature:mine:compileDebugLibraryResources
+> Task :core:source:compileDebugLibraryResources
+> Task :core:network:parseDebugLocalResources
+> Task :feature:settings:parseDebugLocalResources
+> Task :core:model:compileDebugLibraryResources
+> Task :feature:search:compileDebugLibraryResources
+> Task :feature:mine:parseDebugLocalResources
+> Task :core:source:parseDebugLocalResources
+> Task :core:model:generateDebugRFile
+> Task :feature:discover:parseDebugLocalResources
+> Task :feature:source:compileDebugLibraryResources
+> Task :feature:discover:compileDebugLibraryResources
+> Task :feature:source:parseDebugLocalResources
+> Task :feature:settings:compileDebugLibraryResources
+> Task :core:designsystem:kmpPartiallyResolvedDependenciesChecker
+> Task :core:designsystem:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:player:parseDebugLocalResources
+> Task :feature:search:parseDebugLocalResources
+> Task :core:designsystem:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :core:network:generateDebugRFile
+> Task :core:designsystem:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :core:designsystem:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :core:designsystem:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :core:designsystem:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :core:designsystem:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :core:script:generateDebugRFile
+> Task :core:player:generateDebugRFile
+> Task :core:network:kmpPartiallyResolvedDependenciesChecker
+> Task :core:network:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:designsystem:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :core:designsystem:generateResourceAccessorsForCommonMain SKIPPED
+> Task :core:designsystem:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :core:designsystem:generateComposeResClass SKIPPED
+> Task :core:designsystem:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :composeApp:checkDebugAarMetadata
+> Task :core:script:kmpPartiallyResolvedDependenciesChecker
+> Task :core:script:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:source:generateDebugRFile
+> Task :core:designsystem:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :core:designsystem:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :core:designsystem:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :core:source:kmpPartiallyResolvedDependenciesChecker
+> Task :core:source:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:designsystem:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:discover:generateDebugRFile
+> Task :core:network:javaPreCompileDebug
+> Task :feature:sync:parseDebugLocalResources
+> Task :feature:mine:generateDebugRFile
+> Task :feature:player:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:player:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:mine:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:discover:kmpPartiallyResolvedDependenciesChecker
+> Task :core:model:kmpPartiallyResolvedDependenciesChecker
+> Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:player:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:discover:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:mine:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:mine:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:mine:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:player:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :core:source:javaPreCompileDebug
+> Task :feature:discover:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:player:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:mine:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:player:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:discover:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:discover:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:player:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:discover:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:sync:compileDebugLibraryResources
+> Task :feature:search:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:search:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:settings:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:mine:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:search:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:settings:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:player:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:player:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:player:generateComposeResClass SKIPPED
+> Task :feature:player:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:settings:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:player:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:mine:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:player:generateDebugRFile
+> Task :feature:source:generateDebugRFile
+> Task :feature:sync:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:sync:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:designsystem:javaPreCompileDebug
+> Task :core:designsystem:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:discover:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:search:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:discover:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:search:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:discover:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:discover:generateComposeResClass SKIPPED
+> Task :feature:discover:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:sync:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:mine:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:mine:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:mine:generateComposeResClass SKIPPED
+> Task :feature:search:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:discover:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:mine:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:sync:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:search:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:discover:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:sync:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :core:script:javaPreCompileDebug
+> Task :feature:search:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:settings:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:search:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:search:generateComposeResClass SKIPPED
+> Task :feature:mine:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:search:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:mine:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:search:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:player:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:mine:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:search:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:search:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:search:generateDebugRFile
+> Task :feature:settings:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:settings:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:settings:generateDebugRFile
+> Task :feature:settings:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:settings:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:settings:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:settings:generateComposeResClass SKIPPED
+> Task :feature:settings:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:settings:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:settings:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:settings:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:source:kmpPartiallyResolvedDependenciesChecker
+> Task :feature:source:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :feature:source:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:source:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:source:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:sync:generateDebugRFile
+> Task :feature:source:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :feature:sync:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:sync:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:sync:generateComposeResClass SKIPPED
+> Task :feature:sync:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:sync:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:source:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:source:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :feature:source:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :feature:source:generateResourceAccessorsForCommonMain SKIPPED
+> Task :feature:source:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :feature:source:generateComposeResClass SKIPPED
+> Task :feature:source:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :feature:source:convertXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :core:network:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:source:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:source:copyNonXmlValueResourcesForAndroidDebug NO-SOURCE
+> Task :feature:settings:javaPreCompileDebug
+> Task :feature:mine:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:mine:javaPreCompileDebug
+> Task :core:player:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:discover:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:sync:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:settings:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:script:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:player:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :feature:source:prepareComposeResourcesTaskForAndroidDebug NO-SOURCE
+> Task :feature:source:generateResourceAccessorsForAndroidDebug SKIPPED
+> Task :composeApp:processDebugNavigationResources
+> Task :feature:search:javaPreCompileDebug
+> Task :feature:discover:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:discover:javaPreCompileDebug
+> Task :feature:player:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature:sync:javaPreCompileDebug
+> Task :feature:player:javaPreCompileDebug
+> Task :feature:source:javaPreCompileDebug
+> Task :core:source:generateDebugUnitTestStubRFile
+> Task :composeApp:compileDebugNavigationResources
+> Task :feature:search:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:network:javaPreCompileDebugUnitTest
+> Task :feature:source:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:source:javaPreCompileDebugUnitTest
+> Task :feature:sync:preDebugUnitTestBuild UP-TO-DATE
+> Task :composeApp:generateDebugResValues
+> Task :core:network:generateDebugUnitTestStubRFile
+> Task :core:script:generateDebugUnitTestStubRFile
+> Task :core:script:javaPreCompileDebugUnitTest
+> Task :core:script:mergeDebugShaders
+> Task :core:script:compileDebugShaders NO-SOURCE
+> Task :core:source:mergeDebugShaders
+> Task :core:player:javaPreCompileDebugUnitTest
+> Task :feature:discover:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :core:player:mergeDebugShaders
+> Task :core:designsystem:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:discover:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :core:designsystem:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:discover:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:discover:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :core:designsystem:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :core:designsystem:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :core:designsystem:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:discover:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :core:designsystem:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:discover:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :core:designsystem:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:discover:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :core:designsystem:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :core:designsystem:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:discover:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :core:designsystem:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:discover:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:discover:generateResourceAccessorsForCommonTest SKIPPED
+> Task :core:designsystem:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :core:designsystem:generateResourceAccessorsForCommonTest SKIPPED
+> Task :core:network:mergeDebugShaders
+> Task :feature:mine:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:mine:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:mine:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:mine:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:mine:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:mine:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :core:designsystem:javaPreCompileDebugUnitTest
+> Task :feature:player:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:player:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:discover:javaPreCompileDebugUnitTest
+> Task :feature:player:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:search:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:player:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:player:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:search:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:search:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:player:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:search:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:mine:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :core:player:compileDebugLibraryResources
+> Task :composeApp:mapDebugSourceSetPaths
+> Task :feature:mine:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:settings:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:mine:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:mine:generateResourceAccessorsForCommonTest SKIPPED
+> Task :feature:settings:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:search:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:search:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :feature:player:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:search:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:player:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:search:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:player:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:player:generateResourceAccessorsForCommonTest SKIPPED
+> Task :feature:search:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:search:generateResourceAccessorsForCommonTest SKIPPED
+> Task :feature:settings:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:settings:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:settings:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:settings:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :feature:settings:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:settings:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:settings:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:settings:generateResourceAccessorsForCommonTest SKIPPED
+> Task :feature:mine:javaPreCompileDebugUnitTest
+> Task :feature:source:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:source:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :feature:source:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:source:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:source:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:source:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:source:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:search:javaPreCompileDebugUnitTest
+> Task :feature:player:javaPreCompileDebugUnitTest
+> Task :feature:source:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :feature:settings:javaPreCompileDebugUnitTest
+> Task :feature:sync:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :core:network:compileDebugShaders NO-SOURCE
+> Task :feature:source:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :core:network:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:network:generateDebugAssets UP-TO-DATE
+> Task :feature:source:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :feature:source:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :core:player:generateDebugUnitTestStubRFile
+> Task :feature:sync:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :feature:source:generateResourceAccessorsForCommonTest SKIPPED
+> Task :core:player:compileDebugShaders NO-SOURCE
+> Task :core:player:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:player:generateDebugAssets UP-TO-DATE
+> Task :feature:settings:generateDebugUnitTestStubRFile
+> Task :feature:sync:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :feature:sync:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :core:designsystem:mergeDebugShaders
+> Task :core:designsystem:compileDebugShaders NO-SOURCE
+> Task :core:script:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:script:generateDebugAssets UP-TO-DATE
+> Task :feature:sync:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:sync:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :feature:sync:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :feature:sync:generateResourceAccessorsForCommonTest SKIPPED
+> Task :core:network:mergeDebugAssets
+> Task :core:source:compileDebugShaders NO-SOURCE
+> Task :core:designsystem:copyDebugComposeResourcesToAndroidAssets
+> Task :core:source:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:script:mergeDebugAssets
+> Task :core:designsystem:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:player:mergeDebugAssets
+> Task :feature:source:javaPreCompileDebugUnitTest
+> Task :feature:search:generateDebugUnitTestStubRFile
+> Task :core:source:generateDebugAssets UP-TO-DATE
+> Task :feature:source:generateDebugUnitTestStubRFile
+> Task :core:designsystem:generateDebugUnitTestStubRFile
+> Task :core:designsystem:generateDebugAssets UP-TO-DATE
+> Task :core:source:mergeDebugAssets
+> Task :core:designsystem:mergeDebugAssets
+> Task :feature:sync:javaPreCompileDebugUnitTest
+> Task :feature:mine:generateDebugUnitTestStubRFile
+> Task :composeApp:generateDebugResources
+> Task :feature:sync:generateDebugUnitTestStubRFile
+> Task :feature:player:mergeDebugShaders
+> Task :feature:mine:mergeDebugShaders
+> Task :feature:player:compileDebugShaders NO-SOURCE
+> Task :feature:mine:compileDebugShaders NO-SOURCE
+> Task :feature:player:generateDebugUnitTestStubRFile
+> Task :feature:mine:copyDebugComposeResourcesToAndroidAssets
+> Task :feature:mine:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:mine:generateDebugAssets UP-TO-DATE
+> Task :feature:settings:mergeDebugShaders
+> Task :feature:settings:compileDebugShaders NO-SOURCE
+> Task :feature:discover:mergeDebugShaders
+> Task :feature:source:mergeDebugShaders
+> Task :feature:discover:compileDebugShaders NO-SOURCE
+> Task :feature:source:compileDebugShaders NO-SOURCE
+> Task :feature:sync:mergeDebugShaders
+> Task :feature:sync:compileDebugShaders NO-SOURCE
+> Task :feature:player:copyDebugComposeResourcesToAndroidAssets
+> Task :feature:discover:copyDebugComposeResourcesToAndroidAssets
+> Task :feature:discover:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:discover:generateDebugAssets UP-TO-DATE
+> Task :feature:discover:generateDebugUnitTestStubRFile
+> Task :feature:source:copyDebugComposeResourcesToAndroidAssets
+> Task :feature:search:mergeDebugShaders
+> Task :feature:source:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:source:generateDebugAssets UP-TO-DATE
+> Task :feature:search:compileDebugShaders NO-SOURCE
+> Task :core:designsystem:mergeDebugJniLibFolders
+> Task :core:designsystem:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:player:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:player:generateDebugAssets UP-TO-DATE
+> Task :core:network:mergeDebugJniLibFolders
+> Task :core:network:mergeDebugNativeLibs NO-SOURCE
+> Task :core:script:mergeDebugJniLibFolders
+> Task :core:script:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:search:copyDebugComposeResourcesToAndroidAssets
+> Task :feature:settings:copyDebugComposeResourcesToAndroidAssets
+> Task :core:player:mergeDebugJniLibFolders
+> Task :feature:search:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:search:generateDebugAssets UP-TO-DATE
+> Task :feature:settings:debugAssetsCopyForAGP NO-SOURCE
+> Task :feature:settings:generateDebugAssets UP-TO-DATE
+> Task :core:source:mergeDebugJniLibFolders
+> Task :core:player:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:sync:copyDebugComposeResourcesToAndroidAssets
+> Task :core:designsystem:copyDebugJniLibsProjectOnly
+> Task :core:script:copyDebugJniLibsProjectOnly
+> Task :feature:sync:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:source:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:sync:generateDebugAssets UP-TO-DATE
+> Task :feature:source:mergeDebugAssets
+> Task :core:player:copyDebugJniLibsProjectOnly
+> Task :core:network:copyDebugJniLibsProjectOnly
+> Task :feature:mine:mergeDebugAssets
+> Task :feature:discover:mergeDebugAssets
+> Task :feature:player:mergeDebugAssets
+> Task :core:source:copyDebugJniLibsProjectOnly
+> Task :feature:mine:mergeDebugJniLibFolders
+> Task :feature:search:mergeDebugAssets
+> Task :feature:discover:mergeDebugJniLibFolders
+> Task :feature:source:mergeDebugJniLibFolders
+> Task :feature:player:mergeDebugJniLibFolders
+> Task :feature:mine:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:source:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:search:mergeDebugJniLibFolders
+> Task :feature:sync:mergeDebugAssets
+> Task :feature:player:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:search:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:discover:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:mine:copyDebugJniLibsProjectOnly
+> Task :feature:settings:mergeDebugAssets
+> Task :feature:player:copyDebugJniLibsProjectOnly
+> Task :feature:source:copyDebugJniLibsProjectOnly
+> Task :feature:search:copyDebugJniLibsProjectOnly
+> Task :feature:discover:copyDebugJniLibsProjectOnly
+> Task :feature:sync:mergeDebugJniLibFolders
+> Task :feature:sync:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:settings:mergeDebugJniLibFolders
+> Task :feature:settings:mergeDebugNativeLibs NO-SOURCE
+> Task :feature:sync:copyDebugJniLibsProjectOnly
+> Task :feature:settings:copyDebugJniLibsProjectOnly
+> Task :core:model:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:model:javaPreCompileDebug
+> Task :core:model:javaPreCompileDebugUnitTest
+> Task :core:model:generateDebugUnitTestStubRFile
+> Task :core:model:jvmProcessResources NO-SOURCE
+> Task :core:model:processJvmMainResources SKIPPED
+> Task :core:model:jvmTestProcessResources NO-SOURCE
+> Task :core:model:processJvmTestResources SKIPPED
+> Task :core:model:mergeDebugShaders
+> Task :core:model:compileDebugShaders NO-SOURCE
+> Task :core:model:debugAssetsCopyForAGP NO-SOURCE
+> Task :core:model:generateDebugAssets UP-TO-DATE
+> Task :core:model:mergeDebugAssets
+> Task :core:model:mergeDebugJniLibFolders
+> Task :core:model:mergeDebugNativeLibs NO-SOURCE
+> Task :core:model:copyDebugJniLibsProjectOnly
+
+> Task :core:model:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/model/src/commonMain/kotlin/com/xmusic/core/model/AppResult.kt:11:1 Expected performance impact from inlining is insignificant. Inlining works best for functions with parameters of function types.
+
+> Task :composeApp:packageDebugResources
+
+> Task :core:model:compileKotlinJvm
+w: file:///D:/AndroidDev/Proj/XMusic/core/model/src/commonMain/kotlin/com/xmusic/core/model/AppResult.kt:11:1 Expected performance impact from inlining is insignificant. Inlining works best for functions with parameters of function types.
+
+> Task :composeApp:createDebugCompatibleScreenManifests
+> Task :composeApp:extractDeepLinksDebug
+> Task :composeApp:parseDebugLocalResources
+> Task :composeApp:processDebugMainManifest
+> Task :composeApp:processDebugManifest
+> Task :composeApp:convertXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForAndroidUnitTest NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForAndroidUnitTest NO-SOURCE
+> Task :composeApp:generateResourceAccessorsForAndroidUnitTest SKIPPED
+> Task :composeApp:convertXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForAndroidUnitTestDebug NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForAndroidUnitTestDebug NO-SOURCE
+> Task :composeApp:generateResourceAccessorsForAndroidUnitTestDebug SKIPPED
+> Task :composeApp:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :composeApp:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :composeApp:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :composeApp:generateResourceAccessorsForCommonTest SKIPPED
+> Task :composeApp:preDebugUnitTestBuild UP-TO-DATE
+> Task :composeApp:javaPreCompileDebug
+> Task :composeApp:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :composeApp:javaPreCompileDebugUnitTest
+> Task :composeApp:mergeDebugShaders
+> Task :composeApp:compileDebugShaders NO-SOURCE
+> Task :composeApp:copyDebugComposeResourcesToAndroidAssets
+> Task :composeApp:debugAssetsCopyForAGP NO-SOURCE
+> Task :composeApp:generateDebugAssets UP-TO-DATE
+> Task :composeApp:mergeDebugAssets
+> Task :composeApp:compressDebugAssets
+> Task :composeApp:desugarDebugFileDependencies
+> Task :core:model:compileDebugJavaWithJavac NO-SOURCE
+> Task :composeApp:mergeDebugJniLibFolders
+> Task :core:model:bundleLibRuntimeToJarDebug
+> Task :core:model:bundleLibCompileToJarDebug
+> Task :core:model:processDebugJavaRes
+> Task :composeApp:checkDebugDuplicateClasses
+> Task :composeApp:validateSigningDebug
+> Task :composeApp:writeDebugAppMetadata
+> Task :composeApp:writeDebugSigningConfigVersions
+> Task :composeApp:mergeDebugNativeLibs
+> Task :composeApp:processDebugManifestForPackage
+> Task :core:model:compileJvmMainJava NO-SOURCE
+> Task :core:model:jvmMainClasses
+> Task :core:model:jvmJar
+
+> Task :composeApp:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libBugly_Native.so, libandroidx.graphics.path.so, libquickjs.so. Run with --info option to learn more.
+
+> Task :core:model:bundleLibRuntimeToDirDebug
+> Task :core:model:compileDebugUnitTestKotlinAndroid
+> Task :core:model:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:model:processDebugUnitTestJavaRes
+> Task :core:model:compileTestKotlinJvm
+> Task :core:model:testDebugUnitTest
+> Task :core:model:compileJvmTestJava NO-SOURCE
+> Task :core:model:jvmTestClasses
+> Task :composeApp:mergeDebugResources
+> Task :core:model:jvmTest
+> Task :core:network:compileDebugKotlinAndroid
+> Task :core:network:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:network:bundleLibCompileToJarDebug
+> Task :core:network:bundleLibRuntimeToJarDebug
+> Task :core:network:processDebugJavaRes
+> Task :composeApp:processDebugResources
+> Task :core:network:bundleLibRuntimeToDirDebug
+
+> Task :core:designsystem:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/designsystem/src/androidMain/kotlin/com/xmusic/core/designsystem/component/XMusicPlaybackWave.android.kt:37:26 'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.
+
+> Task :checkCodeGuardrails
+> Task :core:network:compileDebugUnitTestKotlinAndroid
+> Task :core:network:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:designsystem:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:designsystem:bundleLibCompileToJarDebug
+> Task :core:designsystem:bundleLibRuntimeToJarDebug
+> Task :core:network:processDebugUnitTestJavaRes
+> Task :core:designsystem:processDebugJavaRes
+> Task :core:network:testDebugUnitTest
+> Task :core:designsystem:bundleLibRuntimeToDirDebug
+
+> Task :core:player:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoader.kt:46:28 'constructor(p0: ListeningExecutorService, p1: DataSource.Factory, p2: BitmapFactory.Options?, p3: Int): DataSourceBitmapLoader' is deprecated. Deprecated in Java.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt:320:54 'constructor(p0: MediaSession): MediaSession.ConnectionResult.AcceptedResultBuilder' is deprecated. Deprecated in Java.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt:340:26 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+
+> Task :core:script:compileDebugKotlinAndroid
+> Task :core:script:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:script:bundleLibCompileToJarDebug
+> Task :core:script:processDebugJavaRes
+> Task :core:script:bundleLibRuntimeToJarDebug
+> Task :core:designsystem:compileDebugUnitTestKotlinAndroid
+> Task :core:designsystem:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:designsystem:processDebugUnitTestJavaRes
+> Task :core:designsystem:testDebugUnitTest
+> Task :core:player:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugJavaRes
+> Task :core:player:bundleLibCompileToJarDebug
+> Task :core:player:bundleLibRuntimeToJarDebug
+> Task :composeApp:mergeExtDexDebug
+> Task :core:script:bundleLibRuntimeToDirDebug
+> Task :feature:sync:compileDebugKotlinAndroid
+> Task :feature:sync:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:sync:bundleLibCompileToJarDebug
+> Task :feature:sync:bundleLibRuntimeToJarDebug
+> Task :core:player:bundleLibRuntimeToDirDebug
+> Task :feature:sync:processDebugJavaRes
+> Task :feature:sync:compileDebugUnitTestKotlinAndroid NO-SOURCE
+> Task :feature:sync:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:sync:processDebugUnitTestJavaRes NO-SOURCE
+> Task :feature:sync:testDebugUnitTest NO-SOURCE
+> Task :feature:settings:compileDebugKotlinAndroid
+> Task :feature:settings:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:settings:bundleLibCompileToJarDebug
+> Task :feature:settings:bundleLibRuntimeToJarDebug
+> Task :feature:settings:processDebugJavaRes
+> Task :feature:sync:bundleLibRuntimeToDirDebug
+
+> Task :feature:mine:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoritesScreen.kt:880:28 Unnecessary safe call on a non-null receiver of type 'String'.
+
+> Task :feature:settings:bundleLibRuntimeToDirDebug
+
+> Task :core:script:compileDebugUnitTestKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/script/src/commonTest/kotlin/com/xmusic/core/script/QuickJsLxScriptEngineTest.kt:136:43 Cast is redundant.
+
+> Task :feature:mine:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:mine:bundleLibCompileToJarDebug
+> Task :feature:mine:bundleLibRuntimeToJarDebug
+> Task :feature:mine:processDebugJavaRes
+> Task :feature:settings:compileDebugUnitTestKotlinAndroid
+> Task :feature:settings:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:settings:processDebugUnitTestJavaRes
+> Task :core:script:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:script:processDebugUnitTestJavaRes
+> Task :feature:source:compileDebugKotlinAndroid
+> Task :feature:source:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:source:bundleLibRuntimeToJarDebug
+> Task :feature:source:bundleLibCompileToJarDebug
+> Task :feature:source:processDebugJavaRes
+> Task :feature:mine:bundleLibRuntimeToDirDebug
+> Task :feature:settings:testDebugUnitTest
+> Task :feature:source:bundleLibRuntimeToDirDebug
+> Task :feature:mine:compileDebugUnitTestKotlinAndroid
+> Task :feature:mine:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:mine:processDebugUnitTestJavaRes
+
+> Task :feature:source:compileDebugUnitTestKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/feature/source/src/commonTest/kotlin/com/xmusic/feature/source/SourceViewModelTest.kt:154:45 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+
+> Task :feature:mine:testDebugUnitTest
+> Task :feature:source:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:source:processDebugUnitTestJavaRes
+
+> Task :checkCodeGuardrails
+checkCodeGuardrails: 全部 8 类代码红线检查通过。
+
+> Task :core:script:testDebugUnitTest
+> Task :feature:source:testDebugUnitTest
+
+> Task :core:player:compileDebugUnitTestKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoaderTest.kt:125:30 Unnecessary safe call on a non-null receiver of type 'ExecutionException'.
+w: file:///D:/AndroidDev/Proj/XMusic/core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/NotificationArtworkBitmapLoaderTest.kt:126:31 Unnecessary safe call on a non-null receiver of type 'ExecutionException'.
+
+> Task :core:source:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/core/source/src/commonMain/kotlin/com/xmusic/core/source/kg/KgResponseParser.kt:109:29 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+w: file:///D:/AndroidDev/Proj/XMusic/core/source/src/commonMain/kotlin/com/xmusic/core/source/tx/TxResponseParser.kt:82:33 Unnecessary safe call on a non-null receiver of type 'JsonObject'.
+
+> Task :core:source:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:player:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugUnitTestJavaRes
+> Task :core:source:processDebugJavaRes
+> Task :core:source:bundleLibRuntimeToJarDebug
+> Task :core:source:bundleLibCompileToJarDebug
+> Task :core:player:testDebugUnitTest
+> Task :core:source:bundleLibRuntimeToDirDebug
+
+> Task :feature:discover:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt:204:48 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///D:/AndroidDev/Proj/XMusic/feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListViewModel.kt:166:54 Unnecessary safe call on a non-null receiver of type 'String'.
+w: file:///D:/AndroidDev/Proj/XMusic/feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListViewModel.kt:168:64 Unnecessary safe call on a non-null receiver of type 'String'.
+
+> Task :feature:search:compileDebugKotlinAndroid
+> Task :feature:search:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:search:bundleLibCompileToJarDebug
+> Task :feature:search:bundleLibRuntimeToJarDebug
+> Task :feature:search:processDebugJavaRes
+> Task :feature:search:bundleLibRuntimeToDirDebug
+> Task :core:source:compileDebugUnitTestKotlinAndroid
+> Task :core:source:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:discover:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:discover:bundleLibRuntimeToJarDebug
+> Task :feature:discover:processDebugJavaRes
+> Task :feature:discover:bundleLibCompileToJarDebug
+> Task :core:source:processDebugUnitTestJavaRes
+> Task :feature:discover:bundleLibRuntimeToDirDebug
+
+> Task :feature:player:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/feature/player/src/androidMain/kotlin/com/xmusic/feature/player/PlayerTransitionHost.android.kt:197:26 'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.
+
+> Task :core:source:testDebugUnitTest
+> Task :feature:search:compileDebugUnitTestKotlinAndroid
+> Task :feature:search:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:search:processDebugUnitTestJavaRes
+> Task :feature:player:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature:player:processDebugJavaRes
+> Task :feature:player:bundleLibRuntimeToJarDebug
+> Task :feature:player:bundleLibCompileToJarDebug
+> Task :feature:search:testDebugUnitTest
+> Task :feature:discover:compileDebugUnitTestKotlinAndroid
+> Task :feature:discover:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:discover:processDebugUnitTestJavaRes
+> Task :feature:player:bundleLibRuntimeToDirDebug
+> Task :feature:discover:testDebugUnitTest
+> Task :composeApp:mergeLibDexDebug
+> Task :feature:player:compileDebugUnitTestKotlinAndroid
+> Task :feature:player:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature:player:processDebugUnitTestJavaRes
+> Task :feature:player:testDebugUnitTest
+
+> Task :composeApp:compileDebugKotlinAndroid
+w: file:///D:/AndroidDev/Proj/XMusic/composeApp/src/androidMain/kotlin/com/xmusic/app/diagnostics/CrashDiagnosticsManager.kt:200:59 'val id: Long' is deprecated. Deprecated in Java.
+
+> Task :composeApp:compileDebugJavaWithJavac
+> Task :composeApp:processDebugJavaRes
+> Task :composeApp:bundleDebugClassesToRuntimeJar
+> Task :composeApp:bundleDebugClassesToCompileJar
+> Task :composeApp:dexBuilderDebug
+> Task :composeApp:mergeDebugGlobalSynthetics
+> Task :composeApp:mergeProjectDexDebug
+> Task :composeApp:compileDebugUnitTestKotlinAndroid
+> Task :composeApp:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :composeApp:processDebugUnitTestJavaRes
+> Task :composeApp:mergeDebugJavaResource
+> Task :composeApp:testDebugUnitTest
+> Task :composeApp:packageDebug
+> Task :composeApp:createDebugApkListingFileRedirect
+> Task :composeApp:assembleDebug
+
+[Incubating] Problems report is available at: file:///D:/AndroidDev/Proj/XMusic/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 1m 44s
+395 actionable tasks: 395 executed

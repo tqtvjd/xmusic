@@ -152,14 +152,15 @@ class XMusicPlaybackService : MediaLibraryService() {
 
             override fun hasPreviousMediaItem(): Boolean = MediaActionBridge.controls?.actions?.invoke()?.previous == true
 
-            override fun seekToNext() {
-                // 与应用内手动切歌共用队列规则，特别是单曲循环时需要跳过预置的同一首。
-                MediaActionBridge.onSkipNext?.invoke() ?: super.seekToNext()
+            private fun requestNext(fallback: () -> Unit) {
+                val next = MediaActionBridge.onSkipNext
+                Log.d("XMusicSession", "收到下一首，状态=$playbackState，已连接=${next != null}")
+                if (next != null) next() else fallback()
             }
 
-            override fun seekToNextMediaItem() {
-                MediaActionBridge.onSkipNext?.invoke() ?: super.seekToNextMediaItem()
-            }
+            override fun seekToNext() = requestNext { super.seekToNext() }
+
+            override fun seekToNextMediaItem() = requestNext { super.seekToNextMediaItem() }
 
             override fun seekToPrevious() {
                 MediaActionBridge.onSkipPrevious?.invoke()

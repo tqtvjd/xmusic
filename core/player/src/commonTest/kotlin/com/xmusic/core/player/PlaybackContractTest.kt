@@ -161,16 +161,21 @@ class PlaybackContractTest {
 
     @Test
     fun `P2 循环预置替代源不能改写正在播放的条目`() = runTest {
+        var generation = 1L
         val engine = RecordingEngine()
         var count = 0
         val player = DefaultAudioPlayerController(
             PlayUrlResolver { t, q ->
                 if (t.id == a.id && ++count > 1) AppResult.Failure(AppError.PlaybackError("模拟失效")) else ok(t, q)
             }, engine, backgroundScope, isAutoSwitchSourceEnabled = { true },
-            fallbackProvider = TrackSourceFallbackProvider { listOf(alternative) }, prefetchDelayMs = 2500
+            fallbackProvider = TrackSourceFallbackProvider { listOf(alternative) }, prefetchDelayMs = 2500,
+            scriptGeneration = { generation }
         )
         player.setPlaybackMode(PlaybackMode.REPEAT_ONE)
         player.playQueue(listOf(a, b))
+        runCurrent()
+        // 脚本切换使首播资源失效，循环预置必须重新查询并走替代源。
+        generation++
         advanceTimeBy(3000)
         assertEquals(alternative.id, engine.appended.single().id)
         assertEquals(a.id, player.state.value.currentTrack?.id)

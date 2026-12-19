@@ -1,6 +1,7 @@
 package com.xmusic.core.source
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.model.isSourceMaintenance
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
@@ -77,7 +78,7 @@ internal class ScriptPlayUrlResolver(
                     val stepMs = stepStartMark.elapsedNow().inWholeMilliseconds
                     lastError = result.error
                     logger.w(TAG, "解析音质 ${quality.lxKey} 失败 (${stepMs}ms): ${result.error.message}")
-                    if (result.error is AppError.ScriptInitFailed ||
+                    if (result.error.isSourceMaintenance() || result.error is AppError.ScriptInitFailed ||
                         result.error is AppError.UnsupportedAction
                     ) {
                         return result

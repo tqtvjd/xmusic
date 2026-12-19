@@ -1,0 +1,68 @@
+Type-safe project accessors is an incubating feature.
+
+> Configure project :composeApp
+w: Deprecated Gradle Version
+The used Gradle version (Gradle 8.13) is deprecated and will not be supported in future Kotlin Gradle Plugin releases.
+The minimum supported Gradle version will become Gradle 8.14.4 in Kotlin 2.5.0.
+
+This warning can be suppressed in 'gradle.properties':
+    kotlin.suppressGradlePluginWarnings=DeprecatedGradleVersionWarning
+Solution: Please update the Gradle version to at least Gradle 8.14.4.
+
+
+> Task :core:player:kmpPartiallyResolvedDependenciesChecker
+> Task :core:player:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:player:preBuild UP-TO-DATE
+> Task :core:player:preDebugBuild UP-TO-DATE
+> Task :core:player:generateDebugResValues UP-TO-DATE
+> Task :core:player:generateDebugResources UP-TO-DATE
+> Task :core:player:packageDebugResources UP-TO-DATE
+> Task :core:player:processDebugNavigationResources UP-TO-DATE
+> Task :core:player:parseDebugLocalResources UP-TO-DATE
+> Task :core:player:generateDebugRFile UP-TO-DATE
+> Task :core:player:javaPreCompileDebug UP-TO-DATE
+> Task :core:player:preDebugUnitTestBuild UP-TO-DATE
+> Task :core:player:javaPreCompileDebugUnitTest UP-TO-DATE
+> Task :core:model:kmpPartiallyResolvedDependenciesChecker
+> Task :core:model:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :core:model:preBuild UP-TO-DATE
+> Task :core:model:preDebugBuild UP-TO-DATE
+> Task :core:model:generateDebugResValues UP-TO-DATE
+> Task :core:model:generateDebugResources UP-TO-DATE
+> Task :core:model:packageDebugResources UP-TO-DATE
+> Task :core:model:processDebugNavigationResources UP-TO-DATE
+> Task :core:model:parseDebugLocalResources UP-TO-DATE
+> Task :core:model:generateDebugRFile UP-TO-DATE
+> Task :core:model:compileDebugKotlinAndroid UP-TO-DATE
+> Task :core:model:javaPreCompileDebug UP-TO-DATE
+> Task :core:model:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:model:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:model:processDebugJavaRes UP-TO-DATE
+> Task :core:player:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :core:model:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:player:compileDebugKotlinAndroid UP-TO-DATE
+> Task :core:player:compileDebugJavaWithJavac NO-SOURCE
+> Task :core:player:bundleLibRuntimeToJarDebug UP-TO-DATE
+> Task :core:player:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core:player:compileDebugUnitTestKotlinAndroid FROM-CACHE
+> Task :core:player:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core:player:processDebugJavaRes UP-TO-DATE
+> Task :core:player:processDebugUnitTestJavaRes UP-TO-DATE
+> Task :core:player:testDebugUnitTest FAILED
+
+[Incubating] Problems report is available at: file:///C:/Users/blush/AppData/Local/Temp/xmusic-reaudit-baseline/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':core:player:testDebugUnitTest'.
+> No tests found for given includes: [*PlaybackReauditRound2Test](--tests filter)
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 3s
+29 actionable tasks: 3 executed, 1 from cache, 25 up-to-date
