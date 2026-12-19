@@ -230,6 +230,34 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
+    fun `恢复期间删空队列后新加入的曲目不沿用旧断点`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val firstPending = CompletableDeferred<Unit>()
+        val secondPending = CompletableDeferred<Unit>()
+        val controller = createController(engine) { song, quality ->
+            if (song == track("1")) firstPending.await() else secondPending.await()
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        controller.restoreSnapshot(PlaybackSnapshot(listOf(track("1")), 0, 38_000), false)
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(38_000L, controller.state.value.positionMs)
+
+        controller.removeFromQueue(0)
+        controller.addToQueue(track("2"))
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(PlaybackStatus.LOADING, controller.state.value.status)
+        assertEquals(0L, controller.state.value.positionMs)
+
+        secondPending.complete(Unit)
+        runCurrent()
+        assertEquals(track("2"), engine.preparedTracks.single().first)
+        assertEquals(0L, engine.preparedStartPositions.single())
+        assertEquals(0L, controller.state.value.positionMs)
+    }
+
+    @Test
     fun `解析挂起超时与异常均结束加载且不切走原曲`() = runTest {
         val engine = FakeAudioPlayerEngine()
         var attempts = 0

@@ -28,6 +28,22 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-19 · 控制器拆分后的第二轮收敛（纯重构，行为不变；未提交、未装机）：
+1. **会话状态只读化**：[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt) 全部字段改为 `private set`，控制器原有 37 处直接赋值全部改为命名意图方法（用户意图 `requestPlay/requestPause/requestResume/requestSeek`、装载与交付 `beginLoad/beginSourceSwitch/bindEngine/markDelivery/...`、场景迁移 `abortLoad/endPlayback/adoptRestoredPosition/acceptSystemResume/...`，含原有方法共 37 个）。`beginLoad` 增加起始位置与失败回退断点两个参数。
+2. **切项决策纯函数化**：`EngineItemChangeInput` 去掉 `entryIdAt/nextIndex` 两个 lambda 与 `queueSize`，改由控制器预先算好 `planIndex/revokedIndex`；`mediaId/activeEngineMediaId/transitioned` 收敛为 `leftCurrentItem/transitioned` 两个布尔值（14 个入参）。撤销目标已删除时返回 `Rebuild(followQueue = true)`，由控制器读取队列选下一项，保证随机模式不多消耗随机数。
+3. **系统恢复接口收窄**：`SystemResumeDelivery.Host` 由 13 个成员减为 8 个，5 个事实读取合并为 `facts(): SystemResumeFacts`，上下文比对与可交付校验放在 `SystemResumeFacts.belongsTo/canDeliver`。
+4. **控制器去重**：`loadAndPlayCurrentTrack` 内三处重复的 `LoadRequest` 重建统一为 `LoadRequest.reload(...)`；`setPreferredQuality` 两个相同的重建分支合并；主文件非空行由约 1235 行降至 1189 行。
+5. **验证**：`PlaybackDecompositionTest` 8 项改为经意图方法构造状态；强制重跑门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 通过（`BUILD SUCCESSFUL in 1m 18s`，395 个任务，`core:player` 203 项用例零失败）；第二轮独立用例 19/19 通过（证据 `docs/playback-reaudit/converge-*`）。
+6. **未下沉部分**：`loadAndPlayCurrentTrack`、失败恢复与回滚仍留在控制器，它们同时联动解析器、恢复策略、预置、引擎与界面状态，下沉需要十余个回调的协作者，收益为负，暂不处理。会话状态类因新增意图方法由约 95 行增至 342 行（含中文 KDoc）。
+
+2026-12-19 · 接手完成 `DefaultAudioPlayerController.kt` 拆分（行为不变，主文件由约 1396 行降至 1239 行，新增 4 个职责单一的 internal 文件）：
+1. **状态收拢**：[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt) 补齐 `resetIdle()`、`beginLoad()`、`commitPrepared()`、`invalidateActive()` 命名迁移并接入控制器；统一清空队列/移除末项的重置路径，修复恢复期间删空队列后新曲目沿用旧断点的问题，补充回归「恢复期间删空队列后新加入的曲目不沿用旧断点」。
+2. **引擎状态归约**：新增 [EngineStateReducer.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/EngineStateReducer.kt)，`reduceEngineState(current, engine, session, hasCurrentTrack)` 返回新状态与断点消费标记，不挂起、不触碰引擎。
+3. **装载结构化**：`loadAndPlayCurrentTrack` 的 9 个参数收拢为 `LoadRequest`，解析回调拆成 `onResolveFailed(req, failure)` 与 `commitReady(req, ready)`。
+4. **系统恢复交付**：新增 [SystemResumeDelivery.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/SystemResumeDelivery.kt)，持有查询任务、交付令牌、交付超时、结束断点四个字段；接受交付与拒绝回退通过 `Host` 回调交回控制器写状态。
+5. **切项决策**：新增 [EngineItemChange.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/EngineItemChange.kt)，`decideEngineItemChange` 返回 `Ignore / Rebuild / StopAfterCurrent / Enter`，控制器只负责执行副作用。
+6. **单测与门禁**：新增 [PlaybackDecompositionTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackDecompositionTest.kt) 8 项纯函数用例；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（`BUILD SUCCESSFUL in 22s`）。未提交、未装机。
+
 2026-12-19 · 修复 N-02（P3）：预置计划记录解析音质，切项等待期间切换音质按新音质重建，切入或采用撤销预置项前校验音质并忽略旧预置回调；补充正式回归「预置等待期间切换音质后按新音质重建并忽略旧预置回调」。门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（`BUILD SUCCESSFUL in 12s`）。未提交、未装机。
 2026-12-19 · 将 `RecoveryPolicy.MAX_AUTO_SKIPS_IN_A_ROW` 由 2 调整为 3（连续跳过 3 首后第 4 首失败停留并提示），同步更新 `PlaybackReauditTest` 两项回归、`docs/playback-reaudit/PlaybackReauditRound2Test.kt` 的 N14 断言与 `PLAYBACK_RECTIFICATION_REAUDIT.md` 中的上限描述。门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（`BUILD SUCCESSFUL in 12s`）。未提交、未装机。
 2026-12-19 · 第二轮独立复审并修复 N-01，见 [复审报告 §8](PLAYBACK_RECTIFICATION_REAUDIT.md)。复审新增 19 项独立用例（`docs/playback-reaudit/PlaybackReauditRound2Test.kt`），确认 2 项缺陷：N-01（P2）请求超时被当作单曲失败且无连续失败上限，会遍历整张队列；N-02（P3）预置等待期间切换音质后切入旧音质预置项。N-01 已修复：`RecoveryPolicy.mayAdvance` 新增连续自动跳过上限（已失败 2 首后第三首失败停留并提示，成功起播或用户主动操作后计数清空），并补充正式回归 2 项。强制重跑门禁 `BUILD SUCCESSFUL in 1m 17s`，全量 JUnit 479 次执行零失败；`PlaybackReauditTest` 41 项通过。N-02 未修复。未提交、未装机。

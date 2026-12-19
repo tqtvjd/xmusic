@@ -1,0 +1,342 @@
+package com.xmusic.core.player
+
+import com.xmusic.core.model.Track
+
+/**
+ * 当前播放会话的可变状态，按生命周期分组。
+ *
+ * 只在 [PlaybackCoordinator] 收件箱内读写，不持有协程任务、也不触碰引擎。
+ * 字段对外只读，控制器只能通过下方的意图方法迁移状态，字段间的约束由这些方法保证；
+ * 需要联动任务或引擎的迁移由控制器组合这些方法完成。
+ */
+internal class PlaybackSessionState {
+
+    // ---- 装载轮次：一次 loadAndPlay 发起到交付引擎（或失败）为止 ----
+
+    /** 正在解析当前曲目的播放资源。 */
+    var isResolving: Boolean = false
+        private set
+    /** 解析完成后是否立即播放；用户暂停会在解析期间改写它。 */
+    var playAfterResolve: Boolean = true
+        private set
+    /** 用户手选的来源；非空时禁止自动换源抢占。 */
+    var manualSelection: Track? = null
+        private set
+    /** 手选换源前正在播放的引擎媒体 ID，解析失败时据此恢复原音频。 */
+    var previousResource: String? = null
+        private set
+    /** 手选换源前的已交付资源，用于换源失败后回滚。 */
+    var rollback: Resolution.Ready? = null
+        private set
+
+    // ---- 已交付资源：当前曲目在底层引擎中的资源及其校验标记 ----
+
+    /** 当前曲目已成功交付底层引擎。 */
+    var hasPreparedCurrentTrack: Boolean = false
+        private set
+    /** 当前已交付或预期交付底层引擎的唯一曲目 ID，用于丢弃旧曲目残留回调。 */
+    var activeEngineMediaId: String? = null
+        private set
+    /** 最近一次交付引擎的资源，可在单曲循环等场景复用。 */
+    var activeResource: Resolution.Ready? = null
+        private set
+    /** 交付 [activeResource] 时的脚本版本，流式资源跨版本不可复用。 */
+    var activeGeneration: Long? = null
+        private set
+    /** 当前资源来自其他平台（自动或手动换源）。 */
+    var isCurrentTrackSwitched: Boolean = false
+        private set
+    /** 已做过时长核对的引擎时长，避免同一资源重复判定。 */
+    var checkedDurationMs: Long? = null
+        private set
+    /** 当前资源的引擎错误已处理过，避免重复重试。 */
+    var hasHandledCurrentError: Boolean = false
+        private set
+
+    // ---- 断点意图 ----
+
+    /** 尚未被引擎确认的目标断点；引擎在该位置起播后清空。 */
+    var pendingRestorePositionMs: Long? = null
+        private set
+    /** 恢复播放确认起播前对外展示并在失败时回退的断点。 */
+    var resumePositionUntilPlaying: Long? = null
+        private set
+
+    // ---- 切项等待 ----
+
+    /** 已请求引擎切入预置的下一项，等待实际切项回调。 */
+    var waitingForTransition: Boolean = false
+        private set
+
+    // ---- 用户意图 ----
+
+    /** 用户请求播放：解析完成后立即起播。 */
+    fun requestPlay() {
+        playAfterResolve = true
+    }
+
+    /** 用户暂停：解析完成后保持暂停。 */
+    fun requestPause() {
+        playAfterResolve = false
+    }
+
+    /** 用户续播：确认起播前以 [positionMs] 作为失败回退断点，传空表示不保留断点。 */
+    fun requestResume(positionMs: Long?) {
+        playAfterResolve = true
+        resumePositionUntilPlaying = positionMs
+    }
+
+    /** 用户定位：已有的续播断点跟随新位置；[pinPending] 为 true 时同时改写待确认断点。 */
+    fun requestSeek(positionMs: Long, pinPending: Boolean) {
+        if (resumePositionUntilPlaying != null) resumePositionUntilPlaying = positionMs
+        if (pinPending) pendingRestorePositionMs = positionMs
+    }
+
+    // ---- 引擎确认 ----
+
+    /** 续播断点不再需要：引擎已起播，或已切入其他曲目。 */
+    fun clearResumePosition() {
+        resumePositionUntilPlaying = null
+    }
+
+    /** 引擎已到达待确认断点。 */
+    fun consumePendingRestore() {
+        pendingRestorePositionMs = null
+    }
+
+    /** 记录已核对的引擎时长。 */
+    fun markDurationChecked(durationMs: Long) {
+        checkedDurationMs = durationMs
+    }
+
+    /** 当前资源的引擎错误已处理。 */
+    fun markErrorHandled() {
+        hasHandledCurrentError = true
+    }
+
+    /** 记录当前资源是否来自其他平台。 */
+    fun markSourceSwitched(switched: Boolean) {
+        isCurrentTrackSwitched = switched
+    }
+
+    // ---- 切项等待 ----
+
+    /** 已请求引擎切入预置的下一项：清空断点意图并保持起播意图。 */
+    fun awaitTransition() {
+        waitingForTransition = true
+        clearPositions()
+        playAfterResolve = true
+    }
+
+    /** 不再等待切项回调。 */
+    fun leaveTransition() {
+        waitingForTransition = false
+    }
+
+    // ---- 装载与交付 ----
+
+    /** 开始一次装载：进入解析态并清除上一次交付的引擎绑定与曲目级校验标记，同时记录断点意图。 */
+    fun beginLoad(
+        playWhenReady: Boolean,
+        preserveSwitchedFlag: Boolean,
+        startPositionMs: Long,
+        resumeFailurePositionMs: Long?
+    ) {
+        isResolving = true
+        playAfterResolve = playWhenReady
+        detachEngine()
+        hasHandledCurrentError = false
+        checkedDurationMs = null
+        if (!preserveSwitchedFlag) isCurrentTrackSwitched = false
+        resumePositionUntilPlaying = resumeFailurePositionMs
+        pendingRestorePositionMs = startPositionMs.takeIf { it > 0L || resumeFailurePositionMs != null }
+    }
+
+    /** 装载入口：记录手选来源与换源前的引擎媒体 ID；自动解析不保留回滚点。 */
+    fun beginSourceSwitch(selected: Track?, previous: String?) {
+        if (selected == null) rollback = null
+        manualSelection = selected
+        previousResource = previous
+    }
+
+    /** 结束解析态，不改变引擎绑定与断点。 */
+    fun endResolving() {
+        isResolving = false
+    }
+
+    /** 手选换源前记住可回滚的已交付资源。 */
+    fun armRollback() {
+        rollback = activeResource
+    }
+
+    /** 取出回滚点；无论是否使用都不再保留。 */
+    fun takeRollback(): Resolution.Ready? {
+        val previous = rollback
+        rollback = null
+        return previous
+    }
+
+    /** 解析完成并开始交付：结束解析态，预先绑定引擎媒体 ID。 */
+    fun bindEngine(mediaId: String) {
+        isResolving = false
+        activeEngineMediaId = mediaId
+    }
+
+    /** 引擎接收结果：成功即视为已交付，失败时撤回预绑定。 */
+    fun markDelivery(prepared: Boolean) {
+        hasPreparedCurrentTrack = prepared
+        if (!prepared) activeEngineMediaId = null
+    }
+
+    /** 记录已交付资源及其脚本版本。 */
+    fun commitResource(generation: Long?, resource: Resolution.Ready) {
+        activeGeneration = generation
+        activeResource = resource
+    }
+
+    /** 换源失败后回到之前的已交付资源，并放弃本次手选。 */
+    fun rollbackToPrevious(previous: String, switched: Boolean) {
+        activeEngineMediaId = previous
+        manualSelection = null
+        isCurrentTrackSwitched = switched
+        rollback = null
+        hasPreparedCurrentTrack = true
+        pendingRestorePositionMs = null
+    }
+
+    /** 手选来源失败后回滚：放弃手选与校验标记，并保留 [positionMs] 作为待确认断点。 */
+    fun beginRollback(positionMs: Long) {
+        manualSelection = null
+        checkedDurationMs = null
+        hasHandledCurrentError = false
+        pendingRestorePositionMs = positionMs
+    }
+
+    /** 回滚资源已由引擎接收。 */
+    fun rollbackResource(resource: Resolution.Ready, switched: Boolean) {
+        activeResource = resource
+        isCurrentTrackSwitched = switched
+    }
+
+    /** 播完即停：资源不再属于会话，保留媒体 ID 供后续回调归属。 */
+    fun markUnprepared() {
+        hasPreparedCurrentTrack = false
+    }
+
+    /** 已交付资源的条目资料更新（如补齐封面），资源身份不变。 */
+    fun relabelActiveResource(metadata: Track) {
+        activeResource = activeResource?.copy(track = metadata)
+    }
+
+    // ---- 场景迁移 ----
+
+    /** 起播取消或超时：回到暂停意图并解除引擎绑定，只保留 [positionMs] 作为下次续播的断点。 */
+    fun abortLoad(positionMs: Long) {
+        playAfterResolve = false
+        detachEngine()
+        clearPositions()
+        pendingRestorePositionMs = positionMs
+    }
+
+    /** 播放结束且没有下一项：解除引擎绑定并回到暂停意图，清掉待确认断点。 */
+    fun endPlayback() {
+        detachEngine()
+        playAfterResolve = false
+        pendingRestorePositionMs = null
+    }
+
+    /** 单曲循环复用已交付资源：清除时长核对与待确认断点，保持起播意图。 */
+    fun replayResource() {
+        checkedDurationMs = null
+        pendingRestorePositionMs = null
+        playAfterResolve = true
+    }
+
+    /** 准备或恢复解码失败：当前资源不再可用，但下次仍从同一断点重新装载。 */
+    fun retainRestoreAfterFailure(resumePositionMs: Long) {
+        hasPreparedCurrentTrack = false
+        pendingRestorePositionMs = pendingRestorePositionMs ?: resumePositionMs
+    }
+
+    /** 以快照恢复会话：解除引擎绑定并清空曲目上下文，只保留 [positionMs] 作为待确认断点。 */
+    fun adoptRestoredPosition(positionMs: Long) {
+        detachEngine()
+        resetTrackContext()
+        pendingRestorePositionMs = positionMs
+        resumePositionUntilPlaying = null
+    }
+
+    /** 系统已接管并切入恢复资源：绑定到该资源，并把恢复位置同时记为两种断点意图。 */
+    fun acceptSystemResume(acceptance: SystemResumeAcceptance, mediaId: String) {
+        activeGeneration = acceptance.generation
+        activeResource = acceptance.result.copy(track = acceptance.resource)
+        pendingRestorePositionMs = acceptance.positionMs
+        resumePositionUntilPlaying = acceptance.positionMs
+        hasPreparedCurrentTrack = true
+        activeEngineMediaId = mediaId
+        isCurrentTrackSwitched = acceptance.resource.platform != acceptance.original.platform
+    }
+
+    /** 系统已在播放队列中的当前曲目：直接绑定到该曲目，不经过解析。 */
+    fun adoptSystemPlayback(mediaId: String?, generation: Long?) {
+        hasPreparedCurrentTrack = mediaId != null
+        activeEngineMediaId = mediaId
+        activeGeneration = generation
+    }
+
+    // ---- 通用重置 ----
+
+    /** 解除与底层引擎资源的绑定，之后的引擎回调不再归属当前曲目。 */
+    fun detachEngine() {
+        hasPreparedCurrentTrack = false
+        activeEngineMediaId = null
+    }
+
+    /** 清空全部断点意图。 */
+    fun clearPositions() {
+        pendingRestorePositionMs = null
+        resumePositionUntilPlaying = null
+    }
+
+    /** 清空曲目级上下文：时长核对、错误处理、换源标记、手选来源、回滚点与已交付资源。 */
+    fun resetTrackContext() {
+        checkedDurationMs = null
+        hasHandledCurrentError = false
+        isCurrentTrackSwitched = false
+        manualSelection = null
+        rollback = null
+        activeResource = null
+    }
+
+    /** 回到空闲：解除引擎绑定、清空断点意图与时长核对，不保留旧曲目上下文。 */
+    fun resetIdle() {
+        detachEngine()
+        clearPositions()
+        checkedDurationMs = null
+    }
+
+    /** 确认新资源已由引擎切入：结束解析态并记录新的已交付资源与断点意图。 */
+    fun commitPrepared(
+        mediaId: String,
+        generation: Long?,
+        resource: Resolution.Ready?,
+        restorePositionMs: Long?
+    ) {
+        isResolving = false
+        hasPreparedCurrentTrack = true
+        activeEngineMediaId = mediaId
+        activeGeneration = generation
+        activeResource = resource
+        manualSelection = null
+        rollback = null
+        hasHandledCurrentError = false
+        checkedDurationMs = null
+        pendingRestorePositionMs = restorePositionMs
+    }
+
+    /** 作废当前交付：结束解析态并解除引擎绑定。 */
+    fun invalidateActive() {
+        isResolving = false
+        detachEngine()
+    }
+}
