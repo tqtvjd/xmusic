@@ -28,6 +28,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+2026-12-19 · 修复 N-02（P3）：预置计划记录解析音质，切项等待期间切换音质按新音质重建，切入或采用撤销预置项前校验音质并忽略旧预置回调；补充正式回归「预置等待期间切换音质后按新音质重建并忽略旧预置回调」。门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（`BUILD SUCCESSFUL in 12s`）。未提交、未装机。
 2026-12-19 · 将 `RecoveryPolicy.MAX_AUTO_SKIPS_IN_A_ROW` 由 2 调整为 3（连续跳过 3 首后第 4 首失败停留并提示），同步更新 `PlaybackReauditTest` 两项回归、`docs/playback-reaudit/PlaybackReauditRound2Test.kt` 的 N14 断言与 `PLAYBACK_RECTIFICATION_REAUDIT.md` 中的上限描述。门禁 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（`BUILD SUCCESSFUL in 12s`）。未提交、未装机。
 2026-12-19 · 第二轮独立复审并修复 N-01，见 [复审报告 §8](PLAYBACK_RECTIFICATION_REAUDIT.md)。复审新增 19 项独立用例（`docs/playback-reaudit/PlaybackReauditRound2Test.kt`），确认 2 项缺陷：N-01（P2）请求超时被当作单曲失败且无连续失败上限，会遍历整张队列；N-02（P3）预置等待期间切换音质后切入旧音质预置项。N-01 已修复：`RecoveryPolicy.mayAdvance` 新增连续自动跳过上限（已失败 2 首后第三首失败停留并提示，成功起播或用户主动操作后计数清空），并补充正式回归 2 项。强制重跑门禁 `BUILD SUCCESSFUL in 1m 17s`，全量 JUnit 479 次执行零失败；`PlaybackReauditTest` 41 项通过。N-02 未修复。未提交、未装机。
 2026-12-19 · 独立复审复验更新，见 [复审报告 §0](PLAYBACK_RECTIFICATION_REAUDIT.md) 与 `docs/playback-reaudit/`。当前工作区（含 R6/R6.1 整改与原有省电线）强制重跑门禁 `BUILD SUCCESSFUL in 1m 46s`，全量 JUnit 477 次执行零失败、零错误、零跳过；正式 `PlaybackReauditTest` 39 项与 `PlaybackAuditTest` 35 项全部通过，历史 28 项断言比对 DIFF=0。首次复审 7 项反例与 S-01/S-02/S-03/S-05/S-06 均已修复，S-04 有界队列缓解但原生中断仍为残余风险。R6.1 整源维护分类、PLW110 控制中心连切已由正式用例与真机记录复核。其他机型、标准包真实公网慢网、普通后台回收通用复现、系统媒体入口、蓝牙焦点与音频卸载联调仍待验证。仅复验与更新文档，未改业务代码、未提交、未装机。

@@ -439,7 +439,10 @@ class DefaultAudioPlayerController(
         recovery.reset()
         // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
         val plan = prefetch.plan
-        val resource = plan?.resource?.takeIf { plan.ready?.eligible?.invoke() == true && plan.entryId == queueManager.idAt(next) }
+        val resource = plan?.resource?.takeIf {
+            plan.quality == _state.value.currentQuality && plan.ready?.eligible?.invoke() == true &&
+                plan.entryId == queueManager.idAt(next)
+        }
         if (!waitingForTransition && resource != null && next == plan.index &&
             queueManager.queue.getOrNull(next) == plan.original
         ) {
@@ -537,7 +540,16 @@ class DefaultAudioPlayerController(
         if (previous == quality) return@dispatch
         _state.update { it.copy(currentQuality = quality) }
         val status = _state.value.status
-        if (isResolving && queueManager.currentTrack != null) {
+        if (waitingForTransition) {
+            // 预置项按旧音质解析；等待切入期间改音质需按新音质重建目标，不能切入旧资源。
+            loadAndPlayCurrentTrack(
+                startPositionMs = pendingRestorePositionMs ?: _state.value.positionMs,
+                playWhenReady = playAfterResolve,
+                resumeFailurePositionMs = resumePositionUntilPlaying,
+                preserveSwitchedFlag = isCurrentTrackSwitched,
+                selected = manualSelection, previous = previousResource
+            )
+        } else if (isResolving && queueManager.currentTrack != null) {
             loadAndPlayCurrentTrack(
                 startPositionMs = pendingRestorePositionMs ?: _state.value.positionMs,
                 playWhenReady = playAfterResolve,
@@ -1004,6 +1016,14 @@ class DefaultAudioPlayerController(
         val transitioned = engine.engineState.value.takeIf { it.mediaId == mediaId }
         val window = transitioned?.instance ?: 0L
         val plan = prefetch.plan?.takeIf { it.matches(mediaId, window) }
+        if (plan != null && plan.quality != _state.value.currentQuality) {
+            // 预置资源按旧音质解析，切入后按最新偏好音质重建，避免界面与实际音频不一致。
+            engine.pause()
+            if (queueManager.idAt(plan.index) == plan.entryId) queueManager.selectIndex(plan.index)
+            loadAndPlayCurrentTrack(pendingRestorePositionMs ?: 0L, playAfterResolve,
+                resumeFailurePositionMs = resumePositionUntilPlaying)
+            return
+        }
         val revoked = prefetch.revoked(mediaId, window)
         if (naturallyEnded && stopAfterCurrent && transitioned != null && revoked != null &&
             (mediaId != activeEngineMediaId || revoked.instance != 0L)
@@ -1034,6 +1054,13 @@ class DefaultAudioPlayerController(
                 engine.pause()
                 queueManager.selectIndex(actual)
                 loadAndPlayCurrentTrack(0L, playAfterResolve)
+                return
+            }
+            if (revoked.quality != _state.value.currentQuality) {
+                engine.pause()
+                queueManager.selectIndex(actual)
+                loadAndPlayCurrentTrack(pendingRestorePositionMs ?: 0L, playAfterResolve,
+                    resumeFailurePositionMs = resumePositionUntilPlaying)
                 return
             }
             engine.clearUpcoming()
@@ -1169,8 +1196,9 @@ class DefaultAudioPlayerController(
         if (selected == null) rollback = null
         manualSelection = selected
         previousResource = previous
+        val quality = _state.value.currentQuality
         val claimed = if (!onlineOnly && selected == null && startPositionMs == 0L && switchingTrack) {
-            prefetch.take(queueManager.currentIndex, track, queueManager.currentId)
+            prefetch.take(queueManager.currentIndex, track, queueManager.currentId, quality)
         } else null
         resolveJob?.cancel()
         clearPreloadedState()
@@ -1191,7 +1219,6 @@ class DefaultAudioPlayerController(
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         resumePositionUntilPlaying = resumeFailurePositionMs
         pendingRestorePositionMs = safeStartMs.takeIf { it > 0L || resumeFailurePositionMs != null }
-        val quality = _state.value.currentQuality
 
         _state.update {
             it.copy(
@@ -1355,7 +1382,7 @@ class DefaultAudioPlayerController(
         val id = queueManager.idAt(index) ?: return
         val repeat = index == queueManager.currentIndex
         if (repeat && activeResource == null) return
-        prefetch.schedule(index, track, id, session, resolve = {
+        prefetch.schedule(index, track, id, quality, session, resolve = {
             val generation = scriptGeneration()
             // 直接交付已有资源，避免每轮循环再嵌套一层有效性闭包。
             if (repeat) reusableResource()?.let { return@schedule it }

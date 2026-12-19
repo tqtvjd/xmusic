@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -11,7 +12,7 @@ import kotlinx.coroutines.launch
 
 /** 一轮只准备一个确定的队列条目。资源身份可与用户选定的条目不同。 */
 internal class PrefetchManager(private val scope: CoroutineScope, private val delayMs: Long) {
-    class Plan(var index: Int, val original: Track, val entryId: Long) {
+    class Plan(var index: Int, val original: Track, val entryId: Long, val quality: AudioQuality) {
         var ready: Resolution.Ready? = null
         var resource: Track? = null
         var instance: Long = 0L
@@ -37,9 +38,11 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     private var lookup: Deferred<Resolution.Ready?>? = null
 
     /** 前台接管正在查询或已就绪的资源，预置的追加动作失效。 */
-    fun take(index: Int, track: Track, id: Long?): Deferred<Resolution.Ready?>? {
+    fun take(index: Int, track: Track, id: Long?, quality: AudioQuality): Deferred<Resolution.Ready?>? {
         val next = plan ?: return null
-        if (next.entryId != id || next.index != index || next.original != track || next.ready?.eligible?.invoke() == false) return null
+        if (next.entryId != id || next.index != index || next.original != track ||
+            next.quality != quality || next.ready?.eligible?.invoke() == false
+        ) return null
         val claimed = lookup ?: return null
         lookup = null
         return claimed
@@ -59,11 +62,11 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     }
 
     fun schedule(
-        index: Int, track: Track, entryId: Long, session: PlaybackCoordinator,
+        index: Int, track: Track, entryId: Long, quality: AudioQuality, session: PlaybackCoordinator,
         resolve: suspend () -> Resolution.Ready?, append: (Resolution.Ready) -> Track?
     ) {
         if (plan != null) return
-        val next = Plan(index, track, entryId)
+        val next = Plan(index, track, entryId, quality)
         plan = next
         job = scope.launch {
             if (delayMs > 0) delay(delayMs)

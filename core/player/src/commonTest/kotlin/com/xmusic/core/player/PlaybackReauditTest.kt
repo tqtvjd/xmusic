@@ -741,6 +741,49 @@ class PlaybackReauditTest {
     }
 
     @Test
+    fun `预置等待期间切换音质后按新音质重建并忽略旧预置回调`() = runTest {
+        val raw = RecordingEngine()
+        val loads = mutableListOf<String>()
+        val appends = mutableListOf<String>()
+        val engine = object : AudioPlayerEngine by raw {
+            override val appendedInstance: Long get() = appends.size.toLong()
+            override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
+                appends += "${track.id}:${resolvedUrl.quality.lxKey}"
+                return true
+            }
+            override fun prepareAndPlay(
+                track: Track, resolvedUrl: ResolvedMusicUrl, startPositionMs: Long, playWhenReady: Boolean
+            ) {
+                loads += "${track.id}:${resolvedUrl.quality.lxKey}:$startPositionMs:$playWhenReady"
+                raw.prepareAndPlay(track, resolvedUrl, startPositionMs, playWhenReady)
+            }
+            override fun playNextInPlaylist(targetMediaId: String) = true
+        }
+        val p = DefaultAudioPlayerController(PlayUrlResolver(::ok), engine, backgroundScope)
+        p.setPlaybackMode(PlaybackMode.ORDER)
+        p.playQueue(listOf(a, b, c))
+        runCurrent()
+        assertEquals(listOf("b:128k"), appends)
+        val oldWindow = appends.size.toLong()
+        p.skipToNext()
+        runCurrent()
+        assertEquals(PlaybackStatus.LOADING, p.state.value.status)
+        p.setPreferredQuality(AudioQuality.HIGH_320K)
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, p.state.value.status)
+        assertEquals(AudioQuality.HIGH_320K, p.state.value.currentQuality)
+        assertTrue(loads.any { it.startsWith("b:320k") }, "装载记录=$loads")
+        // 旧预置窗口的迟到回调不能覆盖已按新音质重建的目标
+        raw.engineState.value = PlayerEngineState(status = PlaybackStatus.PLAYING, mediaId = b.id,
+            instance = oldWindow, positionMs = 0L, durationMs = b.durationMs)
+        raw.transition?.invoke(b.id, false)
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, p.state.value.status)
+        assertEquals(b.id, p.state.value.currentTrack?.id)
+        assertEquals(AudioQuality.HIGH_320K, p.state.value.currentQuality)
+    }
+
+    @Test
     fun `成功起播后连续失败计数重新开始`() = runTest {
         val failedTracks = setOf(a, c, a.copy(id = "d", songMid = "d"), a.copy(id = "e", songMid = "e"))
         val healthy = a.copy(id = "f", songMid = "f")
