@@ -36,6 +36,8 @@ import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,6 +96,8 @@ val commonAppModule = module {
                 prefsStorage.savePlaybackSnapshot(snapshot)
             }
         }
+        val settings = get<UserPreferencesViewModel>().playbackPreferences
+        val scripts = get<LxScriptEngine>()
         DefaultAudioPlayerController(
             urlResolver = get(),
             engine = get(),
@@ -103,19 +107,21 @@ val commonAppModule = module {
             onSaveSnapshot = { snapshot ->
                 snapshotChannel.trySend(snapshot.copy(savedAtEpochMs = currentEpochMillis()))
             },
-            isAutoSwitchSourceEnabled = {
-                get<UserPreferencesViewModel>().playbackPreferences.value.autoSwitchSource
-            },
+            scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged(),
+            scriptGeneration = { scripts.currentSessionGeneration },
             invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
-            pluginSettings = get<UserPreferencesViewModel>().playbackPreferences,
+            pluginSettings = settings,
             fallbackProvider = PlatformSearches { track, platform ->
                 val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track, platforms = listOf(platform))
-                (result as? AppResult.Success)?.data?.map { it.track }.orEmpty()
+                when (result) {
+                    is AppResult.Success -> result.data.map { it.track }
+                    is AppResult.Failure -> when (result.error) {
+                        is AppError.Network, is AppError.ScriptInitFailed -> emptyList()
+                        else -> error("候选平台搜索失败")
+                    }
+                }
             },
             durationProber = getOrNull(),
-            isSmartSkipEnabled = {
-                get<UserPreferencesViewModel>().playbackPreferences.value.smartSkipDurationMismatch
-            },
             prefetchDelayMs = 2_500L
         ).also { get<PlaybackControls>().attach(it) }
     }

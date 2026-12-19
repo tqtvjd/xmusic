@@ -12,6 +12,17 @@ internal class AutoSwitchPlugin(
 ) {
     private val tasks = mutableSetOf<Job>()
     private var revision = 0L
+    private val waiting = mutableSetOf<(Round) -> Unit>()
+
+    fun observeEnabled(callback: (Round) -> Unit): () -> Unit {
+        waiting += callback
+        return { waiting.remove(callback) }
+    }
+
+    fun enable() {
+        revision++
+        waiting.toList().forEach { callback -> begin()?.let(callback) }
+    }
 
     fun disable() {
         revision++
@@ -31,10 +42,10 @@ internal class AutoSwitchPlugin(
             }
         }
 
-        fun searches(original: Track): List<suspend () -> List<Track>> =
-            (provider as? PlatformSearches)?.searches(original)
-                ?: listOf<suspend () -> List<Track>>({ provider?.findFallbackCandidates(original).orEmpty() })
+        fun searches(original: Track): List<CandidateSearch> =
+            provider?.searches(original).orEmpty()
 
+        fun priority(platform: MusicPlatform) = scores.scoreOf(platform)
         fun order(tracks: List<Track>) = scores.sortCandidatesByPriority(tracks.distinctBy { it.platform })
 
         fun finish(failed: Set<MusicPlatform>, winner: MusicPlatform? = null) {
@@ -49,17 +60,17 @@ internal class AutoSwitchPlugin(
 class PlatformSearches(
     private val search: suspend (Track, MusicPlatform) -> List<Track>
 ) : TrackSourceFallbackProvider {
-    internal fun searches(original: Track): List<suspend () -> List<Track>> =
+    override fun searches(original: Track): List<CandidateSearch> =
         MusicPlatform.entries.filter { it != MusicPlatform.LOCAL && it != original.platform }
-            .map { platform -> suspend { search(original, platform) } }
+            .map { platform -> CandidateSearch(platform) { search(original, platform) } }
 
-    override suspend fun findFallbackCandidates(track: Track) = searches(track).flatMap { it() }
+    override suspend fun findFallbackCandidates(track: Track) = searches(track).flatMap { it.query() }
 }
 
-internal class SmartSkipPlugin(private val enabled: () -> Boolean) {
-    fun accepts(kind: FailureKind) = when (kind) {
-        FailureKind.UNAVAILABLE -> true
-        FailureKind.MISMATCH -> runCatching(enabled).getOrDefault(false)
-        else -> false
-    }
+internal fun interface DurationSkipPolicy {
+    fun acceptsMismatch(): Boolean
+}
+
+internal class SmartSkipPlugin(private val enabled: () -> Boolean) : DurationSkipPolicy {
+    override fun acceptsMismatch() = runCatching(enabled).getOrDefault(false)
 }

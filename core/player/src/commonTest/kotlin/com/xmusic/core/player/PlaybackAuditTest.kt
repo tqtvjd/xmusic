@@ -232,4 +232,59 @@ class PlaybackAuditTest {
         assertFalse(p.state.value.currentTrack==b,"刚跳过的失败歌曲再次被选中")
     }
 
+    @Test fun `未决查找时启用自动换源`() = runTest {
+        val flags=MutableStateFlow(com.xmusic.core.model.PlaybackPreferences(autoSwitchSource=false))
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> if(t==a) delay(4000);ok(t,q)},e,backgroundScope,
+            pluginSettings=flags,isAutoSwitchSourceEnabled={flags.value.autoSwitchSource},fallbackProvider=TrackSourceFallbackProvider {listOf(alternative)})
+        p.playTrack(a);runCurrent();flags.value=flags.value.copy(autoSwitchSource=true);advanceTimeBy(500)
+        assertEquals(alternative.id,e.engineState.value.mediaId)
+    }
+
+    @Test fun `引擎追加失败也必须在关闭插件时撤销替代资源`() = runTest {
+        val flags=MutableStateFlow(com.xmusic.core.model.PlaybackPreferences(autoSwitchSource=true))
+        val raw=RecordingEngine()
+        val e=object:AudioPlayerEngine by raw{
+            override fun appendToPlaylist(track:Track,resolvedUrl:ResolvedMusicUrl)=false
+        }
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> if(t==b) fail() else ok(t,q)},e,backgroundScope,
+            pluginSettings=flags,isAutoSwitchSourceEnabled={flags.value.autoSwitchSource},
+            fallbackProvider=TrackSourceFallbackProvider {if(it==b) listOf(alternative.copy(name=b.name)) else emptyList()})
+        p.setPlaybackMode(PlaybackMode.ORDER);p.playQueue(listOf(a,b));runCurrent()
+        flags.value=flags.value.copy(autoSwitchSource=false);runCurrent()
+        p.skipToNext();runCurrent()
+        assertFalse(raw.actions.any {it.startsWith("装载 alt")},raw.actions.toString())
+    }
+
+    @Test fun `单曲循环只有一首也复用已查到的资源`() = runTest {
+        var calls=0
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q->calls++;ok(t,q)},e,backgroundScope)
+        p.setPlaybackMode(PlaybackMode.REPEAT_ONE);p.playTrack(a);runCurrent();e.ended?.invoke();runCurrent()
+        assertEquals(1,calls)
+    }
+
+    @Test fun `自动换源关闭再开启且无调度间隔也应作废旧候选`() = runTest {
+        val flags=MutableStateFlow(com.xmusic.core.model.PlaybackPreferences(autoSwitchSource=true))
+        val e=RecordingEngine()
+        val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> delay(if(t==a) 4000 else 300);ok(t,q)},e,backgroundScope,
+            pluginSettings=flags,isAutoSwitchSourceEnabled={flags.value.autoSwitchSource},
+            fallbackProvider=TrackSourceFallbackProvider {listOf(alternative)})
+        p.playTrack(a);runCurrent()
+        flags.value=flags.value.copy(autoSwitchSource=false);flags.value=flags.value.copy(autoSwitchSource=true)
+        advanceTimeBy(500)
+        assertFalse(e.actions.any {it.startsWith("装载 alt")},e.actions.toString())
+    }
+
+    @Test fun `预置确认失败后前台复用原来源不重复计分`() = runTest {
+        val scores=PlatformPriorityTracker()
+        val e=object:AudioPlayerEngine by RecordingEngine(){
+            override fun appendToPlaylist(track:Track,resolvedUrl:ResolvedMusicUrl)=false
+        }
+        val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope,platformPriorityTracker=scores,
+            isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {emptyList()})
+        p.setPlaybackMode(PlaybackMode.ORDER);p.playQueue(listOf(a,b));runCurrent()
+        p.skipToNext();runCurrent();assertEquals(2,scores.scoreOf(a.platform))
+    }
+
 }

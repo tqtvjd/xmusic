@@ -21,7 +21,10 @@ internal sealed interface EnginePlayTarget {
 internal enum class FailureKind { UNAVAILABLE, GLOBAL, UNKNOWN_DURATION, MISMATCH }
 
 internal sealed interface Resolution {
-    data class Ready(val track: Track, val target: EnginePlayTarget, val duration: Long?) : Resolution
+    data class Ready(
+        val track: Track, val target: EnginePlayTarget, val duration: Long?,
+        val eligible: () -> Boolean = { true }
+    ) : Resolution
     data class Failed(val error: AppError, val kind: FailureKind = FailureKind.UNAVAILABLE) : Resolution
 }
 
@@ -60,7 +63,6 @@ internal class TrackResolver(
         selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false,
         position: () -> Long = { 0L }
     ): Resolution {
-        val round = if (auto) plugin.begin() else null
         var rejected: Resolution.Failed? = null
         if (!onlineOnly && !alternativesOnly && cache != null) {
             for (q in (listOf(quality) + AudioQuality.entries).distinct()) {
@@ -82,7 +84,9 @@ internal class TrackResolver(
                 return Resolution.Ready(selected, EnginePlayTarget.Cached(q), measured)
             }
         }
-        val result = race(original, selected, quality, round, alternativesOnly, onlineOnly, position)
+        val result = withTimeoutOrNull(23_000L) {
+            race(original, selected, quality, auto, alternativesOnly, onlineOnly, position)
+        } ?: Resolution.Failed(AppError.Timeout("查找音频超时"), FailureKind.GLOBAL)
         return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
     }
 
@@ -108,54 +112,69 @@ internal class TrackResolver(
     }
 
     private sealed interface Reply {
-        data class Candidates(val tracks: List<Track>) : Reply
-        data class Completed(val platform: MusicPlatform, val result: Resolution?) : Reply
+        data class Enabled(val owner: AutoSwitchPlugin.Round) : Reply
+        data class Candidates(val tracks: List<Track>, val owner: AutoSwitchPlugin.Round, val failed: MusicPlatform? = null) : Reply
+        data class Completed(val platform: MusicPlatform, val result: Resolution?, val owner: AutoSwitchPlugin.Round?) : Reply
     }
 
     private suspend fun race(
-        original: Track, selected: Track, quality: AudioQuality, round: AutoSwitchPlugin.Round?, alternativesOnly: Boolean,
+        original: Track, selected: Track, quality: AudioQuality, auto: Boolean, alternativesOnly: Boolean,
         refresh: Boolean, position: () -> Long
     ): Resolution = coroutineScope {
-        val replies = Channel<Reply>(16)
+        var round = if (auto) plugin.begin() else null
+        val initial = round
+        val replies = Channel<Reply>(Channel.UNLIMITED)
         val jobs = mutableListOf<kotlinx.coroutines.Job>()
         val failed = mutableSetOf<MusicPlatform>()
         var failure = Resolution.Failed(AppError.PlaybackError("没有可播放的资源"))
         var pending = 0
-        fun start(track: Track) {
+        fun start(track: Track, owner: AutoSwitchPlugin.Round? = null) {
             pending++
             val job = launch {
                 val result = attempt {
                     if (refresh) invalidateUrl(track)
                     online(original, track, quality, if (round != null) 5_000L else 15_000L)
                 }
-                replies.send(Reply.Completed(track.platform, result))
+                replies.send(Reply.Completed(track.platform, result, owner))
             }
             jobs += job
             if (track.platform != selected.platform) {
                 job.invokeOnCompletion { cause ->
-                    if (cause != null) replies.trySend(Reply.Completed(track.platform, null))
+                    if (cause != null) replies.trySend(Reply.Completed(track.platform, null, owner))
                 }
-                round?.attach(job)
+                owner?.attach(job)
             }
         }
         val attempted = mutableSetOf(selected.platform)
         var deferredPrimary = !alternativesOnly && round?.skip(selected.platform) == true
         if (!alternativesOnly && !deferredPrimary) start(selected)
-        if (round != null && round.valid) {
-            val searches = runCatching { round.searches(original) }.getOrDefault(emptyList())
+        fun search(owner: AutoSwitchPlugin.Round) {
+            if (!owner.valid) return
+            val searches = runCatching { owner.searches(original) }.getOrDefault(emptyList())
             for (search in searches) {
                 pending++
                 val job = launch {
-                    val tracks = attempt { withTimeoutOrNull(3500L) { search() } }
-                    replies.send(Reply.Candidates(tracks.orEmpty()))
+                    val reply = try {
+                        val tracks = withTimeoutOrNull(3500L) { search.query() }
+                        Reply.Candidates(tracks.orEmpty(), owner, search.platform.takeIf { tracks == null })
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                        Reply.Candidates(emptyList(), owner)
+                    } catch (_: Exception) {
+                        Reply.Candidates(emptyList(), owner, search.platform)
+                    }
+                    replies.send(reply)
                 }
                 job.invokeOnCompletion { cause ->
-                    if (cause != null) replies.trySend(Reply.Candidates(emptyList()))
+                    if (cause != null) replies.trySend(Reply.Candidates(emptyList(), owner))
                 }
                 jobs += job
-                round.attach(job)
+                owner.attach(job)
             }
         }
+        val unsubscribe = if (auto) plugin.observeEnabled { replies.trySend(Reply.Enabled(it)) } else null
+        val available = ArrayDeque<Reply>()
+        round?.let(::search)
         try {
             while (pending > 0 || deferredPrimary) {
                 // 熔断只影响请求顺序，候选耗尽时给原平台一次探测机会。
@@ -163,17 +182,37 @@ internal class TrackResolver(
                     deferredPrimary = false
                     start(selected)
                 }
-                val reply = replies.receive()
-                pending--
+                if (available.isEmpty()) {
+                    val batch = mutableListOf(replies.receive())
+                    // 只比较此刻已经到达的同批回复，不等待慢平台。
+                    while (true) batch.add(replies.tryReceive().getOrNull() ?: break)
+                    val owner = round
+                    available.addAll(batch.sortedByDescending { msg ->
+                        when {
+                            msg is Reply.Completed && msg.result is Resolution.Ready ->
+                                owner?.priority(msg.platform) ?: 0
+                            msg is Reply.Candidates -> msg.tracks.maxOfOrNull { msg.owner.priority(it.platform) } ?: 0
+                            else -> Int.MAX_VALUE
+                        }
+                    })
+                }
+                val reply = available.removeFirst()
+                if (reply !is Reply.Enabled) pending--
                 currentCoroutineContext().ensureActive()
                 when (reply) {
-                    is Reply.Candidates -> if (round != null && round.valid) {
-                        round.order(reply.tracks).forEach {
-                            if (attempted.size < 5 && attempted.add(it.platform)) start(it)
+                    is Reply.Enabled -> if (reply.owner.valid) {
+                        round = reply.owner
+                        failed.clear()
+                        search(reply.owner)
+                    }
+                    is Reply.Candidates -> if (reply.owner.valid) {
+                        reply.failed?.let(failed::add)
+                        reply.owner.order(reply.tracks).forEach {
+                            if (attempted.size < 5 && attempted.add(it.platform)) start(it, reply.owner)
                         }
                     }
                     is Reply.Completed -> {
-                        if (reply.platform != selected.platform && round?.valid != true) continue
+                        if (reply.owner?.valid == false) continue
                         when (val result = reply.result) {
                             null -> Unit
                             is Resolution.Ready -> {
@@ -181,8 +220,11 @@ internal class TrackResolver(
                                     if (failure.kind < unknown.kind) failure = unknown
                                     continue
                                 }
-                                round?.finish(failed, reply.platform)
-                                return@coroutineScope result
+                                val owner = reply.owner
+                                if (owner != null || reply.platform == selected.platform && initial === round) {
+                                    round?.finish(failed, reply.platform)
+                                }
+                                return@coroutineScope if (owner == null) result else result.copy(eligible = { owner.valid })
                             }
                             is Resolution.Failed -> {
                                 if (result.kind != FailureKind.GLOBAL) failed += reply.platform
@@ -195,6 +237,7 @@ internal class TrackResolver(
             round?.finish(failed)
             failure
         } finally {
+            unsubscribe?.invoke()
             jobs.forEach { it.cancel() }
             replies.cancel()
         }
