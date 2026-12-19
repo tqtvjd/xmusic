@@ -725,6 +725,7 @@ class DefaultAudioPlayerController(
     }
 
     private val systemResumeHost = object : SystemResumeDelivery.Host {
+        override fun requestId(): Long = this@DefaultAudioPlayerController.requestId
         override fun facts(): SystemResumeFacts {
             val current = this@DefaultAudioPlayerController.state.value
             return SystemResumeFacts(
@@ -1027,11 +1028,13 @@ class DefaultAudioPlayerController(
         positionMs: Long,
         retried: Boolean = this.retried,
         onlineOnly: Boolean = this.onlineOnly,
-        alternativesOnly: Boolean = this.alternativesOnly
+        alternativesOnly: Boolean = this.alternativesOnly,
+        preserveSwitchedFlag: Boolean = false
     ): LoadRequest = LoadRequest(
         startPositionMs = positionMs,
         playWhenReady = live.playAfterResolve,
         resumeFailurePositionMs = live.resumePositionUntilPlaying,
+        preserveSwitchedFlag = preserveSwitchedFlag,
         selected = selected,
         previous = previous,
         retried = retried,

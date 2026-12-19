@@ -102,8 +102,24 @@ class PlaybackDecompositionTest {
 
     @Test
     fun `主动解析期或未交付资源时忽略引擎切项回调`() {
-        assertIs<EngineItemChangeDecision.Ignore>(decideEngineItemChange(changeInput(isResolving = true)))
-        assertIs<EngineItemChangeDecision.Ignore>(decideEngineItemChange(changeInput(hasPrepared = false)))
+        // 守卫必须优先于音质重建分支，否则解析期间会误重建。
+        val plan = PrefetchManager.Plan(1, track("2"), 11L, AudioQuality.STANDARD_128K)
+        assertIs<EngineItemChangeDecision.Ignore>(decideEngineItemChange(changeInput(
+            isResolving = true,
+            plan = plan,
+            quality = AudioQuality.HIGH_320K
+        )))
+        // 未交付资源时同样不能进入撤销窗口重建分支。
+        val revoked = PrefetchManager.Plan(1, track("2"), 11L, AudioQuality.STANDARD_128K).apply {
+            instance = 5L
+            invalidated = true
+        }
+        assertIs<EngineItemChangeDecision.Ignore>(decideEngineItemChange(changeInput(
+            hasPrepared = false,
+            transitioned = true,
+            leftCurrentItem = true,
+            revoked = revoked
+        )))
     }
 
     @Test

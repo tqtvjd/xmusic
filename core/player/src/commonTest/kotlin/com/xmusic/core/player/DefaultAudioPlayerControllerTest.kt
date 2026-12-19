@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -172,6 +173,14 @@ class DefaultAudioPlayerControllerTest {
                 status = PlaybackStatus.ERROR,
                 error = AppError.ScriptExecutionFailed("合成媒体准备失败")
             )
+        }
+    }
+
+    private class RecordingRandom(private val delegate: Random = Random(1)) : Random() {
+        val events = mutableListOf<String>()
+        override fun nextBits(bitCount: Int): Int {
+            events += "random"
+            return delegate.nextBits(bitCount)
         }
     }
 
@@ -364,14 +373,18 @@ class DefaultAudioPlayerControllerTest {
         engine: FakeAudioPlayerEngine,
         onSaveSnapshot: ((PlaybackSnapshot) -> Unit)? = null,
         audioCacheManager: AudioCacheManager? = null,
+        queueManager: PlaybackQueueManager = PlaybackQueueManager(),
+        scriptGeneration: () -> Long? = { null },
         resolver: PlayUrlResolver
     ): DefaultAudioPlayerController {
         return DefaultAudioPlayerController(
             urlResolver = resolver,
             engine = engine,
             scope = backgroundScope,
+            queueManager = queueManager,
             audioCacheManager = audioCacheManager,
-            onSaveSnapshot = onSaveSnapshot
+            onSaveSnapshot = onSaveSnapshot,
+            scriptGeneration = scriptGeneration
         )
     }
 
@@ -929,6 +942,69 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(songs[1], controller.state.value.currentTrack)
         assertEquals(songs[1].id, engine.engineState.value.mediaId)
         assertEquals(2, engine.preparedTracks.size)
+    }
+
+    @Test
+    fun `重试后资源失效重载恢复为允许缓存兜底`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val song = track("1")
+        var generation = 1L
+        var cacheAvailable = false
+        val cache = FakeAudioCacheManager { id, platform, quality ->
+            id == song.id && platform == song.platform.id &&
+                quality == AudioQuality.FLAC.lxKey && cacheAvailable
+        }
+        var onlineCalls = 0
+        val controller = createController(
+            engine,
+            audioCacheManager = cache,
+            scriptGeneration = { generation }
+        ) { _, _ ->
+            onlineCalls++
+            when (onlineCalls) {
+                1 -> AppResult.Failure(AppError.ScriptExecutionFailed("首次解析失败"))
+                2 -> {
+                    // 重试解析返回时脚本版本已变化，触发不可用重载。
+                    cacheAvailable = true
+                    generation = 2L
+                    AppResult.Success(ResolvedMusicUrl("https://mock.local/1.mp3", AudioQuality.STANDARD_128K, song.platform))
+                }
+                else -> AppResult.Failure(AppError.ScriptExecutionFailed("不应继续在线解析"))
+            }
+        }
+        controller.playTrack(song)
+        runCurrent()
+
+        assertEquals(2, onlineCalls)
+        assertEquals(listOf(song to AudioQuality.FLAC), engine.preparedCachedTracks)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `撤销目标删除后先按最新队列重选再询问自然结束监听`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val random = RecordingRandom(Random(7))
+        val controller = createController(engine, queueManager = PlaybackQueueManager(random)) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"), track("3"))
+        controller.setPlaybackMode(PlaybackMode.SHUFFLE)
+        controller.playQueue(songs)
+        runCurrent()
+        val planned = engine.appendedTracks.single().first
+        controller.removeFromQueue(songs.indexOf(planned))
+        runCurrent()
+        controller.setOnNaturalTrackEndedListener {
+            random.events += "listener"
+            false
+        }
+        random.events.clear()
+        engine.simulateMediaItemChanged(planned.id)
+        runCurrent()
+
+        val listenerAt = random.events.indexOf("listener")
+        assertTrue(listenerAt > 0, "应先按最新队列选取下一项再询问自然结束监听")
+        assertEquals("random", random.events.first())
     }
 
     @Test

@@ -25,8 +25,8 @@ internal data class SystemResumeAcceptance(
 )
 
 /**
- * 交付握手用到的会话事实：一次读取，保证各字段来自同一时刻。
- * [positionMs] 是界面当前进度；[queue]、[currentIndex]、[preferredQuality] 用于和发起握手时的快照比对。
+ * 交付握手用到的会话事实，需在会话串行上下文中读取。
+ * [positionMs] 是界面当前进度（已钳制非负）；[queue]、[currentIndex]、[preferredQuality] 用于和发起握手时的快照比对。
  */
 internal data class SystemResumeFacts(
     val requestId: Long,
@@ -154,13 +154,15 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
             task.cancel()
             if (systemLookup === task) {
                 systemLookup = null
-                if (delivery == null && host.facts().requestId == token) host.onRejected()
+                if (delivery == null && host.requestId() == token) host.onRejected()
             }
         }
     }
 
     /** 控制器提供的会话与引擎访问入口。 */
     interface Host {
+        /** 当前会话令牌，用于轻量判断握手是否仍归本次请求所有。 */
+        fun requestId(): Long
         /** 读取当前会话事实。 */
         fun facts(): SystemResumeFacts
         suspend fun resolve(track: Track, quality: AudioQuality, onlineOnly: Boolean): Resolution?
