@@ -729,7 +729,7 @@ class DefaultAudioPlayerController(
             val current = this@DefaultAudioPlayerController.state.value
             return SystemResumeFacts(
                 requestId = this@DefaultAudioPlayerController.requestId,
-                positionMs = current.positionMs,
+                positionMs = current.positionMs.coerceAtLeast(0L),
                 playAfterResolve = live.playAfterResolve,
                 scriptGeneration = scriptGeneration.invoke(),
                 queue = current.queue,
@@ -891,9 +891,9 @@ class DefaultAudioPlayerController(
             EngineItemChangeDecision.Ignore -> return
             is EngineItemChangeDecision.Rebuild -> {
                 engine.pause()
-                val sleep = decision.checkNaturalEnded && onNaturalTrackEnded?.invoke() == true
                 // 撤销目标已无法定位时，按最新队列重新选取；随机模式下此时才消耗随机数。
                 val select = if (decision.followQueue) queueManager.nextIndex(naturallyEnded) else decision.selectIndex
+                val sleep = decision.checkNaturalEnded && onNaturalTrackEnded?.invoke() == true
                 select?.let(queueManager::selectIndex)
                 // 跟随队列时没有可选目标就不起播；其余分支沿用决策给出的播放意图。
                 val playWhenReady = if (decision.followQueue) select != null else decision.playWhenReady
@@ -1112,7 +1112,7 @@ class DefaultAudioPlayerController(
         fun commitReady(req: LoadRequest, ready: Resolution.Ready) {
             val position = live.pendingRestorePositionMs ?: safeStartMs
             if (!ready.eligible() || ready.target is EnginePlayTarget.Stream && generation != scriptGeneration()) {
-                loadAndPlayCurrentTrack(req.reload(position))
+                loadAndPlayCurrentTrack(req.reload(position, onlineOnly = false, alternativesOnly = false))
                 return
             }
             val switched = ready.track.platform != track.platform || ready.track.id != track.id
@@ -1120,7 +1120,7 @@ class DefaultAudioPlayerController(
                 name = track.name, artist = track.artist) else ready.track
             if (!dispatchToEngine(token, resource, ready.target, position, live.playAfterResolve)) {
                 if (ready.target is EnginePlayTarget.Cached && !req.onlineOnly) {
-                    loadAndPlayCurrentTrack(req.reload(position, onlineOnly = true))
+                    loadAndPlayCurrentTrack(req.reload(position, retried = false, onlineOnly = true, alternativesOnly = false))
                 } else failPlayback(AppError.PlaybackError("播放器无法接收资源"))
                 return
             }
