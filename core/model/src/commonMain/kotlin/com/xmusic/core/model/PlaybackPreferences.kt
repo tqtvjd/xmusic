@@ -11,6 +11,33 @@ data class CacheSizeOption(
 )
 
 /**
+ * 自动换源策略。
+ */
+@Serializable
+enum class AutoSwitchSourceMode(
+    val displayName: String,
+    val description: String
+) {
+    /** 能播优先（默认）：优先保证完整播放，允许就近回退其他音质并并行查找同曲音源。 */
+    PLAYABLE_FIRST(
+        displayName = "能播优先",
+        description = "优先保证完整播放，不可用或仅试听时自动尝试其他音质与音源"
+    ),
+
+    /** 音质优先：优先在各平台查找当前偏好音质，均不可用时再回退其他音质。 */
+    QUALITY_FIRST(
+        displayName = "音质优先",
+        description = "优先在各平台查找当前偏好音质，均不可用时再回退其他音质"
+    ),
+
+    /** 禁止换源：仅在原平台解析播放，不自动切换到其他平台音源。 */
+    DISABLED(
+        displayName = "禁止换源",
+        description = "仅在原平台解析播放，不自动切换到其他平台音源"
+    )
+}
+
+/**
  * 播放与缓存偏好设置。
  */
 @Serializable
@@ -19,13 +46,23 @@ data class PlaybackPreferences(
     val autoPlayOnLaunch: Boolean = false,
     /** 本地音频最大缓存字节数（0 表示关闭缓存，-1 表示不限，默认 512MB） */
     val maxCacheSizeBytes: Long = DEFAULT_MAX_CACHE_BYTES,
-    /** 自动换源播放：解析失败或仅 30 秒试听时，自动匹配其他平台同曲播放 */
+    /** 自动换源开关兼容字段：旧版持久化与仅读写布尔开关的调用方沿用此值 */
     val autoSwitchSource: Boolean = true,
+    /** 自动换源策略；为空时按旧字段 autoSwitchSource 映射（true -> 能播优先，false -> 禁止换源） */
+    val autoSwitchSourceMode: AutoSwitchSourceMode? = null,
     /** 智能跳过：实际音频时长与标称时长相差超过 30 秒且换源失败时自动跳过 */
     val smartSkipDurationMismatch: Boolean = false,
     /** 允许在设备与音频格式兼容时优先使用省电播放。 */
     val audioOffload: Boolean = false
 ) {
+    /** 当前生效的自动换源策略（兼容未写入新字段的旧配置）。 */
+    val effectiveAutoSwitchSourceMode: AutoSwitchSourceMode
+        get() = autoSwitchSourceMode ?: if (autoSwitchSource) {
+            AutoSwitchSourceMode.PLAYABLE_FIRST
+        } else {
+            AutoSwitchSourceMode.DISABLED
+        }
+
     companion object {
         const val CACHE_DISABLED: Long = 0L
         const val CACHE_UNLIMITED: Long = -1L

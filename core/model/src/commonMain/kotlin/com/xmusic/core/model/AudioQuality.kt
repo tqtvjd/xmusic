@@ -12,6 +12,16 @@ enum class AudioQuality(val lxKey: String, val displayName: String) {
     FLAC("flac", "无损 FLAC"),
     FLAC_24BIT("flac24bit", "Hi-Res 24bit");
 
+    /**
+     * 生成以当前偏好音质为起点的双向就近回退顺序：先向下就近降级，全部不可用后再向上就近补位。
+     */
+    fun fallbackOrder(): List<AudioQuality> = when (this) {
+        FLAC_24BIT -> listOf(FLAC_24BIT, FLAC, HIGH_320K, STANDARD_128K)
+        FLAC -> listOf(FLAC, HIGH_320K, STANDARD_128K, FLAC_24BIT)
+        HIGH_320K -> listOf(HIGH_320K, STANDARD_128K, FLAC, FLAC_24BIT)
+        STANDARD_128K -> listOf(STANDARD_128K, HIGH_320K, FLAC, FLAC_24BIT)
+    }
+
     companion object {
         /**
          * 根据 LX 协议中的音质 key（忽略大小写）查找对应的音质枚举。

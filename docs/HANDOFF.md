@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-21 自动换源策略三选一（能播优先/音质优先/禁止换源）与双向音质回退
+
+- 模型与持久化：`AudioQuality` 新增 `fallbackOrder()`（先降后升就近顺序）；`PlaybackPreferences` 新增 `AutoSwitchSourceMode`（`PLAYABLE_FIRST` 默认 / `QUALITY_FIRST` / `DISABLED`），通过 `effectiveAutoSwitchSourceMode` 兼容旧版 `autoSwitchSource` 布尔配置。
+- 解析与播控：`ScriptPlayUrlResolver` 改为按 `fallbackOrder()` 双向就近回退；`PlayUrlResolver` 新增带默认实现的 `allowFallback` 重载；`TrackResolver` 支持能播优先（含试听片段 MISMATCH 同平台继续尝试其他音质）、音质优先（两阶段：先跨平台严格偏好音质，全无再回退其他音质）和禁止换源（仅原平台双向回退）。
+- UI 同步：`docs/ui-prototype/index.html` 与 `SettingsScreen.kt` 同步将「自动换源播放」改为点击弹出三选一卡片弹窗，副标题展示当前策略。
+- 补充 `DefaultMusicSourceRepositoryTest`、`AutoSwitchSourcePlaybackTest` 单元测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
+
 ### 2026-12-21 搜索结果点击单曲改为插入当前队列播放
 
 - 采用方案 A：搜索结果点击单曲不再替换整份播放队列，改为调用 `AudioPlayerController.playTrackInQueue(track)`（底层 `PlaybackQueueManager.insertAndSelect`）。

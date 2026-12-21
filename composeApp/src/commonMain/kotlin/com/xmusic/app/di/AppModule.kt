@@ -76,13 +76,29 @@ val commonAppModule = module {
         )
     }
     single<PlayUrlResolver> {
-        PlayUrlResolver { track, quality ->
-            // 将初始化放在实际解析入口，冷启动、会话重连和前台播放都不能绕过。
-            if (get<SourceViewModel>().restoreSavedScriptsSuspend()) {
-                get<MusicSourceRepository>().resolvePlayUrl(track, preferredQuality = quality)
-            } else {
-                get<AppLogger>().w("PlaybackSource", "没有已就绪的脚本，检查完整本地缓存")
-                AppResult.Failure(AppError.ScriptInitFailed("音源尚未就绪"))
+        object : PlayUrlResolver {
+            override suspend fun resolve(
+                track: com.xmusic.core.model.Track,
+                preferredQuality: com.xmusic.core.model.AudioQuality
+            ): AppResult<com.xmusic.core.model.ResolvedMusicUrl> =
+                resolve(track, preferredQuality, allowFallback = true)
+
+            override suspend fun resolve(
+                track: com.xmusic.core.model.Track,
+                preferredQuality: com.xmusic.core.model.AudioQuality,
+                allowFallback: Boolean
+            ): AppResult<com.xmusic.core.model.ResolvedMusicUrl> {
+                // 将初始化放在实际解析入口，冷启动、会话重连和前台播放都不能绕过。
+                return if (get<SourceViewModel>().restoreSavedScriptsSuspend()) {
+                    get<MusicSourceRepository>().resolvePlayUrl(
+                        track = track,
+                        preferredQuality = preferredQuality,
+                        allowFallback = allowFallback
+                    )
+                } else {
+                    get<AppLogger>().w("PlaybackSource", "没有已就绪的脚本，检查完整本地缓存")
+                    AppResult.Failure(AppError.ScriptInitFailed("音源尚未就绪"))
+                }
             }
         }
     }

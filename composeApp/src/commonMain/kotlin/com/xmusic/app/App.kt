@@ -695,7 +695,7 @@ fun App(
                                     onSelectQuality = playerViewModel::setPreferredQuality,
                                     onToggleAudioOffload = userPrefsViewModel::setAudioOffload,
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
-                                    onToggleAutoSwitchSource = userPrefsViewModel::setAutoSwitchSource,
+                                    onSelectAutoSwitchSourceMode = userPrefsViewModel::setAutoSwitchSourceMode,
                                     onToggleSmartSkipDurationMismatch = userPrefsViewModel::setSmartSkipDurationMismatch,
                                     onSelectMaxCacheSize = { maxBytes ->
                                         userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)

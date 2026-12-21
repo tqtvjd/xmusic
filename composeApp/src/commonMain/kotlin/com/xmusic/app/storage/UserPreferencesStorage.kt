@@ -179,7 +179,19 @@ class UserPreferencesViewModel(
     }
 
     fun setAutoSwitchSource(enabled: Boolean) {
-        updatePlaybackPrefs { it.copy(autoSwitchSource = enabled) }
+        setAutoSwitchSourceMode(
+            if (enabled) com.xmusic.core.model.AutoSwitchSourceMode.PLAYABLE_FIRST
+            else com.xmusic.core.model.AutoSwitchSourceMode.DISABLED
+        )
+    }
+
+    fun setAutoSwitchSourceMode(mode: com.xmusic.core.model.AutoSwitchSourceMode) {
+        updatePlaybackPrefs {
+            it.copy(
+                autoSwitchSource = mode != com.xmusic.core.model.AutoSwitchSourceMode.DISABLED,
+                autoSwitchSourceMode = mode
+            )
+        }
     }
 
     fun setSmartSkipDurationMismatch(enabled: Boolean) {

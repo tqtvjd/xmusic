@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +58,7 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AppInfo
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.PlaybackPreferences
 
@@ -85,6 +87,9 @@ fun SettingsScreen(
     onToggleAudioOffload: (Boolean) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
     onToggleAutoSwitchSource: (Boolean) -> Unit = {},
+    onSelectAutoSwitchSourceMode: (AutoSwitchSourceMode) -> Unit = { mode ->
+        onToggleAutoSwitchSource(mode != AutoSwitchSourceMode.DISABLED)
+    },
     onToggleSmartSkipDurationMismatch: (Boolean) -> Unit,
     onSelectMaxCacheSize: (Long) -> Unit,
     onClearAudioCache: () -> Unit,
@@ -94,6 +99,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showAutoSwitchSourceDialog by remember { mutableStateOf(false) }
     var showWidgetDialog by rememberSaveable { mutableStateOf(false) }
     var showCacheDialog by remember { mutableStateOf(false) }
 
@@ -201,12 +207,11 @@ fun SettingsScreen(
                         onCheckedChange = onToggleAutoPlayOnLaunch
                     )
                     SettingsDivider()
-                    SettingsSwitchRow(
+                    SettingsRow(
                         icon = XMusicIcons.AutoSwitchSource,
                         title = "自动换源播放",
-                        subtitle = "并行查找同曲音源，优先播放最先通过校验的版本",
-                        checked = playbackPreferences.autoSwitchSource,
-                        onCheckedChange = onToggleAutoSwitchSource
+                        subtitle = "当前策略：${playbackPreferences.effectiveAutoSwitchSourceMode.displayName}",
+                        onClick = { showAutoSwitchSourceDialog = true }
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
@@ -300,6 +305,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showAutoSwitchSourceDialog) {
+        AutoSwitchSourceDialog(
+            selectedMode = playbackPreferences.effectiveAutoSwitchSourceMode,
+            onSelectMode = { mode ->
+                onSelectAutoSwitchSourceMode(mode)
+                showAutoSwitchSourceDialog = false
+            },
+            onDismiss = { showAutoSwitchSourceDialog = false }
+        )
+    }
+
     if (showWidgetDialog) {
         PlaybackWidgetDialog(
             onOpenAutoStart = onOpenAutoStart,
@@ -318,6 +334,112 @@ fun SettingsScreen(
             onClearCache = onClearAudioCache,
             onDismiss = { showCacheDialog = false }
         )
+    }
+}
+
+@Composable
+private fun AutoSwitchSourceDialog(
+    selectedMode: AutoSwitchSourceMode,
+    onSelectMode: (AutoSwitchSourceMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "自动换源策略",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Close,
+                            contentDescription = "关闭",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "歌曲无法播放或仅支持试听时的自动处理方式",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.selectableGroup()
+                ) {
+                    AutoSwitchSourceMode.entries.forEach { mode ->
+                        val selected = mode == selectedMode
+                        val cardShape = RoundedCornerShape(14.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .xmusicChoice(selected, cardShape, MaterialTheme.colorScheme)
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectMode(mode) }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mode.displayName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = mode.description,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (selected) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = XMusicIcons.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

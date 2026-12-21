@@ -3,6 +3,7 @@ package com.xmusic.core.player
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
@@ -92,23 +93,41 @@ class DefaultAudioPlayerController(
     private val recovery = RecoveryPolicy(SmartSkipPlugin {
         pluginSettings?.value?.smartSkipDurationMismatch ?: isSmartSkipEnabled()
     })
-    private val resolver = TrackResolver(urlResolver, audioCacheManager, durationProber, fallbackProvider,
-        platformPriorityTracker, { pluginSettings?.value?.autoSwitchSource ?: isAutoSwitchSourceEnabled() }, invalidateUrl)
+    private val resolver = TrackResolver(
+        urls = urlResolver,
+        cache = audioCacheManager,
+        prober = durationProber,
+        provider = fallbackProvider,
+        scores = platformPriorityTracker,
+        enabled = { pluginSettings?.value?.effectiveAutoSwitchSourceMode?.let { it != AutoSwitchSourceMode.DISABLED } ?: isAutoSwitchSourceEnabled() },
+        invalidateUrl = invalidateUrl,
+        autoSwitchMode = {
+            pluginSettings?.value?.effectiveAutoSwitchSourceMode
+                ?: if (isAutoSwitchSourceEnabled()) AutoSwitchSourceMode.PLAYABLE_FIRST else AutoSwitchSourceMode.DISABLED
+        }
+    )
 
     /** 同步捕获开关的每条边沿，业务逻辑始终交回会话线程。 */
     private val settingsJob = pluginSettings?.let { settings ->
         scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
-            var enabled = settings.value.autoSwitchSource
+            var currentMode = settings.value.effectiveAutoSwitchSourceMode
             settings.collect { prefs ->
-                val next = prefs.autoSwitchSource
-                if (enabled != next) {
-                    enabled = next
+                val nextMode = prefs.effectiveAutoSwitchSourceMode
+                if (currentMode != nextMode) {
+                    val wasEnabled = currentMode != AutoSwitchSourceMode.DISABLED
+                    val nextEnabled = nextMode != AutoSwitchSourceMode.DISABLED
+                    currentMode = nextMode
                     scope.launch {
                         session.dispatch {
-                            if (next) resolver.plugin.enable() else {
+                            if (nextEnabled && !wasEnabled) {
+                                resolver.plugin.enable()
+                            } else if (!nextEnabled && wasEnabled) {
                                 resolver.plugin.disable()
                                 val plan = prefetch.plan
                                 if (plan?.ready?.eligible?.invoke() == false) refreshPlan(plan.index)
+                            } else if (nextEnabled) {
+                                val plan = prefetch.plan
+                                if (plan != null) refreshPlan(plan.index)
                             }
                         }
                     }

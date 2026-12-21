@@ -4063,6 +4063,7 @@
       quality: 'FLAC',
       autoPlayOnLaunch: false,
       autoSwitchSource: true,
+      autoSwitchSourceMode: 'PLAYABLE_FIRST',
       audioOffload: false,
       smartSkipDurationMismatch: false,
       switchedTrackPlatforms: {},
@@ -6153,13 +6154,13 @@
             <span class="m3-switch ${state.autoPlayOnLaunch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>
           <div class="settings-divider"></div>
-          <button type="button" class="settings-row settings-switch-row" role="switch" aria-labelledby="auto-switch-source-label" aria-describedby="auto-switch-source-description" aria-checked="${state.autoSwitchSource}" onclick="toggleSettingsSwitch(this, state, 'autoSwitchSource')">
+          <button type="button" class="settings-row" onclick="openAutoSwitchSourceDialog()">
             <span class="settings-icon-box">${ICONS.autoSwitchSource}</span>
             <span class="settings-row-copy">
-              <span class="track-title" id="auto-switch-source-label">自动换源播放</span>
-              <span class="track-sub" id="auto-switch-source-description">并行查找同曲音源，优先播放最先通过校验的版本</span>
+              <span class="track-title">自动换源播放</span>
+              <span class="track-sub">当前策略：${getAutoSwitchSourceMeta(state.autoSwitchSourceMode).label}</span>
             </span>
-            <span class="m3-switch ${state.autoSwitchSource ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+            ${ICONS.chevronRight}
           </button>
           <div class="settings-divider"></div>
           <button type="button" class="settings-row settings-switch-row" role="switch" aria-labelledby="smart-skip-label" aria-describedby="smart-skip-description" aria-checked="${state.smartSkipDurationMismatch}" onclick="toggleSettingsSwitch(this, state, 'smartSkipDurationMismatch')">
@@ -8985,6 +8986,45 @@
                 <div style="flex:1;min-width:0;">
                   <div class="quality-option-title">${q.label}</div>
                   <div class="quality-option-desc">${q.desc}</div>
+                </div>
+                ${active ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      document.getElementById('dialog-scrim').classList.add('active');
+    }
+    const AUTO_SWITCH_SOURCE_OPTIONS = [
+      { k: 'PLAYABLE_FIRST', label: '能播优先', desc: '优先保证完整播放，不可用或仅试听时自动尝试其他音质与音源' },
+      { k: 'QUALITY_FIRST', label: '音质优先', desc: '优先在各平台查找当前偏好音质，均不可用时再回退其他音质' },
+      { k: 'DISABLED', label: '禁止换源', desc: '仅在原平台解析播放，不自动切换到其他平台音源' }
+    ];
+    function getAutoSwitchSourceMeta(mode) {
+      return AUTO_SWITCH_SOURCE_OPTIONS.find(o => o.k === mode) || AUTO_SWITCH_SOURCE_OPTIONS[0];
+    }
+    function selectAutoSwitchSourceMode(mode) {
+      state.autoSwitchSourceMode = mode;
+      state.autoSwitchSource = mode !== 'DISABLED';
+      closeDialog();
+      renderAll();
+    }
+    function openAutoSwitchSourceDialog() {
+      const currentMode = state.autoSwitchSourceMode || (state.autoSwitchSource ? 'PLAYABLE_FIRST' : 'DISABLED');
+      document.getElementById('dialog-card').innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+          <h3 style="margin:0;font-size:18px;font-weight:700;">自动换源策略</h3>
+          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
+        </div>
+        <p style="margin:0 0 14px;font-size:12px;color:var(--color-on-surface-variant);">歌曲无法播放或仅支持试听时的自动处理方式</p>
+        <div class="quality-card-list" role="radiogroup" aria-label="自动换源策略">
+          ${AUTO_SWITCH_SOURCE_OPTIONS.map(opt => {
+            const active = currentMode === opt.k;
+            return `
+              <div class="quality-option-card ${active ? 'active' : ''}" role="radio" aria-checked="${active ? 'true' : 'false'}" onclick="selectAutoSwitchSourceMode('${opt.k}')">
+                <div style="flex:1;min-width:0;">
+                  <div class="quality-option-title">${opt.label}</div>
+                  <div class="quality-option-desc">${opt.desc}</div>
                 </div>
                 ${active ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
               </div>

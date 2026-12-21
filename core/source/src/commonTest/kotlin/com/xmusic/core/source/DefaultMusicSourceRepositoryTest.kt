@@ -346,4 +346,48 @@ class DefaultMusicSourceRepositoryTest {
         assertEquals("https://cached.jpg", result.data)
         assertEquals(0, provider.coverCalls)
     }
+
+    @Test
+    fun `偏好低音质不可用时按先降后升就近顺序尝试其他音质`() = runTest {
+        val track = Track(
+            id = "kw_10",
+            songMid = "10",
+            name = "七里香",
+            artist = "周杰伦",
+            platform = MusicPlatform.KW
+        )
+        val attemptedFrom128 = mutableListOf<AudioQuality>()
+        val repo128 = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attemptedFrom128 += quality
+                if (quality == AudioQuality.FLAC) {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/flac.flac", quality, MusicPlatform.KW))
+                } else {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("无该音质"))
+                }
+            }
+        )
+        val res128 = repo128.resolvePlayUrl(track, preferredQuality = AudioQuality.STANDARD_128K, allowFallback = true)
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(res128)
+        assertEquals(AudioQuality.FLAC, res128.data.quality)
+        assertEquals(listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K, AudioQuality.FLAC), attemptedFrom128)
+
+        val attemptedFrom320 = mutableListOf<AudioQuality>()
+        val repo320 = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attemptedFrom320 += quality
+                if (quality == AudioQuality.FLAC) {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/flac2.flac", quality, MusicPlatform.KW))
+                } else {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("无该音质"))
+                }
+            }
+        )
+        val res320 = repo320.resolvePlayUrl(track, preferredQuality = AudioQuality.HIGH_320K, allowFallback = true)
+        assertIs<AppResult.Success<ResolvedMusicUrl>>(res320)
+        assertEquals(AudioQuality.FLAC, res320.data.quality)
+        assertEquals(listOf(AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K, AudioQuality.FLAC), attemptedFrom320)
+    }
 }

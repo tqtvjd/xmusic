@@ -21,12 +21,6 @@ internal class ScriptPlayUrlResolver(
     timeSource: TimeSource
 ) {
     private val cache = PlayUrlCache(timeSource)
-    private val qualityFallbackOrder = listOf(
-        AudioQuality.FLAC_24BIT,
-        AudioQuality.FLAC,
-        AudioQuality.HIGH_320K,
-        AudioQuality.STANDARD_128K
-    )
 
     suspend fun resolve(
         track: Track,
@@ -112,8 +106,7 @@ internal class ScriptPlayUrlResolver(
     ): List<AudioQuality> {
         if (!allowFallback) return listOf(preferredQuality)
 
-        val startIndex = qualityFallbackOrder.indexOf(preferredQuality).coerceAtLeast(0)
-        val fallbackChain = qualityFallbackOrder.subList(startIndex, qualityFallbackOrder.size)
+        val fallbackChain = preferredQuality.fallbackOrder()
         val declaredQualities = scriptEngine.currentInitResult
             ?.sources
             ?.get(track.platform.id)

@@ -30,6 +30,7 @@ class AutoSwitchSourcePlaybackTest {
         private val _engineState = MutableStateFlow(PlayerEngineState())
         override val engineState: StateFlow<PlayerEngineState> = _engineState.asStateFlow()
         val prepared = mutableListOf<Track>()
+        val preparedUrls = mutableListOf<String>()
         val appended = mutableListOf<Track>()
         val appendedCached = mutableListOf<Track>()
         var pauseCalls = 0
@@ -55,6 +56,7 @@ class AutoSwitchSourcePlaybackTest {
             playWhenReady: Boolean
         ) {
             prepared.add(track)
+            preparedUrls.add(resolvedUrl.url)
             _engineState.value = PlayerEngineState(
                 status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
                 positionMs = startPositionMs,
@@ -772,5 +774,143 @@ class AutoSwitchSourcePlaybackTest {
 
         assertEquals(trackC.id, controller.state.value.currentTrack?.id)
         assertEquals(listOf(trackC.id), engine.prepared.map { it.id }, "单一播放通道应仅向引擎投递最终目标曲目")
+    }
+
+    @Test
+    fun `能播优先模式下原平台偏好音质为试听片段时自动尝试同平台其他音质拿到完整版`() = runTest {
+        val engine = SimpleFakeEngine()
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(
+            com.xmusic.core.model.PlaybackPreferences(
+                autoSwitchSource = true,
+                autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.PLAYABLE_FIRST
+            )
+        )
+        val resolver = object : PlayUrlResolver {
+            override suspend fun resolve(track: Track, preferredQuality: AudioQuality): AppResult<ResolvedMusicUrl> =
+                resolve(track, preferredQuality, allowFallback = true)
+
+            override suspend fun resolve(
+                track: Track,
+                preferredQuality: AudioQuality,
+                allowFallback: Boolean
+            ): AppResult<ResolvedMusicUrl> {
+                return when (preferredQuality) {
+                    AudioQuality.STANDARD_128K -> AppResult.Success(
+                        ResolvedMusicUrl("https://cdn.example.com/trial_128k.mp3", AudioQuality.STANDARD_128K, track.platform)
+                    )
+                    AudioQuality.HIGH_320K -> AppResult.Success(
+                        ResolvedMusicUrl("https://cdn.example.com/full_320k.mp3", AudioQuality.HIGH_320K, track.platform)
+                    )
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("无该音质"))
+                }
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = resolver,
+            engine = engine,
+            scope = backgroundScope,
+            pluginSettings = settings,
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() },
+            durationProber = AudioDurationProber { url, _ ->
+                if ("trial" in url) 30_000L else wyTrack.durationMs
+            }
+        )
+
+        controller.setPreferredQuality(AudioQuality.STANDARD_128K)
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(listOf("https://cdn.example.com/full_320k.mp3"), engine.preparedUrls)
+    }
+
+    @Test
+    fun `音质优先模式先跨平台找偏好音质全无时再回退其他音质`() = runTest {
+        val engine = SimpleFakeEngine()
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(
+            com.xmusic.core.model.PlaybackPreferences(
+                autoSwitchSource = true,
+                autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.QUALITY_FIRST
+            )
+        )
+        val kwCandidate = wyTrack.copy(id = "kw_99", songMid = "99", platform = MusicPlatform.KW)
+        var kwHasFlac = true
+        val resolver = object : PlayUrlResolver {
+            override suspend fun resolve(track: Track, preferredQuality: AudioQuality): AppResult<ResolvedMusicUrl> =
+                resolve(track, preferredQuality, allowFallback = true)
+
+            override suspend fun resolve(
+                track: Track,
+                preferredQuality: AudioQuality,
+                allowFallback: Boolean
+            ): AppResult<ResolvedMusicUrl> {
+                return when {
+                    track.platform == MusicPlatform.WY && preferredQuality == AudioQuality.FLAC && !allowFallback ->
+                        AppResult.Failure(AppError.ScriptExecutionFailed("网易无 FLAC"))
+                    track.platform == MusicPlatform.WY && allowFallback ->
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/wy_128k.mp3", AudioQuality.STANDARD_128K, MusicPlatform.WY))
+                    track.platform == MusicPlatform.KW && preferredQuality == AudioQuality.FLAC && kwHasFlac ->
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kw_flac.flac", AudioQuality.FLAC, MusicPlatform.KW))
+                    else ->
+                        AppResult.Failure(AppError.ScriptExecutionFailed("无可用音质"))
+                }
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = resolver,
+            engine = engine,
+            scope = backgroundScope,
+            pluginSettings = settings,
+            fallbackProvider = TrackSourceFallbackProvider { listOf(kwCandidate) }
+        )
+
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        // 第一阶段：酷我有 FLAC，应优先换源至酷我 FLAC，而不是降级播网易 128k
+        assertEquals(listOf("https://cdn.example.com/kw_flac.flac"), engine.preparedUrls)
+
+        // 若所有平台都无 FLAC，则进入第二阶段回退播网易 128k 保证能播
+        kwHasFlac = false
+        controller.playTrack(wyTrack.copy(id = "wy_2"))
+        runCurrent()
+        assertEquals("https://cdn.example.com/wy_128k.mp3", engine.preparedUrls.last())
+    }
+
+    @Test
+    fun `禁止换源模式不触发候选平台且兼容旧版布尔偏好映射`() = runTest {
+        assertEquals(
+            com.xmusic.core.model.AutoSwitchSourceMode.PLAYABLE_FIRST,
+            com.xmusic.core.model.PlaybackPreferences(autoSwitchSource = true, autoSwitchSourceMode = null).effectiveAutoSwitchSourceMode
+        )
+        assertEquals(
+            com.xmusic.core.model.AutoSwitchSourceMode.DISABLED,
+            com.xmusic.core.model.PlaybackPreferences(autoSwitchSource = false, autoSwitchSourceMode = null).effectiveAutoSwitchSourceMode
+        )
+
+        val engine = SimpleFakeEngine()
+        var fallbackQueried = false
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(
+            com.xmusic.core.model.PlaybackPreferences(
+                autoSwitchSource = false,
+                autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.DISABLED
+            )
+        )
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { _, _ -> AppResult.Failure(AppError.ScriptExecutionFailed("原平台失败")) },
+            engine = engine,
+            scope = backgroundScope,
+            pluginSettings = settings,
+            fallbackProvider = TrackSourceFallbackProvider {
+                fallbackQueried = true
+                listOf(wyTrack.copy(id = "kw_1", platform = MusicPlatform.KW))
+            }
+        )
+
+        controller.playTrack(wyTrack)
+        runCurrent()
+        assertFalse(fallbackQueried)
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
     }
 }
