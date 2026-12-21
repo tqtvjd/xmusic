@@ -223,13 +223,14 @@ class PlaybackAuditTest {
         assertEquals(a.id,p.state.value.currentTrack?.id)
     }
 
-    @Test fun `随机历史不能包含未起播的失败条目`() = runTest {
+    @Test fun `随机模式手动上一首命中失败条目后仍自动跳过恢复播放`() = runTest {
         val e=RecordingEngine()
         val p=DefaultAudioPlayerController(PlayUrlResolver {t,q->if(t==b) fail() else ok(t,q)},e,backgroundScope)
         p.setPlaybackMode(PlaybackMode.SHUFFLE);p.playQueue(listOf(a,b));runCurrent()
         p.skipToNext();runCurrent();assertEquals(a.id,p.state.value.currentTrack?.id)
-        p.skipToPrevious()
-        assertFalse(p.state.value.currentTrack==b,"刚跳过的失败歌曲再次被选中")
+        p.skipToPrevious();runCurrent()
+        assertEquals(a.id,p.state.value.currentTrack?.id,"失败曲目应被自动跳过并恢复播放有效曲目")
+        assertEquals(PlaybackStatus.PLAYING,p.state.value.status)
     }
 
     @Test fun `未决查找时启用自动换源`() = runTest {

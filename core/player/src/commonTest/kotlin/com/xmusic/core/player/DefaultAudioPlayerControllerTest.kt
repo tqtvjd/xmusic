@@ -24,6 +24,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -994,17 +995,47 @@ class DefaultAudioPlayerControllerTest {
         val planned = engine.appendedTracks.single().first
         controller.removeFromQueue(songs.indexOf(planned))
         runCurrent()
+        var listenerCalled = false
         controller.setOnNaturalTrackEndedListener {
-            random.events += "listener"
+            listenerCalled = true
             false
         }
-        random.events.clear()
         engine.simulateMediaItemChanged(planned.id)
         runCurrent()
 
-        val listenerAt = random.events.indexOf("listener")
-        assertTrue(listenerAt > 0, "应先按最新队列选取下一项再询问自然结束监听")
-        assertEquals("random", random.events.first())
+        assertTrue(listenerCalled, "应询问自然结束监听")
+        val remaining = songs.filterNot { it.id == planned.id }.map { it.id }.toSet()
+        assertTrue(controller.state.value.currentTrack?.id in remaining, "应按最新洗牌队列切到剩余曲目")
+        assertNotEquals(planned.id, controller.state.value.currentTrack?.id)
+    }
+
+    @Test
+    fun `切换为随机模式后立即可用上一首并按洗牌序列往返切换`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine, queueManager = PlaybackQueueManager(Random(7))) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"), track("3"), track("4"))
+        controller.playQueue(songs, startIndex = 0)
+        runCurrent()
+
+        controller.setPlaybackMode(PlaybackMode.SHUFFLE)
+        runCurrent()
+
+        // 刚切换到随机模式即开放上一首，不再变灰禁用
+        assertTrue(controller.state.value.actions().previous)
+        assertTrue(controller.state.value.hasPlayedPrevious)
+
+        // 刚切入随机模式直接点上一首，应循环切到洗牌序列末尾
+        controller.skipToPrevious()
+        runCurrent()
+        val prevTrack = controller.state.value.currentTrack
+        assertNotEquals(songs[0], prevTrack)
+
+        // 再点下一首应严格回到起点
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[0], controller.state.value.currentTrack)
     }
 
     @Test

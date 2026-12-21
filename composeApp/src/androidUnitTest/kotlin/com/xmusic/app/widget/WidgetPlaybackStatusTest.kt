@@ -56,9 +56,10 @@ class WidgetPlaybackStatusTest {
 
     @Test
     fun `循环与随机模式允许等待时连续切歌`() {
-        assertEquals(false, playbackActions(2, 1, PlaybackMode.SHUFFLE, PlaybackStatus.PLAYING).previous)
+        assertEquals(true, playbackActions(2, 1, PlaybackMode.SHUFFLE, PlaybackStatus.PLAYING).previous)
+        assertEquals(false, playbackActions(1, 0, PlaybackMode.SHUFFLE, PlaybackStatus.PLAYING).previous)
         PlaybackMode.entries.filter { it != PlaybackMode.ORDER }.forEach {
-            assertEquals(PlaybackActions(true, true, false), playbackActions(2, 1, it, PlaybackStatus.LOADING, hasPlayedPrevious = true))
+            assertEquals(PlaybackActions(true, true, false), playbackActions(2, 1, it, PlaybackStatus.LOADING))
         }
     }
 

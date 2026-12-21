@@ -28,6 +28,12 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-21 随机模式改用洗牌序列并修复小组件漏传 hasPlayedPrevious
+
+- 洗牌序列：`PlaybackQueueManager` 将随机模式（`PlaybackMode.SHUFFLE`）由“临时随机抽取 + 仅按播放历史回退”改为维护完整洗牌序列（`shuffleOrder`），以当前曲目为起点洗牌，支持上下曲双向循环且单轮不重复；同步适配 `addToQueue`、`insertNext`（插到洗牌序列紧邻下一位）、`insertAndSelect`、`removeAt` 与 `nextAfterFailure`。
+- 播控与小组件：`playbackActions` 在随机模式多曲队列下直接开放上一首，三端（播放页、通知栏、桌面小组件）不再因刚切入随机模式而禁用上一首；`DefaultAudioPlayerController` 同步更新 `hasPlayedPrevious` 与删除曲目后的预加载判定；修复 `PlaybackWidgetProvider` 中 `WidgetPlaybackSlice` 漏传 `hasPlayedPrevious` 的 Bug。
+- 测试与门禁：补充 `PlaybackQueueManagerTest`、`DefaultAudioPlayerControllerTest` 洗牌序列与切歌测试，更新 `WidgetPlaybackStatusTest` 与 `PlaybackAuditTest`。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
+
 ### 2026-12-21 自动换源策略三选一（能播优先/音质优先/禁止换源）与双向音质回退
 
 - 模型与持久化：`AudioQuality` 新增 `fallbackOrder()`（先降后升就近顺序）；`PlaybackPreferences` 新增 `AutoSwitchSourceMode`（`PLAYABLE_FIRST` 默认 / `QUALITY_FIRST` / `DISABLED`），通过 `effectiveAutoSwitchSourceMode` 兼容旧版 `autoSwitchSource` 布尔配置。

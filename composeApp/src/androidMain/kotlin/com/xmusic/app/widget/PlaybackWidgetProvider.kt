@@ -264,7 +264,8 @@ internal class PlaybackWidget(
                         status = state.status,
                         queue = state.queue,
                         currentIndex = state.currentIndex,
-                        playbackMode = state.playbackMode
+                        playbackMode = state.playbackMode,
+                        hasPlayedPrevious = state.hasPlayedPrevious
                     )
                 }
                 .distinctUntilChanged()
@@ -275,7 +276,8 @@ internal class PlaybackWidget(
                         status = slice.status,
                         queue = slice.queue,
                         currentIndex = slice.currentIndex,
-                        playbackMode = slice.playbackMode
+                        playbackMode = slice.playbackMode,
+                        hasPlayedPrevious = slice.hasPlayedPrevious
                     ),
                     startup,
                     categories
@@ -535,7 +537,8 @@ internal class PlaybackWidget(
         val status: PlaybackStatus,
         val queue: List<Track>,
         val currentIndex: Int,
-        val playbackMode: PlaybackMode
+        val playbackMode: PlaybackMode,
+        val hasPlayedPrevious: Boolean
     )
 
     private data class WidgetModel(

@@ -46,6 +46,6 @@ data class PlaybackState(
     val sourceSwitchRevision: Long = 0L,
     val error: AppError? = null,
     val errorRevision: Long = 0,
-    /** 随机模式仅允许返回实际听过的队列条目。 */
+    /** 当前队列是否存在可回退的上一首（兼容旧调用方字段）。 */
     val hasPlayedPrevious: Boolean = false
 )

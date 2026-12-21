@@ -475,7 +475,7 @@ class DefaultAudioPlayerController(
         if (mode == queueManager.playbackMode) return@dispatch
         queueManager.setPlaybackMode(mode)
         if (live.waitingForTransition) {
-            _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = false) }
+            _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = queueManager.hasPlayedPrevious) }
             persistSnapshot(force = true)
             return@dispatch
         }
@@ -484,12 +484,12 @@ class DefaultAudioPlayerController(
         if (plan != null && mode != PlaybackMode.SHUFFLE && plan.index == queueManager.nextIndex(true) &&
             plan.entryId == queueManager.idAt(plan.index)
         ) {
-            _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = false) }
+            _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = queueManager.hasPlayedPrevious) }
             persistSnapshot(force = true)
             return@dispatch
         }
         clearPreloadedState(queueEdited = true)
-        _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = false) }
+        _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = queueManager.hasPlayedPrevious) }
         if (live.hasPreparedCurrentTrack) {
             engine.clearUpcoming()
             prefetchNextTrack(_state.value.currentQuality)
@@ -600,9 +600,7 @@ class DefaultAudioPlayerController(
                 persistSnapshot(force = true)
                 return@dispatch
             }
-            val planned = if (queueManager.playbackMode == PlaybackMode.SHUFFLE) {
-                queueManager.entryIds.indexOf(prefetch.plan?.entryId).takeIf { it >= 0 }
-            } else queueManager.nextIndex(true)
+            val planned = queueManager.nextIndex(true)
             if (planned != null && prefetch.retain(planned, queueManager.idAt(planned))) {
                 persistSnapshot(force = true)
                 return@dispatch

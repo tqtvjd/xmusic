@@ -144,4 +144,65 @@ class PlaybackQueueManagerTest {
         assertEquals(3, manager.currentIndex)
         assertEquals("更新后的3", manager.currentTrack?.name)
     }
+
+    @Test
+    fun `随机模式按洗牌序列双向循环且单轮不重复`() {
+        val manager = PlaybackQueueManager(Random(123))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 2)
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+
+        // 刚切到随机模式时，上一首与下一首均立即可用
+        assertTrue(manager.hasPlayedPrevious)
+        val firstPrev = manager.previousIndex()
+        assertNotEquals(2, firstPrev)
+
+        // 沿洗牌序列前进一轮，应不重不漏覆盖全部 5 首歌并循环回到起点
+        val forward = mutableListOf(manager.currentIndex)
+        repeat(tracks.size - 1) {
+            val next = manager.nextIndex(fromAutoEnd = false)!!
+            manager.selectIndex(next)
+            forward += next
+        }
+        assertEquals(tracks.indices.toSet(), forward.toSet())
+        assertEquals(forward.first(), manager.nextIndex(fromAutoEnd = false))
+
+        // 反向按上一首回退，应与前进路径严格互逆
+        val backward = mutableListOf(manager.currentIndex)
+        repeat(tracks.size - 1) {
+            assertTrue(manager.selectPrevious())
+            backward += manager.currentIndex
+        }
+        assertEquals(forward.reversed(), backward)
+
+        // 从起点再点上一首，循环回到洗牌序列末尾
+        assertTrue(manager.selectPrevious())
+        assertEquals(forward.last(), manager.currentIndex)
+    }
+
+    @Test
+    fun `随机模式下插队与删除维护洗牌序列`() {
+        val manager = PlaybackQueueManager(Random(99))
+        manager.setQueue(listOf(track("1"), track("2"), track("3")), startIndex = 0)
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+
+        // 插队新曲应紧跟当前曲目作为随机模式的下一首
+        assertTrue(manager.insertNext(track("4")))
+        val nextAfterInsert = manager.nextIndex(fromAutoEnd = false)
+        assertEquals("kw_4", manager.queue[nextAfterInsert!!].id)
+
+        // 单曲插入并选中后，点上一首应能回到刚才那首
+        val beforeSelectId = manager.currentTrack?.id
+        manager.insertAndSelect(track("5"))
+        assertEquals("kw_5", manager.currentTrack?.id)
+        assertTrue(manager.selectPrevious())
+        assertEquals(beforeSelectId, manager.currentTrack?.id)
+
+        // 删除当前下一首后，洗牌序列自动跳过已删项
+        val plannedNext = manager.nextIndex(fromAutoEnd = false)!!
+        val removedId = manager.queue[plannedNext].id
+        manager.removeAt(plannedNext)
+        val nextAfterRemove = manager.nextIndex(fromAutoEnd = false)!!
+        assertNotEquals(removedId, manager.queue[nextAfterRemove].id)
+    }
 }

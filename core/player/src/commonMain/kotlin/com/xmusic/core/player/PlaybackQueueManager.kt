@@ -21,20 +21,40 @@ data class QueueSnapshot(
 class PlaybackQueueManager(
     private val random: Random = Random.Default
 ) {
-    private val history = ArrayDeque<Long>()
+    private val shuffleOrder = mutableListOf<Long>()
     private val ids = mutableListOf<Long>()
     private var nextId = 0L
     val currentId get() = ids.getOrNull(currentIndex)
     val entryIds get() = ids.toList()
-    val hasPlayedPrevious get() = history.any { it != currentId }
-    val playedIds get() = history.toList()
+    val hasPlayedPrevious get() = _queue.size > 1 && currentIndex in _queue.indices
+    val playedIds get() = emptyList<Long>()
     fun idAt(index: Int) = ids.getOrNull(index)
 
-    fun markPlaying() {
-        val id = currentId ?: return
-        if (playbackMode != PlaybackMode.SHUFFLE || history.lastOrNull() == id) return
-        history.addLast(id)
-        if (history.size > ids.size + 1) history.removeFirst()
+    /** 保留钩子以兼容既有调用方；随机模式已改由洗牌序列驱动上下曲。 */
+    fun markPlaying() = Unit
+
+    private fun ensureShuffleOrder() {
+        if (ids.isEmpty()) {
+            shuffleOrder.clear()
+            return
+        }
+        if (shuffleOrder.size == ids.size && shuffleOrder.toSet() == ids.toSet()) return
+        rebuildShuffleOrder(currentId)
+    }
+
+    private fun rebuildShuffleOrder(anchorId: Long?) {
+        shuffleOrder.clear()
+        if (ids.isEmpty()) return
+        if (anchorId != null && anchorId in ids) {
+            shuffleOrder.add(anchorId)
+            val rest = ids.filter { it != anchorId }.toMutableList()
+            rest.shuffle(random)
+            shuffleOrder.addAll(rest)
+        } else {
+            val all = ids.toMutableList()
+            all.shuffle(random)
+            shuffleOrder.addAll(all)
+        }
     }
 
     private val _queue = mutableListOf<Track>()
@@ -60,24 +80,34 @@ class PlaybackQueueManager(
             ids.addAll(restoredIds)
             nextId = maxOf(nextId, ids.maxOrNull() ?: 0L)
         } else repeat(tracks.size) { ids.add(++nextId) }
-        history.clear()
+        shuffleOrder.clear()
         _queue.clear()
         _queue.addAll(tracks)
-        history.addAll(played.takeLast(tracks.size + 1).filter { it in ids })
         currentIndex = if (_queue.isEmpty()) {
             -1
         } else {
             startIndex.coerceIn(0, _queue.lastIndex)
+        }
+        if (playbackMode == PlaybackMode.SHUFFLE) {
+            rebuildShuffleOrder(currentId)
         }
         return currentTrack
     }
 
     fun addToQueue(track: Track) {
         val wasEmpty = _queue.isEmpty()
+        val id = ++nextId
         _queue.add(track)
-        ids.add(++nextId)
+        ids.add(id)
         if (wasEmpty) {
             currentIndex = 0
+        }
+        if (playbackMode == PlaybackMode.SHUFFLE) {
+            if (shuffleOrder.isEmpty()) {
+                rebuildShuffleOrder(currentId)
+            } else {
+                shuffleOrder.add(id)
+            }
         }
     }
 
@@ -104,6 +134,13 @@ class PlaybackQueueManager(
         val insertIndex = (currentIndex + 1).coerceIn(0, _queue.size)
         _queue.add(insertIndex, track)
         ids.add(insertIndex, id)
+        if (playbackMode == PlaybackMode.SHUFFLE) {
+            ensureShuffleOrder()
+            shuffleOrder.remove(id)
+            val curPos = shuffleOrder.indexOf(currentId)
+            val targetPos = if (curPos >= 0) (curPos + 1).coerceIn(0, shuffleOrder.size) else shuffleOrder.size
+            shuffleOrder.add(targetPos, id)
+        }
         return true
     }
 
@@ -124,17 +161,28 @@ class PlaybackQueueManager(
             currentIndex = existingIdx
             return track
         }
+        val previousId = currentId
+        val id = ++nextId
         val insertIndex = (currentIndex + 1).coerceIn(0, _queue.size)
         _queue.add(insertIndex, track)
-        ids.add(insertIndex, ++nextId)
+        ids.add(insertIndex, id)
         currentIndex = insertIndex
+        if (playbackMode == PlaybackMode.SHUFFLE) {
+            if (shuffleOrder.isEmpty()) {
+                rebuildShuffleOrder(id)
+            } else {
+                val prevPos = shuffleOrder.indexOf(previousId)
+                val targetPos = if (prevPos >= 0) (prevPos + 1).coerceIn(0, shuffleOrder.size) else 0
+                shuffleOrder.add(targetPos, id)
+            }
+        }
         return track
     }
 
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
         val removed = ids.removeAt(index)
-        history.removeAll { it == removed }
+        shuffleOrder.remove(removed)
         _queue.removeAt(index)
         currentIndex = when {
             _queue.isEmpty() -> -1
@@ -147,7 +195,7 @@ class PlaybackQueueManager(
 
     fun clear() {
         ids.clear()
-        history.clear()
+        shuffleOrder.clear()
         _queue.clear()
         currentIndex = -1
     }
@@ -168,13 +216,20 @@ class PlaybackQueueManager(
     }
 
     fun setPlaybackMode(mode: PlaybackMode) {
-        history.clear()
+        val wasShuffle = playbackMode == PlaybackMode.SHUFFLE
         playbackMode = mode
+        if (mode == PlaybackMode.SHUFFLE) {
+            if (!wasShuffle || shuffleOrder.size != ids.size) {
+                rebuildShuffleOrder(currentId)
+            }
+        } else {
+            shuffleOrder.clear()
+        }
     }
 
     fun cyclePlaybackMode(): PlaybackMode {
         val nextMode = playbackMode.nextMode
-        playbackMode = nextMode
+        setPlaybackMode(nextMode)
         return nextMode
     }
 
@@ -194,11 +249,10 @@ class PlaybackQueueManager(
                 if (size == 1) {
                     0
                 } else {
-                    var candidate = random.nextInt(size)
-                    while (candidate == safeCurrent) {
-                        candidate = random.nextInt(size)
-                    }
-                    candidate
+                    ensureShuffleOrder()
+                    val pos = shuffleOrder.indexOf(ids[safeCurrent]).takeIf { it >= 0 } ?: 0
+                    val nextId = shuffleOrder[(pos + 1) % shuffleOrder.size]
+                    ids.indexOf(nextId).takeIf { it >= 0 } ?: ((safeCurrent + 1) % size)
                 }
             }
         }
@@ -206,18 +260,26 @@ class PlaybackQueueManager(
 
     fun nextAfterFailure(failed: Set<Long>, planned: Int?): Int? {
         val remaining = _queue.indices.filterNot { ids[it] in failed }
+        if (remaining.isEmpty()) return null
         return when (playbackMode) {
             PlaybackMode.ORDER -> remaining.firstOrNull { it > currentIndex }
-            PlaybackMode.SHUFFLE -> planned?.takeIf { it in remaining } ?: remaining.randomOrNull(random)
+            PlaybackMode.SHUFFLE -> {
+                planned?.takeIf { it in remaining } ?: run {
+                    ensureShuffleOrder()
+                    val curPos = shuffleOrder.indexOf(currentId).takeIf { it >= 0 } ?: 0
+                    val size = shuffleOrder.size
+                    (1 until size).firstNotNullOfOrNull { offset ->
+                        val candidateId = shuffleOrder[(curPos + offset) % size]
+                        ids.indexOf(candidateId).takeIf { it in remaining }
+                    } ?: remaining.firstOrNull()
+                }
+            }
             else -> remaining.firstOrNull { it > currentIndex } ?: remaining.firstOrNull()
         }
     }
 
     fun selectPrevious(): Boolean {
-        val index = if (playbackMode == PlaybackMode.SHUFFLE) {
-            while (history.isNotEmpty() && history.last() == currentId) history.removeLast()
-            ids.indexOf(history.lastOrNull() ?: return false)
-        } else previousIndex() ?: return false
+        val index = previousIndex() ?: return false
         if (index !in ids.indices || index == currentIndex) return false
         selectIndex(index)
         return true
@@ -230,8 +292,17 @@ class PlaybackQueueManager(
         return when (playbackMode) {
             PlaybackMode.ORDER -> if (safeCurrent > 0) safeCurrent - 1 else 0
             PlaybackMode.REPEAT_ALL,
-            PlaybackMode.REPEAT_ONE,
-            PlaybackMode.SHUFFLE -> (safeCurrent - 1 + size) % size
+            PlaybackMode.REPEAT_ONE -> (safeCurrent - 1 + size) % size
+            PlaybackMode.SHUFFLE -> {
+                if (size == 1) {
+                    0
+                } else {
+                    ensureShuffleOrder()
+                    val pos = shuffleOrder.indexOf(ids[safeCurrent]).takeIf { it >= 0 } ?: 0
+                    val prevId = shuffleOrder[(pos - 1 + shuffleOrder.size) % shuffleOrder.size]
+                    ids.indexOf(prevId).takeIf { it >= 0 } ?: ((safeCurrent - 1 + size) % size)
+                }
+            }
         }
     }
 

@@ -17,8 +17,7 @@ fun playbackActions(
     val valid = index in 0 until size
     val wrap = mode != PlaybackMode.ORDER
     return PlaybackActions(
-        previous = valid && size > 1 && (wrap || index > 0) &&
-            (mode != PlaybackMode.SHUFFLE || hasPlayedPrevious),
+        previous = valid && size > 1 && (wrap || index > 0),
         next = valid && size > 1 && (wrap || index < size - 1),
         toggle = valid && status != PlaybackStatus.LOADING && status != PlaybackStatus.BUFFERING
     )
