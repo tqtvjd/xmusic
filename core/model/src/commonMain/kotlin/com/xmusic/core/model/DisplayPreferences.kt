@@ -49,8 +49,8 @@ enum class LyricTextAlign(val displayName: String) {
 /** 封面动效互相独立，关闭双线时仍保留配色选择。 */
 @Serializable
 data class CoverEffects(
-    val ring: Boolean = true,
-    val ambient: Boolean = false,
+    val ring: Boolean = false,
+    val ambient: Boolean = true,
     val colorful: Boolean = true
 )
 
