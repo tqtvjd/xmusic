@@ -28,6 +28,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-21 全屏播放页定时图标已同步
+
+- 已按参考图调整 fp-sleep-timer 的闹钟轮廓、双斜杠和三点指针，并按用户要求从 21px 缩小至 18px。用户确认后已同步 XMusicIcons.Alarm 与 FullPlayerScreen，图标为 18.dp，保留 48.dp 点击区域、激活色和定时逻辑。
+
 ### 2026-12-21 准备 v1.1.4 发版检测与脚本修复
 
 - 完成发版前全量检测，修复 `scripts/build-release.ps1` 在 Windows 下因残留常驻 Gradle Daemon 占用 `classes.dex` 文件句柄导致的 R8 构建失败（构建前自动执行 `gradlew.bat --stop`），并验证完整签名与指纹校验通过（归档 `_reference/release/XMusic-1.1.3-20261221-165128-388-arm64-v8a.apk`）。

@@ -431,7 +431,7 @@ private fun PlayerTopBarIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (active) colors.primary else colors.onSurface.copy(alpha = .8f),
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }

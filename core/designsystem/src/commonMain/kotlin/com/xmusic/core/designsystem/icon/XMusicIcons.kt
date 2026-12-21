@@ -66,9 +66,13 @@ object XMusicIcons {
         )
     }
 
-    /** 睡眠定时入口：月亮 + Z。 */
+    /** 睡眠定时入口使用平头斜杠和三点钟指针。 */
     val Alarm: ImageVector by lazy {
-        icon("Alarm", Shape("M4 13a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8.5V13l3 2M2 6a7 7 0 0 1 5-4m10 0a7 7 0 0 1 5 4M6.5 19 4.5 21.5M17.5 19l2 2.5", 0f, 1.8f))
+        icon(
+            "Alarm",
+            Shape("M3.5 13.9a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0Z", 0f, 1.45f),
+            Shape("M12 8.5V13.9H15.6M2.8 7 6 3.8M18 3.8 21.2 7", 0f, 1.45f, StrokeCap.Butt)
+        )
     }
 
     val ListeningWave: ImageVector by lazy {
@@ -715,7 +719,8 @@ object XMusicIcons {
     private data class Shape(
         val data: String,
         val fillAlpha: Float = 1f,
-        val strokeWidth: Float = 0f
+        val strokeWidth: Float = 0f,
+        val strokeCap: StrokeCap = StrokeCap.Round
     )
 
     private fun icon(name: String, vararg shapes: Shape, autoMirror: Boolean = false): ImageVector =
@@ -728,7 +733,7 @@ object XMusicIcons {
                     fillAlpha = shape.fillAlpha,
                     stroke = ink.takeIf { shape.strokeWidth > 0f },
                     strokeLineWidth = shape.strokeWidth,
-                    strokeLineCap = StrokeCap.Round,
+                    strokeLineCap = shape.strokeCap,
                     strokeLineJoin = StrokeJoin.Round
                 )
             }
