@@ -28,6 +28,95 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-21 准备 v1.1.4 发版检测与脚本修复
+
+- 完成发版前全量检测，修复 `scripts/build-release.ps1` 在 Windows 下因残留常驻 Gradle Daemon 占用 `classes.dex` 文件句柄导致的 R8 构建失败（构建前自动执行 `gradlew.bat --stop`），并验证完整签名与指纹校验通过（归档 `_reference/release/XMusic-1.1.3-20261221-165128-388-arm64-v8a.apk`）。
+- 已更新 `composeApp/build.gradle.kts` 无标签回退版本为 `1.1.4`（`versionCode = 10104999`），新增 `docs/releases/v1.1.4.md`，并整理工作区原子提交计划。指定 `XMUSIC_RELEASE_VERSION_NAME=1.1.4` 运行 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，Debug `output-metadata.json` 已核对为 `1.1.4` / `10104999`）。尚未执行 Git 提交、打标签或推送。
+
+### 2026-12-21 我的页面最近播放与分组按压已同步 Compose
+
+- 用户已确认 index.html?preview=mine。MineScreen 与 App 共用最近 10 首作为展示列表和点击播放队列，超过 10 首显示「查看全部 ›」，复用顶部试听记录入口。完整记录页和顶部总数不截断。
+- 收藏分组整项可点击，圆角和按压变淡仅作用于封面。RecentPlaybackTest 覆盖 0 至 14 首，代码红线、单测、Debug 构建、原型同步与差异检查通过，未安装真机。
+
+### 2026-12-21 我的页面入口卡片、收藏分组和最近播放空状态已同步
+
+- 用户已确认 index.html?preview=mine-empty。MineScreen 两个入口使用无描边轻投影，收藏分组间距 12.dp，首屏露出两张半。最近播放为空时以主题色绘制唱片与声波，保留有记录时的播放操作。
+- 浅色、深色与横滑末尾已在 HTML 原型核对。代码红线、单测及 Debug 构建通过，未安装真机。
+
+### 2026-12-21 我的页面设置图标已同步 Compose
+
+- 用户已确认六齿线框原型。XMusicIcons.Settings 与 index.html 外轮廓一致，描边 1.8，中心圆半径 3.2，两条路径均无填充。保留 MineScreen 原有主题色、点击范围与设置入口。
+- 代码红线、单测、Debug 构建、原型同步脚本与差异检查通过，未安装真机。
+
+### 2026-12-21 全屏播放默认开启氛围背景音波
+
+- 已同步 wave-motion.html 和 CoverEffects 默认偏好，氛围背景音波开启、双线交织关闭，双线彩色渐变偏好不变。沿用现有渲染逻辑，保留已存储的动效组合。
+- 新建偏好、缺少动效字段的旧配置和全部 8 种组合重建测试通过。代码红线、单测、Debug 构建、原型同步及差异检查通过，未安装真机。
+
+### 2026-12-21 导入结果弹窗及尖角浮层已同步 Compose
+
+- 用户已确认 HTML 原型。外部歌单、本地文件导入结果及 WebDAV 成功消息使用 XMusicResultDialog，确认后清除消息，保留恢复附带的提醒和失败时的歌单输入。导出反馈沿用原样。音源导入并激活后由 Android 显示 Toast，手动启用无冗余提示。
+- 音源与曲目共用 XMusicMoreMenu。搜索、平台、歌词和更多菜单统一使用 popupDismissArea，圆角卡片外的尖角和阴影可关闭。分组列表间距 8dp，外部歌单移除额外色调抬升。
+- 原型已做 Edge 无头交互检查。checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest、:composeApp:assembleDebug、原型同步脚本和 git diff --check 通过。SourceViewModelTest 共 8 项通过。未安装真机，待实机复核彩色主题和浮层边界。保留工作区其他未提交改动。
+
+### 2026-12-21 洛雪试听列表合并到 XMusic 试听记录
+
+- 用户选择扩容并保留原记录。历史上限改为 500，选中 default 后按原顺序置前，按平台和曲目 ID 去重。完全匹配的旧试听组同步移除，Android 同次提交历史、收藏分组和扁平收藏。导出需勾选包含试听记录。
+- ✅ 13 项编解码测试、checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest、:composeApp:assembleDebug 通过。PLW110 用 `adb install -r` 覆盖安装，更新时间 13:26:44。
+- ✅ 原文件真机导入，`adb shell input tap 383 888` 勾选试听记录，`adb shell input tap 753 1678` 确认。新增 7、去重 122。历史共 107 条且无重复，前 7 条 ID 顺序与样本一致，后 100 条摘要与导入前一致。旧试听组移除，其余 5 组忽略新序列化的空 lxTrialList 字段后摘要一致。截图见 build/verification/xmusic-history-count.png 和 xmusic-history-trial.png。
+
+### 2026-12-21 洛雪内置试听列表还原
+
+- 收藏分组记录 lxTrialList 来源。旧版通过导入分组 ID 结构和固定名称识别。导出将试听分组合并到唯一 default，用户勾选本机记录时按顺序追加去重。旧版曾改名的试听组无法自动识别。
+- ✅ 11 项编解码测试及完整门禁、单测和 Debug 构建通过。PLW110 用 `adb install -r` 保留数据更新，安装时间 13:20:31。直接导出已有数据至 Download/XMusicTrialFix.lxmc，`adb pull` 对比原样本，default 的 7 条 ID 和顺序相同，其余 5 个列表与前次导出一致。
+- ✅ 用户明确授权覆盖同 ID 列表并保留旧副本。洛雪 1.9.4 选择新文件，`adb shell input tap 873 1339` 确认后显示导入成功。打开我的列表首项内置试听列表，核对 7 条及顺序，旧自建副本仍在，未新增副本。截图见 build/verification/lx-trial.png。
+
+### 2026-12-21 PLW110 真机歌单往返验证
+
+- ✅ 安装。用 `adb devices -l` 核对单机，`adb install -r composeApp/build/outputs/apk/debug/composeApp-debug.apk` 成功，com.xmusic.app.debug 1.1.3 更新时间 13:04:26。校验官方发布包 SHA-256 后首次安装 cn.toside.music.mobile 1.9.4。
+- ✅ XMusic 导入。用 `adb push` 复制样本并校验 SHA-256，使用文件选择器，`adb shell input tap 383 888` 勾选试听，`adb shell input tap 753 1678` 合并。新增 129 条，新建 3 组、合并 1 组。
+- ✅ XMusic 导出。选择洛雪格式，不附带本机试听历史，导出 Download/xmusic-lx-playlist.lxmc。用 `adb pull` 读取并比对曲目 ID 多重集，原样本 129 条均包含，另有原收藏 3 条。
+- ✅ 洛雪列表核验。在设置中选择导出的文件，覆盖确认被自动审批拦截，未能追溯确认操作。后续用 `android layout --flat --no-idle` 与 `adb exec-out screencap -p` 实际核对洛雪我的列表，6 组分别为 3、1、1、7、1、119 条。原试听列表以自建组保留。未授权额外存储权限，未从洛雪再导出逐条比对。播放器显示换源失败，未验证播放。
+
+### 2026-12-21 洛雪移动版歌单双向兼容修复
+
+- LxBackupCodec 支持 playList_v2.data 数组、allData_v2 顶层 playList、单歌单与旧对象格式。导出按移动版列表数组组织，省略空列表以避免覆盖，LocalBackupViewModel 保留已识别格式的解析错误。
+- 用户原始 lx_list.lxmc 通过临时单测，解压、解析、导出、压缩再读回，4 个列表（7、2、1、119）中 129 条 Track 逐项相等，跳过 0 条。未提交样本，已清理临时测试。试听列表默认不勾选，确认导入时作为收藏分组。未在洛雪客户端实机回导。
+- LxBackupCodecTest 9 项通过，checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest 和 :composeApp:assembleDebug 均通过。
+
+### 2026-12-21 洛雪移动版歌单导入诊断
+
+- 临时单测读取用户提供的 lx_list.lxmc，Gzip 解压正常。移动版 Backup/actions.ts 将 playList_v2.data 作为数组传给 importNewListData，XMusic 的 LxBackupCodec 强转 JsonObject 失败，误报缺少 data。仅在测试内转换为 loveList、userList、defaultList 后，4 个列表共 129 条解析成功，跳过 0 条。
+- 本次仅定位，未改生产代码，未收录原文件，已移除临时测试。后续兼容数组时保留旧对象格式，并核对 allData_v2 顶层 playList 和导出结构。
+
+### 2026-12-20 15:13 三批界面已确认并同步 Android
+
+用户已批准最终 H5，包括叠卡爱心、试听声波、透明播放工具栏和双铃闹钟。已完成三批同步，覆盖安装 PLW110 上的 com.xmusic.app.debug 1.1.3，安装更新时间为 15:13:50。首轮真机发现深色标题对比不足，修正后重新构建、安装并复测。代码红线、单元测试、Debug 构建、原型同步及差异格式检查通过。验收范围见[界面差异清单](UI_PARITY_2026-12-20.md)。以下待确认记录为历史过程。
+
+- H5 全屏播放顶部睡眠定时入口已从月亮换为双铃闹钟，保留原有开启高亮和定时交互。仅改原型，待确认后同步 Android。
+
+- 2026-12-20 第二轮 H5 调整。我的收藏、试听记录改用叠卡爱心与声波图标，移除同心圈。全屏播放顶部改为透明工具栏，音源靠左，其余工具靠右。Edge 已检查浅色、深色、320px 纯黑布局和两个入口及播放工具，构建、测试和原型门禁通过。仍待用户确认，未同步 Android。
+
+### 2026-12-20 三批界面优化待 H5 确认
+
+- 本轮仅调整 `docs/ui-prototype/index.html` 与本交接记录。用户确认前不要同步 Android 或安装真机。
+- 从「本轮优化预览」进入 8 个页面。先看图标、点击区域与危险操作确认，再看我的、收藏分组、音源、WebDAV 和显示设置，最后看热搜、队列、播放工具与错误重试。预览使用演示数据，导入与连接均为模拟。
+- Edge 已检查浅色、深色和 320px 纯黑窄屏，回归分组增删改、排序和批量移除、搜索、队列、音源、导入取消、播放工具及歌词重试。代码红线、单元测试、Debug 构建及原型同步检查通过。
+
+2026-12-20 · 只读审查 Android 页面、H5 渲染与已有 PLW110 截图，未修改界面。优先项为外部歌单解析中取消不可用（ImportPlaylistDialog.kt 第 105、135、328 行，与 H5 不同）、队列清空误触、收藏分组操作拥挤。图标重点核对换源与排序语义、链条路径、删除图标视觉尺寸、字符图标和关闭按钮。后续若实施，先更新 H5 并请用户确认。
+
+2026-12-20 · 用户已批准 H5 并授权真机安装。同步收藏管理、备份预览、音源导入校验及错误重试样式。PLW110 覆盖安装 com.xmusic.app.debug 1.1.3 成功，更新时间 11:35:55。真机验证范围见 [差异清单](UI_PARITY_2026-12-20.md)，管理与选中截图在本地 build/phone-manage.png、build/phone-selected.png。保留原收藏，未导入脚本或覆盖备份。新增 FavoriteTrackEditTest 两项，代码红线、单测、Debug 构建和原型门禁通过。
+
+2026-12-20 · H5 收藏管理弹窗的批量移除图标从 15px 调至 22px，保持两行等高、文字对齐。已补齐上次清单的 9 项 H5 交互，含备份预览与恢复模式、音源导入启用、播放队列、换源和缓存重试等。控制台新增「局部状态演示」，路径见 [两端差异清单](UI_PARITY_2026-12-20.md)。Edge 交互、代码门禁、单测、Debug 构建及原型检查通过。仅改 H5 和文档，待用户确认后再同步 Android。
+
+2026-12-20 · H5 主原型 index.html 已接入「我的收藏 → 管理」，可用 ?preview=favorites 直达。排序草稿、批量移除、分组删除确认及空态已通过 Edge 交互验证。详见 [两端差异清单](UI_PARITY_2026-12-20.md)。本轮仅改原型与文档，未同步 Android，待用户确认新版样式。代码门禁、单测、Debug 构建及原型检查通过。
+
+2026-12-20 · 为 Media3 收藏按钮增加 SLOT_OVERFLOW 回退并更新测试。checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest、:composeApp:assembleDebug 通过。PLW110 覆盖安装 1.1.3 Debug（08:58:45），通知四项齐全，展开卡片切歌、收藏切换有效。ColorOS 紧凑卡片和锁屏仍未展示收藏，临时测试 like 操作名无效，已撤回。已恢复原锁屏设置、原曲暂停及收藏状态。截图见本地 build/inspectMedia/notification.png、lock-first.png。
+
+2026-12-20 · 只读核对 PLW110（API 37）上 1.1.2 Debug 暂停状态。通知 7800 仅有上一项、播放、下一项，媒体会话 custom actions 为空，缺少收藏。源码已配置收藏按钮，未修改功能、未安装新版或直接查看锁屏。
+
+2026-12-19 · 已按用户后续授权核验缓存并原子推送 main、v1.1.3，远端均指向 394fbec。1 GB 档为 1,073,741,824 字节，实际淘汰器配合模拟缓存分片检查满额、预留、未知长度、动态降限与单文件超限，临时测试位于 build/Release113CacheBoundaryTest.kt。缓存策略 4 项、播放复审 42 项、边界 1 项全部通过，未真机写满磁盘。GitHub Actions 发布任务 https://github.com/tqtvjd/xmusic/actions/runs/50493194911 已触发，最终发布结果以任务页面为准。
+
 2026-12-19 · 本地准备 v1.1.3（10103999），更新无标签回退版本和 docs/releases/v1.1.3.md。指定 1.1.3 运行 checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest、:composeApp:assembleDebug 均通过，Debug 元数据已核对。按用户要求停止本地 Release 构建，仅准备本地 main 和附注标签，暂不推送。后续获授权推送标签后由 GitHub Actions 签名打包并发布 APK、update.json。
 
 2026-12-19 · 已按确认方案修复播放页双线交织峰顶折角。原型提取 480 点常量，Android 单色和彩色环同步为 480 点、圆角连接，按和角公式共享预计算表，保留现有逐帧刷新和波形。桌面 JVM 模拟 1008 px、755 帧，同采样点坐标误差小于 0.001 px，双线每帧坐标计算约 9.7 → 2.4 微秒，未含路径渲染。checkCodeGuardrails、testDebugUnitTest、:core:model:jvmTest、:composeApp:assembleDebug 和独立索引 commit-msg 检查通过。未提交、未装机，真机帧耗时待验证。
