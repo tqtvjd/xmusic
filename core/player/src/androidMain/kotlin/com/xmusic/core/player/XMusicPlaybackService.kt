@@ -661,7 +661,7 @@ internal data class NotificationFavoriteButtonSpec(
     val icon: Int,
     val displayName: String,
     val customAction: String,
-    val slot: Int
+    val slots: List<Int>
 )
 
 @OptIn(UnstableApi::class)
@@ -670,7 +670,8 @@ internal fun notificationFavoriteButtonSpec(isFavorite: Boolean): NotificationFa
         icon = if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
         displayName = if (isFavorite) "取消收藏" else "收藏",
         customAction = ACTION_TOGGLE_FAVORITE,
-        slot = CommandButton.SLOT_BACK_SECONDARY
+        // 系统通知转换只保留支持溢出槽位的自定义操作，同时保留次要槽位供其他控制器使用。
+        slots = listOf(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
     )
 
 /**
@@ -682,6 +683,6 @@ internal fun buildNotificationFavoriteButton(isFavorite: Boolean): CommandButton
     return CommandButton.Builder(spec.icon)
         .setSessionCommand(SessionCommand(spec.customAction, Bundle.EMPTY))
         .setDisplayName(spec.displayName)
-        .setSlots(spec.slot)
+        .setSlots(*spec.slots.toIntArray())
         .build()
 }
