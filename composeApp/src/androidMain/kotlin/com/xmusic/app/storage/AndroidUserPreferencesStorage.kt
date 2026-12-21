@@ -126,7 +126,7 @@ class AndroidUserPreferencesStorage(
         saveRestorable(KEY_FAVORITE_CATEGORIES) { json.encodeToString(categories) }
     }
 
-    override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean =
+    override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>, history: List<Track>?): Boolean =
         withRestoreLock {
             if (restoreAccess.blocked) return@withRestoreLock false
             runCatching {
@@ -134,7 +134,9 @@ class AndroidUserPreferencesStorage(
                 val tracksJson = json.encodeToString(tracks)
                 val oldCategories = prefs.getString(KEY_FAVORITE_CATEGORIES, null)
                 val oldTracks = prefs.getString(KEY_FAVORITE_TRACKS, null)
+                val oldHistory = history?.let { prefs.getString(KEY_LISTENING_HISTORY, null) }
                 val saved = prefs.edit()
+                    .apply { if (history != null) putString(KEY_LISTENING_HISTORY, json.encodeToString(history)) }
                     .putString(KEY_FAVORITE_CATEGORIES, categoriesJson)
                     .putString(KEY_FAVORITE_TRACKS, tracksJson)
                     .commit()
@@ -143,6 +145,7 @@ class AndroidUserPreferencesStorage(
                     prefs.edit()
                         .putString(KEY_FAVORITE_CATEGORIES, oldCategories)
                         .putString(KEY_FAVORITE_TRACKS, oldTracks)
+                        .apply { if (history != null) putString(KEY_LISTENING_HISTORY, oldHistory) }
                         .apply()
                     logger.w(TAG, "保存收藏数据失败")
                 }

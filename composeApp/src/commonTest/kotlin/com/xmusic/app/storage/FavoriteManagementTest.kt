@@ -127,7 +127,9 @@ class FavoriteManagementTest {
     fun `旧显示偏好升级后重建仍能恢复全部封面动效组合`() {
         val storage = MemoryStorage()
         val initial = UserPreferencesViewModel(storage).displayPreferences.value
-        assertEquals(CoverEffects(ring = true, ambient = false, colorful = true), initial.coverEffects)
+        val expected = CoverEffects(ring = false, ambient = true, colorful = true)
+        assertEquals(expected, DisplayPreferences().coverEffects)
+        assertEquals(expected, initial.coverEffects)
         assertEquals(4, initial.playlistColumns)
         for (bits in 0..7) {
             val effects = CoverEffects(
@@ -162,8 +164,8 @@ class FavoriteManagementTest {
         override fun saveFavoriteTracks(tracks: List<Track>) { flat = tracks }
         override fun loadFavoriteCategories() = categories
         override fun saveFavoriteCategories(categories: List<FavoriteCategory>) { this.categories = categories }
-        override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean =
-            if (rejectWrites) false else super.saveFavoriteCollection(categories, tracks)
+        override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>, history: List<Track>?): Boolean =
+            if (rejectWrites) false else super.saveFavoriteCollection(categories, tracks, history)
         override fun loadListeningHistory() = emptyList<Track>()
         override fun saveListeningHistory(tracks: List<Track>) = Unit
     }

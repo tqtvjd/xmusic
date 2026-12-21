@@ -31,7 +31,8 @@ data class StoredWebDavConfig(
 data class ImportedFavoriteGroup(
     val name: String,
     val tracks: List<Track>,
-    val targetIsDefault: Boolean = false
+    val targetIsDefault: Boolean = false,
+    val isLxTrialList: Boolean = false
 )
 
 data class FavoriteImportSummary(
@@ -55,10 +56,11 @@ interface UserPreferencesStorage {
     fun saveFavoriteTracks(tracks: List<Track>)
     fun loadFavoriteCategories(): List<FavoriteCategory> = emptyList()
     fun saveFavoriteCategories(categories: List<FavoriteCategory>) {}
-    /** 同时写入收藏分组与供旧版本读取的曲目列表。 */
-    fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean {
+    /** 同时写入收藏分组、兼容曲目列表和可选的试听记录。 */
+    fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>, history: List<Track>? = null): Boolean {
         saveFavoriteCategories(categories)
         saveFavoriteTracks(tracks)
+        history?.let(::saveListeningHistory)
         return true
     }
     fun loadFavoriteSongLists(): List<SongListItem> = emptyList()
@@ -263,7 +265,7 @@ class UserPreferencesViewModel(
         updateCategories { categories ->
             categories.map { category ->
                 if (category.id == categoryId && !category.isDefault) {
-                    category.copy(name = trimmed)
+                    category.copy(name = trimmed, lxTrialList = category.isLxTrialList)
                 } else {
                     category
                 }
@@ -340,6 +342,7 @@ class UserPreferencesViewModel(
 
     /**
      * 安全合并外部导入的歌单分组：
+     * - 洛雪试听列表按原顺序合并到试听记录头部，不参与收藏分组匹配；
      * - `targetIsDefault == true` 合并入默认收藏；
      * - 否则按分组名（忽略大小写）匹配已有分组去重追加，无同名则新建分组。
      */
@@ -353,7 +356,24 @@ class UserPreferencesViewModel(
         var duplicateTracks = 0
         val now = currentEpochMillis()
 
+        val imported = groups.filter { it.isLxTrialList }.flatMap { it.tracks }
+        val history = if (imported.isEmpty()) null else {
+            val previous = _listeningHistory.value
+            val keys = previous.mapTo(HashSet()) { it.favoriteTrackKey() }
+            val distinct = imported.distinctBy { it.favoriteTrackKey() }
+            val incoming = distinct.take(MAX_HISTORY_SIZE)
+            val duplicates = incoming.count { it.favoriteTrackKey() in keys }
+            addedTracks += incoming.size - duplicates
+            duplicateTracks += imported.size - distinct.size + duplicates
+            // 仅迁移完整命中的旧试听分组。改过曲目、排序或无法全部容纳时保留原分组。
+            if (incoming.size == imported.size) {
+                current.removeAll { !it.isDefault && it.isLxTrialList && it.tracks == incoming }
+            }
+            (incoming + previous).distinctBy { it.favoriteTrackKey() }.take(MAX_HISTORY_SIZE)
+        }
+
         for ((idx, group) in groups.withIndex()) {
+            if (group.isLxTrialList) continue
             val cleanName = group.name.trim().ifEmpty { "导入歌单 ${idx + 1}" }
             val incoming = group.tracks.distinctBy { it.favoriteTrackKey() }
             if (incoming.isEmpty()) continue
@@ -361,7 +381,7 @@ class UserPreferencesViewModel(
             val existingIndex = if (group.targetIsDefault) {
                 current.indexOfFirst { it.isDefault || it.id == FavoriteCategory.DEFAULT_ID }
             } else {
-                current.indexOfFirst { !it.isDefault && it.name.equals(cleanName, ignoreCase = true) }
+                current.indexOfFirst { !it.isDefault && !it.isLxTrialList && it.name.equals(cleanName, ignoreCase = true) }
             }
 
             if (existingIndex >= 0) {
@@ -379,6 +399,7 @@ class UserPreferencesViewModel(
                     id = "cat_${now}_${current.size}_$idx",
                     name = cleanName,
                     tracks = incoming,
+                    lxTrialList = false,
                     isDefault = false,
                     createdAtEpochMs = now
                 )
@@ -390,11 +411,12 @@ class UserPreferencesViewModel(
 
         val normalized = ensureDefaultCategory(current)
         val flattened = flattenDistinctTracks(normalized)
-        if (!storage.saveFavoriteCollection(normalized, flattened)) {
+        if (!storage.saveFavoriteCollection(normalized, flattened, history)) {
             return@withRestoreLock null
         }
         _favoriteCategories.value = normalized
         _favoriteTracks.value = flattened
+        history?.let { _listeningHistory.value = it }
         FavoriteImportSummary(
             createdGroups = createdGroups,
             mergedGroups = mergedGroups,
@@ -524,6 +546,6 @@ class UserPreferencesViewModel(
     }
 
     private companion object {
-        const val MAX_HISTORY_SIZE = 100
+        const val MAX_HISTORY_SIZE = 500
     }
 }

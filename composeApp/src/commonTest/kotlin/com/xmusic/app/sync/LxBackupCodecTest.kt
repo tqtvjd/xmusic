@@ -14,6 +14,10 @@ import com.xmusic.feature.sync.LxBackupImportPreview
 import com.xmusic.feature.sync.gzipCompress
 import com.xmusic.feature.sync.gzipDecompress
 import com.xmusic.feature.sync.isGzipBytes
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,6 +27,144 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LxBackupCodecTest {
+
+    private val song = """{"source":"kw","id":"kw_9","name":"测试","meta":{"songId":9}}"""
+    private val mobileLists = """[
+        {"id":"default","name":"试听列表","list":[$song]},
+        {"id":"love","name":"我的收藏","list":[$song]},
+        {"id":"abc","name":"通勤","locationUpdateTime":null,"list":[$song,{"source":"local"}]}
+    ]"""
+
+    @Test
+    fun `旧版试听分组无需重导且同名普通歌单仍独立导出`() {
+        val tracks = preview("""{"type":"playList_v2","data":$mobileLists}""").lists.first().tracks
+        val legacy = FavoriteCategory("cat_123_3_0", "试听列表 (LX)", tracks)
+        val manual = FavoriteCategory("cat_123_4", legacy.name, tracks)
+        val custom = FavoriteCategory("cat_123_5_1", legacy.name, tracks, lxTrialList = false)
+        val result = LxBackupCodec.encodeLxPlayListV2(emptyList(), listOf(legacy, manual, custom))
+        assertEquals(listOf("default", "userlist_cat_123_4", "userlist_cat_123_5_1"),
+            preview(result.jsonText).lists.map { it.id })
+    }
+
+    @Test
+    fun `试听列表合并进历史并保留顺序和原有收藏且重复导入不增加分组`() {
+        val trial = preview("""{"type":"playList_v2","data":$mobileLists}""").lists.first()
+        val manual = FavoriteCategory("cat_123_4", "试听列表 (LX)", trial.tracks)
+        val storage = InMemoryPrefsStorage(listOf(manual))
+        val vm = UserPreferencesViewModel(storage)
+        val local = Track("kw_10", "10", "本机歌曲", "歌手", platform = MusicPlatform.KW)
+        vm.recordListeningHistory(local)
+        val group = ImportedFavoriteGroup(trial.name, trial.tracks + trial.tracks, isLxTrialList = trial.id == "default")
+        val before = vm.favoriteCategories.value
+        val result = assertNotNull(vm.mergeImportedFavoriteGroups(listOf(group)))
+        assertEquals(0, result.createdGroups)
+        assertEquals(1, result.addedTracks)
+        assertEquals(before, vm.favoriteCategories.value)
+        val restored = UserPreferencesViewModel(storage)
+        assertEquals(trial.tracks + local, restored.listeningHistory.value)
+        assertEquals(0, restored.mergeImportedFavoriteGroups(listOf(group))?.addedTracks)
+        assertEquals(trial.tracks + local, restored.listeningHistory.value)
+        val encoded = LxBackupCodec.encodeLxPlayListV2(emptyList(), emptyList(), restored.listeningHistory.value)
+        val item = preview(encoded.jsonText).lists.single()
+        assertEquals("default", item.id)
+        assertEquals(listOf("kw_9", "kw_10"), item.tracks.map { it.id })
+        assertFalse(item.defaultSelected)
+    }
+
+    @Test
+    fun `混合导入失败时试听记录和收藏都不发布`() {
+        val storage = object : InMemoryPrefsStorage(emptyList()) {
+            override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>, history: List<Track>?): Boolean {
+                assertEquals(1, history?.size)
+                assertEquals(1, tracks.size)
+                return false
+            }
+        }
+        val vm = UserPreferencesViewModel(storage)
+        val groups = preview("""{"type":"playList_v2","data":$mobileLists}""").lists.take(2).map {
+            ImportedFavoriteGroup(it.name, it.tracks, it.targetIsDefault, it.id == "default")
+        }
+        assertNull(vm.mergeImportedFavoriteGroups(groups))
+        assertTrue(vm.favoriteTracks.value.isEmpty())
+        assertTrue(vm.listeningHistory.value.isEmpty())
+    }
+
+    @Test
+    fun `一百条历史合并七条试听后只迁移完全匹配的旧分组`() {
+        val songs = (1..107).map { Track("kw_$it", "$it", "歌曲$it", "歌手", platform = MusicPlatform.KW) }
+        val trial = songs.take(7)
+        val legacy = FavoriteCategory("cat_123_3_0", FavoriteCategory.LX_TRIAL_NAME, trial)
+        val changed = legacy.copy(id = "cat_123_4_0", tracks = trial.reversed())
+        val storage = InMemoryPrefsStorage(listOf(legacy, changed))
+        storage.saveListeningHistory(songs.drop(7))
+        val vm = UserPreferencesViewModel(storage)
+        val group = ImportedFavoriteGroup("试听记录", trial, isLxTrialList = true)
+        val result = assertNotNull(vm.mergeImportedFavoriteGroups(listOf(group)))
+        assertEquals(7, result.addedTracks)
+        assertEquals(0, result.createdGroups)
+        val restored = UserPreferencesViewModel(storage)
+        assertEquals(songs, restored.listeningHistory.value)
+        assertEquals(listOf(changed), restored.favoriteCategories.value.filterNot { it.isDefault })
+        restored.recordListeningHistory(songs.last())
+        assertEquals(107, restored.listeningHistory.value.size)
+    }
+
+    private fun preview(text: String) =
+        assertIs<AppResult.Success<LxBackupImportPreview>>(LxBackupCodec.parseLxBackup(text)).data
+
+    @Test
+    fun `移动版全部歌单和全量备份按列表标识映射并跳过本地曲目`() {
+        for (text in listOf(
+            """{"type":"playList_v2","data":$mobileLists}""",
+            """{"type":"allData_v2","playList":$mobileLists}""",
+            """{"type":"playList","data":$mobileLists}""",
+            """{"type":"allData","playList":$mobileLists}"""
+        )) {
+            val parsed = preview(text)
+            assertEquals(listOf("default", "love", "abc"), parsed.lists.map { it.id })
+            assertEquals(listOf(false, true, true), parsed.lists.map { it.defaultSelected })
+            assertEquals(listOf(false, true, false), parsed.lists.map { it.targetIsDefault })
+            assertEquals("通勤", parsed.lists.last().name)
+            assertTrue(parsed.lists.all { it.tracks.single().songMid == "9" })
+            assertEquals(1, parsed.skippedTrackCount)
+        }
+    }
+
+    @Test
+    fun `兼容旧版对象和移动版单歌单且其他备份继续交给后续解码器`() {
+        val old = preview("""{"type":"playList_v2","data":{"loveList":[$song]}}""")
+        val part = preview("""{"type":"playListPart_v2","data":{"id":"love","list":[$song]}}""")
+        assertEquals(old.lists, part.lists)
+        assertTrue(part.lists.single().targetIsDefault)
+        assertNull(LxBackupCodec.parseIfRecognized("""{"version":1}"""))
+        val error = assertIs<AppResult.Failure>(
+            LxBackupCodec.parseIfRecognized("""{"type":"playList_v2","data":[{"list":{}}]}""")
+        )
+        assertTrue(error.error.message.contains("曲目数组"))
+    }
+
+    @Test
+    fun `导出数组符合移动版列表与音质字段约定且省略空的内置列表`() {
+        val track = preview("""{"type":"playList_v2","data":$mobileLists}""").lists.first().tracks
+        val groups = listOf(FavoriteCategory("1", "通勤", track))
+        val output = LxBackupCodec.encodeLxPlayListV2(track, groups, track)
+        val root = Json.parseToJsonElement(output.jsonText).jsonObject
+        assertEquals("playList_v2", root.getValue("type").jsonPrimitive.content)
+        val lists = root.getValue("data").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("default", "love", "userlist_1"), lists.map { it.getValue("id").jsonPrimitive.content })
+        assertEquals(listOf("试听列表", "我的收藏", "通勤"), lists.map { it.getValue("name").jsonPrimitive.content })
+        lists.forEach { list ->
+            val item = list.getValue("list").jsonArray.single().jsonObject
+            assertEquals("kw_9", item.getValue("id").jsonPrimitive.content)
+            val meta = item.getValue("meta").jsonObject
+            assertEquals("9", meta.getValue("songId").jsonPrimitive.content)
+            assertTrue(meta.getValue("qualitys").jsonArray.isNotEmpty())
+            assertTrue(meta.getValue("_qualitys").jsonObject.isNotEmpty())
+        }
+        val onlyUser = LxBackupCodec.encodeLxPlayListV2(emptyList(), groups)
+        val entry = Json.parseToJsonElement(onlyUser.jsonText).jsonObject.getValue("data").jsonArray.single()
+        assertEquals("userlist_1", entry.jsonObject.getValue("id").jsonPrimitive.content)
+    }
 
     @Test
     fun `解析洛雪 allData_v2 并正确映射默认收藏、自建歌单与试听列表`() {
@@ -253,19 +395,15 @@ class LxBackupCodecTest {
             """["root_is_array"]"""
         )
         malformedCases.forEach { raw ->
-            val result = LxBackupCodec.parseLxBackup(raw)
-            assertTrue(result is AppResult.Failure || result is AppResult.Success, "不应抛异常: $raw")
+            assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup(raw))
         }
-        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""{"type": [], "data": "bad"}"""))
-        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""{"type": "allData_v2", "data": {"playList": "not_an_object"}}"""))
-        assertIs<AppResult.Failure>(LxBackupCodec.parseLxBackup("""["root_is_array"]"""))
     }
 
     @Test
     fun `导入歌单持久化失败时返回 null 且不污染内存状态`() {
         val t1 = Track("wy_1", "1", "晴天", "周杰伦", platform = MusicPlatform.WY)
         val storage = object : InMemoryPrefsStorage(emptyList()) {
-            override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>): Boolean = false
+            override fun saveFavoriteCollection(categories: List<FavoriteCategory>, tracks: List<Track>, history: List<Track>?): Boolean = false
         }
         val vm = UserPreferencesViewModel(storage)
         val result = vm.mergeImportedFavoriteGroups(

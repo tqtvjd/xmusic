@@ -6,6 +6,7 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.favoriteTrackKey
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,9 +15,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -83,54 +81,39 @@ object LxBackupCodec {
      * 尝试按洛雪音乐导出格式解析 JSON 文本。
      * 支持 `allData_v2`/`allData`、`playList_v2`/`playList`、`playListPart_v2`/`playListPart`。
      */
-    fun parseLxBackup(rawText: String): AppResult<LxBackupImportPreview> {
+    fun parseLxBackup(rawText: String): AppResult<LxBackupImportPreview> =
+        parseIfRecognized(rawText) ?: invalid("无法识别洛雪备份类型")
+
+    /** 未识别时交给其他备份解码器，已识别的洛雪格式保留具体错误。 */
+    fun parseIfRecognized(rawText: String): AppResult<LxBackupImportPreview>? {
+        val root = runCatching { json.parseToJsonElement(rawText) as? JsonObject }.getOrNull() ?: return null
+        val data = root["data"]
         return runCatching {
-            val root = (json.parseToJsonElement(rawText) as? JsonObject)
-                ?: return AppResult.Failure(AppError.ParseError("文件内容不是有效的 JSON"))
-
-            val type = root.text("type")?.trim().orEmpty()
-            val data = root["data"] as? JsonObject
-                ?: return AppResult.Failure(AppError.ParseError("缺少洛雪备份 data 字段"))
-
-            when (type) {
+            when (root.text("type")?.trim()) {
                 "allData_v2", "allData" -> {
-                    val playList = data["playList"] as? JsonObject
-                        ?: return AppResult.Failure(AppError.ParseError("全量备份中不包含歌单数据"))
-                    parsePlayListObject(playList, "洛雪全量备份")
+                    val lists = root["playList"] ?: (data as? JsonObject)?.get("playList")
+                        ?: root.takeIf { "defaultList" in it }
+                        ?: return invalid("全量备份中不包含歌单数据")
+                    parseLists(lists, "洛雪全量备份")
                 }
-                "playList_v2", "playList" -> {
-                    parsePlayListObject(data, "洛雪全部列表")
-                }
+                "playList_v2", "playList" -> parseLists(data, "洛雪全部列表")
                 "playListPart_v2", "playListPart" -> {
-                    val listName = data.text("name")?.trim()
-                        .takeUnless { it.isNullOrBlank() } ?: "导入歌单"
-                    val listId = data.text("id")?.trim()
-                        .takeUnless { it.isNullOrBlank() } ?: "lx_part"
-                    val rawList = data["list"] as? JsonArray ?: JsonArray(emptyList())
-                    val (tracks, skipped) = parseTrackArray(rawList)
-                    val isLove = listId == "love"
-                    val isDefaultTrial = listId == "default"
-                    AppResult.Success(
-                        LxBackupImportPreview(
-                            backupTypeLabel = "洛雪单个歌单",
-                            lists = listOf(
-                                LxImportListItem(
-                                    id = listId,
-                                    name = if (isLove) FavoriteCategory.DEFAULT_NAME else listName,
-                                    targetIsDefault = isLove,
-                                    defaultSelected = !isDefaultTrial,
-                                    tracks = tracks
-                                )
-                            ),
-                            skippedTrackCount = skipped
-                        )
-                    )
+                    if (data !is JsonObject) return invalid("洛雪单个歌单缺少有效的 data 对象")
+                    parseLists(JsonArray(listOf(data)), "洛雪单个歌单", single = true)
                 }
-                else -> AppResult.Failure(AppError.ParseError("不支持的洛雪导出类型：$type"))
+                else -> null
             }
         }.getOrElse { error ->
             AppResult.Failure(AppError.ParseError("文件内容不是有效的洛雪备份 JSON", error))
         }
+    }
+
+    private fun invalid(message: String) = AppResult.Failure(AppError.ParseError(message))
+
+    private fun listEntry(id: String, name: String, tracks: JsonArray) = buildJsonObject {
+        put("id", id)
+        put("name", name)
+        put("list", tracks)
     }
 
     /**
@@ -143,8 +126,6 @@ object LxBackupCodec {
     ): LxExportPayload {
         var skippedCount = 0
         var exportedTrackCount = 0
-        var exportedListCount = 0
-
         fun encodeTracks(tracks: List<Track>): JsonArray {
             return buildJsonArray {
                 tracks.forEach { track ->
@@ -158,108 +139,89 @@ object LxBackupCodec {
             }
         }
 
-        val defaultListJson = encodeTracks(defaultTracks)
-        if (defaultTracks.isNotEmpty()) exportedListCount++
-        val loveListJson = encodeTracks(loveTracks)
-        if (loveTracks.isNotEmpty()) exportedListCount++
-        val userListJson = buildJsonArray {
-            userCategories.filterNot { it.isDefault }.forEach { category ->
-                exportedListCount++
-                add(
-                    buildJsonObject {
-                        put("id", "userlist_${category.id}")
-                        put("name", category.name)
-                        put("list", encodeTracks(category.tracks))
-                    }
-                )
+        // 移动版按 ID 覆盖已有列表，省略未选中或过滤后为空的内置列表。
+        val lists = buildJsonArray {
+            fun addList(id: String, name: String, tracks: List<Track>) {
+                val songs = encodeTracks(tracks)
+                if (songs.isNotEmpty()) add(listEntry(id, name, songs))
+            }
+            // 洛雪只有一个内置试听列表，保留导入顺序，再追加用户选择的本机试听记录。
+            val (trial, custom) = userCategories.filterNot { it.isDefault }.partition { it.isLxTrialList }
+            val trialTracks = (trial.flatMap { it.tracks } + defaultTracks).distinctBy { it.favoriteTrackKey() }
+            addList("default", "试听列表", trialTracks)
+            addList("love", "我的收藏", loveTracks)
+            custom.forEach { category ->
+                addList("userlist_${category.id}", category.name, category.tracks)
             }
         }
-
         val root = buildJsonObject {
             put("type", "playList_v2")
-            put(
-                "data",
-                buildJsonObject {
-                    put("defaultList", defaultListJson)
-                    put("loveList", loveListJson)
-                    put("userList", userListJson)
-                }
-            )
+            put("data", lists)
         }
 
         return LxExportPayload(
             jsonText = json.encodeToString(JsonObject.serializer(), root),
-            exportedListCount = exportedListCount,
+            exportedListCount = lists.size,
             exportedTrackCount = exportedTrackCount,
             skippedTrackCount = skippedCount
         )
     }
 
-    private fun parsePlayListObject(
-        playListObj: JsonObject,
-        backupTypeLabel: String
+    // 旧版 XMusic 将内置列表和自建列表分开存储，统一转换为移动版的歌单数组。
+    private fun legacyLists(data: JsonObject): JsonArray? {
+        if (listOf("loveList", "defaultList", "userList").none { it in data }) return null
+        fun songs(key: String): JsonArray? = when (val value = data[key]) {
+            is JsonArray -> value
+            is JsonObject -> value["list"] as? JsonArray
+            null -> JsonArray(emptyList())
+            else -> null
+        }
+        val love = songs("loveList") ?: return null
+        val trial = songs("defaultList") ?: return null
+        val users = data["userList"] ?: JsonArray(emptyList())
+        if (users !is JsonArray) return null
+        return buildJsonArray {
+            add(listEntry("love", "我的收藏", love))
+            users.forEach { add(it) }
+            add(listEntry("default", "试听列表", trial))
+        }
+    }
+
+    private fun parseLists(
+        data: JsonElement?,
+        label: String,
+        single: Boolean = false
     ): AppResult<LxBackupImportPreview> {
+        val lists = when (data) {
+            is JsonArray -> data
+            is JsonObject -> legacyLists(data) ?: return invalid("洛雪旧版歌单结构无效")
+            else -> return invalid("洛雪备份缺少有效的歌单数组")
+        }
         val items = mutableListOf<LxImportListItem>()
-        var totalSkipped = 0
-
-        // 1. 我喜欢 -> 默认收藏
-        playListObj["loveList"]?.takeIf { it is JsonArray }?.jsonArray?.let { arr ->
-            val (tracks, skipped) = parseTrackArray(arr)
-            totalSkipped += skipped
-            if (tracks.isNotEmpty()) {
-                items += LxImportListItem(
-                    id = "love",
-                    name = "${FavoriteCategory.DEFAULT_NAME}（我喜欢）",
-                    targetIsDefault = true,
-                    defaultSelected = true,
-                    tracks = tracks
-                )
+        var skipped = 0
+        lists.forEachIndexed { index, element ->
+            val entry = element as? JsonObject ?: return invalid("第 ${index + 1} 个歌单不是有效对象")
+            val songs = entry["list"] as? JsonArray ?: return invalid("第 ${index + 1} 个歌单缺少曲目数组")
+            val (tracks, ignored) = parseTrackArray(songs)
+            skipped += ignored
+            if (tracks.isEmpty()) return@forEachIndexed
+            val id = entry.text("id")?.trim().orEmpty().ifBlank { if (single) "lx_part" else "userlist_$index" }
+            val name = when (id) {
+                "love" -> "${FavoriteCategory.DEFAULT_NAME}（我喜欢）"
+                "default" -> "试听记录"
+                else -> entry.text("name")?.trim().orEmpty().ifBlank {
+                    if (single) "导入歌单" else "歌单 ${index + 1}"
+                }
             }
-        }
-
-        // 2. 用户自建歌单 -> 自定义收藏分组
-        (playListObj["userList"] as? JsonArray)?.forEachIndexed { idx, elem ->
-            val obj = elem as? JsonObject ?: return@forEachIndexed
-            val listName = obj.text("name")?.trim()
-                .takeUnless { it.isNullOrBlank() } ?: "歌单 ${idx + 1}"
-            val listId = obj.text("id")?.trim()
-                .takeUnless { it.isNullOrBlank() } ?: "userlist_$idx"
-            val arr = obj["list"] as? JsonArray ?: JsonArray(emptyList())
-            val (tracks, skipped) = parseTrackArray(arr)
-            totalSkipped += skipped
-            if (tracks.isNotEmpty()) {
-                items += LxImportListItem(
-                    id = listId,
-                    name = listName,
-                    targetIsDefault = false,
-                    defaultSelected = true,
-                    tracks = tracks
-                )
-            }
-        }
-
-        // 3. 试听列表 -> 默认不勾选的自定义分组
-        (playListObj["defaultList"] as? JsonArray)?.let { arr ->
-            val (tracks, skipped) = parseTrackArray(arr)
-            totalSkipped += skipped
-            if (tracks.isNotEmpty()) {
-                items += LxImportListItem(
-                    id = "default",
-                    name = "试听列表 (LX)",
-                    targetIsDefault = false,
-                    defaultSelected = false,
-                    tracks = tracks
-                )
-            }
-        }
-
-        return AppResult.Success(
-            LxBackupImportPreview(
-                backupTypeLabel = backupTypeLabel,
-                lists = items,
-                skippedTrackCount = totalSkipped
+            items += LxImportListItem(
+                id = id,
+                name = name,
+                targetIsDefault = id == "love",
+                defaultSelected = id != "default",
+                tracks = tracks
             )
-        )
+        }
+        return AppResult.Success(LxBackupImportPreview(label, items, skipped))
     }
 
     private fun parseTrackArray(array: JsonArray): Pair<List<Track>, Int> {

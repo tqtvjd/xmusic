@@ -70,7 +70,7 @@ class LocalBackupViewModel internal constructor(
     }
 
     fun clearMessage() {
-        _state.update { it.copy(statusMessage = null, errorMessage = null) }
+        _state.update { it.copy(statusMessage = null, errorMessage = null, isExportFeedback = false) }
     }
 
     fun dismissPendingImport() {
@@ -199,6 +199,7 @@ class LocalBackupViewModel internal constructor(
         _state.update {
             it.copy(
                 isBusy = false,
+                isExportFeedback = true,
                 statusMessage = successMessage,
                 errorMessage = errorMessage
             )
@@ -212,8 +213,13 @@ class LocalBackupViewModel internal constructor(
     /**
      * 解析用户选择的导入文件字节（自动识别 Gzip .lxmc 与明文 .json，自动区分 XMusic 备份与洛雪导出）。
      */
-    fun inspectImportBytes(rawBytes: ByteArray) {
+    fun inspectImportBytes(rawBytes: ByteArray?) {
         if (_state.value.isBusy) return
+        clearMessage()
+        if (rawBytes == null) {
+            _state.update { it.copy(errorMessage = "无法读取备份文件，请重新选择") }
+            return
+        }
         if (rawBytes.isEmpty()) {
             _state.update { it.copy(errorMessage = "所选文件为空") }
             return
@@ -252,7 +258,8 @@ class LocalBackupViewModel internal constructor(
         }
 
         // 1. 优先识别洛雪音乐导出格式（含显式 type 字段）
-        val lxResult = LxBackupCodec.parseLxBackup(text)
+        val lxResult = LxBackupCodec.parseIfRecognized(text)
+        if (lxResult is AppResult.Failure) return lxResult
         if (lxResult is AppResult.Success) {
             val preview = lxResult.data
             if (preview.lists.isEmpty()) {
@@ -396,7 +403,8 @@ class LocalBackupViewModel internal constructor(
                             ImportedFavoriteGroup(
                                 name = item.name,
                                 tracks = item.tracks,
-                                targetIsDefault = item.targetIsDefault
+                                targetIsDefault = item.targetIsDefault,
+                                isLxTrialList = item.id == "default"
                             )
                         }
                     )
