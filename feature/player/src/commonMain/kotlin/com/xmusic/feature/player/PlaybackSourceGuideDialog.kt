@@ -64,7 +64,10 @@ fun PlaybackSourceGuideDialog(onDismiss: () -> Unit, onOpenSourceManager: () -> 
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextButton(onClick = onDismiss) { Text("暂不导入") }
-                    Button(onClick = onOpenSourceManager) { Text("去导入音源 →") }
+                    Button(onClick = onOpenSourceManager) {
+                        Text("去导入音源")
+                        Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(18.dp))
+                    }
                 }
             }
         }

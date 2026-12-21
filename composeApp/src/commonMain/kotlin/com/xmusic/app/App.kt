@@ -1,5 +1,6 @@
 package com.xmusic.app
 
+import com.xmusic.core.designsystem.component.XMusicResultDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -124,8 +125,9 @@ fun App(
     widgetAdded: Boolean = false,
     onPinWidget: (Boolean) -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
-    onPickLocalScriptFile: ((String) -> Unit) -> Unit = {},
-    onPickBackupFile: ((ByteArray) -> Unit) -> Unit = {},
+    onShowToast: (String) -> Unit = {},
+    onPickLocalScriptFile: ((String?) -> Unit) -> Unit = {},
+    onPickBackupFile: ((ByteArray?) -> Unit) -> Unit = {},
     onSaveBackupFile: (fileName: String, bytes: ByteArray, onResult: (Boolean?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
     showFullPlayer: Boolean = false,
     allowAutoPlayOnLaunch: Boolean = true,
@@ -200,6 +202,12 @@ fun App(
     val detailState by songListViewModel.detailState.collectAsState()
     val leaderboardState by leaderboardViewModel.state.collectAsState()
     val sourceState by sourceViewModel.state.collectAsState()
+    LaunchedEffect(sourceState.importToast) {
+        sourceState.importToast?.let { message ->
+            onShowToast(message)
+            sourceViewModel.clearImportToast()
+        }
+    }
     val searchState by searchViewModel.state.collectAsState()
     var playerState by remember { mutableStateOf(playerViewModel.state.value) }
     LaunchedEffect(playerViewModel, isAppForeground) {
@@ -209,6 +217,7 @@ fun App(
         playerViewModel.state.collect { playerState = it }
     }
     val switchSourceState by playerViewModel.switchSourceState.collectAsState()
+    val playlistNotice by externalPlaylistImportViewModel.lastNotice.collectAsState()
     val importPlaylistState by externalPlaylistImportViewModel.state.collectAsState()
     val playbackPrefs by userPrefsViewModel.playbackPreferences.collectAsState()
     val favoriteCategories by userPrefsViewModel.favoriteCategories.collectAsState()
@@ -219,6 +228,8 @@ fun App(
     val localBackupState by localBackupViewModel.state.collectAsState()
 
     var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
+    var mineGroupId by remember { mutableStateOf<String?>(null) }
+    var createMineGroup by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showPlaybackSourceGuide by remember { mutableStateOf(false) }
     var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
@@ -520,10 +531,22 @@ fun App(
                                                     )
                                                     MainTab.MINE -> MineScreen(
                                                         favoriteCount = favoriteTracks.size,
-                                                        historyCount = listeningHistory.size,
-                                                        displayPreferences = displayPrefs,
+                                                        songListCount = favoriteSongLists.size,
+                                                        categories = favoriteCategories,
+                                                        historyTracks = listeningHistory,
+                                                        rowPlayback = rowPlayback,
+                                                        onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
+                                                        onAddToQueue = playerController::addToQueue,
+                                                        onPlayNext = { playerViewModel.insertNext(it) },
+                                                        onManageFavorite = { categoryPickerTrack = it },
+                                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                                        favoriteCountProvider = favoriteCountProvider,
                                                         bottomContentPadding = tabBottomPadding,
-                                                        onOpenFavorites = { onShowFavoritesChange(true) },
+                                                        onOpenFavorites = { id, create ->
+                                                            mineGroupId = id
+                                                            createMineGroup = create
+                                                            onShowFavoritesChange(true)
+                                                        },
                                                         onOpenHistory = { onShowHistoryChange(true) },
                                                         onOpenSettings = { onShowSettingsChange(true) }
                                                     )
@@ -575,6 +598,8 @@ fun App(
                             ) {
                                 FavoritesScreen(
                                     categories = favoriteCategories,
+                                    initialGroupId = mineGroupId,
+                                    initialCreate = createMineGroup,
                                     favoriteSongLists = favoriteSongLists,
                                     rowPlayback = rowPlayback,
                                     bottomContentPadding = overlayBottomPadding,
@@ -690,7 +715,6 @@ fun App(
                                         onShowWebDavSettingsChange(true)
                                     },
                                     onOpenLocalBackup = {
-                                        localBackupViewModel.clearMessage()
                                         onShowLocalBackupChange(true)
                                     },
                                     onOpenAgreement = { onShowAgreementDocumentChange(true) }
@@ -777,6 +801,7 @@ fun App(
                                     onTestConnection = webDavSyncViewModel::testConnection,
                                     onBackupNow = webDavSyncViewModel::backupNow,
                                     onRestoreNow = webDavSyncViewModel::restoreNow,
+                                    onDismissMessage = webDavSyncViewModel::clearMessage,
                                     onRecoverCredentials = webDavSyncViewModel::recoverCredentials
                                 )
                             }
@@ -805,6 +830,7 @@ fun App(
                                     onToggleLxListSelection = localBackupViewModel::toggleLxImportListSelection,
                                     onConfirmRestoreXMusic = localBackupViewModel::confirmRestoreXMusicBackup,
                                     onConfirmImportLx = localBackupViewModel::confirmImportLxBackup,
+                                    onDismissMessage = localBackupViewModel::clearMessage,
                                     onDismissPendingImport = localBackupViewModel::dismissPendingImport
                                 )
                             }
@@ -945,6 +971,12 @@ fun App(
                     )
                 }
 
+                playlistNotice?.let { message ->
+                    XMusicResultDialog("导入成功", message, externalPlaylistImportViewModel::clearNotice)
+                }
+                importPlaylistState.errorMessage?.let { message ->
+                    XMusicResultDialog("导入失败", message, externalPlaylistImportViewModel::clearError)
+                }
                 if (importPlaylistState.visible) {
                     ImportPlaylistDialog(
                         state = importPlaylistState,

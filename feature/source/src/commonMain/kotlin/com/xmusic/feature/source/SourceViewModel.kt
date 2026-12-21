@@ -116,7 +116,11 @@ class SourceViewModel(
         }
     }
 
-    fun importFromContent(rawScript: String) {
+    fun importFromContent(rawScript: String?) {
+        if (rawScript == null) {
+            _state.update { it.copy(errorMessage = "读取脚本失败或文件超过 2 MB 上限") }
+            return
+        }
         val trimmed = rawScript.trim()
         if (trimmed.isEmpty()) {
             _state.update { it.copy(errorMessage = "脚本内容不能为空") }
@@ -312,10 +316,14 @@ class SourceViewModel(
         storage.save(meta)
         val scripts = storage.loadAll()
         _state.update { it.copy(scripts = scripts) }
-        activateInternal(meta)
+        activateInternal(meta, imported = true)
     }
 
-    private suspend fun activateInternal(meta: ScriptMeta) {
+    fun clearImportToast() {
+        _state.update { it.copy(importToast = null) }
+    }
+
+    private suspend fun activateInternal(meta: ScriptMeta, imported: Boolean = false) {
         _state.update { state ->
             val diagnostic = state.diagnostics[meta.id] ?: SourceDiagnostics()
             val previous = state.activeScriptId
@@ -344,7 +352,7 @@ class SourceViewModel(
                         activeScriptId = meta.id,
                         activeCapabilities = res.data.sources,
                         isLoading = false,
-                        statusMessage = "已启用音源：${meta.name}",
+                        importToast = if (imported) "音源已导入并启用" else null,
                         errorMessage = null,
                         diagnostics = it.diagnostics + (meta.id to it.diagnosticFor(meta.id)
                             .copy(loadStatus = SourceLoadStatus.READY)

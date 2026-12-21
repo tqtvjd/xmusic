@@ -1,6 +1,10 @@
 package com.xmusic.feature.sync
 
+import com.xmusic.core.designsystem.component.XMusicResultDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,8 +72,19 @@ fun LocalBackupScreen(
     onConfirmRestoreXMusic: (WebDavRestoreMode) -> Unit,
     onConfirmImportLx: () -> Unit,
     onDismissPendingImport: () -> Unit,
+    onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (!state.isExportFeedback && !state.isBusy) {
+        val message = listOfNotNull(state.statusMessage, state.errorMessage).joinToString("\n")
+        if (message.isNotBlank()) {
+            XMusicResultDialog(
+                if (state.statusMessage != null) "导入成功" else "导入失败",
+                message,
+                onDismissMessage
+            )
+        }
+    }
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize()
@@ -113,7 +130,7 @@ fun LocalBackupScreen(
                 )
 
                 val feedbackMessage = state.errorMessage ?: state.statusMessage
-                if (!feedbackMessage.isNullOrBlank()) {
+                if (state.isExportFeedback && !feedbackMessage.isNullOrBlank()) {
                     val isError = state.errorMessage != null
                     Surface(
                         shape = RoundedCornerShape(XMusicRadius.md),
@@ -378,24 +395,26 @@ private fun XMusicLocalRestoreDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "已识别 XMusic 完整备份：$summary",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 WebDavRestoreMode.entries.forEach { mode ->
+                    val selected = selectedMode == mode
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedMode = mode }
-                            .padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                            .selectable(selected, role = Role.RadioButton) { selectedMode = mode }
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(
-                            selected = selectedMode == mode,
-                            onClick = { selectedMode = mode }
-                        )
+                        RadioButton(selected = selected, onClick = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Column {
                             Text(
@@ -404,9 +423,12 @@ private fun XMusicLocalRestoreDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = mode.description,
+                                text = when (mode) {
+                                    WebDavRestoreMode.MERGE -> "保留本地数据，将收藏与历史记录去重合并。"
+                                    WebDavRestoreMode.OVERWRITE -> "用备份完全替换本地收藏、历史与偏好设置。"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -464,27 +486,17 @@ private fun LxImportPreviewDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (pending.preview.skippedTrackCount > 0) {
-                    Text(
-                        text = "已自动跳过 ${pending.preview.skippedTrackCount} 首本地文件或不支持平台的曲目。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
                 pending.preview.lists.forEach { item ->
                     val checked = item.id in pending.selectedListIds
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onToggleList(item.id) }
-                            .padding(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                            .toggleable(checked, role = Role.Checkbox) { onToggleList(item.id) }
+                            .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = { onToggleList(item.id) }
-                        )
+                        Checkbox(checked = checked, onCheckedChange = null)
                         Spacer(modifier = Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -498,10 +510,17 @@ private fun LxImportPreviewDialog(
                                 text = "${item.tracks.size} 首曲目" +
                                     if (item.targetIsDefault) " · 合并入默认收藏" else "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
+                }
+                if (pending.preview.skippedTrackCount > 0) {
+                    Text(
+                        text = "已自动跳过 ${pending.preview.skippedTrackCount} 首本地文件或不支持平台的曲目。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         },

@@ -11,6 +11,7 @@ data class SourceUiState(
     val activeScriptId: String? = null,
     val activeCapabilities: Map<String, ScriptSourceCapability> = emptyMap(),
     val isLoading: Boolean = false,
+    val importToast: String? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val diagnostics: Map<String, SourceDiagnostics> = emptyMap()

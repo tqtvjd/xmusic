@@ -121,7 +121,7 @@ fun XMusicPlatformSelector(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true, clippingEnabled = false)
             ) {
-                Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                Box(modifier = Modifier.popupDismissArea { expanded = false }) {
                     AnimatedVisibility(
                         visibleState = transitionState,
                         enter = fadeIn(tween(140)) + scaleIn(

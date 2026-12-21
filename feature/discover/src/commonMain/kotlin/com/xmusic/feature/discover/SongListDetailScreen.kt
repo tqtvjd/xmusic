@@ -290,6 +290,7 @@ fun SongListDetailScreen(
                             icon = XMusicIcons.Search,
                             title = "没有找到匹配的歌曲",
                             description = "试试其他歌名、歌手或专辑关键词。",
+                            actionText = "清空搜索", onAction = { searchQuery = "" },
                             modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }

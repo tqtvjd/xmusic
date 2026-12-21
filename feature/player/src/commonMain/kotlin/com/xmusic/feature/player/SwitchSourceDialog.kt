@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
@@ -164,26 +165,11 @@ fun SwitchSourceDialog(
 
                         state.errorMessage != null -> {
                             item(key = "error") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(120.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = state.errorMessage,
-                                            fontSize = 12.sp,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                        TextButton(onClick = onRetry) {
-                                            Text("重新搜索")
-                                        }
-                                    }
-                                }
+                        XMusicErrorBanner(
+                            message = state.errorMessage,
+                            actionText = "重新搜索",
+                            onAction = onRetry
+                        )
                             }
                         }
 

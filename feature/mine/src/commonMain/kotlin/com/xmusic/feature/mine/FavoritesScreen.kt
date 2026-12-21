@@ -1,9 +1,8 @@
 package com.xmusic.feature.mine
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +20,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +84,8 @@ import com.xmusic.core.model.Track
 @Composable
 fun FavoritesScreen(
     categories: List<FavoriteCategory>,
+    initialGroupId: String? = null,
+    initialCreate: Boolean = false,
     favoriteSongLists: List<SongListItem> = emptyList(),
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
@@ -101,18 +108,13 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier
 ) {
     var showSongListTab by remember { mutableStateOf(false) }
-    var selectedCategoryId by remember {
-        mutableStateOf(
-            categories.firstOrNull { it.id == FavoriteCategory.DEFAULT_ID }?.id
-                ?: categories.firstOrNull()?.id
-                ?: FavoriteCategory.DEFAULT_ID
-        )
-    }
+    var selectedCategoryId by remember { mutableStateOf(initialGroupId ?: FavoriteCategory.DEFAULT_ID) }
+    var showGroups by remember { mutableStateOf(false) }
     val activeCategory = categories.firstOrNull { it.id == selectedCategoryId }
         ?: categories.firstOrNull()
     val activeTracks = activeCategory?.tracks.orEmpty()
 
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(initialCreate) }
     var createInput by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<FavoriteCategory?>(null) }
     var renameInput by remember { mutableStateOf("") }
@@ -121,6 +123,13 @@ fun FavoritesScreen(
     var trackEdit by remember { mutableStateOf<FavoriteTrackEdit?>(null) }
     var confirmRemoval by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    val feedback = remember { SnackbarHostState() }
+    LaunchedEffect(notice, trackEdit == null) {
+        if (trackEdit == null) notice?.let {
+            feedback.showSnackbar(it)
+            notice = null
+        }
+    }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val filteredTracks = remember(activeTracks, searchOpen, searchQuery) {
@@ -158,7 +167,7 @@ fun FavoritesScreen(
                     .padding(horizontal = XMusicSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                    IconButton(onClick = { if (currentEdit != null) finishEdit() else onBack() }) {
+                IconButton(onClick = { if (currentEdit != null) finishEdit() else onBack() }) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
                         contentDescription = if (currentEdit != null) "取消管理" else "返回我的"
@@ -166,29 +175,21 @@ fun FavoritesScreen(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (currentEdit != null) "我的收藏" else "返回我的",
+                    text = when (currentEdit) {
+                        is FavoriteTrackEdit.Order -> "调整曲目顺序"
+                        is FavoriteTrackEdit.Selection -> "批量移除"
+                        null -> "返回我的"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                if (currentEdit == null && !showSongListTab && activeCategory != null && !activeCategory.isDefault) {
-                    IconButton(
-                        onClick = {
-                            renameTarget = activeCategory
-                            renameInput = activeCategory.name
-                        }
-                    ) {
-                        Icon(
-                            imageVector = XMusicIcons.Edit,
-                            contentDescription = "重命名分组"
-                        )
-                    }
-                    IconButton(onClick = { deleteTarget = activeCategory }) {
-                        Icon(
-                            imageVector = XMusicIcons.DeleteOutline,
-                            contentDescription = "删除分组"
-                        )
-                    }
+                if (currentEdit is FavoriteTrackEdit.Selection) {
+                    val allSelected = availableSelection.isNotEmpty() && selectedKeys == availableSelection
+                    TextButton(
+                        enabled = availableSelection.isNotEmpty(),
+                        onClick = { trackEdit = currentEdit.selectAll(availableSelection) }
+                    ) { Text(if (allSelected) "取消全选" else "全选") }
                 }
                 if (currentEdit == null) {
                     IconButton(onClick = onOpenImportPlaylist) {
@@ -224,7 +225,6 @@ fun FavoritesScreen(
                     edit = currentEdit,
                     category = editingCategory,
                     selectedKeys = selectedKeys,
-                    allSelected = selectedKeys == availableSelection,
                     notice = notice,
                     bottomContentPadding = bottomContentPadding,
                     onMove = { from, to ->
@@ -232,14 +232,11 @@ fun FavoritesScreen(
                         if (order != null) {
                             val moved = order.move(from, to)
                             trackEdit = moved
-                            if (moved != order) notice = "${order.draft[from].name}已移至第 ${to + 1} 位"
+                            if (moved != order) notice = null
                         }
                     },
                     onSelect = { key, checked ->
                         trackEdit = (trackEdit as? FavoriteTrackEdit.Selection)?.select(key, checked)
-                    },
-                    onSelectAll = {
-                        trackEdit = (trackEdit as? FavoriteTrackEdit.Selection)?.selectAll(availableSelection)
                     },
                     onCancel = { finishEdit() },
                     onSave = {
@@ -305,10 +302,6 @@ fun FavoritesScreen(
                     }
                 }
 
-                notice?.let { message ->
-                    item(key = "notice") { FavoriteNotice(message) }
-                }
-
                 item(key = "type_switch") {
                     Row(
                         modifier = Modifier
@@ -353,75 +346,32 @@ fun FavoritesScreen(
                     }
                 } else {
                 item(key = "category_chips") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        categories.forEach { category ->
-                            val selected = category.id == activeCategory?.id
-                            CategoryChip(
-                                label = "${category.name} (${category.tracks.size})",
-                                selected = selected,
-                                onClick = { selectedCategoryId = category.id }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .height(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .clickable {
-                                    createInput = ""
-                                    showCreateDialog = true
+                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val index = categories.indexOfFirst { it.id == activeCategory?.id }.coerceAtLeast(0)
+                            val strip = rememberLazyListState(index)
+                            LaunchedEffect(index) {
+                                val layout = strip.layoutInfo
+                                val visible = layout.visibleItemsInfo.any {
+                                    it.index == index && it.offset >= 0 && it.offset + it.size <= layout.viewportEndOffset
                                 }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = XMusicIcons.Add,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text(
-                                text = "新建",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .height(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .clickable(onClick = onOpenImportPlaylist)
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = XMusicIcons.ImportLink,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "导入歌单",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                                if (!visible) strip.scrollToItem(index)
+                            }
+                            LazyRow(Modifier.weight(1f), state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(categories, key = { _, category -> category.id }) { _, category ->
+                                val selected = category.id == activeCategory?.id
+                                CategoryChip(
+                                    label = "${category.name} (${category.tracks.size})",
+                                    selected = selected,
+                                    onClick = { selectedCategoryId = category.id }
+                                )
+                            }
+                            }
+                            IconButton(onClick = { createInput = ""; showCreateDialog = true }) {
+                                Icon(XMusicIcons.Add, "新建分组", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { showGroups = true }) {
+                                Icon(XMusicIcons.TrackList, "管理分组", tint = MaterialTheme.colorScheme.primary)
+                            }
                     }
                 }
 
@@ -455,7 +405,8 @@ fun FavoritesScreen(
                         XMusicEmptyState(
                             icon = XMusicIcons.Search,
                             title = "没有找到匹配的收藏歌曲",
-                            description = "换个歌名、歌手或专辑关键词试试看。"
+                            description = "换个歌名、歌手或专辑关键词试试看。",
+                                actionText = "清空搜索", onAction = { searchQuery = "" }
                         )
                     }
                 } else {
@@ -486,31 +437,74 @@ fun FavoritesScreen(
             }
             }
         }
+        Box(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = bottomContentPadding),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            SnackbarHost(hostState = feedback)
+        }
+    }
+
+    if (showGroups) {
+        AlertDialog(
+            onDismissRequest = { showGroups = false },
+            title = { Text("管理分组") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(categories, key = { _, category -> category.id }) { _, category ->
+                        val selected = category.id == activeCategory?.id
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                .clickable { selectedCategoryId = category.id; showGroups = false }
+                                .padding(start = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                Text(category.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${category.tracks.size} 首", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!category.isDefault) {
+                                IconButton(onClick = {
+                                    renameInput = category.name
+                                    renameTarget = category
+                                    showGroups = false
+                                }) { Icon(XMusicIcons.Edit, "重命名分组", Modifier.size(20.dp)) }
+                                IconButton(onClick = {
+                                    deleteTarget = category
+                                    showGroups = false
+                                }) { Icon(XMusicIcons.DeleteOutline, "删除分组", Modifier.size(22.dp)) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showGroups = false }) { Text("完成") } }
+        )
     }
 
     if (showManageDialog && activeCategory != null) {
         AlertDialog(
             onDismissRequest = { showManageDialog = false },
-            title = { Text("管理曲目") },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("管理曲目", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
-                    TextButton(
-                        enabled = activeTracks.size > 1,
-                        onClick = {
-                            notice = null
-                            trackEdit = FavoriteTrackEdit.Order(activeCategory.id, activeTracks.toList())
-                            showManageDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("调整曲目顺序") }
-                    TextButton(
-                        onClick = {
-                            notice = null
-                            trackEdit = FavoriteTrackEdit.Selection(activeCategory.id)
-                            showManageDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("批量移除") }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${activeCategory.name} · ${activeTracks.size} 首",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    ManageTrackChoice(sorting = true) {
+                        notice = null
+                        trackEdit = FavoriteTrackEdit.Order(activeCategory.id, activeTracks.toList())
+                        showManageDialog = false
+                    }
+                    ManageTrackChoice(sorting = false) {
+                        notice = null
+                        trackEdit = FavoriteTrackEdit.Selection(activeCategory.id)
+                        showManageDialog = false
+                    }
                 }
             },
             confirmButton = {
@@ -533,7 +527,8 @@ fun FavoritesScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors = removalColors(),
                     enabled = selectedKeys.isNotEmpty(),
                     onClick = {
                         confirmRemoval = false
@@ -624,7 +619,8 @@ fun FavoritesScreen(
             title = { Text("删除分组") },
             text = { Text("确定要删除「${target.name}」吗？该分组内的歌曲关联将被移除。") },
             confirmButton = {
-                TextButton(
+                Button(
+                    colors = removalColors(),
                     onClick = {
                         onDeleteCategory(target.id)
                         if (selectedCategoryId == target.id) {
@@ -646,16 +642,49 @@ fun FavoritesScreen(
 }
 
 @Composable
+private fun removalColors() = ButtonDefaults.buttonColors(
+    containerColor = MaterialTheme.colorScheme.error,
+    contentColor = MaterialTheme.colorScheme.onError
+)
+
+@Composable
+private fun ManageTrackChoice(sorting: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (sorting) XMusicIcons.ReorderTracks else XMusicIcons.DeleteOutline,
+                contentDescription = null,
+                modifier = Modifier.size(if (sorting) 20.dp else 22.dp),
+                tint = colors.primary
+            )
+        }
+        Text(
+            if (sorting) "调整曲目顺序" else "批量移除",
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            color = colors.onSurface
+        )
+    }
+}
+
+@Composable
 private fun FavoriteTrackEditor(
     edit: FavoriteTrackEdit,
     category: FavoriteCategory,
     selectedKeys: Set<FavoriteTrackKey>,
-    allSelected: Boolean,
     notice: String?,
     bottomContentPadding: Dp,
     onMove: (Int, Int) -> Unit,
     onSelect: (FavoriteTrackKey, Boolean) -> Unit,
-    onSelectAll: () -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
     onRemove: () -> Unit
@@ -676,42 +705,23 @@ private fun FavoriteTrackEditor(
             .padding(horizontal = XMusicSpacing.lg)
             .padding(bottom = bottomContentPadding)
     ) {
+        Text(
+            text = category.name,
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = if (order != null) "使用上移、下移按钮，保存后应用新顺序。"
+                else "只从当前分组移除，其他分组中的收藏会保留。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
+        )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            item(key = "track_editor_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (order != null) "调整曲目顺序" else "批量移除",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (order == null) {
-                        TextButton(
-                            onClick = onSelectAll,
-                            enabled = tracks.isNotEmpty(),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text(if (allSelected && tracks.isNotEmpty()) "取消全选" else "全选")
-                        }
-                    }
-                }
-                Text(
-                    text = "当前分组 · ${category.name}。 " + if (order != null) {
-                        "使用上移、下移按钮，保存后应用新顺序。"
-                    } else {
-                        "选择要移除的曲目。"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
-            }
             itemsIndexed(tracks, key = { index, _ -> rowKeys[index] }) { index, track ->
                 val key = track.favoriteTrackKey()
                 FavoriteTrackEditRow(
@@ -737,6 +747,7 @@ private fun FavoriteTrackEditor(
         }
 
         notice?.let { FavoriteNotice(it) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -745,6 +756,7 @@ private fun FavoriteTrackEditor(
             TextButton(onClick = onCancel, modifier = Modifier.height(48.dp)) { Text("取消") }
             Button(
                 onClick = if (order != null) onSave else onRemove,
+                colors = if (order == null) removalColors() else ButtonDefaults.buttonColors(),
                 enabled = order?.changed ?: selectedKeys.isNotEmpty(),
                 modifier = Modifier.height(48.dp)
             ) {
@@ -772,25 +784,20 @@ private fun FavoriteTrackEditRow(
     val scheme = MaterialTheme.colorScheme
     val trackLabel = "${track.name}，${track.artist}，${track.platform.displayName}"
     Surface(
-        shape = RoundedCornerShape(XMusicRadius.sm),
-        color = scheme.surface,
-        border = if (selected) BorderStroke(1.5.dp, scheme.primary) else null
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) scheme.primaryContainer else scheme.background
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        val selection = if (sorting) Modifier else Modifier
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = onSelect)
+            .semantics { contentDescription = "选择$trackLabel" }
+        BoxWithConstraints(Modifier.fillMaxWidth().then(selection).padding(horizontal = 6.dp, vertical = 10.dp)) {
             val showArtwork = !sorting || maxWidth >= 310.dp
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (!sorting) {
-                    Box(
-                        modifier = Modifier.size(48.dp)
-                            .toggleable(value = selected, role = Role.Checkbox, onValueChange = onSelect)
-                            .semantics { contentDescription = "选择$trackLabel" },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Checkbox(checked = selected, onCheckedChange = null)
-                    }
+                    Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(end = 6.dp))
                 }
                 if (showArtwork) {
                     XMusicCoverImage(
@@ -816,16 +823,16 @@ private fun FavoriteTrackEditRow(
                     IconButton(
                         enabled = canMoveUp,
                         onClick = onMoveUp,
-                        modifier = Modifier.size(48.dp).background(scheme.surfaceContainer, CircleShape)
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(XMusicIcons.ArrowBack, "上移$trackLabel", Modifier.rotate(90f))
+                        Icon(XMusicIcons.KeyboardArrowDown, "上移$trackLabel", Modifier.rotate(180f))
                     }
                     IconButton(
                         enabled = canMoveDown,
                         onClick = onMoveDown,
-                        modifier = Modifier.size(48.dp).background(scheme.surfaceContainer, CircleShape)
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(XMusicIcons.ArrowBack, "下移$trackLabel", Modifier.rotate(-90f))
+                        Icon(XMusicIcons.KeyboardArrowDown, "下移$trackLabel")
                     }
                 }
             }
@@ -911,6 +918,7 @@ private fun CategoryChip(
     Box(
         modifier = Modifier
             .height(32.dp)
+            .widthIn(max = 182.dp)
             .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
@@ -926,7 +934,8 @@ private fun CategoryChip(
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

@@ -136,8 +136,8 @@ class MainActivity : ComponentActivity() {
             var showWebDavSettings by remember { mutableStateOf(false) }
             var showLocalBackup by remember { mutableStateOf(false) }
             var showAgreementDocument by remember { mutableStateOf(false) }
-            var pendingFileCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
-            var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray) -> Unit)?>(null) }
+            var pendingFileCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+            var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray?) -> Unit)?>(null) }
             var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
 
             val notificationLauncher = rememberLauncherForActivityResult(
@@ -182,15 +182,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }.getOrNull()
                         }
-                        if (content == null) {
-                            android.widget.Toast.makeText(
-                                this@MainActivity,
-                                "读取脚本失败或文件超过 2 MB 上限",
-                                android.widget.Toast.LENGTH_LONG
-                            ).show()
-                        } else if (content.isNotBlank()) {
-                            callback(content)
-                        }
+                        callback(content)
                     }
                 }
             }
@@ -220,9 +212,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }.getOrNull()
                         }
-                        if (bytes != null) {
-                            callback(bytes)
-                        }
+                        callback(bytes)
                     }
                 }
             }
@@ -287,6 +277,9 @@ class MainActivity : ComponentActivity() {
                     // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
                     BackgroundAutoStart.allow(this@MainActivity)
                     openAutoStartSettings()
+                },
+                onShowToast = { message ->
+                    android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
                 },
                 onPickLocalScriptFile = { onContentLoaded ->
                     pendingFileCallback = onContentLoaded

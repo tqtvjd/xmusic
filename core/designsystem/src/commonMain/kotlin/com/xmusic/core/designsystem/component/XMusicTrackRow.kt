@@ -41,8 +41,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -242,16 +240,78 @@ private fun TrackMoreMenuButton(
     onSwitchSource: (() -> Unit)?,
     favoriteCategoryCount: Int
 ) {
+    val itemCount = listOfNotNull(onPlayNext, onAddToQueue, onManageFavorite, onRemoveFromCategory, onSwitchSource).size
+    XMusicMoreMenu("更多操作", itemCount) { dismiss ->
+        if (onPlayNext != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.PlayArrow,
+                label = "下一首播放",
+                onClick = {
+                    dismiss()
+                    onPlayNext()
+                }
+            )
+        }
+        if (onAddToQueue != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.Add,
+                label = "加入播放队列末尾",
+                onClick = {
+                    dismiss()
+                    onAddToQueue()
+                }
+            )
+        }
+        if (onManageFavorite != null) {
+            val isFav = favoriteCategoryCount > 0
+            XMusicMenuItem(
+                icon = if (isFav) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
+                iconTint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                label = if (isFav) "收藏到分组 ($favoriteCategoryCount)" else "添加到收藏",
+                onClick = {
+                    dismiss()
+                    onManageFavorite()
+                }
+            )
+        }
+        if (onSwitchSource != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.SwitchSource,
+                label = "换源播放",
+                onClick = {
+                    dismiss()
+                    onSwitchSource()
+                }
+            )
+        }
+        if (onRemoveFromCategory != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.DeleteOutline,
+                iconTint = MaterialTheme.colorScheme.error,
+                label = "从当前分组移除",
+                onClick = {
+                    dismiss()
+                    onRemoveFromCategory()
+                }
+            )
+        }
+    }
+}
+
+/** 曲目和音源共用的锚定菜单，空间不足时向上展开。 */
+@Composable
+fun XMusicMoreMenu(
+    description: String,
+    itemCount: Int,
+    content: @Composable (dismiss: () -> Unit) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     var flipUp by remember { mutableStateOf(false) }
-    var anchorTopInWindow by remember { mutableStateOf(0f) }
-    var anchorBottomInWindow by remember { mutableStateOf(0f) }
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded
     val density = LocalDensity.current
 
     // 预估菜单高度，供点击瞬间提前确定朝向，避免首帧翻转闪动
-    val itemCount = listOfNotNull(onPlayNext, onAddToQueue, onManageFavorite, onRemoveFromCategory, onSwitchSource).size
     val estimatedMenuHeightPx = with(density) { (itemCount * 42 + 24).dp.roundToPx() }
     val roomPx = with(density) { XMusicShadows.room.roundToPx() }
     val caretRoomPx = with(density) { 8.dp.roundToPx() }
@@ -301,20 +361,14 @@ private fun TrackMoreMenuButton(
         }
     }
 
-    Box(
-        modifier = Modifier.onGloballyPositioned { coords ->
-            val bounds = coords.boundsInWindow()
-            anchorTopInWindow = bounds.top
-            anchorBottomInWindow = bounds.bottom
-        }
-    ) {
+    Box {
         IconButton(
             onClick = { expanded = !expanded },
             modifier = Modifier.size(48.dp)
         ) {
             Icon(
                 imageVector = XMusicIcons.MoreVert,
-                contentDescription = "更多操作",
+                contentDescription = description,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(19.dp)
             )
@@ -332,7 +386,7 @@ private fun TrackMoreMenuButton(
                 val shape = RoundedCornerShape(18.dp)
                 val bg = MaterialTheme.colorScheme.floatingSurface
                 val originY = if (flipUp) 1f else 0f
-                Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                Box(modifier = Modifier.popupDismissArea(flipUp) { expanded = false }) {
                     AnimatedVisibility(
                         visibleState = transitionState,
                         enter = fadeIn(tween(140)) + scaleIn(
@@ -364,59 +418,7 @@ private fun TrackMoreMenuButton(
                                     .padding(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                if (onPlayNext != null) {
-                                    TrackMoreMenuItem(
-                                        icon = XMusicIcons.PlayArrow,
-                                        label = "下一首播放",
-                                        onClick = {
-                                            expanded = false
-                                            onPlayNext()
-                                        }
-                                    )
-                                }
-                                if (onAddToQueue != null) {
-                                    TrackMoreMenuItem(
-                                        icon = XMusicIcons.Add,
-                                        label = "加入播放队列末尾",
-                                        onClick = {
-                                            expanded = false
-                                            onAddToQueue()
-                                        }
-                                    )
-                                }
-                                if (onManageFavorite != null) {
-                                    val isFav = favoriteCategoryCount > 0
-                                    TrackMoreMenuItem(
-                                        icon = if (isFav) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
-                                        iconTint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        label = if (isFav) "收藏到分组 ($favoriteCategoryCount)" else "添加到收藏",
-                                        onClick = {
-                                            expanded = false
-                                            onManageFavorite()
-                                        }
-                                    )
-                                }
-                                if (onSwitchSource != null) {
-                                    TrackMoreMenuItem(
-                                        icon = XMusicIcons.SwitchSource,
-                                        label = "换源播放",
-                                        onClick = {
-                                            expanded = false
-                                            onSwitchSource()
-                                        }
-                                    )
-                                }
-                                if (onRemoveFromCategory != null) {
-                                    TrackMoreMenuItem(
-                                        icon = XMusicIcons.DeleteOutline,
-                                        iconTint = MaterialTheme.colorScheme.error,
-                                        label = "从当前分组移除",
-                                        onClick = {
-                                            expanded = false
-                                            onRemoveFromCategory()
-                                        }
-                                    )
-                                }
+                                content { expanded = false }
                             }
                             // 尖角完整处于 Box 正坐标区域内，朝下时骑在卡片上沿，朝上时骑在卡片下沿
                             XMusicPopupCaret(
@@ -440,7 +442,7 @@ private fun TrackMoreMenuButton(
 }
 
 @Composable
-private fun TrackMoreMenuItem(
+fun XMusicMenuItem(
     icon: ImageVector,
     label: String,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -460,7 +462,7 @@ private fun TrackMoreMenuItem(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(if (icon == XMusicIcons.DeleteOutline || icon == XMusicIcons.SwitchSource) 20.dp else 18.dp)
         )
         Text(
             text = label,

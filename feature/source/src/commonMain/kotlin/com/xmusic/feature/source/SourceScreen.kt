@@ -1,5 +1,8 @@
 package com.xmusic.feature.source
 
+import com.xmusic.core.designsystem.component.XMusicResultDialog
+import com.xmusic.core.designsystem.component.XMusicMoreMenu
+import com.xmusic.core.designsystem.component.XMusicMenuItem
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -53,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
-import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicQualityBadge
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -78,6 +81,9 @@ fun SourceScreen(
     importHighlightToken: Long = 0L,
     modifier: Modifier = Modifier
 ) {
+    state.errorMessage?.let { message ->
+        XMusicResultDialog("音源操作失败", message, onDismissMessage)
+    }
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var diagnosticScriptId by remember { mutableStateOf<String?>(null) }
@@ -150,7 +156,7 @@ fun SourceScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "兼容 LX 自定义源脚本，在本地安全沙箱内解析播放直链",
+                            text = "支持导入 LX 自定义源脚本，脚本在本地沙箱中运行。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -160,16 +166,6 @@ fun SourceScreen(
                 if (state.isLoading) {
                     item(key = "loading") {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                }
-
-                state.errorMessage?.let { err ->
-                    item(key = "error") {
-                        XMusicErrorBanner(
-                            message = err,
-                            actionText = "知道了",
-                            onAction = onDismissMessage
-                        )
                     }
                 }
 
@@ -391,9 +387,9 @@ private fun SourceScriptCard(
     onShowDiagnostics: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .35f) else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(XMusicRadius.md),
-        border = if (isActive) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f)) else null,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(XMusicRadius.md))
@@ -417,8 +413,7 @@ private fun SourceScriptCard(
                     )
                     val meta = listOfNotNull(
                         script.version.takeIf { it.isNotBlank() }?.let { "v$it" },
-                        script.author.takeIf { it.isNotBlank() },
-                        script.description.takeIf { it.isNotBlank() }
+                        script.author.takeIf { it.isNotBlank() }
                     ).joinToString(" · ")
                     if (meta.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
@@ -432,71 +427,43 @@ private fun SourceScriptCard(
                     }
                 }
                 Spacer(modifier = Modifier.width(8.dp))
-                if (isActive) {
-                    Box(
-                        modifier = Modifier
-                            .height(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "已启用",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                XMusicMoreMenu("更多音源操作", 2) { dismiss ->
+                    XMusicMenuItem(XMusicIcons.Info, "诊断与日志") {
+                        dismiss()
+                        onShowDiagnostics()
                     }
-                } else if (loadStatus != SourceLoadStatus.LOADING) {
-                    Box(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(onClick = onActivate)
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "启用",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    XMusicMenuItem(XMusicIcons.DeleteOutline, "删除脚本", MaterialTheme.colorScheme.error) {
+                        dismiss()
+                        onDelete()
                     }
-                }
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = XMusicIcons.DeleteOutline,
-                        contentDescription = "删除脚本",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
-
-            if (capabilityLabels.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    capabilityLabels.forEach { label ->
-                        XMusicQualityBadge(label = label, highlighted = false)
+                    capabilityLabels.forEach { label -> XMusicQualityBadge(label = label, highlighted = false) }
+                    if (loadStatus == SourceLoadStatus.FAILED || loadStatus == SourceLoadStatus.LOADING) {
+                        SourceLoadIndicator(loadStatus)
                     }
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SourceLoadIndicator(loadStatus)
-                TextButton(onClick = onShowDiagnostics) { Text("诊断与日志") }
+                if (isActive && loadStatus != SourceLoadStatus.FAILED && loadStatus != SourceLoadStatus.LOADING) {
+                    Row(
+                        Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Spacer(Modifier.width(6.dp))
+                        Text("已启用", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                } else if (loadStatus != SourceLoadStatus.LOADING) {
+                    TextButton(onClick = onActivate, modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)) {
+                        Text(if (loadStatus == SourceLoadStatus.FAILED) "重试" else "启用")
+                    }
+                }
             }
         }
     }
@@ -508,20 +475,34 @@ private fun UrlImportDialog(
     onConfirm: (String) -> Unit
 ) {
     var urlText by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("从 URL 导入音源脚本") },
         text = {
             OutlinedTextField(
                 value = urlText,
-                onValueChange = { urlText = it },
+                onValueChange = { urlText = it; invalid = false },
+                isError = invalid,
+                supportingText = if (invalid) {
+                    { Text("请填写有效的 HTTP 或 HTTPS 脚本直链") }
+                } else null,
                 label = { Text("脚本直链 (http/https)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(urlText) }) {
+            Button(
+                enabled = urlText.isNotBlank(),
+                onClick = {
+                    val url = urlText.trim()
+                    val host = url.substringAfter("://", "").takeWhile { it !in "/?#:" }
+                    invalid = !(url.startsWith("https://") || url.startsWith("http://")) ||
+                        host.isBlank() || url.any { it.isWhitespace() }
+                    if (!invalid) onConfirm(url)
+                }
+            ) {
                 Text("导入并启用")
             }
         },
@@ -553,7 +534,7 @@ private fun PasteImportDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(codeText) }) {
+            Button(enabled = codeText.isNotBlank(), onClick = { onConfirm(codeText) }) {
                 Text("导入并启用")
             }
         },

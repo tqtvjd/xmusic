@@ -140,7 +140,7 @@ fun FullPlayerScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp)
         ) {
-            // 顶部 44.dp 收起与音质栏
+            // 透明工具栏与封面共用背景。
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -154,8 +154,8 @@ fun FullPlayerScreen(
                     Icon(
                         imageVector = XMusicIcons.KeyboardArrowDown,
                         contentDescription = "收起播放页",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(28.dp)
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
+                        modifier = Modifier.size(24.dp)
                     )
                 }
 
@@ -167,29 +167,25 @@ fun FullPlayerScreen(
                 }
                 Box(
                     modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (switched) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
-                        } else {
-                            Color.Transparent
-                        },
+                        color = Color.Transparent,
                         modifier = Modifier
-                            .heightIn(min = 34.dp)
+                            .heightIn(min = 44.dp)
                             .clip(CircleShape)
                             .clickable { onOpenSwitchSource(track) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = sourceLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = if (switched) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -207,7 +203,7 @@ fun FullPlayerScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
                                 },
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -215,7 +211,7 @@ fun FullPlayerScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PlayerTopBarIconButton(
-                        icon = XMusicIcons.Bedtime,
+                        icon = XMusicIcons.Alarm,
                         contentDescription = "睡眠定时，$sleepTimerStatus",
                         active = sleepTimerState.isActive,
                         onClick = { showSleepTimerDialog = true }
@@ -431,25 +427,17 @@ private fun PlayerTopBarIconButton(
             .semantics { selected = active },
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(if (active) colors.primaryContainer else Color.Transparent),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (active) colors.onPrimaryContainer else colors.onSurface,
-                modifier = Modifier.size(21.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) colors.primary else colors.onSurface.copy(alpha = .8f),
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
 /**
- * 播放倍速入口：默认无底纯文字，非 1.0x 时铺主色容器底色高亮。
+ * 非默认倍速仅以主题色高亮。
  */
 @Composable
 private fun SpeedPill(speed: Float, onClick: () -> Unit) {
@@ -463,27 +451,17 @@ private fun SpeedPill(speed: Float, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .height(36.dp)
-                .widthIn(min = 42.dp)
-                .clip(CircleShape)
-                .background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (active) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 1
-            )
-        }
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = .8f)
+            },
+            maxLines = 1
+        )
     }
 }
 
@@ -523,11 +501,11 @@ private fun QualityPill(label: String, onClick: () -> Unit) {
             Text(
                 text = label,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
                 maxLines = 1
             )
-            QualityCaret(color = MaterialTheme.colorScheme.onSurface)
+            QualityCaret(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f))
         }
     }
 }

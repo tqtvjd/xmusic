@@ -1,5 +1,6 @@
 package com.xmusic.feature.player
 
+import com.xmusic.core.designsystem.component.popupDismissArea
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -755,7 +756,7 @@ private fun LyricOffsetPopup(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 8.dp, end = 8.dp)
-                .size(28.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onDismiss),
             contentAlignment = Alignment.Center
@@ -764,7 +765,7 @@ private fun LyricOffsetPopup(
                 imageVector = XMusicIcons.Close,
                 contentDescription = "关闭歌词偏移",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -819,7 +820,7 @@ internal fun AnchoredPopover(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
-        Box(modifier = Modifier.padding(XMusicShadows.room)) {
+        Box(modifier = Modifier.popupDismissArea(onDismiss = onDismiss)) {
             AnimatedVisibility(
                 visibleState = visibleState,
                 enter = fadeIn(tween(POPUP_FADE_ANIM_MS)) +

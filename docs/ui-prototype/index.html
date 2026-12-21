@@ -26,7 +26,7 @@
       --color-glass: rgba(255, 255, 255, 0.86);
       --color-glass-dark-badge: rgba(18, 19, 22, 0.56);
       --color-ring-track: rgba(18, 19, 22, 0.14);
-      --shadow-mine-card: 0 1px 2px -1px rgba(18, 19, 22, 0.10), 0 10px 22px -10px rgba(18, 19, 22, 0.22), 0 24px 44px -22px rgba(18, 19, 22, 0.20);
+      --shadow-mine-card: 0 1px 3px rgba(18, 19, 22, .05), 0 4px 12px -3px rgba(18, 19, 22, .12);
       --shadow-nav: 0 -8px 24px rgba(18, 19, 22, 0.12);
       --shadow-card: 0 8px 20px rgba(18, 19, 22, 0.16), 0 2px 5px rgba(18, 19, 22, 0.10);
       --shadow-track-cover: 0 3px 10px rgba(18, 19, 22, 0.18), 0 1px 3px rgba(18, 19, 22, 0.10);
@@ -53,7 +53,7 @@
       --color-glass: rgba(26, 27, 32, 0.88);
       --color-glass-dark-badge: rgba(17, 18, 21, 0.68);
       --color-ring-track: rgba(255, 255, 255, 0.16);
-      --shadow-mine-card: 0 1px 2px -1px rgba(0, 0, 0, 0.45), 0 12px 26px -10px rgba(0, 0, 0, 0.58), 0 26px 48px -22px rgba(0, 0, 0, 0.48);
+      --shadow-mine-card: 0 3px 10px -2px rgba(0, 0, 0, .28);
       --shadow-nav: 0 -8px 26px rgba(0, 0, 0, 0.45);
       --shadow-card: 0 10px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.32);
       --shadow-track-cover: 0 4px 12px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30);
@@ -80,7 +80,7 @@
       --color-glass: rgba(0, 0, 0, 0.90);
       --color-glass-dark-badge: rgba(0, 0, 0, 0.78);
       --color-ring-track: rgba(255, 255, 255, 0.16);
-      --shadow-mine-card: 0 1px 2px -1px rgba(0, 0, 0, 0.65), 0 12px 26px -10px rgba(0, 0, 0, 0.72);
+      --shadow-mine-card: 0 3px 10px -2px rgba(0, 0, 0, .28);
       --shadow-nav: 0 -8px 26px rgba(0, 0, 0, 0.72);
       --shadow-card: 0 10px 24px rgba(0, 0, 0, 0.68), 0 2px 6px rgba(0, 0, 0, 0.50);
       --shadow-track-cover: 0 4px 12px rgba(0, 0, 0, 0.65), 0 1px 3px rgba(0, 0, 0, 0.45);
@@ -746,6 +746,44 @@
       transition: transform 0.32s var(--ease-emphasized), opacity 0.28s ease, visibility 0s linear 0.32s;
     }
     .overlay-screen.sub-level { z-index: 16; }
+    .fav-heading, .fav-actions, .fav-edit-row { display:flex; align-items:center; gap:8px; }
+    .fav-heading { margin:4px 0 12px; flex-wrap:wrap; }
+    .fav-heading .page-title { margin-right:auto; }
+    .fav-heading .text-action-btn, .fav-actions .text-action-btn { color:var(--color-primary); height:44px; font-weight:600; }
+    .fav-actions { justify-content:flex-end; }
+    .fav-actions .btn-primary-pill { padding:0 18px; height:44px; }
+    .fav-actions .fav-danger:enabled { background:var(--color-error); color:white; }
+    .fav-actions button:disabled, .fav-edit-row button:disabled { opacity:.32; cursor:default; }
+    .fav-caption { color:var(--color-on-surface-variant); font-size:14px; line-height:1.6; margin:6px 0 16px; overflow-wrap:anywhere; }
+    .fav-choice { display:flex; gap:14px; align-items:center; background:var(--color-surface-container); color:var(--color-on-surface); width:100%; border:0; border-radius:16px; margin-bottom:8px; padding:16px; font-size:15px; font-weight:600; cursor:pointer; }
+    .fav-choice svg { color:var(--color-primary); flex:none; }
+    .cached-error { display:flex; align-items:center; gap:8px; justify-content:space-between; margin:10px 0 14px; border-radius:16px; padding:8px 8px 8px 14px; color:var(--color-on-surface); background:color-mix(in srgb,var(--color-error) 10%,var(--color-surface)); font-size:13px; line-height:1.5; }
+    .cached-error button { color:var(--color-error); font-weight:600; min-height:40px; }
+    .import-dialog h3 { margin:0; font-size:20px; }
+    .import-dialog .search-input { display:block; width:100%; background:var(--color-surface-container); color:var(--color-on-surface); padding:14px; border:0; border-radius:14px; font-size:14px; margin-bottom:16px; }
+    .import-dialog textarea { height:132px; resize:vertical; }
+    .import-dialog .fav-choice { font-size:14px; font-weight:500; padding:12px; }
+    .import-dialog .fav-choice input { width:20px; height:20px; flex:none; accent-color:var(--color-primary); }
+    .import-dialog .fav-choice:has(:checked) { background:var(--color-primary-container); }
+    .import-dialog .fav-choice:has(:checked) small { color:var(--color-on-primary-container); }
+    .import-dialog small { display:block; margin-top:4px; color:var(--color-on-surface-variant); }
+    .import-dialog [role=alert] { color:var(--color-error); font-size:13px; margin-bottom:10px; }
+    .import-progress { display:flex; align-items:center; justify-content:center; gap:10px; padding:28px 0; color:var(--color-on-surface-variant); font-size:14px; }
+    .import-progress::before { content:''; width:16px; height:16px; border:2px solid var(--color-outline-variant); border-top-color:var(--color-primary); border-radius:50%; animation:import-spin .8s linear infinite; }
+    @keyframes import-spin { to { transform:rotate(360deg) } }
+    button.fav-choice:hover, .fav-edit-row:has(:checked) { background:var(--color-primary-container); }
+    .fav-edit-head { padding:4px var(--space-lg) 0; }
+    .fav-edit-head .fav-caption { margin-top:6px; }
+    .fav-edit-row { min-height:68px; padding:6px; border-radius:16px; }
+    label.fav-edit-row { cursor:pointer; gap:12px; margin-bottom:4px; }
+    .fav-edit-row input { width:20px; height:20px; accent-color:var(--color-primary); flex:none; }
+    .fav-edit-row .icon-btn { width:44px; height:48px; }
+    .fav-edit-row .track-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+    .fav-edit-row .track-sub { display:block; margin-top:3px; }
+    #action-dialog-title { margin:0; font-size:20px; }
+    .fav-edit-footer { border-top:1px solid var(--color-outline-variant); padding:12px var(--space-lg); }
+    .has-mini .fav-edit-footer { margin-bottom:80px; }
+    .has-mini.has-playback-error .fav-edit-footer { margin-bottom:148px; }
     .overlay-screen.active {
       transform: translateX(0);
       opacity: 1;
@@ -947,6 +985,7 @@
     .search-source-dropdown { top: 56px; left: 0; width: min(264px, calc(100vw - 32px)); --anchor-x: 34px; z-index: 16; }
     .search-source-dropdown .search-source-option { padding-inline: 10px; }
     .search-source-dropdown::before, .platform-popup-menu::before, .lyric-offset-popup.mode-popover::before {
+      pointer-events: none;
       content: "";
       position: absolute;
       top: -5px;
@@ -1051,7 +1090,7 @@
     }
     .search-history-chip {
       display: inline-flex; align-items: center; max-width: 100%;
-      height: 34px; border-radius: 999px;
+      height: 44px; border-radius: 999px;
       background: var(--color-surface-container);
       color: var(--color-on-surface);
       transition: background-color 0.14s ease;
@@ -1070,7 +1109,7 @@
     }
     .search-history-chip-del {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 28px; height: 28px; margin-right: 3px; border: 0; border-radius: 999px;
+      width: 44px; height: 44px; margin-right: 0; border: 0; border-radius: 999px;
       background: transparent; color: var(--color-on-surface-variant); cursor: pointer;
       flex-shrink: 0;
     }
@@ -1246,41 +1285,44 @@
       border: 1px solid transparent;
       overflow: hidden;
     }
-    .mine-card-list {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
+    .library-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .library-tile, .library-group { position:relative; text-align:left; border:none; color:var(--color-on-surface); background:var(--color-surface); cursor:pointer; }
+    .library-tile {
+      --tile-accent: #7686e8;
+      box-shadow:var(--shadow-mine-card);
+      display:grid; gap:4px; padding:16px 18px; border-radius:20px;
+      background:linear-gradient(125deg,color-mix(in srgb,var(--tile-accent) 16%,var(--color-surface)),color-mix(in srgb,var(--tile-accent) 4%,var(--color-surface)));
     }
-    .mine-item-card {
-      background: var(--color-surface);
-      border-radius: 18px;
-      box-shadow: var(--shadow-mine-card);
-      padding: 18px 10px 16px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 8px;
-      cursor: pointer;
-      transition: transform 0.14s ease, background-color 0.14s ease;
+    .library-tile:first-child { --tile-accent:var(--color-primary); }
+    .recent-empty {
+      display:grid; justify-items:center; gap:10px; padding:14px 0 28px;
+      color:var(--color-on-surface-variant); font-size:14px; line-height:20px;
     }
-    .mine-item-card:hover { background: var(--color-surface-container); }
-    .mine-item-card:active { transform: scale(0.97); }
-    .mine-card-title {
-      font-size: 14px;
-      line-height: 18px;
-      font-weight: 600;
-      color: var(--color-on-surface);
+    .recent-empty svg { color:var(--color-primary); }
+    .library-tile-art { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; color:var(--tile-accent); }
+    .library-tile-art > svg:last-child { opacity:.6; }
+    .library-tile strong { font-size:17px; }
+    .library-tile small, .library-group small { font-size:12px; color:inherit; opacity:.8; }
+    .library-tile:active, .library-group:active .library-art { opacity:.75; }
+    .recent-all {
+      display:flex; align-items:center; justify-content:center; gap:2px;
+      min-height:48px; margin:4px auto 0; padding:0 16px;
+      background:transparent; border:none; color:var(--color-on-surface-variant);
+      cursor:pointer; font-size:14px;
     }
-    .mine-card-sub {
-      font-size: 11px;
-      line-height: 15px;
-      color: var(--color-on-surface-variant);
-      max-width: 100%;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .recent-all svg { width:16px; height:16px; }
+    .recent-all:active { opacity:.65; }
+    .library-heading { display:flex; justify-content:space-between; align-items:center; margin:16px 0 6px; min-height:44px; }
+    .library-heading h3 { margin:0; font-size:18px; }
+    .library-heading button { color:var(--color-primary); padding-right:2px; min-height:44px; }
+    .library-groups { display:flex; gap:12px; overflow:auto; scrollbar-width:none; }
+    .library-group { background:transparent; flex:0 0 calc((100% - 24px)/2.5); min-width:0; padding:0; border-radius:0; -webkit-tap-highlight-color:transparent; }
+    .library-group strong { display:block; margin:8px 0 2px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-size:14px; }
+    .library-group small { color:var(--color-on-surface-variant); }
+    .library-art { width:100%; aspect-ratio:1; border-radius:16px; }
+    .library-art svg { width:36%; height:36%; }
+    .library-art.empty { display:grid; place-items:center; background:var(--color-surface-container); color:var(--color-on-surface-variant); }
+    .library-empty { padding:24px 16px; text-align:center; border-radius:16px; background:var(--color-surface); color:var(--color-on-surface-variant); font-size:14px; }
 
     /* 播放前音源引导弹窗：与 Android 一致，点击播放且未导入音源时居中弹出 */
     .source-guide-dialog {
@@ -1422,26 +1464,19 @@
     .settings-dialog-action:disabled { opacity: 0.35; cursor: default; }
 
     .webdav-form { display: grid; gap: 12px; margin: 0; padding: 16px; min-width: 0; border: 0; }
-    .webdav-field { position: relative; display: block; margin-top: 4px; }
+    .sync-title { display:flex; align-items:center; gap:10px; justify-content:space-between; margin:4px 0 16px; }
+    .sync-title .source-load-status { flex:none; padding:6px 10px; background:var(--color-surface); border-radius:999px; }
+    #overlay-webdav .settings-card { margin-bottom:12px; }
+    .webdav-field { position:relative; min-width:0; }
     .webdav-field label {
-      position: absolute;
-      top: 0;
-      left: 12px;
-      padding: 0 4px;
-      transform: translateY(-50%);
-      background: var(--color-surface);
-      color: var(--color-on-surface-variant);
-      font-size: 12px;
+      position:absolute; top:8px; left:14px; font-size:12px;
+      color:var(--color-on-surface-variant); cursor:text;
     }
+    .webdav-field:focus-within label { color:var(--color-primary); }
     .webdav-field input {
-      width: 100%;
-      height: 52px;
-      padding: 0 14px;
-      border: 1px solid var(--color-outline-variant);
-      border-radius: 4px;
-      background: transparent;
-      color: var(--color-on-surface);
-      font: inherit;
+      width:100%; height:60px; padding:22px 14px 4px;
+      background:var(--color-surface-container); border:0; border-radius:14px;
+      color:var(--color-on-surface); font:inherit; font-size:15px;
     }
     .webdav-field input:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
     .webdav-field input::placeholder { font-size: 14px; }
@@ -1613,25 +1648,15 @@
       border: 1px solid transparent;
       margin-bottom: 14px;
     }
-    .source-card.active-source {
-      border-color: var(--color-primary);
-      box-shadow: 0 0 0 .5px var(--color-primary);
-    }
-    .source-card-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-    .source-delete-btn {
-      width: 48px;
-      height: 48px;
-      margin: -10px -10px -10px 0;
-      border: none;
-      border-radius: 50%;
-      background: transparent;
-      color: var(--color-on-surface-variant);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    .source-delete-btn:hover { background: color-mix(in srgb, var(--color-on-surface) 8%, transparent); }
+    .import-tile svg { color:var(--color-primary); width:24px; height:24px; }
+    .source-card.active-source { background:color-mix(in srgb, var(--color-primary) 6%, var(--color-surface)); border-color:color-mix(in srgb, var(--color-primary) 28%, transparent); }
+    .source-line, .source-caps { display:flex; align-items:center; gap:6px; }
+    .source-line .track-title { font-weight:650; }
+    .source-line .icon-btn { width:48px; height:48px; margin:-4px -10px -4px 0; }
+    .source-caps { flex-wrap:wrap; min-width:0; }
+    .source-card .source-load-status { flex:none; padding:6px 10px; border-radius:999px; background:var(--color-primary-container); color:var(--color-on-primary-container); }
+    .source-card .source-load-status.failed { background:var(--color-surface); color:var(--color-error); }
+    .source-card-footer .btn-tonal-pill { color:var(--color-primary); flex:none; min-height:40px; }
     .settings-dialog-action.danger { color: var(--color-error); }
     .source-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
     .source-load-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-on-surface-variant); }
@@ -2322,15 +2347,6 @@
       background: color-mix(in srgb, var(--color-primary-container) 70%, transparent);
       color: var(--color-primary);
     }
-    .import-error-banner {
-      margin-top: 8px;
-      padding: 8px 11px;
-      border-radius: 10px;
-      background: color-mix(in srgb, var(--color-error) 12%, transparent);
-      color: var(--color-error);
-      font-size: 12px;
-      font-weight: 500;
-    }
     .import-preview-card {
       display: flex;
       align-items: center;
@@ -2686,8 +2702,8 @@
       border: 2px solid #ffffff29; box-shadow: 0 4px 16px #0003;
     }
     .player-art .fp-tonearm { transform-origin: 12px 12px; filter: drop-shadow(0 2px 3px #0002); }
-    [data-theme="dark"] .fp-tonearm path { stroke: var(--color-on-surface); }
-    [data-theme="dark"] .fp-tonearm :is(rect, circle:first-child) { fill: var(--color-on-surface); }
+    :is([data-theme="dark"],[data-theme="amoled"]) .fp-tonearm path { stroke: var(--color-on-surface); }
+    :is([data-theme="dark"],[data-theme="amoled"]) .fp-tonearm :is(rect, circle:first-child) { fill: var(--color-on-surface); }
     .shared-label {
       white-space: nowrap; overflow: hidden; line-height: 1.3;
       transform-origin: left center; font-size: 22px; font-weight: 700;
@@ -3052,6 +3068,113 @@
       border-radius: 8px;
     }
     @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    /* 同类操作统一触控范围；图形按可见轮廓补偿。 */
+    .phone-frame { container-type:inline-size; }
+    .phone-frame button:focus-visible { outline:2px solid var(--color-primary); outline-offset:-2px; }
+    .top-nav-bar .icon-btn, .page-header .icon-btn, .track-row .icon-btn, .sheet .icon-btn,
+    .phone-frame .icon-btn[aria-label^="关闭"], .dialog-card .icon-btn[onclick^="close"] {
+      width:48px !important; height:48px !important;
+    }
+    .phone-frame .offset-popup-close { margin:-10px -10px 0 0; }
+    .top-nav-bar .icon-btn svg { width:22px; height:22px; }
+    .inline-filter-bar .icon-btn { width:44px; height:44px; }
+    .inline-filter-bar .icon-btn[hidden] { display:none; }
+    .state-box.compact { padding:32px 8px; }
+    #lyrics-scroll .state-box, #lyrics-scroll .import-progress { min-height:100%; justify-content:center; }
+    .state-icon.error { color:var(--color-error); background:color-mix(in srgb,var(--color-error) 10%,transparent); }
+    .phone-frame button:disabled { cursor:default; }
+    .phone-frame :is(.dialog-card,.sheet,.top-nav-bar) .text-action-btn { min-height:44px; }
+    .dialog-card { max-height:calc(100% - 48px); overflow-y:auto; scrollbar-width:none; }
+    .dialog-card :is(.btn-primary-pill,.btn-tonal-pill,.settings-dialog-action) { min-height:44px; }
+    .dialog-card .btn-tonal-pill[onclick^="close"] { color:var(--color-primary); background:transparent; }
+    .dialog-card .settings-dialog-action.danger, .fav-actions .fav-danger:enabled { background:var(--color-error); color:white; padding-inline:20px; }
+    [data-theme="dark"] .phone-frame, [data-theme="amoled"] .phone-frame { --danger-ink:#260404; }
+    .phone-frame :is(.settings-dialog-action.danger,.fav-danger:enabled) { color:var(--danger-ink,white); }
+    .fav-choice.destructive, .fav-choice.destructive svg { color:var(--color-error); }
+    .fav-choice svg { width:20px; height:20px; }
+    .fav-choice.fav-remove-choice svg, .fav-choice.destructive svg { width:22px; height:22px; margin:-1px; }
+    .dialog-card .search-input:focus, .inline-filter-bar:focus-within { outline:2px solid var(--color-primary); outline-offset:-2px; }
+    .dialog-card .search-input { min-height:48px; border-radius:14px !important; }
+    .dialog-card h3 { overflow-wrap:anywhere; }
+    .phone-frame :is(.col-option.selected,.appearance-option.selected,.quality-option-card.active,.fav-picker-row.checked,.switch-source-row.active) {
+      background:var(--color-primary-container); color:var(--color-on-primary-container);
+      border-color:transparent; box-shadow:inset 0 0 0 1.5px var(--color-primary);
+    }
+    .display-switches > div + div { border-top:1px solid var(--color-outline-variant); padding-top:14px; margin-top:14px; }
+    .switch-name { font-size:15px; font-weight:600; }
+    .switch-help { font-size:12px; line-height:1.5; margin-top:3px; color:var(--color-on-surface-variant); }
+    .display-switches button { border:0; }
+    .group-strip { display:flex; align-items:center; margin-bottom:10px; }
+    .group-strip .fav-chip-row { position:relative; flex:1; min-width:0; margin:0; padding:5px 0; }
+    .group-strip .icon-btn { width:44px; height:44px; color:var(--color-primary); }
+    .group-strip .icon-btn:first-of-type { margin-left:4px; }
+    .group-strip .fav-chip-row::after { content:''; flex:none; width:1px; }
+    .group-list { display:grid; gap:8px; max-height:42vh; overflow:auto; scrollbar-width:none; }
+    .group-entry { display:flex; align-items:center; padding:4px 0; border-bottom:1px solid var(--color-outline-variant); }
+    .group-entry .group-name { flex:1; min-width:0; text-align:left; border:0; background:none; color:inherit; min-height:52px; cursor:pointer; }
+    .group-name span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:600; }
+    .group-name small { display:block; color:var(--color-on-surface-variant); margin-top:4px; font-size:12px; }
+    .group-entry .icon-btn { width:44px; height:48px; }
+    .group-entry [aria-current="true"] span { color:var(--color-primary); }
+    .group-entry button:hover { color:var(--color-primary); }
+    .group-entry button:last-child.icon-btn:hover { color:var(--color-error); }
+    .group-list + .fav-actions { justify-content:space-between; padding-top:12px; }
+    .group-strip .fav-chip { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:95%; }
+    .search-box { height:48px; gap:2px; padding-right:2px; }
+    .search-box .icon-btn { width:44px !important; height:44px !important; }
+    .search-box .icon-btn[hidden] { display:none; }
+    .search-history-chip-del svg { width:18px; height:18px; }
+    .source-filter-chip[hidden] { display:none; }
+    .dialog-card button:disabled { opacity:.42; cursor:default; }
+    .search-discovery { margin-inline:0; }
+    .search-discovery .search-section-action { min-height:44px; }
+    .search-hot-grid { background:var(--color-surface); padding:10px 14px; border-radius:20px; gap:0 16px; }
+    .search-hot-item { min-height:50px; margin:0; padding:4px 0; }
+    .search-hot-item:nth-child(-n+3) { grid-column:1/-1; font-weight:600; font-size:15px; }
+    .search-hot-item:nth-child(3) { border-bottom:1px solid var(--color-outline-variant); border-radius:0; padding-bottom:10px; margin-bottom:6px; }
+    .search-hot-rank { width:28px; line-height:28px; }
+    .search-hot-rank.top { border-radius:9px; background:var(--color-primary-container); color:var(--color-on-primary-container); }
+    .search-hot-item:first-child .top { background:var(--color-primary); color:var(--color-on-primary); }
+    .search-hot-badge { display:inline-flex; align-items:center; gap:3px; padding:5px 7px; border-radius:999px; font-size:11px; }
+    #queue-track-list .track-row { margin-inline:0; padding:6px; gap:8px; border-radius:14px; }
+    #queue-track-list .track-row.playing :is(.track-index,.track-title) { color:var(--color-on-primary-container); }
+    .import-detect-pill { display:inline-flex; align-items:center; gap:4px; }
+    .queue-title { flex:1; font-weight:700; font-size:18px; }
+    .queue-title small { font-weight:500; font-size:13px; color:var(--color-on-surface-variant); }
+    .queue-clear { color:var(--color-error); gap:4px; }
+    .queue-wave { display:inline-flex; height:18px; gap:2px; align-items:center; }
+    .queue-wave i { width:3px; height:8px; background:currentColor; border-radius:4px; }
+    .queue-wave i:nth-child(2) { height:18px; animation-delay:-.3s; }
+    .queue-wave i:nth-child(3) { height:13px; animation-delay:-.6s; }
+    .queue-wave i:nth-child(4) { height:10px; animation-delay:-.2s; }
+    @media (prefers-reduced-motion:no-preference) {
+      .queue-wave.playing i { animation-name:queue-pulse; animation-duration:.65s; animation-iteration-count:infinite; animation-direction:alternate; }
+      @keyframes queue-pulse { to { transform:scaleY(.35); } }
+    }
+    .fp-topbar { height:48px; justify-content:flex-start; margin-inline:-8px; color:color-mix(in srgb,var(--color-on-surface) 80%,transparent); }
+    .fp-topbar > .icon-btn { width:44px; height:44px; color:inherit; flex:none; }
+    .fp-source-btn { padding:0 6px; height:44px; font-size:14px; font-weight:500; color:inherit; gap:6px; }
+    .fp-top-actions { gap:4px; margin-left:auto; flex:none; }
+    .full-player .fp-top-actions .icon-btn { min-width:44px; height:44px; font-weight:500; color:inherit; }
+    .fp-topbar .icon-btn:hover { background:color-mix(in srgb,currentColor 6%,transparent); }
+    .fp-topbar .fp-source-btn.switched, .fp-top-actions .icon-btn[aria-expanded="true"], .fp-top-actions #fp-sleep-timer[aria-pressed="true"], .fp-top-actions #fp-speed-btn.active { background:transparent; color:var(--color-primary); }
+    .review-links { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+    .review-links .ctrl-btn { padding:8px 2px; border-radius:10px; }
+    @container (max-width:365px) {
+      .library-tile { padding:14px; }
+      .col-option { padding-inline:3px; font-size:12px; }
+      .col-option .recommend { display:none; }
+      .group-entry .icon-btn { width:40px; }
+      .search-history-chip-btn { flex:1; }
+      .search-history-chip-kw { min-width:0; }
+      .fav-heading { gap:4px; }
+      .fav-heading .page-title { font-size:24px; }
+      .fav-heading .btn-primary-pill { padding-inline:10px !important; }
+      .fav-heading .text-action-btn { padding-inline:6px; }
+      .fp-source-btn { padding-inline:6px; font-size:12px; }
+      .fp-top-actions { gap:0; }
+      .search-hot-grid { gap:0 8px; padding-inline:10px; }
+    }
   </style>
 </head>
 <body>
@@ -3138,7 +3261,6 @@
           </button>
           <button id="fp-source-label" type="button" class="fp-source-btn" onclick="openSwitchSourceDialog()" title="点击手动换源播放">
             <span>网易云音乐 · 无损 FLAC</span>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>
           </button>
           <div class="fp-top-actions">
             <button id="fp-sleep-timer" class="icon-btn" onclick="openSleepTimerDialog()" aria-label="睡眠定时" aria-pressed="false"></button>
@@ -3306,7 +3428,7 @@
       </div>
       <!-- 外部平台歌单链接导入居中弹窗 -->
       <div id="import-playlist-scrim" class="scrim" style="align-items:center;justify-content:center;" onclick="if(event.target===this) closeImportPlaylistDialog()">
-        <div id="import-playlist-sheet" class="dialog-card fav-picker-dialog" role="dialog" aria-modal="true" aria-label="导入外部歌单" onkeydown="if(event.key==='Escape') closeImportPlaylistDialog()"></div>
+        <div id="import-playlist-sheet" class="dialog-card" role="dialog" aria-modal="true" aria-label="导入外部歌单" onkeydown="if(event.key==='Escape') closeImportPlaylistDialog()"></div>
       </div>
       <div id="proto-toast" class="proto-toast" role="status" aria-live="polite"></div>
       <!-- 歌词偏移 Popup 浮层（形态在右侧控制台切换） -->
@@ -3325,9 +3447,24 @@
       <div class="console-brand-row">
         <div id="console-active-logo"></div>
         <div style="min-width:0;flex:1;">
-          <h1 class="console-title">XMusic UI 重设计原型 v2</h1>
-          <p class="console-sub" style="margin-bottom:0;">清爽流媒体极简风 × Material 3<br />切换下方主题色可实时预览 Logo 配色</p>
+          <h1 class="console-title">XMusic UI 原型</h1>
+          <p class="console-sub" style="margin-bottom:0;">切换页面、主题和数据状态，预览交互效果</p>
         </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">本轮优化预览</span>
+        <div class="review-links">
+          <button class="ctrl-btn" onclick="reviewPage('mine')">我的</button>
+          <button class="ctrl-btn" onclick="reviewPage('favorites')">我的收藏</button>
+          <button class="ctrl-btn" onclick="reviewPage('source')">音源管理</button>
+          <button class="ctrl-btn" onclick="reviewPage('webdav')">WebDAV</button>
+          <button class="ctrl-btn" onclick="reviewPage('display')">显示设置</button>
+          <button class="ctrl-btn" onclick="reviewPage('search')">搜索热榜</button>
+          <button class="ctrl-btn" onclick="reviewPage('queue')">播放队列</button>
+          <button class="ctrl-btn" onclick="reviewPage('player-cover')">播放器</button>
+        </div>
+        <p class="console-caption">使用本地示例数据。收藏页点分组右侧的列表图标，可重命名或删除自建分组。</p>
       </div>
 
       <div class="ctrl-group player-demo">
@@ -3394,6 +3531,19 @@
       </div>
 
       <div class="ctrl-group">
+        <span class="ctrl-label">局部状态演示</span>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn" onclick="previewCachedError('playlist')">歌单刷新失败</button>
+          <button class="ctrl-btn" onclick="previewCachedError('playlist', true)">更多歌单失败</button>
+          <button class="ctrl-btn" onclick="previewCachedError('leaderboard')">榜单刷新失败</button>
+          <button class="ctrl-btn" onclick="jumpTo('mine');showPlayer('cover', true);simulateAutoSwitchSource()">模拟自动换源</button>
+          <button class="ctrl-btn" onclick="previewSwitch('error')">换源失败</button>
+          <button class="ctrl-btn" onclick="previewSwitch('empty')">无可换音源</button>
+          <button class="ctrl-btn" onclick="previewMissingLyrics()">暂无歌词</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
         <span class="ctrl-label">音源引导演示</span>
         <div class="ctrl-pills">
           <button class="ctrl-btn active" data-ctrl="source" data-val="none" onclick="setSourceDemo('none', this)">无音源 · 首启引导</button>
@@ -3431,6 +3581,7 @@
           <button class="ctrl-btn" onclick="jumpTo('history')">试听记录</button>
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置页</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
+          <button class="ctrl-btn" onclick="jumpTo('backup')">本地导入与导出</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
           <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
           <button class="ctrl-btn" onclick="previewWebDavCredentialRecovery()">WebDAV 凭据失效</button>
@@ -3933,7 +4084,7 @@
       selectedFavCategoryId: 'default',
       favTab: 'tracks', // tracks | songlists
       favoriteSongListIds: ['1'],
-      historyIds: ['t1', 't4', 't5', 't2'],
+      historyIds: ['t1', 't4', 't5', 't2', 't3', 't6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14'],
       queue: [...TRACKS.slice(0, 5)],
       selectedDetailPlaylist: null,
       showFavoritesOverlay: false,
@@ -4009,17 +4160,30 @@
     }
 
     // 此处的 24 × 24 SVG 路径同步到 Compose 的 XMusicIcons，供图标按主题着色。
+    function lineIcon(path, size = 20) {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+    }
+
     const ICONS = {
+      warningTriangle: (size = 24) => lineIcon('M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01', size),
+      settings: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10.1 2.5Q10.2 2 10.8 2H13.2Q13.8 2 13.9 2.5L14.4 4.5Q16 5 17.2 6.1L19.2 5.5Q19.8 5.3 20.1 5.8L21.3 7.9Q21.6 8.4 21.2 8.8L19.7 10.3Q20.1 12 19.7 13.7L21.2 15.2Q21.6 15.6 21.3 16.1L20.1 18.2Q19.8 18.7 19.2 18.5L17.2 17.9Q16 19 14.4 19.5L13.9 21.5Q13.8 22 13.2 22H10.8Q10.2 22 10.1 21.5L9.6 19.5Q8 19 6.8 17.9L4.8 18.5Q4.2 18.7 3.9 18.2L2.7 16.1Q2.4 15.6 2.8 15.2L4.3 13.7Q3.9 12 4.3 10.3L2.8 8.8Q2.4 8.4 2.7 7.9L3.9 5.8Q4.2 5.3 4.8 5.5L6.8 6.1Q8 5 9.6 4.5Z"/>
+        <circle cx="12" cy="12" r="3.2"/>
+      </svg>`,
+      check: lineIcon('M5 12l4 4L19 6', 14),
+      autoUpdate: lineIcon('M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v4l3 2', 26),
+      groups: lineIcon('M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10', 22),
+      chevronDown: lineIcon('M6 9l6 6 6-6', 16),
       playRounded: (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.8v10.4c0 .95 1.05 1.52 1.84 1l7.9-5.2a1.2 1.2 0 0 0 0-2l-7.9-5.2c-.79-.52-1.84.05-1.84 1z"/></svg>`,
       headphonesRounded: (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 13.5v-1.5a7.5 7.5 0 0 1 15 0v1.5"/><rect x="3.5" y="13.5" width="3.5" height="6" rx="1.75" fill="currentColor" stroke="none"/><rect x="17" y="13.5" width="3.5" height="6" rx="1.75" fill="currentColor" stroke="none"/></svg>`,
       plusRounded: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>`,
       sourceImport: (size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 16.5v2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-2"/></svg>`,
       arrowRight: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13"/><path d="M13 6l6 6-6 6"/></svg>`,
       backRounded: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>`,
-      closeRounded: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
+      closeRounded: lineIcon('M6 6l12 12M18 6 6 18', 20),
       clock: (size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`,
       searchRounded: (size = 18, color = 'currentColor') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>`,
-      trashRounded: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15"/><path d="M9.5 4.2h5"/><path d="M6.8 7l.9 11.4a2 2 0 0 0 2 1.8h4.6a2 2 0 0 0 2-1.8L17.2 7"/><path d="M10.2 11.2v4.8M13.8 11.2v4.8"/></svg>`,
+      trashRounded: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15"/><path d="M9.5 4.2h5"/><path d="M6.8 7l.9 11.4a2 2 0 0 0 2 1.8h4.6a2 2 0 0 0 2-1.8L17.2 7"/><path d="M10.2 11.2v4.8M13.8 11.2v4.8"/></svg>`,
       chevronRight: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-on-surface-variant)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>`,
       playCircle: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
@@ -4035,7 +4199,7 @@
         <path d="M8.2 10.2h7.6l-2.6-2.4" stroke-width="1.65"/>
         <path d="M15.8 13.8H8.2l2.6 2.4" stroke-width="1.65"/>
       </svg>`,
-      switchSourceAction: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>`,
+      switchSourceAction: lineIcon('M4 7h16l-4-4M20 17H4l4 4', 18),
       importLink: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.12-2.12a5 5 0 0 0-7.07-7.07L10.9 5"/><path d="M14 11a5 5 0 0 0-7.07 0L4.8 13.12a5 5 0 0 0 7.07 7.07L13.1 19"/></svg>`,
       desktopWidget: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="3.5" width="17" height="17" rx="2.3" fill="currentColor" fill-opacity="0.14"/>
@@ -4184,6 +4348,39 @@
         </div>`).join('')}</div>`;
     }
 
+    function previewCachedError(page, more = false) {
+      const result = resultFeedback[page];
+      clearTimeout(result.timer);
+      result.status = 'normal';
+      result.issue = more ? 'more' : 'refresh';
+      jumpTo(page);
+      const banner = document.querySelector('#screen-' + page + ' .cached-error');
+      if (more) banner?.scrollIntoView({block:'center'});
+      else document.getElementById('screen-' + page).scrollTop = 0;
+    }
+
+    function cachedErrorHtml(page) {
+      const issue = resultFeedback[page].issue;
+      if (!issue) return '';
+      const message = issue === 'more' ? '更多歌单加载失败。'
+        : page === 'playlist' ? '歌单刷新失败，当前显示已缓存的歌单。' : '榜单刷新失败，当前显示已缓存的曲目。';
+      return `<div class="cached-error" role="status"><span>${message}</span>
+        <button class="text-action-btn" onclick="retryCachedPage('${page}',this)">重试</button></div>`;
+    }
+
+    function retryCachedPage(page, button) {
+      const result = resultFeedback[page];
+      const more = result.issue === 'more';
+      button.disabled = true;
+      button.textContent = '重试中…';
+      result.timer = setTimeout(() => {
+        result.issue = null;
+        if (page === 'playlist') renderPlaylist();
+        else renderLeaderboardTracks();
+        showProtoToast(more ? '已加载更多歌单' : '已刷新');
+      }, 650);
+    }
+
     function requestPlaylist(retry = false) {
       requestResult('playlist', renderPlaylist, retry);
     }
@@ -4201,7 +4398,9 @@
         body = renderResultFeedback('playlist');
       } else {
         const iconSize = state.playlistCols === 4 ? 10 : state.playlistCols === 3 ? 11 : 12;
-        body = `<div class="playlist-grid ${colsCls}">${PLAYLISTS.map(p => `
+        const issue = resultFeedback.playlist.issue;
+        const playlists = issue === 'more' ? PLAYLISTS.slice(0, 4) : PLAYLISTS;
+        body = `<div class="playlist-grid ${colsCls}">${playlists.map(p => `
           <div class="playlist-card" onclick="openDetail('${p.id}')">
             ${coverHtml(p.grad, 'playlist-cover', `<span class="play-count-badge">${ICONS.headphonesRounded(iconSize)}<span>${p.playCount}</span></span>`).replace('class="cover ', `data-playlist-cover="${p.id}" class="cover `)}
             <div class="playlist-name">${maybeLong(p.name)}</div>
@@ -4229,10 +4428,14 @@
           <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16l-6 7.5v5l-4 1.5v-6.5z"/></svg>
             <span>${tagActive ? state.playlistTag : '筛选'}</span>
-            <span style="font-size:10px;opacity:0.8;">▾</span>
+            ${ICONS.chevronDown}
           </button>
         </div>
-        <div class="tab-content-anim">${body}</div>
+        <div class="tab-content-anim">
+          ${resultFeedback.playlist.issue === 'refresh' ? cachedErrorHtml('playlist') : ''}
+          ${body}
+          ${resultFeedback.playlist.issue === 'more' ? cachedErrorHtml('playlist') : ''}
+        </div>
         <div class="detail-scroll-spacer"></div>
         </div>
       `;
@@ -4287,9 +4490,16 @@
       if (!hasTracks) return renderResultFeedback('detail');
       const filtered = filterTracksByQuery(TRACKS, state.detailSearchOpen ? state.detailSearchQuery : '');
       if (filtered.length === 0) {
-        return `<div class="state-box" style="padding:36px 0;"><p class="state-title">没有找到匹配的歌曲</p><p class="state-desc">试试其他歌名、歌手或专辑关键词。</p></div>`;
+        return filterEmptyHtml('没有找到匹配的歌曲');
       }
       return filtered.map((t, i) => trackRowHtml(t, i, false, false)).join('');
+    }
+
+    function filterEmptyHtml(message) {
+      return `<div class="state-box compact" role="status">
+        <div class="state-icon" aria-hidden="true">${ICONS.searchRounded(24, 'currentColor')}</div>
+        <p class="state-title">${message}</p><p class="state-desc">换个歌名、歌手或专辑关键词试试看。</p>
+      </div>`;
     }
 
     function updateDetailTrackList() {
@@ -4324,8 +4534,8 @@
           ${state.detailSearchOpen ? `
             <div class="inline-filter-bar">
               ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
-              <input id="detail-filter-input" type="text" value="${state.detailSearchQuery}" placeholder="搜索歌单内的歌名、歌手或专辑..." oninput="state.detailSearchQuery=this.value;updateDetailTrackList()" />
-              ${state.detailSearchQuery ? `<button class="icon-btn" onclick="state.detailSearchQuery='';renderDetail();document.getElementById('detail-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>` : ''}
+              <input id="detail-filter-input" type="text" value="${escapeHtml(state.detailSearchQuery)}" placeholder="搜索歌单内的歌名、歌手或专辑..." oninput="this.nextElementSibling.hidden=!this.value;state.detailSearchQuery=this.value;updateDetailTrackList()" />
+              <button ${state.detailSearchQuery ? '' : 'hidden'} class="icon-btn" onclick="state.detailSearchQuery='';renderDetail();document.getElementById('detail-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>
             </div>
           ` : ''}
           <div class="detail-hero">
@@ -4388,6 +4598,7 @@
     function requestResult(page, render, retry, renderResult = render) {
       const result = resultFeedback[page];
       clearTimeout(result.timer);
+      result.issue = null;
       // 原型按控制台状态模拟响应，重试用于预览恢复流程。
       const next = !retry && ['empty', 'error'].includes(state.viewState) ? state.viewState : 'normal';
       result.status = 'loading';
@@ -4453,7 +4664,7 @@
       const hasTracks = resultFeedback.leaderboard.status === 'normal';
       document.getElementById('board-play-all').hidden = !hasTracks;
       document.getElementById('board-tracks').innerHTML = hasTracks
-        ? TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
+        ? cachedErrorHtml('leaderboard') + TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
         : renderResultFeedback('leaderboard');
     }
 
@@ -4786,6 +4997,11 @@
       container.append(wrap);
     }
 
+    function requestSearchHistoryClear() {
+      showActionDialog('清空搜索历史？', '将删除所有平台的搜索记录，无法撤销。',
+        '<button class="btn-primary-pill fav-danger" onclick="saveSearchHistory([]);renderSearch();closeDialog()">确认清空</button>');
+    }
+
     function renderSearchDiscovery(container) {
       if (state.searchKeyword.trim()) {
         renderSearchSuggestions(container);
@@ -4813,7 +5029,7 @@
         historySection.innerHTML = `
           <div class="search-section-header">
             <h3 id="search-history-title">搜索历史</h3>
-            <button type="button" class="search-section-action" onclick="saveSearchHistory([]);renderSearch()">清除</button>
+          <button type="button" class="search-section-action" onclick="requestSearchHistoryClear()">清空</button>
           </div>
           <div class="search-history-chips"></div>`;
         const chipsWrap = historySection.querySelector('.search-history-chips');
@@ -4883,7 +5099,7 @@
           btn.innerHTML = `
             <span class="search-hot-rank ${idx < 3 ? 'top' : ''}">${idx + 1}</span>
             <span class="search-hot-text"></span>
-            ${item.badge ? `<span class="search-hot-badge">${escapeHtml(item.badge)}</span>` : ''}`;
+            ${item.badge ? `<span class="search-hot-badge">${lineIcon('M4 17l6-6 4 4 6-9m-6 0h6v6', 13)}${escapeHtml(item.badge)}</span>` : ''}`;
           btn.querySelector('.search-hot-text').textContent = item.keyword;
           btn.onclick = () => {
             state.searchKeyword = item.keyword;
@@ -5200,7 +5416,7 @@
                 return `
                   <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectSearchPlatform('${p.id}')">
                     <span>${getPlatformDisplayName(p.id)}</span>
-                    ${isSelected ? '<span class="search-source-check">✓</span>' : ''}
+                    ${isSelected ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
                   </button>
                 `;
               }).join('')}
@@ -5385,49 +5601,85 @@
       });
     }
 
+    function openLibraryGroup(id) {
+      state.selectedFavCategoryId = id;
+      state.favTab = 'tracks';
+      openFavoritesOverlay();
+    }
+
+    const RECENT_LIMIT = 10;
     function renderMine() {
       const el = document.getElementById('screen-mine');
-      const favCount = state.viewState === 'empty' ? 0 : state.favoriteIds.length;
-      const historyCount = state.viewState === 'empty' ? 0 : state.historyIds.length;
-      const themeSummary = state.dynamicColor ? '动态取色' : THEME_PRESETS[state.themePreset].name;
+      const empty = state.viewState === 'empty';
+      const history = empty ? [] : state.historyIds;
+      const recent = history.slice(0, RECENT_LIMIT);
+      const groups = empty ? [] : state.favoriteCategories;
       el.innerHTML = `
-        <div class="page-header"><h2 class="page-title">我的</h2></div>
-
-        <div class="mine-card-list">
-          <div class="mine-item-card" onclick="openFavoritesOverlay()">
-            <div class="settings-icon-box" style="color:var(--color-primary);">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 20.2c-.3 0-.6-.1-.8-.3l-6.3-5.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.5 0l.6.6.6-.6a4.6 4.6 0 0 1 6.5 0 4.7 4.7 0 0 1 0 6.8l-6.3 5.9c-.2.2-.5.3-.8.3z" fill="currentColor" fill-opacity="0.14"/>
-              </svg>
-            </div>
-            <div class="mine-card-title">我的收藏</div>
-            <div class="mine-card-sub">${favCount > 0 || state.favoriteSongListIds.length > 0 ? `${favCount} 首歌曲 · ${state.favoriteSongListIds.length} 个歌单` : '暂无收藏'}</div>
-          </div>
-
-          <div class="mine-item-card" onclick="openHistoryOverlay()">
-            <div class="settings-icon-box" style="color:var(--color-primary);">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14"/>
-                <path d="M12 8v4.2l2.8 1.8"/>
-              </svg>
-            </div>
-            <div class="mine-card-title">试听记录</div>
-            <div class="mine-card-sub">${historyCount > 0 ? `${historyCount} 首记录` : '暂无记录'}</div>
-          </div>
-
-          <div class="mine-item-card" onclick="openSettingsOverlay()">
-            <div class="settings-icon-box" style="color:var(--color-primary);">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M10.3 4.3a1.8 1.8 0 0 1 3.4 0l.3.8a1.6 1.6 0 0 0 2.1.9l.8-.3a1.8 1.8 0 0 1 2.4 2.4l-.3.8a1.6 1.6 0 0 0 .9 2.1l.8.3a1.8 1.8 0 0 1 0 3.4l-.8.3a1.6 1.6 0 0 0-.9 2.1l.3.8a1.8 1.8 0 0 1-2.4 2.4l-.8-.3a1.6 1.6 0 0 0-2.1.9l-.3.8a1.8 1.8 0 0 1-3.4 0l-.3-.8a1.6 1.6 0 0 0-2.1-.9l-.8.3a1.8 1.8 0 0 1-2.4-2.4l.3-.8a1.6 1.6 0 0 0-.9-2.1l-.8-.3a1.8 1.8 0 0 1 0-3.4l.8-.3a1.6 1.6 0 0 0 .9-2.1l-.3-.8a1.8 1.8 0 0 1 2.4-2.4l.8.3a1.6 1.6 0 0 0 2.1-.9l.3-.8z" fill="currentColor" fill-opacity="0.14"/>
-                <circle cx="12" cy="12" r="2.8" fill="var(--color-surface)"/>
-              </svg>
-            </div>
-            <div class="mine-card-title">设置</div>
-            <div class="mine-card-sub">${state.playlistCols}列 · ${themeSummary}</div>
-          </div>
+        <div class="page-header">
+          <h2 class="page-title">我的</h2>
+          <button class="icon-btn" onclick="openSettingsOverlay()" aria-label="设置" title="设置">${ICONS.settings}</button>
         </div>
-        <div class="scroll-bottom-spacer"></div>
-      `;
+        <div class="library-shortcuts">
+          <button class="library-tile" onclick="openFavoritesOverlay()">
+            <span class="library-tile-art" aria-hidden="true">
+              <svg width="38" height="36" viewBox="0 0 38 36" fill="currentColor">
+                <rect x="7" y="3" width="28" height="28" rx="8" opacity=".35" transform="rotate(12 21 17)"/>
+                <g transform="rotate(-8 16 19)"><rect x="2" y="5" width="28" height="28" rx="8"/>
+                  <path fill="var(--color-surface)" d="M16 26s-8-4.7-8-10a4.5 4.5 0 0 1 8-2.5 4.5 4.5 0 0 1 8 2.5c0 5.3-8 10-8 10Z"/>
+                </g>
+              </svg>${ICONS.chevronRight}
+            </span><strong>我的收藏</strong>
+            <small>${empty ? 0 : state.favoriteIds.length} 首歌曲 · ${empty ? 0 : state.favoriteSongListIds.length} 个歌单</small>
+          </button>
+          <button class="library-tile" onclick="openHistoryOverlay()">
+            <span class="library-tile-art" aria-hidden="true">
+              <svg width="38" height="36" viewBox="0 0 38 36" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+                <path d="M3 16v5M35 15v7" opacity=".45"/><path d="M9 10v17M29 8v21" opacity=".7"/>
+                <path d="M15 5v27M22 12v13"/>
+              </svg>${ICONS.chevronRight}
+            </span><strong>试听记录</strong><small>${history.length} 首歌曲</small>
+          </button>
+        </div>
+        <div class="library-heading">
+          <h3>收藏分组</h3>
+          <button class="text-action-btn" onclick="openCreateFavCategoryDialog()">${ICONS.plusRounded} 新建分组</button>
+        </div>
+        <div class="library-groups">
+          ${groups.map(group => {
+            const first = group.trackIds[0];
+            return `<button class="library-group" onclick="openLibraryGroup('${group.id}')">
+              ${first ? coverHtml(findTrackById(first).grad, 'library-art') : `<div class="library-art empty">${ICONS.heartAction(false)}</div>`}
+              <strong>${escapeHtml(group.name)}</strong><small>${group.trackIds.length} 首</small>
+            </button>`;
+          }).join('')}
+        </div>
+        ${groups.length ? '' : '<div class="library-empty">新建分组，整理喜欢的歌曲</div>'}
+        <div class="library-heading">
+          <h3>最近播放</h3>
+          ${recent.length ? `<button class="text-action-btn" onclick="playCollection(state.historyIds.slice(0, RECENT_LIMIT))">${ICONS.playRounded(14)} 播放全部</button>` : ''}
+        </div>
+        ${state.viewState === 'loading' ? renderSkeletonRows(3) : recent.length
+          ? recent.map((id, index) => trackRowHtml(findTrackById(id), index, true)).join('')
+          : `<div class="recent-empty">
+              <svg width="144" height="72" viewBox="0 0 144 72" fill="none" aria-hidden="true">
+                <ellipse cx="72" cy="67" rx="32" ry="3" fill="var(--color-on-surface)" opacity=".06"/>
+                <g stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".32">
+                  <path d="M8 34v2m7-7v12m7-19v26m7-21v16m7-11v6M108 32v6m7-11v16m7-21v26m7-19v12m7-7v2"/>
+                </g>
+                <circle cx="72" cy="34" r="29" fill="var(--color-on-surface)" opacity=".12"/>
+                <g stroke="var(--color-on-surface)" opacity=".22" stroke-linecap="round">
+                  <path d="M47 34a25 25 0 0 1 25-25M97 34a25 25 0 0 1-25 25"/>
+                  <path d="M51 34a21 21 0 0 1 21-21M93 34a21 21 0 0 1-21 21"/>
+                </g>
+                <circle cx="72" cy="34" r="14" fill="currentColor"/>
+                <circle cx="72" cy="34" r="4" fill="var(--color-surface)"/>
+              </svg>
+              听过的歌曲会显示在这里
+            </div>`}
+        ${state.viewState !== 'loading' && history.length > RECENT_LIMIT
+          ? `<button class="recent-all" onclick="openHistoryOverlay()" aria-label="查看全部试听记录">查看全部${ICONS.chevronRight}</button>`
+          : ''}
+        <div class="scroll-bottom-spacer"></div>`;
     }
 
     function activeFavCategory() {
@@ -5442,7 +5694,7 @@
           return `<div class="state-box" role="status">
             <div class="state-icon" aria-hidden="true">${ICONS.heartAction(false)}</div>
             <p class="state-title">暂无收藏歌单</p>
-            <p class="state-desc">在歌单详情页点击右上角爱心，即可收藏喜欢的歌单。</p>
+            <p class="state-desc">进入任意歌单详情页点击右上角爱心即可收藏歌单</p>
           </div>`;
         }
         return favPlaylists.map(p => `
@@ -5466,13 +5718,13 @@
             <div class="state-icon" aria-hidden="true">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.2c-.3 0-.6-.1-.8-.3l-6.3-5.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.5 0l.6.6.6-.6a4.6 4.6 0 0 1 6.5 0 4.7 4.7 0 0 1 0 6.8l-6.3 5.9c-.2.2-.5.3-.8.3z"/></svg>
             </div>
-            <p class="state-title">当前分组暂无歌曲</p>
-            <p class="state-desc">点击歌曲右侧「⋮」选择「收藏到分组」，即可添加到此分类。</p>
+            <p class="state-title">${cat?.isDefault ? '暂无收藏' : '该分组暂无歌曲'}</p>
+            <p class="state-desc">${cat?.isDefault ? '在全屏播放页点亮爱心，收藏的歌曲会出现在这里。' : '在全屏播放页长按爱心，即可将歌曲加入这个分组。'}</p>
           </div>`;
       }
       const filtered = filterTracksByQuery(favTracks, state.favoritesSearchOpen ? state.favoritesSearchQuery : '');
       if (filtered.length === 0) {
-        return `<div class="state-box" style="padding:36px 0;"><p class="state-title">没有找到匹配的收藏歌曲</p><p class="state-desc">换个关键词试试看。</p></div>`;
+        return filterEmptyHtml('没有找到匹配的收藏歌曲');
       }
       return filtered.map((t, i) => trackRowHtml(t, i, true, false)).join('');
     }
@@ -5492,7 +5744,7 @@
     function openCreateFavCategoryDialog() {
       document.getElementById('dialog-card').innerHTML = `
         <h3 style="margin:0 0 10px;font-size:17px;">新建收藏分组</h3>
-        <input id="new-fav-cat-input" class="search-input" style="width:100%;padding:10px 12px;border-radius:10px;background:var(--color-surface-container);margin-bottom:14px;" placeholder="输入分组名称，如：通勤、运动" />
+        <input id="new-fav-cat-input" class="search-input" style="width:100%;padding:10px 12px;border-radius:10px;background:var(--color-surface-container);margin-bottom:14px;" placeholder="输入分组名称，如：跑步歌单" />
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
           <button class="btn-primary-pill" style="height:36px;" onclick="submitCreateFavCategory()">创建</button>
@@ -5508,7 +5760,8 @@
       if (!created) return;
       state.selectedFavCategoryId = created.id;
       closeDialog();
-      renderFavoritesOverlay();
+      renderMine();
+      if (state.showFavoritesOverlay) renderFavoritesOverlay();
       showProtoToast(`已创建分组「${created.name}」`);
     }
 
@@ -5517,7 +5770,7 @@
       if (!cat || cat.isDefault) return;
       document.getElementById('dialog-card').innerHTML = `
         <h3 style="margin:0 0 10px;font-size:17px;">重命名分组</h3>
-        <input id="rename-fav-cat-input" class="search-input" style="width:100%;padding:10px 12px;border-radius:10px;background:var(--color-surface-container);margin-bottom:14px;" value="${cat.name}" />
+        <input id="rename-fav-cat-input" class="search-input" style="width:100%;padding:10px 12px;border-radius:10px;background:var(--color-surface-container);margin-bottom:14px;" placeholder="输入新的分组名称" value="${escapeHtml(cat.name)}" />
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
           <button class="btn-primary-pill" style="height:36px;" onclick="submitRenameFavCategory('${cat.id}')">保存</button>
@@ -5533,69 +5786,248 @@
       if (!cat || !name) return;
       cat.name = name;
       closeDialog();
+      renderMine();
       renderFavoritesOverlay();
       showProtoToast(`已重命名为「${name}」`);
+    }
+
+    function confirmDeleteFavCategory(catId) {
+      const cat = state.favoriteCategories.find(c => c.id === catId);
+      if (!cat || cat.isDefault) return;
+      showActionDialog('删除分组', '确定要删除「' + cat.name + '」吗？该分组内的歌曲关联将被移除。',
+        `<button class="btn-primary-pill fav-danger" onclick="closeDialog();deleteFavCategory('${catId}')">删除</button>`);
     }
 
     function deleteFavCategory(catId) {
       const cat = state.favoriteCategories.find(c => c.id === catId);
       if (!cat || cat.isDefault) return;
       state.favoriteCategories = state.favoriteCategories.filter(c => c.id !== catId);
-      state.selectedFavCategoryId = 'default';
+      if (state.selectedFavCategoryId === catId) state.selectedFavCategoryId = 'default';
       syncFavoriteIdsFromCategories();
       renderAll();
       showProtoToast(`已删除分组「${cat.name}」`);
     }
 
+    let favoriteEdit = null;
+
+    function showResultDialog(title, message) {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <div role="alertdialog" aria-modal="true" aria-labelledby="result-title" aria-describedby="result-message">
+          <h3 id="result-title">${escapeHtml(title)}</h3>
+          <p class="fav-caption" id="result-message">${escapeHtml(message)}</p>
+          <div class="fav-actions">
+            <button class="btn-primary-pill" onclick="closeDialog()">确认</button>
+          </div>
+        </div>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('button').focus();
+    }
+
+    function showActionDialog(title, caption, actions, choices = '') {
+      const card = document.getElementById('dialog-card');
+      document.getElementById('proto-toast')?.classList.remove('show');
+      card.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="action-dialog-title">
+          <h3 id="action-dialog-title">${escapeHtml(title)}</h3>
+          <p class="fav-caption">${escapeHtml(caption)}</p>
+          ${choices}
+          <div class="fav-actions">
+            <button class="text-action-btn" onclick="closeDialog()">取消</button>
+            ${actions}
+          </div>
+        </div>`;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('button').focus();
+    }
+
+    function openFavoriteManagement() {
+      const cat = activeFavCategory();
+      showActionDialog('管理曲目', `${cat.name} · ${cat.trackIds.length} 首`, '', `
+        <button class="fav-choice" onclick="startFavoriteEdit('order')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>调整曲目顺序
+        </button>
+        <button class="fav-choice fav-remove-choice" onclick="startFavoriteEdit('remove')">${ICONS.trashRounded}批量移除</button>`);
+    }
+
+    function startFavoriteEdit(mode) {
+      closeDialog();
+      const cat = activeFavCategory();
+      favoriteEdit = { mode, categoryId: cat.id, ids: [...cat.trackIds], selected: new Set() };
+      renderFavoritesOverlay();
+    }
+
+    function finishFavoriteEdit(message) {
+      favoriteEdit = null;
+      renderAll();
+      if (message) showProtoToast(message);
+    }
+
+    function moveFavorite(index, step) {
+      const { ids } = favoriteEdit;
+      const next = index + step;
+      if (next < 0 || next >= ids.length) return;
+      [ids[index], ids[next]] = [ids[next], ids[index]];
+      renderFavoritesOverlay();
+      const row = document.querySelectorAll('.fav-edit-row')[next];
+      row.scrollIntoView({block:'nearest'});
+      const button = row.querySelector(step < 0 ? '.up' : '.down');
+      (button.disabled ? row.querySelector('button:enabled') : button).focus({preventScroll:true});
+    }
+
+    function selectFavorites(index, checked) {
+      const { ids, selected } = favoriteEdit;
+      if (index === null) {
+        favoriteEdit.selected = new Set(selected.size === ids.length ? [] : ids);
+      } else if (checked) selected.add(ids[index]);
+      else selected.delete(ids[index]);
+      renderFavoritesOverlay();
+      document.querySelectorAll('.fav-edit-row input')[index]?.focus({preventScroll:true});
+    }
+
+    function confirmFavoriteRemoval() {
+      const cat = activeFavCategory();
+      const action = cat.isDefault ? '将取消这些曲目的默认收藏。' : `将从「${cat.name}」移除所选曲目。`;
+      showActionDialog(`移除 ${favoriteEdit.selected.size} 首曲目？`, action + '它们在其他分组中的收藏会保留。',
+        '<button class="btn-primary-pill fav-danger" onclick="closeDialog();commitFavoriteEdit()">移除</button>');
+    }
+
+    function commitFavoriteEdit() {
+      const cat = activeFavCategory();
+      const { categoryId, mode, ids, selected } = favoriteEdit;
+      if (cat.id !== categoryId || ids.length !== cat.trackIds.length || !cat.trackIds.every(id => ids.includes(id))) {
+        finishFavoriteEdit('分组内容已变化，请重新管理');
+        return;
+      }
+      cat.trackIds = mode === 'order' ? ids : ids.filter(id => !selected.has(id));
+      syncFavoriteIdsFromCategories();
+      finishFavoriteEdit(mode === 'order' ? '已保存曲目顺序' : `已从当前分组移除 ${selected.size} 首曲目`);
+    }
+
+    function renderFavoriteEditor(el, cat) {
+      const { mode, ids, selected } = favoriteEdit;
+      const order = mode === 'order';
+      const enabled = order ? ids.some((id, i) => cat.trackIds[i] !== id) : selected.size > 0;
+      const scroll = el.querySelector('.fav-edit-list')?.scrollTop || 0;
+      const rows = ids.map((id, i) => {
+        const track = findTrackById(id);
+        const name = escapeHtml(maybeLong(track.name));
+        const subtitle = escapeHtml(track.artist + ' · ' + getPlatformDisplayName(track.platform));
+        const label = `${name}，${subtitle}`;
+        const meta = coverHtml(track.grad, 'track-cover') + `
+          <div class="track-meta"><div class="track-title">${name}</div>
+            <span class="track-sub">${subtitle}</span>
+          </div>`;
+        if (!order) return `<label class="fav-edit-row">
+          <input type="checkbox" aria-label="选择${label}" ${selected.has(id) ? 'checked' : ''} onchange="selectFavorites(${i},this.checked)">${meta}
+        </label>`;
+        return `<div class="fav-edit-row">${meta}
+          <button class="icon-btn up" aria-label="上移${label}" ${i === 0 ? 'disabled' : ''} onclick="moveFavorite(${i},-1)"><span style="transform:rotate(90deg)">${ICONS.backRounded}</span></button>
+          <button class="icon-btn down" aria-label="下移${label}" ${i === ids.length-1 ? 'disabled' : ''} onclick="moveFavorite(${i},1)"><span style="transform:rotate(-90deg)">${ICONS.backRounded}</span></button>
+        </div>`;
+      }).join('');
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="finishFavoriteEdit()" aria-label="取消管理">${ICONS.backRounded}</button>
+          <strong style="flex:1">${order ? '调整曲目顺序' : '批量移除'}</strong>
+          ${order ? '' : `<button class="text-action-btn" onclick="selectFavorites(null)">${selected.size === ids.length ? '取消全选' : '全选'}</button>`}
+        </div>
+        <div class="fav-edit-head">
+          <h2 class="page-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(cat.name)}</h2>
+          <p class="fav-caption">${order ? '使用上移、下移按钮，保存后应用新顺序。' : '只从当前分组移除，其他分组中的收藏会保留。'}</p>
+        </div>
+        <div class="overlay-scroll fav-edit-list">${rows}</div>
+        <div class="fav-actions fav-edit-footer">
+          <button class="text-action-btn" onclick="finishFavoriteEdit()">取消</button>
+          <button class="btn-primary-pill ${order ? '' : 'fav-danger'}" ${enabled ? '' : 'disabled'}
+            onclick="${order ? 'commitFavoriteEdit()' : 'confirmFavoriteRemoval()'}">${order ? '保存顺序' : '移除所选' + (selected.size ? `（${selected.size}）` : '')}</button>
+        </div>`;
+      el.querySelector('.fav-edit-list').scrollTop = scroll;
+    }
+
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('#dialog-scrim.active #action-dialog-title')) closeDialog();
+      else if (state.showFavoritesOverlay && favoriteEdit && !document.querySelector('.scrim.active') && !state.isFullPlayerOpen) finishFavoriteEdit();
+    });
+
+    function openGroupMenu() {
+      const entries = state.favoriteCategories.map(cat => {
+        const name = escapeHtml(cat.name);
+        return `<div class="group-entry">
+          <button class="group-name" aria-current="${cat.id === activeFavCategory()?.id}"
+            onclick="closeDialog();openLibraryGroup('${cat.id}')">
+            <span>${name}</span><small>${cat.trackIds.length} 首${cat.isDefault ? ' · 默认分组' : ''}</small>
+          </button>
+          ${cat.isDefault ? '' : `
+            <button class="icon-btn" aria-label="重命名分组 · ${name}" title="重命名分组" onclick="openRenameFavCategoryDialog('${cat.id}')">${ICONS.editRounded}</button>
+            <button class="icon-btn" aria-label="删除分组 · ${name}" title="删除分组" onclick="confirmDeleteFavCategory('${cat.id}')">${ICONS.trashRounded}</button>`}
+        </div>`;
+      }).join('');
+      showActionDialog('管理分组', '点击分组名称切换分组。',
+        '<button class="btn-primary-pill" onclick="openCreateFavCategoryDialog()">新建分组</button>',
+        `<div class="group-list">${entries}</div>`);
+    }
+
     function renderFavoritesOverlay() {
       const el = document.getElementById('overlay-favorites');
       el.classList.toggle('active', state.showFavoritesOverlay);
-      if (!state.showFavoritesOverlay) return;
+      if (!state.showFavoritesOverlay) { favoriteEdit = null; return; }
 
       const cat = activeFavCategory();
+      if (favoriteEdit && favoriteEdit.categoryId === cat?.id && state.viewState === 'normal') {
+        return renderFavoriteEditor(el, cat);
+      }
+      favoriteEdit = null;
       const favTracks = state.viewState === 'empty' || !cat
         ? []
         : cat.trackIds.map(id => findTrackById(id)).filter(Boolean);
-      const showCustomActions = state.favTab === 'tracks' && cat && !cat.isDefault;
 
       el.innerHTML = `
         <div class="top-nav-bar">
           <button class="icon-btn" onclick="closeFavoritesOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
           <span style="font-size:16px;font-weight:600;flex:1;">返回我的</span>
-          ${showCustomActions ? `<button class="icon-btn" onclick="openRenameFavCategoryDialog('${cat.id}')" aria-label="重命名分组" title="重命名分组">${ICONS.editRounded}</button>` : ''}
-          ${showCustomActions ? `<button class="icon-btn" onclick="deleteFavCategory('${cat.id}')" aria-label="删除分组" title="删除分组">${ICONS.trashRounded}</button>` : ''}
           <button class="icon-btn" onclick="openImportPlaylistDialog()" aria-label="导入外部歌单" title="导入外部歌单">${ICONS.importLink(19)}</button>
           ${state.favTab === 'tracks' && favTracks.length > 0 ? `<button class="icon-btn" onclick="toggleFavoritesSearch()" aria-label="收藏内搜索" title="收藏内搜索">${ICONS.searchRounded(19)}</button>` : ''}
         </div>
         <div class="overlay-scroll">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 12px;">
+          <div class="fav-heading">
             <h2 class="page-title">我的收藏</h2>
-            ${state.favTab === 'tracks' && favTracks.length > 0 ? `<button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${favTracks[0].id}')">${ICONS.playRounded(13)} 播放全部</button>` : ''}
+            ${state.favTab === 'tracks' && favTracks.length && state.viewState === 'normal' ? `
+              <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playCollection(activeFavCategory().trackIds)">${ICONS.playRounded(13)} 播放全部</button>
+              <button class="text-action-btn" onclick="openFavoriteManagement()">管理</button>` : ''}
           </div>
           <div class="fav-chip-row" style="margin-bottom:10px;">
             <button class="fav-chip ${state.favTab === 'tracks' ? 'selected' : ''}" onclick="state.favTab='tracks';renderFavoritesOverlay()">歌曲</button>
             <button class="fav-chip ${state.favTab === 'songlists' ? 'selected' : ''}" onclick="state.favTab='songlists';state.favoritesSearchOpen=false;state.favoritesSearchQuery='';renderFavoritesOverlay()">歌单 (${state.favoriteSongListIds.length})</button>
           </div>
           ${state.favTab === 'tracks' ? `
-            <div class="fav-chip-row">
+            <div class="group-strip">
+              <div class="fav-chip-row" aria-label="收藏分组">
               ${state.favoriteCategories.map(c => `
-                <button class="fav-chip ${c.id === cat?.id ? 'selected' : ''}" onclick="state.selectedFavCategoryId='${c.id}';renderFavoritesOverlay()">${c.name} (${c.trackIds.length})</button>
+                <button class="fav-chip ${c.id === cat?.id ? 'selected' : ''}" onclick="state.selectedFavCategoryId='${c.id}';renderFavoritesOverlay()">${escapeHtml(c.name)} (${c.trackIds.length})</button>
               `).join('')}
-              <button class="fav-chip add-chip" onclick="openCreateFavCategoryDialog()">+ 新建分组</button>
-              <button class="fav-chip add-chip" onclick="openImportPlaylistDialog()" style="display:inline-flex;align-items:center;gap:4px;">${ICONS.importLink(13)} 导入歌单</button>
+              </div>
+              <button class="icon-btn" onclick="openCreateFavCategoryDialog()" aria-label="新建分组" title="新建分组">${ICONS.plusRounded}</button>
+              <button class="icon-btn" onclick="openGroupMenu()" aria-label="管理分组" title="管理分组">${ICONS.groups}</button>
             </div>
           ` : ''}
           ${state.favTab === 'tracks' && state.favoritesSearchOpen ? `
             <div class="inline-filter-bar">
               ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
-              <input id="favorites-filter-input" type="text" value="${state.favoritesSearchQuery}" placeholder="搜索当前分组内的歌名、歌手或专辑..." oninput="state.favoritesSearchQuery=this.value;updateFavoritesTrackList()" />
-              ${state.favoritesSearchQuery ? `<button class="icon-btn" onclick="state.favoritesSearchQuery='';renderFavoritesOverlay();document.getElementById('favorites-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>` : ''}
+              <input id="favorites-filter-input" type="text" value="${escapeHtml(state.favoritesSearchQuery)}" placeholder="搜索当前分组内的歌名、歌手或专辑..." oninput="this.nextElementSibling.hidden=!this.value;state.favoritesSearchQuery=this.value;updateFavoritesTrackList()" />
+              <button ${state.favoritesSearchQuery ? '' : 'hidden'} class="icon-btn" onclick="state.favoritesSearchQuery='';renderFavoritesOverlay();document.getElementById('favorites-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>
             </div>
           ` : ''}
           <div id="favorites-track-list">${favoritesTrackListHtml()}</div>
           <div class="detail-scroll-spacer"></div>
         </div>
       `;
+      const selected = el.querySelector('.group-strip .selected');
+      if (selected) {
+        const row = selected.parentElement;
+        row.scrollLeft = selected.offsetLeft - (row.clientWidth - selected.offsetWidth) / 2;
+      }
     }
 
     function renderHistoryOverlay() {
@@ -5626,7 +6058,7 @@
         <div class="overlay-scroll">
           <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px;">
             <h2 class="page-title">试听记录</h2>
-            ${historyTracks.length > 0 ? `<button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playTrack('${historyTracks[0].id}')">${ICONS.playRounded(13)} 播放全部</button>` : ''}
+            ${historyTracks.length > 0 ? `<button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playCollection(state.historyIds)">${ICONS.playRounded(13)} 播放全部</button>` : ''}
           </div>
           ${body}
           <div class="detail-scroll-spacer"></div>
@@ -5812,10 +6244,7 @@
           <div class="settings-divider"></div>
           <button type="button" class="settings-row settings-switch-row" role="switch" aria-label="自动检查更新" aria-checked="${state.autoUpdate}" onclick="toggleSettingsSwitch(this, state, 'autoUpdate')">
             <span class="settings-icon-box">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
-                <path d="M12 7.5V12l3.2 2"/>
-              </svg>
+                ${ICONS.autoUpdate}
             </span>
             <span class="settings-row-copy">
               <span class="track-title">自动检查更新</span>
@@ -5850,7 +6279,10 @@
           <span style="font-size:16px;font-weight:600;">返回设置</span>
         </div>
         <div class="overlay-scroll">
-          <h2 class="page-title" style="margin:4px 0 12px;">WebDAV 同步</h2>
+          <div class="sync-title">
+            <h2 class="page-title">WebDAV 同步</h2>
+            <span id="dav-state" class="source-load-status" role="status"></span>
+          </div>
           <p class="webdav-notice" role="status" hidden></p>
           <div class="webdav-notice error" id="webdav-credential-recovery" ${state.webDavCredentialsUnavailable ? '' : 'hidden'}>
             <p role="status">WebDAV 凭据无法读取，请重新输入用户名与密码。服务器地址和远程备份目录已保留。</p>
@@ -5858,8 +6290,9 @@
           </div>
           <div class="settings-card">
             <fieldset class="webdav-form" aria-label="WebDAV 服务器配置" ${state.webDavBusy ? 'disabled' : ''}>
+              <strong>服务器与账户</strong>
               <div class="webdav-field">
-                <input id="webdav-server" name="serverUrl" type="url" placeholder="如 https://dav.jianguoyun.com/dav/" autocomplete="off" />
+                <input id="webdav-server" name="serverUrl" type="url" placeholder="https://example.com/dav/" autocomplete="off" />
                 <label for="webdav-server">服务器地址</label>
               </div>
               <div class="webdav-field">
@@ -5871,6 +6304,11 @@
                 <label for="webdav-password">密码 / 应用专用密码</label>
                 <button type="button" class="icon-btn" onclick="toggleWebDavPassword(this)"></button>
               </div>
+            </fieldset>
+          </div>
+          <div class="settings-card">
+            <fieldset class="webdav-form" aria-label="备份选项">
+              <strong>备份选项</strong>
               <div class="webdav-field">
                 <input id="webdav-directory" name="remoteDir" type="text" placeholder="/XMusic" autocomplete="off" />
                 <label for="webdav-directory">远程备份目录</label>
@@ -5885,7 +6323,7 @@
             </fieldset>
           </div>
           <div class="webdav-actions">
-            <button class="btn-primary-pill webdav-outlined" onclick="simulateWebDav('连接成功，WebDAV 服务器可用')">测试连接</button>
+            <button class="btn-primary-pill webdav-outlined" onclick="simulateWebDav('配置成功，WebDAV 服务器可用')">测试连接</button>
             <button class="btn-primary-pill" onclick="simulateWebDav('备份成功，已同步收藏、偏好与进度到云端')">${ICONS.cloud('M12 16v-6m-2.5 2.5L12 10l2.5 2.5', 18)}立即备份</button>
             <button class="btn-primary-pill webdav-outlined" onclick="openWebDavRestoreDialog()">${ICONS.cloud('M12 10v6m-2.5-2.5L12 16l2.5-2.5', 18)}从云端恢复</button>
           </div>
@@ -5898,15 +6336,71 @@
         input.value = state.webDav[input.name];
         input.addEventListener('input', () => {
           state.webDav[input.name] = input.value;
-          if (state.webDavError) {
-            state.webDavNotice = '';
-            state.webDavError = false;
-          }
+          state.webDavNotice = '';
+          state.webDavError = false;
           updateWebDavFeedback();
         });
       });
       setWebDavPasswordVisibility(el.querySelector('.webdav-field .icon-btn'));
       updateWebDavFeedback();
+    }
+
+    function openImportDialog(title, body, action, onConfirm) {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `<div class="import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title">
+        <h3 id="import-title">${title}</h3>${body}
+        <div class="fav-actions">
+          <button class="text-action-btn" onclick="closeDialog()">取消</button>
+          <button class="btn-primary-pill" id="import-confirm">${action}</button>
+        </div>
+      </div>`;
+      const confirm = card.querySelector('#import-confirm');
+      confirm.onclick = onConfirm;
+      document.getElementById('dialog-scrim').classList.add('active');
+      card.querySelector('input, textarea, button').focus();
+      return confirm;
+    }
+
+    // 只演示本地备份识别和确认，不访问设备文件。
+    function previewBackup(lx) {
+      const lists = [
+        { name:'我喜欢', count:6, target:' · 合并入默认收藏' },
+        { name:'周末散步', count:8, target:'' },
+        { name:'夜间电台', count:4, target:'' }
+      ];
+      const content = lx ? `
+        <p class="fav-caption">将以安全合并模式导入所选歌单（同名分组去重追加，不会清空本地数据）。</p>
+        ${lists.map(item => `<label class="fav-choice">
+          <input type="checkbox" checked value="${item.count}">
+          <span>${item.name}<small>${item.count} 首曲目${item.target}</small></span>
+        </label>`).join('')}
+        <p class="fav-caption">已自动跳过 1 首本地文件或不支持平台的曲目。</p>`
+        : `<p class="fav-caption">已识别 XMusic 完整备份，包含 3 个收藏分组（12 首曲目）、1 个收藏歌单、4 条试听记录和应用偏好设置。</p>
+          <label class="fav-choice"><input type="radio" name="restore" value="合并恢复" checked>
+            <span>合并恢复<small>保留本地数据，将收藏与历史记录去重合并。</small></span></label>
+          <label class="fav-choice"><input type="radio" name="restore" value="覆盖恢复">
+            <span>覆盖恢复<small>用备份完全替换本地收藏、历史与偏好设置。</small></span></label>`;
+      const confirm = openImportDialog(lx ? '导入洛雪歌单' : '确认恢复 XMusic 备份', content,
+        lx ? '导入' : '开始恢复', () => {
+          const checked = selections.filter(input => input.checked);
+          state.localBackup.error = false;
+          state.localBackup.notice = '';
+          const message = lx
+            ? `已导入洛雪歌单：${checked.length} 个歌单、${count()} 首曲目，跳过 1 首本地曲目`
+            : `已${checked[0].value} XMusic 备份（3 个分组，12 首曲目）`;
+          renderLocalBackupOverlay();
+          showResultDialog('导入成功', message);
+        });
+      const selections = [...document.querySelectorAll('.import-dialog input')];
+      const count = () => selections.reduce((sum, input) => sum + (input.checked ? Number(input.value) : 0), 0);
+      function updateSelection() {
+        confirm.disabled = count() === 0;
+        confirm.textContent = `导入 (${count()} 首)`;
+      }
+      if (lx) {
+        selections.forEach(input => input.onchange = updateSelection);
+        updateSelection();
+      }
     }
 
     function renderLocalBackupOverlay() {
@@ -5958,8 +6452,9 @@
           <div class="settings-card" style="padding:14px;">
             <p class="settings-caption" style="margin:0 0 12px;">自动识别 XMusic 完整备份（.json）与洛雪音乐导出文件（.lxmc / .json），导入前将展示预览确认。</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn-primary-pill" style="flex:1;justify-content:center;" onclick="state.localBackup.error=false;state.localBackup.notice='已合并恢复 XMusic 备份（3 个分组，12 首曲目）';renderLocalBackupOverlay()">选择文件导入</button>
-              <button type="button" class="btn-tonal-pill" onclick="state.localBackup.error=false;state.localBackup.notice='已导入洛雪歌单：新增 2 个分组、18 首曲目，跳过 1 首本地曲目';renderLocalBackupOverlay()">演示导入 .lxmc</button>
+              <button type="button" class="btn-primary-pill" style="flex:1;justify-content:center;" onclick="previewBackup(false)">选择文件导入</button>
+              <button type="button" class="btn-tonal-pill" onclick="previewBackup(true)">演示导入 .lxmc</button>
+              <button type="button" class="text-action-btn" onclick="showResultDialog('导入失败','无法识别备份文件，请选择有效的 .json 或 .lxmc 文件。')">演示导入失败</button>
             </div>
           </div>
           <div class="detail-scroll-spacer"></div>
@@ -5984,7 +6479,7 @@
         </div>
         <div class="overlay-scroll">
           <h2 class="page-title" style="margin-top:4px;">显示设置</h2>
-          <p style="font-size:13px;color:var(--color-on-surface-variant);margin:4px 0 16px;">自定义首页歌单排版密度与主题色彩偏好</p>
+          <p style="font-size:13px;color:var(--color-on-surface-variant);margin:4px 0 16px;">自定义首页歌单排版密度、导航栏形态与主题色彩偏好</p>
 
           <div class="display-card">
             <div style="font-size:15px;font-weight:700;">首页歌单卡片列数</div>
@@ -5993,33 +6488,30 @@
               ${[2, 3, 4].map(c => `
                 <button class="col-option ${state.playlistCols === c ? 'selected' : ''}" onclick="setPlaylistCols(${c})">
                   ${previewGrid(c)}
-                  <span>${c} 列${c === 2 ? ' (推荐)' : ''}</span>
+                  <span>${c} 列${c === 2 ? '<span class="recommend"> (推荐)</span>' : ''}</span>
                 </button>
               `).join('')}
             </div>
           </div>
 
-          <div class="display-card">
+          <div class="display-card display-switches">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
               <div>
-                <div style="font-size:15px;font-weight:700;">导航栏精简（只显示文本）</div>
-                <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">隐藏底部导航栏图标，仅保留简洁文字标签并收窄底栏高度</div>
+                <div class="switch-name">精简导航栏</div>
+                <div class="switch-help">仅显示文字，缩小底栏高度</div>
               </div>
-              <div class="m3-switch ${state.compactNav ? 'on' : ''}" onclick="toggleCompactNav()">
-                <div class="m3-switch-thumb"></div>
-              </div>
+              <button class="m3-switch ${state.compactNav ? 'on' : ''}" role="switch" aria-label="精简导航栏" aria-checked="${state.compactNav}" onclick="toggleCompactNav()">
+                <span class="m3-switch-thumb"></span>
+              </button>
             </div>
-          </div>
-
-          <div class="display-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
               <div>
-                <div style="font-size:15px;font-weight:700;">显示平台原名称</div>
-                <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">默认使用小蜗/小云/小企等自定义名称，开启后显示平台原名</div>
+                <div class="switch-name">显示平台原名称</div>
+                <div class="switch-help">关闭时使用小云、小企等别名</div>
               </div>
-              <div class="m3-switch ${state.showOriginalPlatformName ? 'on' : ''}" onclick="toggleOriginalPlatformName()">
-                <div class="m3-switch-thumb"></div>
-              </div>
+              <button class="m3-switch ${state.showOriginalPlatformName ? 'on' : ''}" role="switch" aria-label="显示平台原名称" aria-checked="${state.showOriginalPlatformName}" onclick="toggleOriginalPlatformName()">
+                <span class="m3-switch-thumb"></span>
+              </button>
             </div>
           </div>
 
@@ -6047,9 +6539,9 @@
                 <div style="font-size:15px;font-weight:700;">系统动态取色 (Material You)</div>
                 <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">Android 12+ 自动跟随壁纸取色，低版本自动回退为下方主题色</div>
               </div>
-              <div class="m3-switch ${state.dynamicColor ? 'on' : ''}" onclick="toggleDynamicColor()">
-                <div class="m3-switch-thumb"></div>
-              </div>
+              <button class="m3-switch ${state.dynamicColor ? 'on' : ''}" role="switch" aria-label="系统动态取色" aria-checked="${state.dynamicColor}" onclick="toggleDynamicColor()">
+                <span class="m3-switch-thumb"></span>
+              </button>
             </div>
           </div>
 
@@ -6072,6 +6564,16 @@
       `;
     }
 
+    function openSourceActions(id, anchorEl) {
+      const source = SOURCES.find(item => item.id === id);
+      if (!source) return;
+      openAnchoredMenu(anchorEl, source.name, `
+        <div class="track-more-list">
+          <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openSourceDiagnostics('${id}')">${lineIcon('M3 12h4l3-8 4 16 3-8h4')}诊断与日志</button>
+          <button class="track-more-item" role="menuitem" style="color:var(--color-error)" onclick="closeTrackMoreSheet();openDeleteSourceDialog('${id}')">${ICONS.trashRounded}删除脚本</button>
+        </div>`);
+    }
+
     function renderSourceOverlay() {
       const el = document.getElementById('overlay-source');
       el.classList.toggle('active', state.showSourceOverlay);
@@ -6087,27 +6589,16 @@
           </div>`
         : SOURCES.map(s => `
           <div class="source-card ${s.active ? 'active-source' : ''}">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <div style="min-width:0;">
-                <div class="track-title" style="font-weight:700;">${maybeLong(s.name)}</div>
-                <div class="track-sub">${s.version} · ${s.author}</div>
+            <div class="source-line">
+              <div class="track-meta">
+                <div class="track-title">${escapeHtml(maybeLong(s.name))}</div>
+                <div class="track-sub">${escapeHtml(s.version)} · ${escapeHtml(s.author)}</div>
               </div>
-              <div class="source-card-actions">
-                ${s.active
-                  ? `<span class="status-pill">${state.sourceInitFailed || state.sourceLoading ? '已选用' : '已启用'}</span>`
-                  : `<button class="btn-tonal-pill" style="height:28px;padding:0 12px;font-size:12px;" onclick="activateSource('${s.id}')">启用</button>`
-                }
-                <button type="button" class="source-delete-btn" onclick="openDeleteSourceDialog('${s.id}')" aria-label="删除脚本 · ${s.name}">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12"/></svg>
-                </button>
-              </div>
-            </div>
-            <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
-              ${s.caps.map(c => `<span class="quality-badge neutral">${c}</span>`).join('')}
+              <button class="icon-btn" onclick="openSourceActions('${s.id}', this)" aria-label="更多操作 · ${escapeHtml(s.name)}">${ICONS.moreVert}</button>
             </div>
             <div class="source-card-footer">
-              ${sourceLoadStatusHtml(s)}
-              <button type="button" class="btn-tonal-pill" onclick="openSourceDiagnostics('${s.id}')" aria-label="诊断与日志 · ${s.name}">诊断与日志</button>
+              <div class="source-caps">${s.caps.map(c => `<span class="quality-badge neutral">${escapeHtml(c)}</span>`).join('')}</div>
+              ${s.active ? sourceLoadStatusHtml(s) : `<button class="btn-tonal-pill" onclick="activateSource('${s.id}')">启用</button>`}
             </div>
           </div>
         `).join('');
@@ -6119,14 +6610,14 @@
         </div>
         <div class="overlay-scroll">
           <h2 class="page-title" style="margin-top:4px;">自定义音源</h2>
-          <p style="font-size:13px;color:var(--color-on-surface-variant);margin:4px 0 0;">兼容 LX 自定义源脚本，在本地安全沙箱内解析播放直链</p>
+          <p class="settings-caption">支持导入 LX 自定义源脚本，脚本在本地沙箱中运行。</p>
           <div class="import-actions">
-            <button class="import-tile" onclick="alert('原型提示：此处将拉起系统文件选择器导入 .js 脚本')">
+            <button class="import-tile" onclick="previewLocalScript()">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2.5 2.5 0 0 1 2.5-2.5h3.2l1.8 2h6A2.5 2.5 0 0 1 20 9v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17V7z"/></svg>
               <span>本地文件</span>
             </button>
             <button class="import-tile" onclick="openUrlImportDialog()">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15"/><path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.15-1.15"/></svg>
+                ${ICONS.importLink(22)}
               <span>URL 导入</span>
             </button>
             <button class="import-tile" onclick="openPasteImportDialog()">
@@ -6139,6 +6630,11 @@
           <div class="detail-scroll-spacer"></div>
         </div>
       `;
+    }
+
+    function previewLocalScript() {
+      openImportDialog('从本地文件导入', '<p class="fav-caption">示例音源.js · 仅演示文件选择后的确认步骤，不读取或运行脚本。</p>',
+        '导入并启用', () => activateDemoScript('file', '本地文件音源'));
     }
 
     function openDeleteSourceDialog(sourceId) {
@@ -6184,7 +6680,7 @@
       if (!source.active) return '<span class="source-load-status">未加载</span>';
       if (state.sourceLoading) return '<span class="source-load-status">加载中</span>';
       if (state.sourceInitFailed) return '<span class="source-load-status failed">初始化失败</span>';
-      return '<span class="source-load-status ready">加载成功</span>';
+      return '<span class="source-load-status ready">已启用</span>';
     }
 
     function openSourceDiagnostics(id) {
@@ -6316,7 +6812,7 @@
           ? `已换源 · ${platformMeta.short}`
           : platformMeta.alias;
         sourceBtn.classList.toggle('switched', Boolean(switchedPlatform));
-        sourceBtn.innerHTML = `<span>${label}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3"/></svg>`;
+        sourceBtn.innerHTML = `<span>${escapeHtml(label)}</span>${ICONS.switchSourceAction}`;
       }
 
       renderLyricLines();
@@ -6332,20 +6828,24 @@
 
     function queueTrackListHtml() {
       if (state.viewState === 'empty' || state.queue.length === 0) {
-        return `<div class="state-box" style="padding:28px 0;"><p class="state-title">播放队列为空</p></div>`;
+        return `<div class="state-box compact" role="status">
+          <div class="state-icon" aria-hidden="true">${lineIcon('M4 6h16M4 12h9M4 18h7M16 13l5 3-5 3z', 26)}</div>
+          <p class="state-title">播放队列为空</p>
+          <p class="state-desc">在歌曲的更多菜单中选择「加入播放队列末尾」。</p>
+        </div>`;
       }
       const query = state.queueSearchOpen ? state.queueSearchQuery.trim().toLowerCase() : '';
       const entries = state.queue
         .map((t, idx) => ({ t, idx }))
         .filter(({ t }) => !query || t.name.toLowerCase().includes(query) || t.artist.toLowerCase().includes(query) || (t.album || '').toLowerCase().includes(query));
       if (entries.length === 0) {
-        return `<div class="state-box" style="padding:28px 0;"><p class="state-title">队列中未找到匹配歌曲</p></div>`;
+        return filterEmptyHtml('队列中未找到匹配歌曲');
       }
       return entries.map(({ t, idx }) => {
         const isCurr = t.id === state.currentTrackId;
         return `
           <div class="track-row ${isCurr ? 'playing' : ''}" onclick="playTrack('${t.id}');closeQueueSheet()">
-            <div class="track-index">${isCurr ? ICONS.playRounded(13) : idx + 1}</div>
+            <div class="track-index">${isCurr ? `<span class="queue-wave ${state.isPlaying ? 'playing' : ''}" aria-label="当前曲目"><i></i><i></i><i></i><i></i></span>` : idx + 1}</div>
             <div class="track-meta">
               <div class="track-title">${maybeLong(t.name)}</div>
               <div class="track-sub">${t.artist}</div>
@@ -6370,6 +6870,19 @@
       if (state.queueSearchOpen) document.getElementById('queue-filter-input')?.focus();
     }
 
+    function requestQueueClear() {
+      showActionDialog('清空播放队列？', `将移出队列中的全部 ${state.queue.length} 首歌曲，不影响收藏和试听记录。`,
+        '<button class="btn-primary-pill fav-danger" onclick="confirmQueueClear()">确认清空</button>');
+    }
+
+    function confirmQueueClear() {
+      state.queue = [];
+      state.queueSearchOpen = false;
+      state.queueSearchQuery = '';
+      closeDialog();
+      renderQueueSheet();
+    }
+
     function renderQueueSheet() {
       const el = document.getElementById('queue-sheet');
       const count = state.viewState === 'empty' ? 0 : state.queue.length;
@@ -6377,15 +6890,15 @@
       el.innerHTML = `
         <div class="sheet-handle"></div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
-          <span style="font-size:17px;font-weight:700;flex:1;">播放队列 (${count})</span>
-          ${count > 0 ? `<button class="icon-btn" style="width:34px;height:34px;" onclick="toggleQueueSearch()" aria-label="队列内搜索" title="队列内搜索">${ICONS.searchRounded(18)}</button>` : ''}
-          ${count > 0 ? `<button class="btn-tonal-pill" style="height:30px;padding:0 12px;font-size:12px;" onclick="state.queue=[];state.queueSearchOpen=false;state.queueSearchQuery='';renderQueueSheet()">清空</button>` : ''}
+          <span class="queue-title">播放队列 <small>${count} 首</small></span>
+          ${count > 0 ? `<button class="icon-btn" onclick="toggleQueueSearch()" aria-label="队列内搜索">${ICONS.searchRounded(20)}</button>
+            <button class="text-action-btn queue-clear" onclick="requestQueueClear()">${ICONS.trashRounded}清空</button>` : ''}
         </div>
-        ${state.queueSearchOpen ? `
+        ${count && state.queueSearchOpen ? `
           <div class="inline-filter-bar">
             ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
-            <input id="queue-filter-input" type="text" value="${state.queueSearchQuery}" placeholder="搜索队列内的歌名或歌手..." oninput="state.queueSearchQuery=this.value;updateQueueTrackList()" />
-            ${state.queueSearchQuery ? `<button class="icon-btn" onclick="state.queueSearchQuery='';renderQueueSheet();document.getElementById('queue-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>` : ''}
+            <input id="queue-filter-input" type="text" value="${escapeHtml(state.queueSearchQuery)}" placeholder="搜索队列内的歌名或歌手..." oninput="this.nextElementSibling.hidden=!this.value;state.queueSearchQuery=this.value;updateQueueTrackList()" />
+            <button ${state.queueSearchQuery ? '' : 'hidden'} class="icon-btn" onclick="state.queueSearchQuery='';renderQueueSheet();document.getElementById('queue-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>
           </div>
         ` : ''}
         <div id="queue-track-list" class="sheet-scroll">${queueTrackListHtml()}</div>
@@ -6791,6 +7304,9 @@
       state.showSettingsOverlay = false;
       state.showDisplayOverlay = false;
       state.showSourceOverlay = false;
+      state.showLocalBackupOverlay = false;
+      closeSwitchSourceDialog();
+      closeImportPlaylistDialog();
       state.showWebDavOverlay = false;
       state.webDavPasswordVisible = false;
       closeFullPlayer(true);
@@ -7069,9 +7585,15 @@
       const el = document.getElementById('overlay-webdav');
       const notice = el.querySelector('.webdav-notice');
       notice.textContent = state.webDavNotice;
-      notice.hidden = !state.webDavNotice;
+      notice.hidden = !state.webDavNotice || state.webDavNotice.startsWith('模拟结果');
       notice.classList.toggle('error', state.webDavError);
-      el.querySelector('.webdav-form').disabled = state.webDavBusy;
+      el.querySelectorAll('.webdav-form').forEach(group => group.disabled = state.webDavBusy);
+      const status = el.querySelector('#dav-state');
+      const ready = state.webDavNotice.startsWith('模拟结果');
+      status.textContent = state.webDavCredentialsUnavailable ? '需验证' : state.webDavBusy ? '连接中'
+        : ready ? '已连接' : isWebDavConfigured() ? '待测试' : '未配置';
+      status.classList.toggle('ready', ready);
+      status.classList.toggle('failed', state.webDavCredentialsUnavailable || state.webDavError);
       el.querySelector('#webdav-save-credentials').disabled = !state.webDav.username.trim();
       el.querySelectorAll('.webdav-actions button').forEach(button => {
         button.disabled = state.webDavBusy || state.webDavCredentialsUnavailable;
@@ -7095,7 +7617,11 @@
       setTimeout(() => {
         state.webDavBusy = false;
         state.webDavNotice = `模拟结果 · ${successMessage}`;
-        if (state.showWebDavOverlay) updateWebDavFeedback();
+        if (state.showWebDavOverlay) {
+          updateWebDavFeedback();
+          const [title, detail] = successMessage.split('，');
+          showResultDialog(detail ? title : '从云端恢复成功', detail || successMessage);
+        }
       }, 450);
     }
 
@@ -7189,11 +7715,18 @@
     function renderLyricLines() {
       const container = document.getElementById('lyrics-scroll');
       if (!container) return;
-      if (state.lyricStatus === 'loading') {
-        container.innerHTML = `<div class="state-box" style="margin:auto 0;"><p class="state-desc">正在加载歌词…</p></div>`;
+      if (state.lyricStatus === 'empty') {
+        container.innerHTML = `<div class="state-box" role="status">
+          <div class="state-icon" aria-hidden="true">${lineIcon('M4 6h16M4 12h16M4 18h10', 26)}</div>
+          <p class="state-title">暂无歌词</p></div>`;
+        renderLyricPreview(-1);
         return;
       }
-      if (state.lyricStatus === 'error' || state.viewState === 'error') {
+      if (state.lyricStatus === 'loading') {
+        container.innerHTML = '<div class="import-progress" role="status">正在加载歌词…</div>';
+        return;
+      }
+      if (state.lyricStatus === 'error') {
         container.innerHTML = `<div class="state-box" style="margin:auto 0;text-align:center;" role="alert">
           <div class="state-icon error" aria-hidden="true">${ICONS.warningTriangle(24)}</div>
           <p class="state-title">歌词加载失败</p>
@@ -7220,6 +7753,11 @@
       const current = document.getElementById('fp-lyric-curr');
       const next = document.getElementById('fp-lyric-next');
       if (!current) return;
+      if (state.lyricStatus === 'empty') {
+        current.textContent = '暂无歌词，点击查看';
+        next.textContent = '';
+        return;
+      }
       current.textContent = index >= 0 ? LYRICS[index] : '♪ 前奏';
       next.textContent = index + 1 < LYRICS.length ? LYRICS[index + 1] : '';
     }
@@ -7316,6 +7854,12 @@
         state.playbackMs = clampMs(state.playbackMs + delta * state.playbackSpeed);
         if (state.playbackMs >= TRACK_DURATION_MS) {
           state.isPlaying = false;
+          const index = state.queue.findIndex(track => track.id === state.currentTrackId);
+          if (sleepTimer?.minutes === 0) setSleepTimer(null);
+          else if (index >= 0 && index + 1 < state.queue.length) {
+            playTrack(state.queue[index + 1].id);
+            return;
+          }
           renderMiniAndFullPlayer();
           return;
         }
@@ -7691,13 +8235,13 @@
               <label class="quality-option-card ${selected ? 'active' : ''}">
                 <input type="radio" name="cache-limit" value="${limit}" ${selected ? 'checked' : ''} onclick="setCacheLimit(this.value)" />
                 <span class="quality-option-title">${limit}</span>
-                ${selected ? '<span class="search-source-check" aria-hidden="true">✓</span>' : ''}
+                ${selected ? `<span class="search-source-check" aria-hidden="true">${ICONS.check}</span>` : ''}
               </label>
             `;
           }).join('')}
         </div>
         <div class="settings-dialog-actions">
-          <button type="button" class="settings-dialog-action cache-clear-action" onclick="clearAudioCache()">${ICONS.trashRounded}清空缓存</button>
+          <button type="button" class="settings-dialog-action cache-clear-action" onclick="requestCacheClear()">${ICONS.trashRounded}清空缓存</button>
         </div>
       `);
     }
@@ -7707,6 +8251,11 @@
       if (limit === '关闭') state.cacheUsedMb = 0;
       closeDialog();
       renderSettings();
+    }
+
+    function requestCacheClear() {
+      showActionDialog('清空缓存？', '下次播放时将重新加载音频，不影响收藏。',
+        '<button class="btn-primary-pill fav-danger" onclick="clearAudioCache()">确认清空</button>');
     }
 
     function clearAudioCache() {
@@ -7780,7 +8329,7 @@
                 <button class="search-source-option ${selected ? 'active' : ''}" aria-pressed="${selected}"
                   onclick="setSleepTimer(${minutes});openSleepTimerDialog()">
                   <span>${label}</span>
-                  ${selected ? '<span class="search-source-check" aria-hidden="true">✓</span>' : ''}
+                  ${selected ? `<span class="search-source-check" aria-hidden="true">${ICONS.check}</span>` : ''}
                 </button>`;
             }).join('')}
           </div>
@@ -7814,7 +8363,7 @@
       document.getElementById('dialog-card').innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
           <h3 style="margin:0;font-size:18px;font-weight:700;">播放倍速</h3>
-          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()">${ICONS.closeRounded}</button>
+          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
         </div>
         <p style="margin:0 0 12px;font-size:12px;color:var(--color-on-surface-variant);">实时调整当前播放速度，切歌时保持所选倍速</p>
         <div class="search-source-grid sleep-timer-options">
@@ -7826,7 +8375,7 @@
                   <div style="font-size:14px;font-weight:700;">${opt.label}</div>
                   <div style="font-size:11px;color:var(--color-on-surface-variant);margin-top:2px;">${opt.desc}</div>
                 </div>
-                ${active ? '<span class="search-source-check">✓</span>' : ''}
+                ${active ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
               </button>
             `;
           }).join('')}
@@ -7858,11 +8407,7 @@
       if (!t) return;
       const catIds = getTrackCategoryIds(t.id);
       const isFav = catIds.length > 0;
-      const popup = document.getElementById('track-more-popup');
-      const scrim = document.getElementById('track-more-scrim');
-      if (!popup || !scrim) return;
-      trackMoreAnchorEl = anchorEl || null;
-      popup.innerHTML = `
+      openAnchoredMenu(anchorEl, '歌曲操作', `
         <div class="track-more-list">
           <button class="track-more-item" role="menuitem" onclick="playNextInQueue('${t.id}');closeTrackMoreSheet()">
             ${ICONS.playNext}
@@ -7881,7 +8426,16 @@
             <span>换源播放</span>
           </button>
         </div>
-      `;
+      `);
+    }
+
+    function openAnchoredMenu(anchorEl, label, content) {
+      const popup = document.getElementById('track-more-popup');
+      const scrim = document.getElementById('track-more-scrim');
+      if (!popup || !scrim) return;
+      trackMoreAnchorEl = anchorEl || null;
+      popup.setAttribute('aria-label', label);
+      popup.innerHTML = content;
       const phone = document.getElementById('phone').getBoundingClientRect();
       const rect = anchorEl ? anchorEl.getBoundingClientRect() : {
         left: phone.right - 56,
@@ -7987,8 +8541,8 @@
             const checked = favPickerSelectedIds.has(cat.id);
             return `
               <div class="fav-picker-row ${checked ? 'checked' : ''}" onclick="toggleFavPickerCategory('${cat.id}')">
-                <span class="fav-picker-checkbox">${checked ? '✓' : ''}</span>
-                <span style="flex:1;font-size:14px;font-weight:600;color:${checked ? 'var(--color-on-primary-container)' : 'var(--color-on-surface)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${cat.name}</span>
+                <span class="fav-picker-checkbox">${checked ? ICONS.check : ''}</span>
+                <span style="flex:1;font-size:14px;font-weight:600;color:${checked ? 'var(--color-on-primary-container)' : 'var(--color-on-surface)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(cat.name)}</span>
                 <span style="font-size:12px;font-weight:400;color:${checked ? 'var(--color-on-primary-container)' : 'var(--color-on-surface-variant)'};">${cat.trackIds.length}首</span>
               </div>
             `;
@@ -8017,6 +8571,31 @@
       { id: 'qs', name: '汽水音乐', alias: '小汽音乐', short: '小汽', char: '汽' }
     ];
     let switchSourceTrackId = null;
+    let switchTimer;
+    let switchStatus = 'normal';
+
+    function previewMissingLyrics() {
+      jumpTo('mine');
+      state.lyricStatus = 'empty';
+      renderLyricLines();
+      showPlayer('cover');
+    }
+
+    function previewSwitch(result) {
+      jumpTo('mine');
+      showPlayer('cover', true);
+      openSwitchSourceDialog(state.currentTrackId, result);
+    }
+
+    function searchSwitchCandidates(result = 'normal') {
+      clearTimeout(switchTimer);
+      switchStatus = 'loading';
+      renderSwitchSourceDialog();
+      switchTimer = setTimeout(() => {
+        switchStatus = result;
+        renderSwitchSourceDialog();
+      }, 800);
+    }
 
     function resolveSwitchSourcePlatform(platformKey) {
       return SWITCH_SOURCE_PLATFORMS.find(
@@ -8061,16 +8640,17 @@
         : others;
     }
 
-    function openSwitchSourceDialog(trackId) {
+    function openSwitchSourceDialog(trackId, result = 'normal') {
       const targetId = trackId || state.currentTrackId;
       const t = findTrackById(targetId);
       if (!t) return;
       switchSourceTrackId = t.id;
-      renderSwitchSourceDialog();
+      searchSwitchCandidates(result);
       document.getElementById('switch-source-scrim')?.classList.add('active');
     }
 
     function closeSwitchSourceDialog() {
+      clearTimeout(switchTimer);
       document.getElementById('switch-source-scrim')?.classList.remove('active');
       switchSourceTrackId = null;
     }
@@ -8091,7 +8671,7 @@
       if (state.currentTrackId !== t.id) {
         playTrack(t.id);
       } else {
-        renderPlayer();
+        renderMiniAndFullPlayer();
       }
       closeSwitchSourceDialog();
       if (!isAuto) {
@@ -8112,7 +8692,7 @@
       const sheet = document.getElementById('switch-source-sheet');
       const t = findTrackById(switchSourceTrackId);
       if (!sheet || !t) return;
-      const candidates = buildSwitchSourceCandidates(t);
+      const candidates = buildSwitchSourceCandidates(t).filter(c => c.isCurrent || switchStatus === 'normal');
       sheet.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <h3 style="margin:0;font-size:18px;font-weight:700;">换源播放</h3>
@@ -8121,7 +8701,7 @@
         <div class="switch-source-list" role="radiogroup" aria-label="选择音源">
           ${candidates.map(c => `
             <div class="switch-source-row ${c.isCurrent ? 'active' : ''}" role="radio" aria-checked="${c.isCurrent ? 'true' : 'false'}" onclick="applySwitchSource('${c.platformName}', false)">
-              <span class="fav-picker-checkbox">${c.isCurrent ? '✓' : ''}</span>
+              <span class="fav-picker-checkbox">${c.isCurrent ? ICONS.check : ''}</span>
               <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
                 <div class="switch-source-row-head">
                   <div style="flex:1;min-width:0;font-size:13px;font-weight:600;color:${c.isCurrent ? 'var(--color-on-primary-container)' : 'var(--color-on-surface)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
@@ -8135,8 +8715,10 @@
             </div>
           `).join('')}
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <button class="btn-tonal-pill" style="height:36px;padding:0 12px;font-size:12px;" onclick="simulateAutoSwitchSource()">模拟自动换源</button>
+        ${switchStatus === 'loading' ? '<div class="import-progress" role="status">正在搜索其他平台同曲…</div>' : ''}
+        ${switchStatus === 'error' ? `<div class="cached-error" role="alert">搜索其他平台同曲失败<button class="text-action-btn" onclick="searchSwitchCandidates()">重新搜索</button></div>` : ''}
+        ${switchStatus === 'empty' ? '<p class="fav-caption" role="status">暂未找到其他平台可替换同曲</p>' : ''}
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button class="btn-tonal-pill" style="height:36px;padding:0 16px;" onclick="closeSwitchSourceDialog()">关闭</button>
         </div>
       `;
@@ -8157,7 +8739,6 @@
     let importPlaylistStep = 'input'; // input | preview
     let importPlaylistInput = '';
     let importPlaylistPlatform = 'auto';
-    let importPlaylistError = '';
     let importPlaylistPreview = null;
     let importPlaylistGroupName = '';
 
@@ -8183,11 +8764,12 @@
       return null;
     }
 
+    let playlistParseTimer;
     function openImportPlaylistDialog() {
+      clearTimeout(playlistParseTimer);
       importPlaylistStep = 'input';
       importPlaylistInput = '';
       importPlaylistPlatform = 'auto';
-      importPlaylistError = '';
       importPlaylistPreview = null;
       importPlaylistGroupName = '';
       renderImportPlaylistDialog();
@@ -8195,11 +8777,11 @@
     }
 
     function closeImportPlaylistDialog() {
+      clearTimeout(playlistParseTimer);
       document.getElementById('import-playlist-scrim')?.classList.remove('active');
     }
 
     function fillSamplePlaylistLink(kind) {
-      importPlaylistError = '';
       if (kind === 'tx') {
         importPlaylistInput = '分享歌单「华语经典深夜电台」https://y.qq.com/n/ryqq/playlist/7812345678';
       } else {
@@ -8210,22 +8792,29 @@
     }
 
     function parseExternalPlaylistInput() {
+      if (importPlaylistStep === 'parsing') return;
+      importPlaylistStep = 'parsing';
+      renderImportPlaylistDialog();
+      playlistParseTimer = setTimeout(finishPlaylistParse, 850);
+    }
+
+    function finishPlaylistParse() {
+      importPlaylistStep = 'input';
       const detected = detectExternalPlaylist(importPlaylistInput);
       if (!detected) {
-        importPlaylistError = '未能识别有效的公开歌单链接或 ID，请检查后重试';
         renderImportPlaylistDialog();
+        showResultDialog('导入失败', '未能识别有效的公开歌单链接或 ID，请检查后重试');
         return;
       }
       const resolvedPlatformId = importPlaylistPlatform !== 'auto' ? importPlaylistPlatform : detected.platform;
       if (!resolvedPlatformId) {
-        importPlaylistError = '检测到纯歌单 ID，请在下方选择对应的来源平台';
         renderImportPlaylistDialog();
+        showResultDialog('导入失败', '检测到纯歌单 ID，请在下方选择对应的来源平台');
         return;
       }
       const platformObj = EXTERNAL_IMPORT_PLATFORMS.find(p => p.id === resolvedPlatformId) || { id: 'wy', label: '小云音乐' };
       const titleMatch = importPlaylistInput.match(/「([^」]+)」/);
       const name = titleMatch ? titleMatch[1] : `${platformObj.label}导入歌单 #${detected.listId.slice(-4)}`;
-      importPlaylistError = '';
       importPlaylistPreview = {
         platformId: platformObj.id,
         platformName: platformObj.label,
@@ -8251,12 +8840,18 @@
       syncFavoriteIdsFromCategories();
       closeImportPlaylistDialog();
       renderAll();
-      showProtoToast(`已导入歌单「${created.name}」（${created.trackIds.length} 首）`);
+      showResultDialog('导入成功', `已导入歌单「${created.name}」（${created.trackIds.length} 首）`);
     }
 
     function renderImportPlaylistDialog() {
       const sheet = document.getElementById('import-playlist-sheet');
       if (!sheet) return;
+      if (importPlaylistStep === 'parsing') {
+        sheet.innerHTML = `<h3 style="margin:0">导入外部歌单</h3>
+          <div class="import-progress" role="status">解析中…</div>
+          <div class="fav-actions"><button class="text-action-btn" onclick="closeImportPlaylistDialog()">取消</button></div>`;
+        return;
+      }
       if (importPlaylistStep === 'preview' && importPlaylistPreview) {
         const p = importPlaylistPreview;
         const previewTracks = p.tracks.slice(0, 4);
@@ -8269,7 +8864,7 @@
           <div class="import-preview-card">
             <div class="cover" style="width:52px;height:52px;border-radius:12px;flex-shrink:0;background:${COVER_GRADIENTS[p.grad % COVER_GRADIENTS.length]};display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;font-weight:700;">♪</div>
             <div style="flex:1;min-width:0;">
-              <div style="font-size:14px;font-weight:700;color:var(--color-on-surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.name}</div>
+              <div style="font-size:14px;font-weight:700;color:var(--color-on-surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</div>
               <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
                 <span class="source-platform-badge">${p.platformName}</span>
                 <span style="font-size:12px;color:var(--color-on-surface-variant);">共 ${p.tracks.length} 首歌曲</span>
@@ -8288,7 +8883,7 @@
           </div>
           <div style="margin-bottom:14px;">
             <div style="font-size:12px;font-weight:600;color:var(--color-on-surface-variant);margin-bottom:6px;">导入后的收藏分组名称</div>
-            <input class="import-input-single" type="text" value="${importPlaylistGroupName}" placeholder="输入收藏分组名称" oninput="importPlaylistGroupName=this.value" />
+            <input class="import-input-single" type="text" value="${escapeHtml(importPlaylistGroupName)}" placeholder="输入收藏分组名称" oninput="importPlaylistGroupName=this.value" />
           </div>
           <div style="display:flex;justify-content:flex-end;gap:8px;">
             <button class="btn-tonal-pill" style="height:38px;padding:0 16px;" onclick="importPlaylistStep='input';renderImportPlaylistDialog()">上一步</button>
@@ -8298,34 +8893,43 @@
         return;
       }
 
-      const detected = detectExternalPlaylist(importPlaylistInput);
       sheet.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <h3 style="margin:0;font-size:18px;font-weight:700;">导入外部歌单</h3>
           <button class="icon-btn" style="width:32px;height:32px;" onclick="closeImportPlaylistDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
         </div>
         <p style="margin:6px 0 10px;font-size:12px;line-height:1.45;color:var(--color-on-surface-variant);">粘贴小云音乐、小企音乐、小蜗音乐、小枸音乐、小咪音乐、小汽音乐的公开歌单分享文案、链接或纯歌单 ID</p>
-        <textarea class="import-playlist-textarea" placeholder="例如：分享歌单「通勤循环」https://music.163.com/playlist?id=24381616" oninput="importPlaylistInput=this.value;importPlaylistError='';renderImportPlaylistDialog()">${importPlaylistInput}</textarea>
+        <textarea class="import-playlist-textarea" placeholder="例如：分享歌单「通勤循环」https://music.163.com/playlist?id=24381616" oninput="updatePlaylistText(this)">${escapeHtml(importPlaylistInput)}</textarea>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${detected && detected.platformName
-              ? `<span class="import-detect-pill">✓ 已识别：${detected.platformName}</span>`
-              : `<button type="button" class="source-filter-chip" onclick="fillSamplePlaylistLink('wy')">示例：小云歌单</button><button type="button" class="source-filter-chip" onclick="fillSamplePlaylistLink('tx')">示例：小企歌单</button>`
-            }
-          </div>
-          ${importPlaylistInput ? `<button type="button" class="source-filter-chip" onclick="importPlaylistInput='';importPlaylistError='';renderImportPlaylistDialog()">清空</button>` : ''}
+          <div class="playlist-hints" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${playlistHintsHtml()}</div>
+          <button type="button" class="source-filter-chip clear-link" ${importPlaylistInput ? '' : 'hidden'} onclick="importPlaylistInput='';renderImportPlaylistDialog()">清空</button>
         </div>
         <div class="source-filter-row" style="margin-top:4px;">
           ${EXTERNAL_IMPORT_PLATFORMS.map(p => `
-            <button class="source-filter-chip ${importPlaylistPlatform === p.id ? 'active' : ''}" onclick="importPlaylistPlatform='${p.id}';importPlaylistError='';renderImportPlaylistDialog()">${p.label}</button>
+            <button class="source-filter-chip ${importPlaylistPlatform === p.id ? 'active' : ''}" onclick="importPlaylistPlatform='${p.id}';renderImportPlaylistDialog()">${p.label}</button>
           `).join('')}
         </div>
-        ${importPlaylistError ? `<div class="import-error-banner">${importPlaylistError}</div>` : ''}
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
           <button class="btn-tonal-pill" style="height:38px;padding:0 18px;" onclick="closeImportPlaylistDialog()">取消</button>
-          <button class="btn-primary-pill" style="height:38px;padding:0 20px;" onclick="parseExternalPlaylistInput()">解析歌单</button>
+          <button class="btn-primary-pill" style="height:38px;padding:0 20px;" ${importPlaylistInput.trim() ? '' : 'disabled'} onclick="parseExternalPlaylistInput()">解析歌单</button>
         </div>
       `;
+    }
+
+    function playlistHintsHtml() {
+      const platform = detectExternalPlaylist(importPlaylistInput)?.platformName;
+      return platform
+        ? `<span class="import-detect-pill">${ICONS.check} 已识别：${escapeHtml(platform)}</span>`
+        : `<button type="button" class="source-filter-chip" onclick="fillSamplePlaylistLink('wy')">示例：小云歌单</button>
+           <button type="button" class="source-filter-chip" onclick="fillSamplePlaylistLink('tx')">示例：小企歌单</button>`;
+    }
+
+    function updatePlaylistText(input) {
+      importPlaylistInput = input.value;
+      const sheet = document.getElementById('import-playlist-sheet');
+      sheet.querySelector('.playlist-hints').innerHTML = playlistHintsHtml();
+      sheet.querySelector('.clear-link').hidden = !importPlaylistInput;
+      sheet.querySelector('.btn-primary-pill').disabled = !importPlaylistInput.trim();
     }
 
     function playNextInQueue(id) {
@@ -8369,7 +8973,7 @@
       document.getElementById('dialog-card').innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
           <h3 style="margin:0;font-size:18px;font-weight:700;">选择偏好音质</h3>
-          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()">${ICONS.closeRounded}</button>
+          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
         </div>
         <p style="margin:0 0 14px;font-size:12px;color:var(--color-on-surface-variant);">播放时将按所选音质优先解析，不可用时自动降级</p>
         <div class="quality-card-list">
@@ -8382,7 +8986,7 @@
                   <div class="quality-option-title">${q.label}</div>
                   <div class="quality-option-desc">${q.desc}</div>
                 </div>
-                ${active ? '<span class="search-source-check">✓</span>' : ''}
+                ${active ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
               </div>
             `;
           }).join('')}
@@ -8390,40 +8994,56 @@
       `;
       document.getElementById('dialog-scrim').classList.add('active');
     }
-    function openUrlImportDialog() {
-      document.getElementById('dialog-card').innerHTML = `
-        <h3 style="margin:0 0 10px;font-size:17px;">从 URL 导入脚本</h3>
-        <input class="search-input" style="width:100%;padding:10px 12px;border-radius:10px;background:var(--color-surface-container);margin-bottom:14px;" placeholder="https://example.com/lx-source.js" />
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
-          <button class="btn-primary-pill" style="height:36px;" onclick="closeDialog()">导入</button>
-        </div>
-      `;
-      document.getElementById('dialog-scrim').classList.add('active');
+    function openUrlImportDialog() { openScriptImport('url'); }
+    function openPasteImportDialog() { openScriptImport('paste'); }
+
+    // 仅使用固定样例，不读取本地文件、不保存用户输入。
+    function activateDemoScript(kind, name) {
+      const id = 'demo-' + kind;
+      if (!SOURCES.some(item => item.id === id)) {
+        SOURCES.unshift({ id, name, author:'本地演示', version:'v1.0', caps:['LX'], active:false });
+      }
+      closeDialog();
+      state.sourceImported = true;
+      setPlaybackError(null);
+      activateSource(id);
+      document.querySelectorAll('[data-ctrl="source"]').forEach(b => b.classList.toggle('active', b.dataset.val === 'ok'));
+      showProtoToast('音源已导入并启用');
     }
-    function openPasteImportDialog() {
-      document.getElementById('dialog-card').innerHTML = `
-        <h3 style="margin:0 0 10px;font-size:17px;">粘贴脚本内容</h3>
-        <textarea style="width:100%;height:110px;padding:10px;border-radius:10px;border:none;background:var(--color-surface-container);color:var(--color-on-surface);font-family:monospace;font-size:12px;margin-bottom:12px;" placeholder="// @name 示例音源&#10;globalThis.lx.on(...)"></textarea>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
-          <button class="btn-primary-pill" style="height:36px;" onclick="closeDialog()">解析并导入</button>
-        </div>
-      `;
-      document.getElementById('dialog-scrim').classList.add('active');
+
+    function openScriptImport(kind) {
+      const url = kind === 'url';
+      const title = url ? '从 URL 导入音源脚本' : '粘贴音源 JS 代码';
+      const field = url
+        ? '<input class="search-input" type="url" required pattern="https?://.+" aria-label="脚本直链 (http/https)" placeholder="脚本直链 (http/https)">'
+        : '<textarea class="search-input" required aria-label="粘贴完整 LX 自定义源脚本" placeholder="粘贴完整 LX 自定义源脚本"></textarea>';
+      const confirm = openImportDialog(title, `
+        <p class="fav-caption">仅演示导入流程，不下载或执行脚本。</p>
+        ${field}<div role="alert" hidden></div>`, '导入并启用', () => {
+        if (!input.checkValidity()) {
+          error.textContent = '请填写有效的 HTTP 或 HTTPS 脚本直链';
+          error.hidden = false;
+          return;
+        }
+        activateDemoScript(kind, url ? 'URL 导入音源' : '粘贴导入音源');
+      });
+      const input = document.querySelector('.import-dialog .search-input');
+      const error = document.querySelector('.import-dialog [role=alert]');
+      confirm.disabled = true;
+      input.oninput = () => {
+        confirm.disabled = !input.value.trim();
+        error.hidden = true;
+      };
     }
     function openClearHistoryDialog() {
-      document.getElementById('dialog-card').innerHTML = `
-        <h3 style="margin:0 0 8px;font-size:17px;">清空试听记录</h3>
-        <p style="margin:0 0 18px;font-size:13px;line-height:19px;color:var(--color-on-surface-variant);">确定要清空全部试听记录吗？</p>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
-          <button class="btn-primary-pill" style="height:36px;" onclick="clearHistory();closeDialog()">确认清空</button>
-        </div>
-      `;
-      document.getElementById('dialog-scrim').classList.add('active');
+      showActionDialog('清空试听记录？', '清空后无法恢复，不影响收藏和播放队列。',
+        '<button class="btn-primary-pill fav-danger" onclick="clearHistory();closeDialog()">确认清空</button>');
     }
-    function closeDialog() { document.getElementById('dialog-scrim').classList.remove('active'); }
+    function closeDialog() {
+      document.getElementById('dialog-scrim').classList.remove('active');
+      const field = document.querySelector('.import-dialog .search-input');
+      if (field) field.value = '';
+    }
 
     function togglePlatform(target) {
       openPlatformSheet(target);
@@ -8474,7 +9094,7 @@
                 return `
                   <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectDiscoverPlatform('${target}', '${p}')">
                     <span>${p}</span>
-                    ${isSelected ? '<span class="search-source-check">✓</span>' : ''}
+                    ${isSelected ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
                   </button>
                 `;
               }).join('')}
@@ -8572,8 +9192,15 @@
       return false;
     }
 
-    function playTrack(id) {
+    function playCollection(ids) {
+      const tracks = ids.map(findTrackById);
+      if (tracks.length) playTrack(tracks[0].id, tracks);
+    }
+
+    function playTrack(id, queue) {
       if (!guardPlayback()) return;
+      if (queue) state.queue = queue;
+      if (id !== state.currentTrackId && state.lyricStatus === 'empty') state.lyricStatus = 'normal';
       state.currentTrackId = id;
       state.isPlaying = true;
       state.playbackMs = 0;
@@ -8586,22 +9213,15 @@
       state.isPlaying = !state.isPlaying;
       renderMiniAndFullPlayer();
     }
-    function nextTrack() {
-      if (!guardPlayback()) return;
-      const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
-      state.currentTrackId = TRACKS[(idx + 1) % TRACKS.length].id;
-      state.playbackMs = 0;
-      pinnedLyricIndex = null;
-      renderAll();
+    function stepTrack(direction) {
+      const tracks = state.queue.length ? state.queue : TRACKS;
+      const index = tracks.findIndex(track => track.id === state.currentTrackId);
+      const start = direction > 0 ? 0 : tracks.length - 1;
+      const target = index < 0 ? start : (index + direction + tracks.length) % tracks.length;
+      playTrack(tracks[target].id);
     }
-    function prevTrack() {
-      if (!guardPlayback()) return;
-      const idx = TRACKS.findIndex(t => t.id === state.currentTrackId);
-      state.currentTrackId = TRACKS[(idx - 1 + TRACKS.length) % TRACKS.length].id;
-      state.playbackMs = 0;
-      pinnedLyricIndex = null;
-      renderAll();
-    }
+    function nextTrack() { stepTrack(1); }
+    function prevTrack() { stepTrack(-1); }
     function toggleFav() {
       const def = state.favoriteCategories.find(c => c.isDefault) || state.favoriteCategories[0];
       if (!def) return;
@@ -8683,6 +9303,7 @@
         state.showAgreementOverlay ||
         state.firstLaunchVisible
       );
+      phone.querySelectorAll('.screen').forEach(screen => { screen.inert = hasOverlay; });
       const miniVisible = state.showMiniBar &&
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
@@ -8723,7 +9344,10 @@
     }
     function setViewState(vs, btn) {
       state.viewState = vs;
+      state.lyricStatus = ['loading','error'].includes(vs) ? vs : 'normal';
+      closeSwitchSourceDialog();
       Object.values(resultFeedback).forEach(result => {
+        result.issue = null;
         clearTimeout(result.timer);
         result.status = vs === 'long' ? 'normal' : vs;
       });
@@ -8731,6 +9355,19 @@
       if (btn) btn.classList.add('active');
       renderAll();
     }
+    function reviewPage(target) {
+      document.getElementById('proto-toast')?.classList.remove('show');
+      closeTrackMoreSheet();
+      closeFavoriteCategoryPicker();
+      closeTagSheet();
+      closePlatformSheet();
+      closeLyricOffsetPopup();
+      closeLyricAlignment();
+      if (!state.sourceImported && SOURCES.length) setSourceDemo('ok');
+      if (target === 'queue' || target === 'player-cover') switchTab('mine');
+      jumpTo(target);
+    }
+
     function jumpTo(target) {
       closeDialog();
       if (target !== 'agreement') {
@@ -8761,6 +9398,10 @@
         switchTab('mine');
         openSettingsOverlay();
         openSourceOverlay();
+      } else if (target === 'backup') {
+        switchTab('mine');
+        openSettingsOverlay();
+        openLocalBackupOverlay();
       } else if (target === 'webdav') {
         switchTab('mine');
         openSettingsOverlay();
@@ -8885,7 +9526,7 @@
       renderPlaylist();
       renderLeaderboard();
       renderSearch();
-      document.getElementById('fp-sleep-timer').innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 11 10.9Z"/><path d="M14 4h6l-6 6h6"/></svg>';
+      document.getElementById('fp-sleep-timer').innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 8.5V13l3 2M2 6a7 7 0 0 1 5-4m10 0a7 7 0 0 1 5 4M6.5 19 4.5 21.5M17.5 19l2 2.5"/></svg>';
       renderMine();
       renderFavoritesOverlay();
       renderHistoryOverlay();
@@ -8903,6 +9544,11 @@
 
     applyThemeTokens();
     const previewParams = new URLSearchParams(location.search);
+    if (['mine', 'mine-empty'].includes(previewParams.get('preview'))) {
+      state.firstLaunchVisible = false;
+      if (previewParams.get('preview') === 'mine-empty') state.historyIds = [];
+      switchTab('mine');
+    }
     const isBackgroundPlaybackPreview = previewParams.get('preview') === 'background-playback';
     const updatePreview = previewParams.get('preview') === 'update';
     const offloadPreview = previewParams.get('preview') === 'audio-offload';
@@ -8932,6 +9578,11 @@
     }
     applyLyricOffsetVariant();
     startPlaybackTicker();
+    if (previewParams.get('preview') === 'review') reviewPage('mine');
+    if (location.search === '?preview=favorites') {
+      state.firstLaunchVisible = false;
+      jumpTo('favorites');
+    }
     if (location.search === '?preview=leaderboard') {
       state.firstLaunchVisible = false;
       switchTab('leaderboard');

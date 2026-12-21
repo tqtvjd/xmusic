@@ -1,5 +1,6 @@
 package com.xmusic.feature.sync
 
+import com.xmusic.core.designsystem.component.XMusicResultDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -74,8 +77,16 @@ fun WebDavSettingsScreen(
     onBackupNow: (Boolean) -> Unit,
     onRestoreNow: (WebDavRestoreMode, Boolean) -> Unit,
     onRecoverCredentials: () -> Unit,
+    onDismissMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    state.statusMessage?.let { message ->
+        XMusicResultDialog(
+            "WebDAV",
+            listOfNotNull(message, state.errorMessage).joinToString("\n"),
+            onDismissMessage
+        )
+    }
     var passwordVisible by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
     var selectedRestoreMode by remember { mutableStateOf(WebDavRestoreMode.MERGE) }
@@ -129,14 +140,23 @@ fun WebDavSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
             ) {
-                Text(
-                    text = "WebDAV 同步",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
+                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("WebDAV 同步", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+                    val status = when {
+                        state.isConfigLoading -> "读取中"
+                        state.credentialsUnavailable -> "凭据失效"
+                        state.isBusy -> "连接中"
+                        state.errorMessage != null -> "操作失败"
+                        state.config.isConfigured -> "已配置"
+                        else -> "未配置"
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                        Text(status, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
 
-                state.errorMessage?.let { err ->
+                state.errorMessage?.takeIf { state.statusMessage == null }?.let { err ->
                     XMusicErrorBanner(
                         message = err,
                         modifier = Modifier.padding(bottom = 12.dp)
@@ -150,23 +170,12 @@ fun WebDavSettingsScreen(
                     )
                 }
 
-                state.statusMessage?.let { msg ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(XMusicRadius.md),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-
+                val fieldColors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent
+                )
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(XMusicRadius.md),
@@ -176,7 +185,8 @@ fun WebDavSettingsScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedTextField(
+                        Text("服务器与账户", fontWeight = FontWeight.Bold)
+                        TextField(shape = RoundedCornerShape(14.dp), colors = fieldColors,
                             value = state.config.serverUrl,
                             onValueChange = onServerUrlChange,
                             label = { Text("服务器地址") },
@@ -185,7 +195,7 @@ fun WebDavSettingsScreen(
                             enabled = canEdit,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
+                        TextField(shape = RoundedCornerShape(14.dp), colors = fieldColors,
                             value = state.config.username,
                             onValueChange = onUsernameChange,
                             label = { Text("用户名") },
@@ -193,7 +203,7 @@ fun WebDavSettingsScreen(
                             enabled = canEdit,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
+                        TextField(shape = RoundedCornerShape(14.dp), colors = fieldColors,
                             value = state.config.password,
                             onValueChange = onPasswordChange,
                             label = { Text("密码 / 应用专用密码") },
@@ -220,7 +230,13 @@ fun WebDavSettingsScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(XMusicRadius.md)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("备份选项", fontWeight = FontWeight.Bold)
+                        TextField(shape = RoundedCornerShape(14.dp), colors = fieldColors,
                             value = state.config.remoteDir,
                             onValueChange = onRemoteDirChange,
                             label = { Text("远程备份目录") },

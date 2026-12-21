@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicClearDialog
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
@@ -106,7 +107,7 @@ fun ListeningHistoryScreen(
                         Icon(
                             imageVector = XMusicIcons.DeleteOutline,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
@@ -191,29 +192,9 @@ fun ListeningHistoryScreen(
     }
 
     if (showClearConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearConfirm = false },
-            title = { Text("清空试听记录") },
-            text = { Text("确定要清空全部试听记录吗？") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onClearHistory()
-                        showClearConfirm = false
-                    },
-                    shape = CircleShape
-                ) {
-                    Text("确认清空")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showClearConfirm = false },
-                    shape = CircleShape
-                ) {
-                    Text("取消")
-                }
-            }
+        XMusicClearDialog(
+            "清空试听记录？", "将删除全部试听记录，不影响收藏和播放队列。",
+            onDismiss = { showClearConfirm = false }, onConfirm = onClearHistory
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.xmusic.feature.search
 
+import com.xmusic.core.designsystem.component.popupDismissArea
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.xmusic.core.designsystem.component.XMusicClearDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -239,7 +241,7 @@ fun SearchScreen(
                         onDismissRequest = { platformMenuExpanded = false },
                         properties = PopupProperties(focusable = true, clippingEnabled = false)
                     ) {
-                        Box(modifier = Modifier.padding(XMusicShadows.room)) {
+                        Box(modifier = Modifier.popupDismissArea { platformMenuExpanded = false }) {
                             androidx.compose.animation.AnimatedVisibility(
                                 visibleState = transitionState,
                                 enter = fadeIn(tween(140)) + scaleIn(
@@ -307,13 +309,13 @@ fun SearchScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = { onKeywordChange("") },
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = XMusicIcons.Close,
                         contentDescription = "清空关键词",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -746,6 +748,13 @@ private fun SearchDiscoveryContent(
     modifier: Modifier = Modifier
 ) {
     val platformBadgeText = selectedPlatform?.localizedName() ?: "综合热榜"
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        XMusicClearDialog(
+            "清空搜索历史？", "将删除所有搜索记录，此操作无法撤销。",
+            onDismiss = { confirmClear = false }, onConfirm = onClearHistory
+        )
+    }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(top = 4.dp, bottom = bottomContentPadding),
@@ -772,7 +781,7 @@ private fun SearchDiscoveryContent(
                             modifier = Modifier
                                 .height(30.dp)
                                 .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onClearHistory)
+                                .clickable(role = Role.Button, onClick = { confirmClear = true })
                                 .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -795,7 +804,7 @@ private fun SearchDiscoveryContent(
                             val platformShort = entry.platform?.localizedName()?.removeSuffix("音乐")
                             Row(
                                 modifier = Modifier
-                                    .height(34.dp)
+                                    .height(40.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainer),
                                 verticalAlignment = Alignment.CenterVertically
@@ -814,7 +823,7 @@ private fun SearchDiscoveryContent(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 168.dp)
+                                        modifier = Modifier.widthIn(max = 144.dp)
                                     )
                                     if (!platformShort.isNullOrEmpty()) {
                                         Text(
@@ -828,7 +837,7 @@ private fun SearchDiscoveryContent(
                                 Box(
                                     modifier = Modifier
                                         .padding(end = 3.dp)
-                                        .size(28.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
                                         .clickable(
                                             role = Role.Button,
@@ -840,7 +849,7 @@ private fun SearchDiscoveryContent(
                                         imageVector = XMusicIcons.Close,
                                         contentDescription = "删除搜索记录 ${entry.keyword}（$platformFull）",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -907,39 +916,42 @@ private fun SearchDiscoveryContent(
                     }
 
                     if (isHotLoading && hotKeywords.isEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            repeat(5) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(24.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(24.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    )
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            repeat(7) { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    repeat(if (row < 3) 1 else 2) {
+                                        Box(
+                                            Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        )
+                                    }
                                 }
                             }
                         }
                     } else {
                         val displayItems = hotKeywords.take(10)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            displayItems.chunked(2).forEachIndexed { rowIndex, pair ->
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surface).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            displayItems.take(3).forEachIndexed { index, item ->
+                                HotKeywordCell(index + 1, item, { onSelectHotKeyword(item.keyword) }, Modifier.fillMaxWidth())
+                            }
+                            if (displayItems.size > 3) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                            }
+                            displayItems.drop(3).chunked(2).forEachIndexed { rowIndex, pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     pair.forEachIndexed { colIndex, item ->
-                                        val rank = rowIndex * 2 + colIndex + 1
+                                        val rank = rowIndex * 2 + colIndex + 4
                                         HotKeywordCell(
                                             rank = rank,
                                             item = item,
@@ -982,12 +994,23 @@ private fun HotKeywordCell(
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            color = if (isTop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(18.dp)
+            color = when (rank) {
+                1 -> MaterialTheme.colorScheme.onPrimary
+                2, 3 -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.width(if (isTop) 28.dp else 18.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(when (rank) {
+                    1 -> MaterialTheme.colorScheme.primary
+                    2, 3 -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surface
+                }).padding(vertical = 4.dp)
         )
         Text(
             text = item.keyword,
             fontSize = 14.sp,
+            fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

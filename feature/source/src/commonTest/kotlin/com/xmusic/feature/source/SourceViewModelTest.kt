@@ -149,6 +149,10 @@ class SourceViewModelTest {
         assertNotNull(state.activeScriptId)
         assertTrue(state.activeCapabilities.containsKey("kw"))
         assertNull(state.errorMessage)
+        assertEquals("音源已导入并启用", state.importToast)
+        assertNull(state.statusMessage)
+        vm.clearImportToast()
+        assertNull(vm.state.value.importToast)
 
         // 删除当前激活脚本后应关闭引擎并清空激活态
         vm.deleteScript(state.activeScriptId!!)
@@ -160,6 +164,20 @@ class SourceViewModelTest {
     }
 
     @Test
+    fun `手动启用已保存音源不再显示导入或启用提示`() = runTest {
+        val vm = SourceViewModel(FakeEngine(), FakeHttpClient(""), InMemoryScriptStorage(), backgroundScope)
+        vm.importFromContent("/* @name 演示源 */")
+        runCurrent()
+        vm.clearImportToast()
+        val id = vm.state.value.scripts.single().id
+        vm.activateScript(id)
+        runCurrent()
+        assertEquals(id, vm.state.value.activeScriptId)
+        assertNull(vm.state.value.importToast)
+        assertNull(vm.state.value.statusMessage)
+    }
+
+    @Test
     fun `脚本初始化失败时展示清晰中文错误`() = runTest {
         val storage = InMemoryScriptStorage()
         val vm = SourceViewModel(FakeEngine(shouldFail = true), FakeHttpClient(""), storage, backgroundScope)
@@ -168,6 +186,7 @@ class SourceViewModelTest {
         runCurrent()
 
         assertNull(vm.state.value.activeScriptId)
+        assertNull(vm.state.value.importToast)
         assertTrue(vm.state.value.errorMessage.orEmpty().contains("模拟初始化失败"))
         val id = vm.state.value.scripts.single().id
         val diagnostic = vm.state.value.diagnosticFor(id)

@@ -39,7 +39,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicClearDialog
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.PlaybackState
@@ -71,6 +73,15 @@ fun PlayQueueSheet(
                 track.album.contains(q, ignoreCase = true)
             if (matched) idx to track else null
         }
+    }
+
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear && playback.queue.isNotEmpty()) {
+        XMusicClearDialog(
+            "清空播放队列？", "将移出队列中的全部 ${playback.queue.size} 首歌曲，不影响收藏和试听记录。",
+            onDismiss = { confirmClear = false },
+            onConfirm = { searchOpen = false; searchQuery = ""; onClearQueue() }
+        )
     }
 
     ModalBottomSheet(
@@ -127,11 +138,7 @@ fun PlayQueueSheet(
                             .height(30.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(onClick = {
-                                searchOpen = false
-                                searchQuery = ""
-                                onClearQueue()
-                            })
+                        .clickable(enabled = playback.queue.isNotEmpty()) { confirmClear = true }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -158,31 +165,12 @@ fun PlayQueueSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (playback.queue.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "播放队列为空",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                XMusicEmptyState(XMusicIcons.TrackList, "播放队列为空", "从歌曲菜单中选择加入队列。")
             } else if (filteredEntries.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "队列中未找到匹配歌曲",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                XMusicEmptyState(
+                    XMusicIcons.Search, "没有找到匹配的歌曲", "换个歌名、歌手或专辑试试。",
+                    actionText = "清空搜索", onAction = { searchQuery = "" }
+                )
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 8.dp),

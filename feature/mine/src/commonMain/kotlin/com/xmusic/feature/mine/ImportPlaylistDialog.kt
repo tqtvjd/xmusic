@@ -102,7 +102,7 @@ fun ImportPlaylistDialog(
     val colors = MaterialTheme.colorScheme
 
     Dialog(
-        onDismissRequest = { if (!state.isLoading) onDismiss() },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -111,8 +111,7 @@ fun ImportPlaylistDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 360.dp),
             shape = RoundedCornerShape(24.dp),
-            color = colors.surface,
-            tonalElevation = 6.dp
+            color = colors.surface
         ) {
             Column(
                 modifier = Modifier
@@ -132,7 +131,7 @@ fun ImportPlaylistDialog(
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(
-                        onClick = { if (!state.isLoading) onDismiss() },
+                        onClick = onDismiss,
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
@@ -234,14 +233,15 @@ private fun ImportPlaylistInputContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             if (state.detectedPlatform != null) {
-                Box(
+                Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(colors.primaryContainer.copy(alpha = 0.7f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
+                    Icon(XMusicIcons.Check, null, Modifier.size(15.dp), tint = colors.primary)
                     Text(
-                        text = "✓ 已识别：${state.detectedPlatform.resolveDisplayName(showOriginalPlatformName)}",
+                        text = "已识别：${state.detectedPlatform.resolveDisplayName(showOriginalPlatformName)}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary
@@ -296,23 +296,6 @@ private fun ImportPlaylistInputContent(
         }
     }
 
-    if (!state.errorMessage.isNullOrBlank()) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.error.copy(alpha = 0.12f))
-                .padding(horizontal = 11.dp, vertical = 8.dp)
-        ) {
-            Text(
-                text = state.errorMessage,
-                fontSize = 12.sp,
-                color = colors.error
-            )
-        }
-    }
-
     Spacer(modifier = Modifier.height(14.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -325,7 +308,7 @@ private fun ImportPlaylistInputContent(
             modifier = Modifier
                 .height(38.dp)
                 .clip(CircleShape)
-                .clickable(enabled = !state.isLoading, onClick = onDismiss)
+                .clickable(onClick = onDismiss)
         ) {
             Box(
                 modifier = Modifier.padding(horizontal = 18.dp),

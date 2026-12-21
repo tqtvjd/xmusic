@@ -139,6 +139,10 @@ class ExternalPlaylistImportViewModel(
         return notice
     }
 
+    fun clearError() {
+        _state.update { it.copy(errorMessage = null) }
+    }
+
     fun clearNotice() {
         _lastNotice.value = null
     }

@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.xmusic.core.designsystem.component.XMusicClearDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -271,7 +272,7 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
-                        icon = XMusicIcons.History,
+                        icon = XMusicIcons.AutoUpdate,
                         title = "自动检查更新",
                         subtitle = "启动时检查，每 24 小时最多一次",
                         checked = updateState.enabled,
@@ -370,6 +371,14 @@ private fun AudioCacheDialog(
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear) {
+        XMusicClearDialog(
+            "清空缓存？", "将清除本地音频缓存，不影响收藏和试听记录。",
+            onDismiss = { confirmClear = false },
+            onConfirm = { onClearCache(); onDismiss() }
+        )
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -440,16 +449,13 @@ private fun AudioCacheDialog(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     TextButton(
-                        onClick = {
-                            onClearCache()
-                            onDismiss()
-                        },
+                        onClick = { confirmClear = true },
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Icon(
                             imageVector = XMusicIcons.DeleteOutline,
                             contentDescription = null,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("清空缓存")

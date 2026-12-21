@@ -67,12 +67,16 @@ object XMusicIcons {
     }
 
     /** 睡眠定时入口：月亮 + Z。 */
-    val Bedtime: ImageVector by lazy {
-        icon(
-            "Bedtime",
-            Shape("M20.8 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 11 10.9Z", fillAlpha = 0f, strokeWidth = 1.8f),
-            Shape("M14 4h6l-6 6h6", fillAlpha = 0f, strokeWidth = 1.8f)
-        )
+    val Alarm: ImageVector by lazy {
+        icon("Alarm", Shape("M4 13a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8.5V13l3 2M2 6a7 7 0 0 1 5-4m10 0a7 7 0 0 1 5 4M6.5 19 4.5 21.5M17.5 19l2 2.5", 0f, 1.8f))
+    }
+
+    val ListeningWave: ImageVector by lazy {
+        icon("ListeningWave", Shape("M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4", 0f, 2.6f))
+    }
+
+    val AutoUpdate: ImageVector by lazy {
+        icon("AutoUpdate", Shape("M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v4l3 2", 0f, 1.8f))
     }
 
     val Check: ImageVector by lazy {
@@ -134,7 +138,7 @@ object XMusicIcons {
     val SwitchSource: ImageVector by lazy {
         icon(
             "SwitchSource",
-            Shape("M7 16V4m0 0-3 3m3-3 3 3M17 8v12m0 0-3-3m3 3 3-3", fillAlpha = 0f, strokeWidth = 2f)
+            Shape("M4 7h16l-4-4M20 17H4l4 4", 0f, 1.9f)
         )
     }
 
@@ -218,6 +222,13 @@ object XMusicIcons {
         icon(
             "Code",
             Shape("M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4M13 6l-2 12", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
+    val ReorderTracks: ImageVector by lazy {
+        icon(
+            "ReorderTracks",
+            Shape("M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4", fillAlpha = 0f, strokeWidth = 2f)
         )
     }
 
@@ -441,13 +452,7 @@ object XMusicIcons {
         )
     }
 
-    val Link: ImageVector by lazy {
-        icon(
-            "Link",
-            Shape("M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15", fillAlpha = 0f, strokeWidth = 2f),
-            Shape("M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.15-1.15", fillAlpha = 0f, strokeWidth = 2f)
-        )
-    }
+    val Link: ImageVector get() = ImportLink
 
     /** 歌词左对齐：四条横线，后两条从左起排。 */
     val LyricAlignLeft: ImageVector by lazy {
@@ -610,17 +615,19 @@ object XMusicIcons {
     val Settings: ImageVector by lazy {
         icon(
             "Settings",
-            // 内圈与齿轮外缘方向相反，圆心透出卡片底色。
             Shape(
-                "M10.3 4.3a1.8 1.8 0 0 1 3.4 0l.3.8a1.6 1.6 0 0 0 2.1.9l.8-.3a1.8 1.8 0 0 1 2.4 2.4l-.3.8" +
-                    "a1.6 1.6 0 0 0 .9 2.1l.8.3a1.8 1.8 0 0 1 0 3.4l-.8.3a1.6 1.6 0 0 0-.9 2.1l.3.8" +
-                    "a1.8 1.8 0 0 1-2.4 2.4l-.8-.3a1.6 1.6 0 0 0-2.1.9l-.3.8a1.8 1.8 0 0 1-3.4 0l-.3-.8" +
-                    "a1.6 1.6 0 0 0-2.1-.9l-.8.3a1.8 1.8 0 0 1-2.4-2.4l.3-.8a1.6 1.6 0 0 0-.9-2.1l-.8-.3" +
-                    "a1.8 1.8 0 0 1 0-3.4l.8-.3a1.6 1.6 0 0 0 .9-2.1l-.3-.8a1.8 1.8 0 0 1 2.4-2.4l.8.3" +
-                    "a1.6 1.6 0 0 0 2.1-.9l.3-.8z M9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0z",
-                fillAlpha = 0.14f,
-                strokeWidth = 1.9f
-            )
+                "M10.1 2.5Q10.2 2 10.8 2H13.2Q13.8 2 13.9 2.5L14.4 4.5Q16 5 17.2 6.1" +
+                    "L19.2 5.5Q19.8 5.3 20.1 5.8L21.3 7.9Q21.6 8.4 21.2 8.8" +
+                    "L19.7 10.3Q20.1 12 19.7 13.7L21.2 15.2Q21.6 15.6 21.3 16.1" +
+                    "L20.1 18.2Q19.8 18.7 19.2 18.5L17.2 17.9Q16 19 14.4 19.5" +
+                    "L13.9 21.5Q13.8 22 13.2 22H10.8Q10.2 22 10.1 21.5L9.6 19.5Q8 19 6.8 17.9" +
+                    "L4.8 18.5Q4.2 18.7 3.9 18.2L2.7 16.1Q2.4 15.6 2.8 15.2" +
+                    "L4.3 13.7Q3.9 12 4.3 10.3L2.8 8.8Q2.4 8.4 2.7 7.9" +
+                    "L3.9 5.8Q4.2 5.3 4.8 5.5L6.8 6.1Q8 5 9.6 4.5Z",
+                fillAlpha = 0f,
+                strokeWidth = 1.8f
+            ),
+            Shape("M8.8 12a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0Z", fillAlpha = 0f, strokeWidth = 1.8f)
         )
     }
 

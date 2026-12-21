@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -130,37 +132,40 @@ fun DisplaySettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        listOf(2, 3, 4).forEach { cols ->
-                            val selected = preferences.playlistColumns == cols
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
-                                    .clickable { onSelectColumns(cols) }
-                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val cellColor = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                }
-                                MiniGridPreview(columns = cols, cellColor = cellColor)
-                                Text(
-                                    text = if (cols == 2) "2 列 (推荐)" else "$cols 列",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                    BoxWithConstraints {
+                        val compact = maxWidth < 300.dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(2, 3, 4).forEach { cols ->
+                                val selected = preferences.playlistColumns == cols
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
+                                        .clickable { onSelectColumns(cols) }
+                                        .padding(vertical = 12.dp, horizontal = 3.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val cellColor = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                     } else {
-                                        MaterialTheme.colorScheme.onSurface
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                                     }
-                                )
+                                    MiniGridPreview(columns = cols, cellColor = cellColor)
+                                    Text(
+                                        text = if (cols == 2 && !compact) "2 列 (推荐)" else "$cols 列",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -175,7 +180,7 @@ fun DisplaySettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "导航栏精简（只显示文本）",
+                                text = "精简导航栏",
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
@@ -184,7 +189,7 @@ fun DisplaySettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "隐藏底部导航栏图标，仅保留简洁文字标签并收窄底栏高度",
+                                text = "仅显示文字，缩小底栏高度",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -194,10 +199,7 @@ fun DisplaySettingsScreen(
                             onCheckedChange = onToggleCompactNav
                         )
                     }
-                }
-
-                // 2.5 显示平台原名称开关
-                DisplayCard {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -214,7 +216,7 @@ fun DisplaySettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "默认使用小蜗/小云/小企等自定义名称，开启后显示平台原名",
+                                text = "关闭时使用小云、小企等别名",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

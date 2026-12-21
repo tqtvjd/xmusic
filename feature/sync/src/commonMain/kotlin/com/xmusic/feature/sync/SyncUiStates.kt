@@ -52,6 +52,7 @@ data class LocalBackupUiState(
     val includeScripts: Boolean = false,
     val lxIncludeHistory: Boolean = false,
     val isBusy: Boolean = false,
+    val isExportFeedback: Boolean = false,
     val pendingImport: LocalImportPending? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
