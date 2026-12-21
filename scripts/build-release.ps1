@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 <#
 .SYNOPSIS
 构建 XMusic Release APK，并核对 APK 签名证书与指定密钥库的指纹。
@@ -61,6 +61,9 @@ try {
     $keyFingerprint = $keyInfo | Select-String '^\s*SHA256:\s*([A-F0-9:]+)\s*$' | Select-Object -First 1
     if (-not $keyFingerprint) { throw '无法读取密钥库证书的 SHA-256 指纹。' }
     $expectedFingerprint = $keyFingerprint.Matches[0].Groups[1].Value.Replace(':', '')
+
+    # 停止可能残留的常驻 Gradle Daemon，避免 Windows 下 --no-daemon 新进程执行 R8 时被占用 classes.dex 文件句柄。
+    & .\gradlew.bat --stop | Out-Null
 
     & .\gradlew.bat @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw "Gradle 构建失败，退出码 $LASTEXITCODE。" }
