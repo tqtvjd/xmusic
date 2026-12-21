@@ -28,6 +28,12 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-21 搜索结果点击单曲改为插入当前队列播放
+
+- 采用方案 A：搜索结果点击单曲不再替换整份播放队列，改为调用 `AudioPlayerController.playTrackInQueue(track)`（底层 `PlaybackQueueManager.insertAndSelect`）。
+- 具体行为：当前队列为空时直接入队并播放；曲目已在队列中时保留原队列顺序，更新元数据并直接定位播放；不在队列中时插入当前曲目下一位并立即播放。排行榜、推荐歌单详情与收藏分组仍保持整表替换播放。
+- 补充 `PlaybackQueueManagerTest`、`DefaultAudioPlayerControllerTest`、`SearchViewModelTest` 单元测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
+
 ### 2026-12-21 全屏播放页定时图标已同步
 
 - 已按参考图调整 fp-sleep-timer 的闹钟轮廓、双斜杠和三点指针，并按用户要求从 21px 缩小至 18px。用户确认后已同步 XMusicIcons.Alarm 与 FullPlayerScreen，图标为 18.dp，保留 48.dp 点击区域、激活色和定时逻辑。

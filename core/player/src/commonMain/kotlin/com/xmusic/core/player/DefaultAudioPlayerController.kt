@@ -271,6 +271,12 @@ class DefaultAudioPlayerController(
         playQueue(targetQueue, startIndex)
     }
 
+    override fun playTrackInQueue(track: Track) = session.dispatch {
+        recovery.reset()
+        queueManager.insertAndSelect(track)
+        loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true))
+    }
+
     override fun playQueue(queue: List<Track>, startIndex: Int) = session.dispatch {
         if (queue.isEmpty()) {
             clearQueue()

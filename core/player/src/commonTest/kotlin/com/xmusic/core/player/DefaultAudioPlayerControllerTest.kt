@@ -1195,4 +1195,35 @@ class DefaultAudioPlayerControllerTest {
         runCurrent()
         assertEquals(t2, controller.state.value.currentTrack)
     }
+
+    @Test
+    fun `单曲插队播放保留原有队列且重复曲目直接定位`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        val t1 = track("1")
+        val t2 = track("2")
+        val t3 = track("3")
+        val searchTrack = track("99")
+
+        controller.playQueue(listOf(t1, t2, t3), startIndex = 0)
+        runCurrent()
+        assertEquals(t1, controller.state.value.currentTrack)
+
+        // 搜索点击新曲目：插到当前曲目下一位并立即播放，原有队列不丢失
+        controller.playTrackInQueue(searchTrack)
+        runCurrent()
+        assertEquals(listOf(t1, searchTrack, t2, t3), controller.state.value.queue)
+        assertEquals(1, controller.state.value.currentIndex)
+        assertEquals(searchTrack, controller.state.value.currentTrack)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+
+        // 搜索点击已在队列中的曲目：直接切换到已有位置并播放，不重复入队
+        controller.playTrackInQueue(t3)
+        runCurrent()
+        assertEquals(listOf(t1, searchTrack, t2, t3), controller.state.value.queue)
+        assertEquals(3, controller.state.value.currentIndex)
+        assertEquals(t3, controller.state.value.currentTrack)
+    }
 }

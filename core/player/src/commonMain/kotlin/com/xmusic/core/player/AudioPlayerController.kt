@@ -22,6 +22,10 @@ interface AudioPlayerController {
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track))
+    /** 将单曲插入当前队列并立即播放（若已在队列中则直接定位播放，不替换原队列）。 */
+    fun playTrackInQueue(track: Track) {
+        playTrack(track)
+    }
     fun playQueue(queue: List<Track>, startIndex: Int = 0)
     fun togglePlayPause()
     fun play()

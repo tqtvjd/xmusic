@@ -167,8 +167,14 @@ class SearchViewModelTest {
     private class FakePlayerController : AudioPlayerController {
         override val state: StateFlow<PlaybackState> = MutableStateFlow(PlaybackState())
         var lastPlayed: Track? = null
+        var lastPlayedInQueue: Track? = null
+        var lastReplacedQueue: List<Track>? = null
         override fun playTrack(track: Track, queue: List<Track>) {
             lastPlayed = track
+            lastReplacedQueue = queue
+        }
+        override fun playTrackInQueue(track: Track) {
+            lastPlayedInQueue = track
         }
         override fun playQueue(queue: List<Track>, startIndex: Int) = Unit
         override fun togglePlayPause() = Unit
@@ -221,7 +227,8 @@ class SearchViewModelTest {
 
         // 点击歌曲播放
         vm.onTrackClick(vm.state.value.tracks.first())
-        assertEquals("kw_1", player.lastPlayed?.id)
+        assertEquals("kw_1", player.lastPlayedInQueue?.id)
+        assertNull(player.lastReplacedQueue)
 
         // 提交草稿后才接收新平台的结果。
         vm.search()
@@ -468,5 +475,21 @@ class SearchViewModelTest {
         assertFalse(vm.state.value.showHistory)
         assertEquals("晴天 精选 Live", vm.state.value.keyword)
         assertEquals(1, repo.songSearchCount)
+    }
+
+    @Test
+    fun `点击搜索结果歌曲仅插入当前队列播放而不替换整份搜索列表`() = runTest {
+        val repo = FakeRepo()
+        val player = FakePlayerController()
+        val vm = SearchViewModel(repo, player, backgroundScope)
+
+        vm.onKeywordChange("稻香")
+        vm.search()
+        runCurrent()
+        val target = vm.state.value.tracks.first()
+
+        vm.onTrackClick(target)
+        assertEquals(target, player.lastPlayedInQueue)
+        assertNull(player.lastReplacedQueue)
     }
 }

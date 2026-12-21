@@ -121,4 +121,27 @@ class PlaybackQueueManagerTest {
         assertEquals(0, manager.currentIndex)
         assertEquals("kw_2", manager.currentTrack?.id)
     }
+
+    @Test
+    fun `单曲插入并选中保留原队列且不重复`() {
+        val manager = PlaybackQueueManager()
+        // 空队列直接入队并选中
+        manager.insertAndSelect(track("1"))
+        assertEquals(listOf("kw_1"), manager.queue.map { it.id })
+        assertEquals(0, manager.currentIndex)
+
+        manager.setQueue(listOf(track("1"), track("2"), track("3")), startIndex = 0)
+        // 新曲目插到当前曲目下一位并立即选中，原队列完整保留
+        manager.insertAndSelect(track("4"))
+        assertEquals(listOf("kw_1", "kw_4", "kw_2", "kw_3"), manager.queue.map { it.id })
+        assertEquals(1, manager.currentIndex)
+        assertEquals("kw_4", manager.currentTrack?.id)
+
+        // 已在队列中的曲目直接定位并更新元数据，不改变原有顺序也不重复添加
+        val updatedThree = track("3").copy(name = "更新后的3")
+        manager.insertAndSelect(updatedThree)
+        assertEquals(listOf("kw_1", "kw_4", "kw_2", "kw_3"), manager.queue.map { it.id })
+        assertEquals(3, manager.currentIndex)
+        assertEquals("更新后的3", manager.currentTrack?.name)
+    }
 }

@@ -107,6 +107,30 @@ class PlaybackQueueManager(
         return true
     }
 
+    /**
+     * 将单曲插入当前队列并选中：
+     * - 队列为空时直接入队并选中第 0 项；
+     * - 若曲目已在队列中，保留原队列顺序，直接更新元数据并选中该项；
+     * - 否则插入当前播放项的下一位并选中，不替换原有队列。
+     */
+    fun insertAndSelect(track: Track): Track {
+        if (_queue.isEmpty()) {
+            addToQueue(track)
+            return track
+        }
+        val existingIdx = _queue.indexOfFirst { it.platform == track.platform && it.id == track.id }
+        if (existingIdx >= 0) {
+            _queue[existingIdx] = track
+            currentIndex = existingIdx
+            return track
+        }
+        val insertIndex = (currentIndex + 1).coerceIn(0, _queue.size)
+        _queue.add(insertIndex, track)
+        ids.add(insertIndex, ++nextId)
+        currentIndex = insertIndex
+        return track
+    }
+
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
         val removed = ids.removeAt(index)

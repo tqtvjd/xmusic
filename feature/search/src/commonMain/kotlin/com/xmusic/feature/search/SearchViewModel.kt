@@ -483,7 +483,7 @@ class SearchViewModel(
         }
 
     fun onTrackClick(track: Track) {
-        playerController.playTrack(track, _state.value.tracks)
+        playerController.playTrackInQueue(track)
     }
 
     fun onAddToQueue(track: Track) {
