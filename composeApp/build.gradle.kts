@@ -78,7 +78,7 @@ kotlin {
             // 显式对齐至 1.1.0，覆盖 Compose 传递引入的旧版以修复 16 KB 内存页对齐告警
             implementation(libs.androidx.graphics.path)
             implementation(libs.koin.android)
-            implementation(libs.sentry.android)
+            implementation(libs.sentry.android.core)
         }
         commonMain.dependencies {
             implementation(projects.core.model)

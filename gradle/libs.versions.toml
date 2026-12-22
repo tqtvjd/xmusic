@@ -59,8 +59,8 @@ coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.r
 # JS 脚本沙箱 (QuickJS)
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs-kt" }
 
-# 崩溃与反馈上报插件 (Sentry)
-sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
+# 崩溃与反馈上报插件 (Sentry，仅核心 Java/Kotlin 崩溃 + ANR + 用户反馈，排除 NDK 与 Replay)
+sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

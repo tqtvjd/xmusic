@@ -43,7 +43,7 @@ private const val MAX_DIAGNOSTIC_ATTACHMENT_BYTES = 64 * 1024
 
 /**
  * 免费版配额守卫：过滤外部数据源/网络噪音，并对单次进程生命周期内的非致命异常做去重与总数封顶。
- * 真崩溃（UncaughtException / Native Crash）、ANR 与用户主动反馈不经过本守卫，始终 100% 上报。
+ * 真崩溃（UncaughtException）、ANR 与用户主动反馈不经过本守卫，始终 100% 上报。
  */
 internal class SentryNonFatalQuotaGuard(
     private val maxPerSession: Int = MAX_NON_FATAL_PER_SESSION

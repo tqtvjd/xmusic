@@ -28,6 +28,23 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-22 全屏播放页顶栏图标与字重微调（仅 H5，待用户确认）
+
+- **改动内容**（仅修改 [docs/ui-prototype/index.html](ui-prototype/index.html)，未同步 Compose）：
+  - **顶栏对比度对齐下排**：`.fp-topbar` 由 `80%` 半透明改为 `var(--color-on-surface)`（100% 实色），并移除 `.fp-source-btn svg` 的 `opacity: 0.78`，消除上排整体发灰偏细的问题。
+  - **收起箭头**：由 `24px / stroke-width="2.4"` 微调为 `22px / stroke-width="2.1"`，与整排统一。
+  - **换源图标**：`ICONS.switchSourceAction` 改为 `18px / stroke-width="2.15"`（实际渲染线宽 `1.61px`，对齐下排对齐/音波图标的 `1.58px`），路径收拢为 `M4 9.2h16l-3.6-3.6M20 14.8H4l3.6 3.6`（中心距 `5.6`）。
+  - **闹钟图标**：`#fp-sleep-timer` 改为 `19px / stroke-width="2.05"`（实际渲染线宽 `1.62px`，补齐 `stroke-linecap="round"`），量感与下排 20–21px 图标一致。
+  - **顶栏文字与下拉箭头**：「小云音乐」字重提至 `600`（`14px`）；`1.0x` 与 `SQ`（`.full-player .fp-top-actions .icon-btn.fp-label`）设为 `font-size: 14px; font-weight: 700; letter-spacing: -0.01em`；`SQ` 下拉小箭头（`.fp-quality-btn::after`）调整为 `5.5px / 1.9px`。
+- **状态**：待用户在 H5 确认后再同步至 Compose（`XMusicIcons` 与 `FullPlayerScreen`）。
+
+### 2026-12-22 精简 Sentry 依赖至 `sentry-android-core`（Release 瘦身近 1 MB）
+
+- **改动内容**：
+  - [gradle/libs.versions.toml](../gradle/libs.versions.toml) 与 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts)：将 `io.sentry:sentry-android:8.69.1` 替换为 `io.sentry:sentry-android-core:8.69.1`，仅保留 Java/Kotlin 崩溃、ANR（Android 11+ `ApplicationExitInfo` + 低版本 Watchdog）与用户反馈能力，剔除 `sentry-android-ndk` 与 `sentry-android-replay`。
+  - [SentryCrashReporter.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/diagnostics/SentryCrashReporter.kt)：同步修正 `SentryNonFatalQuotaGuard` 注释。
+- **验证与体积对比**：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug`、`:composeApp:assembleRelease` 全部通过（925 tasks）。Release APK（`arm64-v8a`）从 `6,132,591 B`（5.85 MiB）降至 `5,138,705 B`（4.90 MiB，净减 **970.6 KB**）：彻底移除 `libsentry.so`（869.8 KB）与 `libsentry-android.so`（19.7 KB），R8 `mapping.txt` 中 Sentry 类从 749 降至 622（`replay` 109 类 + `rrweb` 17 类 + `ndk` 6 类清零），`classes.dex` 压缩体积减少 50.8 KB。未提交、未安装真机。
+
 ### 2026-12-22 准备 v1.1.5 发版、真机冒烟、缓存展示口径优化与 README 截图更新
 
 - **PLW110 真机冒烟验证**：针对 `v1.1.4` 之后的 14 个提交（含播放器 P0/P1/P2 重构、换源分级自愈、跨模式队列历史游标与 Sentry 迁移）完成真机冒烟，冷启动与脚本自举、起播切歌、MediaSession/通知栏与小组件同步、退后台媒体键切歌与回前台状态恢复、跨模式上一首按历史回退均通过，应用进程零 `ERROR` / 零崩溃。
