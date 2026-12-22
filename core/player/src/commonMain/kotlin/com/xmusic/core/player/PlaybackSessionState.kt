@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 
 /**
@@ -52,6 +53,19 @@ internal class PlaybackSessionState {
     /** 当前资源的引擎错误已处理过，避免重复重试。 */
     var hasHandledCurrentError: Boolean = false
         private set
+    /** 当前已交付的本地缓存资源已因清缓存/关缓存而失效，单曲循环不得直接 seekTo(0) 复用。 */
+    var activeCachedInvalidated: Boolean = false
+        private set
+    /** 当前流通过 L2（时长未知）兜底放行，等待 Media3 确认真实时长。 */
+    var isUnverifiedDuration: Boolean = false
+        private set
+    /** L2 放行期间累计的有效播放时长（毫秒），用于判断切歌时是否听满 10 秒。 */
+    var unverifiedListenedMs: Long = 0L
+        private set
+    private var lastPlayingPositionMs: Long? = null
+    /** 当前曲目运行时已实测不合格的平台集合，重新换源时排除以避免死循环。 */
+    private val _excludedPlatforms = mutableSetOf<MusicPlatform>()
+    val excludedPlatforms: Set<MusicPlatform> get() = _excludedPlatforms.toSet()
 
     // ---- 断点意图 ----
 
@@ -109,6 +123,44 @@ internal class PlaybackSessionState {
         checkedDurationMs = durationMs
     }
 
+    /** 标记当前流处于 L2 时长未知观察期，从 [startPositionMs] 起计听歌时长。 */
+    fun observeUnverifiedDuration(startPositionMs: Long) {
+        isUnverifiedDuration = true
+        unverifiedListenedMs = 0L
+        lastPlayingPositionMs = startPositionMs.coerceAtLeast(0L)
+    }
+
+    /** L2 观察期内记录 PLAYING 态进度推进。 */
+    fun recordPlayingProgress(positionMs: Long) {
+        if (!isUnverifiedDuration) return
+        val safePos = positionMs.coerceAtLeast(0L)
+        val prev = lastPlayingPositionMs
+        if (prev != null && safePos > prev) {
+            val delta = safePos - prev
+            // 仅计入正常播放推进，过滤大幅 seek 跳点（单次回调上限 15s）。
+            if (delta <= 15_000L) {
+                unverifiedListenedMs += delta
+            }
+        }
+        lastPlayingPositionMs = safePos
+    }
+
+    /** Media3 已确认时长合格（或已完成清理），退出 L2 未验证观察期。 */
+    fun confirmDurationVerified() {
+        isUnverifiedDuration = false
+        lastPlayingPositionMs = null
+    }
+
+    /** 记录当前曲目运行时实测不合格的平台。 */
+    fun excludePlatform(platform: MusicPlatform) {
+        _excludedPlatforms += platform
+    }
+
+    /** 切歌或用户主动重试时清空本曲排除平台集合。 */
+    fun clearExcludedPlatforms() {
+        _excludedPlatforms.clear()
+    }
+
     /** 当前资源的引擎错误已处理。 */
     fun markErrorHandled() {
         hasHandledCurrentError = true
@@ -147,6 +199,8 @@ internal class PlaybackSessionState {
         detachEngine()
         hasHandledCurrentError = false
         checkedDurationMs = null
+        activeCachedInvalidated = false
+        confirmDurationVerified()
         if (!preserveSwitchedFlag) isCurrentTrackSwitched = false
         resumePositionUntilPlaying = resumeFailurePositionMs
         pendingRestorePositionMs = startPositionMs.takeIf { it > 0L || resumeFailurePositionMs != null }
@@ -192,6 +246,7 @@ internal class PlaybackSessionState {
     fun commitResource(generation: Long?, resource: Resolution.Ready) {
         activeGeneration = generation
         activeResource = resource
+        activeCachedInvalidated = false
     }
 
     /** 换源失败后回到之前的已交付资源，并放弃本次手选。 */
@@ -226,6 +281,14 @@ internal class PlaybackSessionState {
     /** 已交付资源的条目资料更新（如补齐封面），资源身份不变。 */
     fun relabelActiveResource(metadata: Track) {
         activeResource = activeResource?.copy(track = metadata)
+    }
+
+    /** 缓存清空或关闭后，作废指向本地缓存分片的活跃资源，避免单曲循环复用已删除的磁盘文件。 */
+    fun invalidateCachedActiveResource() {
+        if (activeResource?.target is EnginePlayTarget.Cached) {
+            activeResource = null
+            activeCachedInvalidated = true
+        }
     }
 
     // ---- 场景迁移 ----
@@ -282,6 +345,7 @@ internal class PlaybackSessionState {
         hasPreparedCurrentTrack = mediaId != null
         activeEngineMediaId = mediaId
         activeGeneration = generation
+        activeCachedInvalidated = false
     }
 
     // ---- 通用重置 ----
@@ -306,6 +370,8 @@ internal class PlaybackSessionState {
         manualSelection = null
         rollback = null
         activeResource = null
+        confirmDurationVerified()
+        clearExcludedPlatforms()
     }
 
     /** 回到空闲：解除引擎绑定、清空断点意图与时长核对，不保留旧曲目上下文。 */
@@ -313,6 +379,9 @@ internal class PlaybackSessionState {
         detachEngine()
         clearPositions()
         checkedDurationMs = null
+        activeCachedInvalidated = false
+        confirmDurationVerified()
+        clearExcludedPlatforms()
     }
 
     /** 确认新资源已由引擎切入：结束解析态并记录新的已交付资源与断点意图。 */
@@ -331,6 +400,13 @@ internal class PlaybackSessionState {
         rollback = null
         hasHandledCurrentError = false
         checkedDurationMs = null
+        activeCachedInvalidated = false
+        clearExcludedPlatforms()
+        if (resource != null && !resource.durationVerified && resource.target is EnginePlayTarget.Stream) {
+            observeUnverifiedDuration(restorePositionMs ?: 0L)
+        } else {
+            confirmDurationVerified()
+        }
         pendingRestorePositionMs = restorePositionMs
     }
 

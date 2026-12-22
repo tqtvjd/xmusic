@@ -17,9 +17,15 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import com.xmusic.core.model.PlaybackPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.io.File
 import java.io.IOException
 import java.util.TreeSet
@@ -42,11 +48,20 @@ class AndroidAudioCacheManager private constructor(
     private val cacheDir = File(appContext.cacheDir, "audio_cache")
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     private val simpleCache: SimpleCache = SimpleCache(cacheDir, evictor, databaseProvider)
-    // 原生元数据调用可能不响应中断。单独限制并发，超时后调用者无需等待线程返回。
-    private val metadataReaders = Executors.newFixedThreadPool(2) { task ->
-        Thread(task, "xmusic-cache-duration").apply { isDaemon = true }
-    }
+    // 原生元数据调用可能不响应中断。使用有界守护线程池，避免底层卡死时任务无限堆积。
+    private val metadataReaders = ThreadPoolExecutor(
+        2,
+        2,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(4),
+        { task -> Thread(task, "xmusic-cache-duration").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy()
+    )
     private val cacheWrites = AudioCacheWritePolicy(simpleCache, maxBytesRef)
+    private val clearVersion = AtomicLong(0L)
+    private val _clearEvents = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    override val clearEvents: Flow<Long> = _clearEvents.asSharedFlow()
     @Volatile
     private var limitConfigured = initialMaxBytes != null
 
@@ -85,6 +100,7 @@ class AndroidAudioCacheManager private constructor(
         maxBytesRef.set(maxBytes)
         if (maxBytes == PlaybackPreferences.CACHE_DISABLED) {
             cacheWrites.clear()
+            _clearEvents.tryEmit(clearVersion.incrementAndGet())
         } else if (maxBytes > 0L) {
             evictor.evictToLimit(simpleCache, 0L)
         }
@@ -103,6 +119,8 @@ class AndroidAudioCacheManager private constructor(
 
     override suspend fun clearCache() = withContext(Dispatchers.IO) {
         cacheWrites.clear()
+        _clearEvents.tryEmit(clearVersion.incrementAndGet())
+        Unit
     }
 
     override suspend fun isTrackFullyCached(
@@ -116,10 +134,18 @@ class AndroidAudioCacheManager private constructor(
     override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
         suspendCancellableCoroutine { continuation ->
             val key = audioCacheKey(trackId, platformId, qualityKey)
-            val future = metadataReaders.submit {
-                if (continuation.isActive) continuation.resumeWith(runCatching { readDuration(key) })
+            val future = try {
+                metadataReaders.submit {
+                    if (continuation.isActive) continuation.resumeWith(runCatching { readDuration(key) })
+                }
+            } catch (_: RejectedExecutionException) {
+                if (continuation.isActive) continuation.resumeWith(Result.success(null))
+                return@suspendCancellableCoroutine
             }
-            continuation.invokeOnCancellation { future.cancel(true) }
+            continuation.invokeOnCancellation {
+                future.cancel(true)
+                metadataReaders.purge()
+            }
         }
 
     private fun readDuration(key: String): Long? {
@@ -155,11 +181,7 @@ class AndroidAudioCacheManager private constructor(
         qualityKey: String
     ) = withContext(Dispatchers.IO) {
         val key = audioCacheKey(trackId, platformId, qualityKey)
-        runCatching {
-            synchronized(simpleCache) {
-                simpleCache.removeResource(key)
-            }
-        }
+        runCatching { cacheWrites.evict(key) }
         Unit
     }
 
@@ -280,6 +302,12 @@ internal class AudioCacheWritePolicy(
     fun clear() = synchronized(cache) {
         generation++
         cache.keys.toList().forEach(cache::removeResource)
+    }
+
+    /** 淘汰单曲脏缓存并递增写代数，阻止淘汰前已打开的旧流在之后 commitFile 写回磁盘。 */
+    fun evict(key: String) = synchronized(cache) {
+        generation++
+        cache.removeResource(key)
     }
 
     fun cacheForWrite(): Cache? = synchronized(cache) {

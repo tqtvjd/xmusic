@@ -69,4 +69,40 @@ class TrackSourceMatcherTest {
         val score = TrackSourceMatcher.matchScore(target, coverVersion)
         assertTrue(score < 0, "不同歌手的包含型歌名不应匹配通过")
     }
+
+    @Test
+    fun `原曲非伴奏时应直接淘汰伴奏版并压低DJ或Live异版本`() {
+        val accompaniment = Track(
+            id = "tx_inst",
+            songMid = "inst1",
+            name = "晴天 (伴奏)",
+            artist = "周杰伦",
+            album = "叶惠美",
+            durationMs = 269_000L,
+            platform = MusicPlatform.TX
+        )
+        val djVersion = Track(
+            id = "kw_dj",
+            songMid = "dj1",
+            name = "晴天 (DJ版)",
+            artist = "周杰伦",
+            album = "DJ合集",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KW
+        )
+        val studioVersion = Track(
+            id = "kg_studio",
+            songMid = "s1",
+            name = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KG
+        )
+
+        assertTrue(TrackSourceMatcher.matchScore(target, accompaniment) < 0, "伴奏版应被直接淘汰")
+        val djScore = TrackSourceMatcher.matchScore(target, djVersion)
+        val studioScore = TrackSourceMatcher.matchScore(target, studioVersion)
+        assertTrue(studioScore > djScore, "录音室版得分($studioScore)应显著高于DJ版($djScore)")
+    }
 }

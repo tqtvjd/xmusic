@@ -36,9 +36,14 @@ class AutoSwitchSourcePlaybackTest {
         var pauseCalls = 0
         var clearUpcomingCalls = 0
         private var mediaItemChangedListener: ((String, Boolean) -> Unit)? = null
+        private var trackEndedListener: (() -> Unit)? = null
 
         fun emitState(state: PlayerEngineState) {
             _engineState.value = state
+        }
+
+        fun triggerTrackEnded() {
+            trackEndedListener?.invoke()
         }
 
         fun emitMediaItemChanged(mediaId: String, naturallyEnded: Boolean = true) {
@@ -89,7 +94,9 @@ class AutoSwitchSourcePlaybackTest {
         override fun setOnMediaItemChangedListener(listener: (String, Boolean) -> Unit) {
             mediaItemChangedListener = listener
         }
-        override fun setOnTrackEndedListener(listener: () -> Unit) {}
+        override fun setOnTrackEndedListener(listener: () -> Unit) {
+            trackEndedListener = listener
+        }
         override fun release() {}
     }
 
@@ -547,7 +554,7 @@ class AutoSwitchSourcePlaybackTest {
     }
 
     @Test
-    fun `正常原平台超过1点2秒未返回时提前拉起换源对冲竞速并在1点5秒内起播`() = runTest {
+    fun `正常原平台超过2点5秒未返回时拉起换源并在3秒内起播`() = runTest {
         val engine = SimpleFakeEngine()
         val controller = DefaultAudioPlayerController(
             urlResolver = PlayUrlResolver { track, quality ->
@@ -567,7 +574,11 @@ class AutoSwitchSourcePlaybackTest {
         )
 
         controller.playQueue(listOf(wyTrack), 0)
-        advanceTimeBy(1_500L)
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertTrue(engine.prepared.isEmpty(), "2.5 秒宽限期内不应提前拉起换源")
+
+        advanceTimeBy(1_000L)
         runCurrent()
 
         assertEquals(wyTrack, controller.state.value.currentTrack)
@@ -912,5 +923,369 @@ class AutoSwitchSourcePlaybackTest {
         runCurrent()
         assertFalse(fallbackQueried)
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+    }
+
+    @Test
+    fun `健康原平台2点5秒内返回时不触发跨平台搜源`() = runTest {
+        val engine = SimpleFakeEngine()
+        var searchCalls = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                delay(400L)
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                searchCalls++
+                listOf(txFallback)
+            },
+            durationProber = AudioDurationProber { _, _ -> 269_000L }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(500L)
+        runCurrent()
+
+        assertEquals(0, searchCalls, "健康原平台在宽限期内返回不应浪费跨平台搜源")
+        assertEquals(MusicPlatform.WY, engine.prepared.last().platform)
+        assertFalse(controller.state.value.isSourceSwitched)
+    }
+
+    @Test
+    fun `同批搜索候选优先选时长确定的L1源而将时长未知的L2往后排`() = runTest {
+        val engine = SimpleFakeEngine()
+        val kwFallback = txFallback.copy(id = "kw_1", platform = MusicPlatform.KW)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                when (track.platform) {
+                    MusicPlatform.WY -> AppResult.Failure(AppError.PlaybackError("原平台无版权"))
+                    MusicPlatform.TX -> {
+                        delay(50L)
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/tx_unknown.mp3", quality, track.platform))
+                    }
+                    MusicPlatform.KW -> {
+                        delay(200L)
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kw_verified.mp3", quality, track.platform))
+                    }
+                    else -> AppResult.Failure(AppError.PlaybackError("不可用"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txFallback, kwFallback) },
+            durationProber = AudioDurationProber { url, _ ->
+                if (url.contains("tx_unknown")) null else 269_000L
+            }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(500L)
+        runCurrent()
+
+        assertEquals(MusicPlatform.KW, engine.prepared.last().platform, "应优先选择时长确定的 KW(L1) 而非先返回的 TX(L2)")
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `原曲无标称时长但实测大于32秒应直接作为L1放行`() = runTest {
+        val engine = SimpleFakeEngine()
+        val noNominalTrack = wyTrack.copy(durationMs = 0L)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { false },
+            durationProber = AudioDurationProber { _, _ -> 210_000L }
+        )
+
+        controller.playTrack(noNominalTrack)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(noNominalTrack.id, engine.prepared.last().id)
+    }
+
+    @Test
+    fun `L2放行后Media3起播确认时长合格时5秒切走应保留缓存`() = runTest {
+        val engine = SimpleFakeEngine(durationOverride = { 0L })
+        val evicted = mutableListOf<String>()
+        val fakeCache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 100L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) {}
+            override suspend fun clearCache() {}
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evicted += "${platformId}_${trackId}_${qualityKey}"
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = fakeCache,
+            isAutoSwitchSourceEnabled = { false },
+            durationProber = AudioDurationProber { _, _ -> null }
+        )
+
+        controller.playQueue(listOf(wyTrack, secondTrack), 0)
+        runCurrent()
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+
+        // 起播 1 秒后 Media3 回调真实时长 269s（合格），解除未验证标记
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 1_000L,
+                durationMs = 269_000L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        // 第 5 秒主动切歌
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 5_000L,
+                durationMs = 269_000L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        controller.skipToNext()
+        runCurrent()
+
+        assertTrue(evicted.isEmpty(), "Media3 已确认时长合格，第 5 秒切走应保留缓存")
+        assertEquals(secondTrack.id, controller.state.value.currentTrack?.id)
+    }
+
+    @Test
+    fun `L2放行后Media3未确认时长且听不满10秒切歌应静默删缓存且不反向换源`() = runTest {
+        val engine = SimpleFakeEngine(durationOverride = { 0L })
+        val evicted = mutableListOf<String>()
+        val invalidated = mutableListOf<String>()
+        val fakeCache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 100L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) {}
+            override suspend fun clearCache() {}
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evicted += "${platformId}_${trackId}_${qualityKey}"
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = fakeCache,
+            isAutoSwitchSourceEnabled = { false },
+            durationProber = AudioDurationProber { _, _ -> null },
+            invalidateUrl = { invalidated += it.id }
+        )
+
+        controller.playQueue(listOf(wyTrack, secondTrack), 0)
+        runCurrent()
+        // 听了 5 秒，Media3 仍未上报时长（durationMs = 0）
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 5_000L,
+                durationMs = 0L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        controller.skipToNext()
+        runCurrent()
+
+        assertTrue(evicted.any { it.contains(wyTrack.id) }, "未确认时长且听不满 10 秒切歌应清理缓存")
+        assertTrue(wyTrack.id in invalidated, "应同步失效未验证短听直链")
+        assertEquals(secondTrack.id, controller.state.value.currentTrack?.id, "不应反向换源打断用户切歌")
+    }
+
+    @Test
+    fun `L2放行后无头流播到30秒自然结束应删缓存排除坏源并重新换源`() = runTest {
+        val engine = SimpleFakeEngine(durationOverride = { 0L })
+        val evicted = mutableListOf<String>()
+        val fakeCache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 100L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) {}
+            override suspend fun clearCache() {}
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evicted += "${platformId}_${trackId}_${qualityKey}"
+            }
+        }
+        var searchCount = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = fakeCache,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                searchCount++
+                // 首次搜源空，模拟只能 L2 放行原源；重换源时给出 TX 完整源
+                if (searchCount == 1) emptyList() else listOf(txFallback)
+            },
+            durationProber = AudioDurationProber { url, _ ->
+                if (url.contains(wyTrack.id)) null else 269_000L
+            }
+        )
+
+        controller.playQueue(listOf(wyTrack, secondTrack), 0)
+        runCurrent()
+        assertEquals(wyTrack.id, engine.prepared.last().id)
+
+        // 无头流 durationMs=0，播到 30 秒自然 EOF
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 30_000L,
+                durationMs = 0L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        engine.triggerTrackEnded()
+        runCurrent()
+
+        assertTrue(evicted.any { it.contains(wyTrack.id) }, "30 秒自然结束应清理坏缓存")
+        assertEquals(wyTrack.id, controller.state.value.currentTrack?.id, "应留在当前曲目并重新换源而非直接跳下一首")
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform, "应排除 WY 坏平台并换源至 TX")
+        assertTrue(controller.state.value.isSourceSwitched)
+    }
+
+    @Test
+    fun `存在预置下一项时L2无头流播到30秒自然切项应拦截删缓存并重换源`() = runTest {
+        val engine = SimpleFakeEngine(durationOverride = { 0L })
+        val evicted = mutableListOf<String>()
+        val fakeCache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 100L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) {}
+            override suspend fun clearCache() {}
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evicted += "${platformId}_${trackId}_${qualityKey}"
+            }
+        }
+        var searchCount = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = fakeCache,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { target ->
+                if (target.id == wyTrack.id) {
+                    searchCount++
+                    if (searchCount == 1) emptyList() else listOf(txFallback)
+                } else emptyList()
+            },
+            durationProber = AudioDurationProber { url, _ ->
+                if (url.contains(wyTrack.id)) null else 269_000L
+            }
+        )
+
+        controller.playQueue(listOf(wyTrack, secondTrack), 0)
+        advanceTimeBy(3_000L) // 让 prefetch 把 secondTrack 预置进队列
+        runCurrent()
+        assertEquals(wyTrack.id, engine.prepared.last().id)
+
+        // 模拟 L2 无头流播到 30 秒，Media3 因有预置项直接触发 mediaItemChanged(secondTrack, naturallyEnded=true)
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 30_000L,
+                durationMs = 0L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        engine.emitMediaItemChanged(secondTrack.id, naturallyEnded = true)
+        runCurrent()
+
+        assertTrue(evicted.any { it.contains(wyTrack.id) }, "预置切项路径同样应清理坏缓存")
+        assertEquals(wyTrack.id, controller.state.value.currentTrack?.id, "应拦截切入下一首并留在当前曲目重换源")
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform, "应排除 WY 并换源至 TX")
+    }
+
+    @Test
+    fun `连续两个L2源在Media3实测试听时应排除并继续换到第三个完整平台`() = runTest {
+        val engine = SimpleFakeEngine(durationOverride = { 0L })
+        val kwFallback = txFallback.copy(id = "kw_ok", platform = MusicPlatform.KW)
+        var round = 0
+        val multiController = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                round++
+                when (round) {
+                    1 -> emptyList() // 第 1 轮仅 WY(L2)
+                    2 -> listOf(txFallback) // 第 2 轮仅 TX(L2)
+                    else -> listOf(txFallback, kwFallback) // 第 3 轮排除 WY/TX，命中 KW(L1)
+                }
+            },
+            durationProber = AudioDurationProber { url, _ ->
+                if (url.contains("kw_ok")) 269_000L else null
+            }
+        )
+
+        multiController.playTrack(wyTrack)
+        runCurrent()
+        assertEquals(MusicPlatform.WY, engine.prepared.last().platform)
+
+        // WY 实测 30s 试听 -> 排除 WY，换到 TX(L2)
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 1_000L,
+                durationMs = 30_000L,
+                mediaId = wyTrack.id
+            )
+        )
+        runCurrent()
+        assertEquals(MusicPlatform.TX, engine.prepared.last().platform)
+
+        // TX 也实测 30s 试听 -> 排除 WY+TX，继续换到 KW(L1)
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 1_000L,
+                durationMs = 30_000L,
+                mediaId = txFallback.id
+            )
+        )
+        runCurrent()
+        assertEquals(MusicPlatform.KW, engine.prepared.last().platform)
+        assertEquals(PlaybackStatus.PLAYING, multiController.state.value.status)
+    }
+
+    @Test
+    fun `试听判定覆盖总时长小于30秒且不误杀本身短于30秒的曲目`() {
+        assertTrue(TrialClipDetector.isTrialClip(probedDurationMs = 25_000L, nominalDurationMs = 50_000L))
+        assertFalse(TrialClipDetector.isTrialClip(probedDurationMs = 20_000L, nominalDurationMs = 20_000L))
+        assertTrue(TrialClipDetector.isTrialClip(probedDurationMs = 30_000L, nominalDurationMs = 0L))
+        assertFalse(TrialClipDetector.isTrialClip(probedDurationMs = 180_000L, nominalDurationMs = 0L))
     }
 }

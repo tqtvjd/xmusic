@@ -1,9 +1,15 @@
 package com.xmusic.core.player
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
 /**
  * 跨平台本地音频缓存管理接口。
  */
 interface AudioCacheManager {
+    /** 每次清空全部缓存后发射递增版本号，供播控层及时作废已预取的本地缓存计划。 */
+    val clearEvents: Flow<Long> get() = emptyFlow()
+
     suspend fun getCacheSizeBytes(): Long
     fun getMaxCacheSizeBytes(): Long
     suspend fun updateMaxCacheSizeBytes(maxBytes: Long)

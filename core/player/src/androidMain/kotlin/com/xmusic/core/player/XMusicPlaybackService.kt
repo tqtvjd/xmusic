@@ -72,6 +72,7 @@ class XMusicPlaybackService : MediaLibraryService() {
     private var startingForeground: Job? = null
     private val widgetCommandStarts = WidgetCommandStarts()
     private var currentFavorite: Boolean = false
+    private var artworkBitmapLoader: NotificationArtworkBitmapLoader? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -82,7 +83,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     "系统禁止后台启动媒体前台服务，已拦截避免闪退",
                     IllegalStateException("ForegroundServiceStartNotAllowedException in XMusicPlaybackService")
                 )
-                runCatching { widgetStartupFailure?.invoke() }
+                runCatching { host.widgetStartupFailure?.invoke() }
             }
         })
         setMediaNotificationProvider(createXMusicMediaNotificationProvider(this))
@@ -96,17 +97,20 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(15_000)
 
-        // 通知封面交给统一的方图加载器，避免各路系统容器把原图拉满成横向长条。
+        // 通知封面交给统一的方图加载器，优先复用应用内共享图片缓存，避免重复下载并防止各路系统容器拉伸变形。
         val artworkBitmapLoader = NotificationArtworkBitmapLoader(
             context = this,
             dataSourceFactory = httpDataSourceFactory,
             onUnexpectedError = { error ->
                 reportServiceError("通知封面解码发生非网络异常", error)
-            }
-        )
+            },
+            sharedBitmapLoader = host.loadArtworkBitmap
+        ).also { this.artworkBitmapLoader = it }
 
+        val preferences = host.playbackPreferencesProvider?.invoke()
+        // 服务可能早于 Koin 首次解析 AudioCacheManager 启动，提前应用已保存的缓存上限，避免冷启动阶段缓存读写被静默关闭。
         val cacheDataSourceFactory = AndroidAudioCacheManager
-            .getOrCreate(applicationContext)
+            .getOrCreate(applicationContext, initialMaxBytes = preferences?.value?.maxCacheSizeBytes)
             .createDataSourceFactory(httpDataSourceFactory)
 
         // 只拉开网络补缓冲的上下限，保留默认起播、卡顿恢复、本地播放和字节预算。
@@ -126,7 +130,6 @@ class XMusicPlaybackService : MediaLibraryService() {
         }
         val offload = AudioOffloadSession(Build.VERSION.SDK_INT)
         val selector = DefaultTrackSelector(this)
-        val preferences = playbackPreferencesProvider?.invoke()
         offload.setRequested(selector, preferences?.value?.audioOffload == true)
         val exoPlayer = ExoPlayer.Builder(this)
             .setTrackSelector(selector)
@@ -163,37 +166,43 @@ class XMusicPlaybackService : MediaLibraryService() {
                 setPlaybackParameters(playbackParameters.withSpeed(speed))
             }
 
-            // 应用引擎回写和系统冷恢复的首次播放已经经过会话，避免递归派发。
-            private fun externalControls(): SessionControls? {
-                val caller = mediaSession?.controllerForCurrentRequest ?: return null
-                if (caller.uid == Process.myUid() && caller.connectionHints.getBoolean(INTERNAL_PLAYBACK)) return null
-                return MediaActionBridge.controls
+            // 仅明确识别为应用内部 Media3AudioPlayerEngine 回写时放行底层 ExoPlayer；
+            // 其余来源（含 controllerForCurrentRequest == null 或桥接尚未就绪的外部控制）绝不穿透到 super.*。
+            private fun isInternalCaller(): Boolean {
+                val caller = mediaSession?.controllerForCurrentRequest ?: return false
+                return caller.uid == Process.myUid() && caller.connectionHints.getBoolean(INTERNAL_PLAYBACK)
             }
+
+            private fun externalControls(): SessionControls? =
+                if (isInternalCaller()) null else MediaActionBridge.controls
 
             override fun play() = setPlayWhenReady(true)
 
             override fun pause() = setPlayWhenReady(false)
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
-                val controls = externalControls()
-                if (controls != null && currentMediaItem != null && !projection.consumeResume(playWhenReady)) {
+                if (isInternalCaller() || projection.consumeResume(playWhenReady)) {
+                    if (playWhenReady) resumeInForeground(this) { super.setPlayWhenReady(true) }
+                    else super.setPlayWhenReady(false)
+                    return
+                }
+                if (currentMediaItem != null) {
+                    val controls = MediaActionBridge.controls ?: return
                     if (!controls.actions().toggle) return
                     if (playWhenReady) resumeInForeground(this, controls.play) else controls.pause()
                 } else if (playWhenReady) {
                     resumeInForeground(this) { super.setPlayWhenReady(true) }
-                } else {
-                    super.setPlayWhenReady(false)
                 }
             }
 
             override fun seekTo(positionMs: Long) {
-                externalControls()?.seek?.invoke(positionMs) ?: super.seekTo(positionMs)
+                if (isInternalCaller()) super.seekTo(positionMs)
+                else MediaActionBridge.controls?.seek?.invoke(positionMs)
             }
 
             override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-                val controls = externalControls()
-                if (controls == null) super.seekTo(mediaItemIndex, positionMs)
-                else if (mediaItemIndex == currentMediaItemIndex) controls.seek(positionMs)
+                if (isInternalCaller()) super.seekTo(mediaItemIndex, positionMs)
+                else if (mediaItemIndex == currentMediaItemIndex) MediaActionBridge.controls?.seek?.invoke(positionMs)
             }
 
             override fun hasNextMediaItem(): Boolean = MediaActionBridge.controls?.actions?.invoke()?.next == true
@@ -201,31 +210,43 @@ class XMusicPlaybackService : MediaLibraryService() {
             override fun hasPreviousMediaItem(): Boolean = MediaActionBridge.controls?.actions?.invoke()?.previous == true
 
             private fun requestNext(fallback: () -> Unit) {
-                val next = MediaActionBridge.onSkipNext
+                if (isInternalCaller()) {
+                    fallback()
+                    return
+                }
+                val controls = MediaActionBridge.controls
+                if (controls != null && !controls.actions().next) return
+                val next = controls?.next ?: MediaActionBridge.onSkipNext
                 Log.d("XMusicSession", "收到下一首，状态=$playbackState，已连接=${next != null}")
-                if (next != null) next() else fallback()
+                next?.invoke()
             }
 
             override fun seekToNext() = requestNext { super.seekToNext() }
 
             override fun seekToNextMediaItem() = requestNext { super.seekToNextMediaItem() }
 
-            override fun seekToPrevious() {
-                MediaActionBridge.onSkipPrevious?.invoke()
+            private fun requestPrevious(fallback: () -> Unit) {
+                if (isInternalCaller()) {
+                    fallback()
+                    return
+                }
+                val controls = MediaActionBridge.controls
+                if (controls != null && !controls.actions().previous) return
+                (controls?.previous ?: MediaActionBridge.onSkipPrevious)?.invoke()
             }
 
-            override fun seekToPreviousMediaItem() {
-                MediaActionBridge.onSkipPrevious?.invoke()
-            }
+            override fun seekToPrevious() = requestPrevious { super.seekToPrevious() }
+
+            override fun seekToPreviousMediaItem() = requestPrevious { super.seekToPreviousMediaItem() }
 
             override fun stop() {
-                if (externalControls() == null) super.stop()
-                else MediaActionBridge.onStopPlayback?.invoke()
+                if (isInternalCaller()) super.stop()
+                else (MediaActionBridge.controls?.stop ?: MediaActionBridge.onStopPlayback)?.invoke()
             }
         }
 
         val toggleFavoriteCommand = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
-        currentFavorite = isFavoriteProvider?.invoke() == true
+        currentFavorite = host.isFavoriteProvider?.invoke() == true
         val initialFavoriteButton = buildNotificationFavoriteButton(currentFavorite)
 
         val callback = object : MediaLibrarySession.Callback {
@@ -259,7 +280,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                 if (!canBrowseRecent(browser) || parentId != RECENT_ROOT_ID) {
                     return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
                 }
-                val track = recentTrack?.invoke().takeIf { page == 0 }
+                val track = host.recentTrack?.invoke().takeIf { page == 0 }
                 val items = listOfNotNull(track?.let {
                     MediaItem.Builder().setMediaId(RECENT_TRACK_ID).setMediaMetadata(it.toMediaMetadata()).build()
                 })
@@ -331,7 +352,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                 args: Bundle
             ): ListenableFuture<SessionResult> {
                 if (customCommand.customAction == ACTION_TOGGLE_FAVORITE) {
-                    toggleFavoriteAction?.invoke()?.let(::updateFavoriteButton)
+                    host.toggleFavoriteAction?.invoke()?.let(::updateFavoriteButton)
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
@@ -350,26 +371,26 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setLibraryErrorReplicationMode(MediaLibrarySession.LIBRARY_ERROR_REPLICATION_MODE_NONE)
             .setMediaButtonPreferences(listOf(initialFavoriteButton))
             .setBitmapLoader(artworkBitmapLoader)
-            .apply { sessionActivity?.let(::setSessionActivity) }
+            .apply { host.sessionActivity?.let(::setSessionActivity) }
             .build()
         activeInstance = this
         // 控制器可能先于播放器发出暂停，必须再按播放器最终结果重绘。
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                widgetPlaybackChanged?.invoke()
+                host.widgetPlaybackChanged?.invoke()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                isFavoriteProvider?.invoke()?.let(::updateFavoriteButton)
+                host.isFavoriteProvider?.invoke()?.let(::updateFavoriteButton)
             }
         })
-        widgetServiceCreated?.invoke { exoPlayer.isPlaying }
+        host.widgetServiceCreated?.invoke { exoPlayer.isPlaying }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // 部分系统在最近任务移除后直接回收进程，不保证执行服务销毁回调。
         Log.d("XMusicWidget", "最近任务已移除，实际播放=${mediaSession?.player?.isPlaying}")
-        widgetTaskRemoved?.invoke()
+        host.widgetTaskRemoved?.invoke()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -385,7 +406,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
         val job = serviceScope.launch {
             try {
-                val request = checkNotNull(resumptionProvider?.createResumeRequest()) { "没有可恢复的播放内容" }
+                val request = checkNotNull(host.resumptionProvider?.createResumeRequest()) { "没有可恢复的播放内容" }
                 val track = request.track
                 val cacheKey = audioCacheKey(track.id, track.platform.id, request.quality.lxKey)
                 val item = MediaItem.Builder()
@@ -420,7 +441,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         val widgetCommand = PlaybackWidgetCommand.readServiceIntent(intent)
         if (widgetCommand != null) {
             if (!beginResumeForeground()) {
-                widgetStartupFailure?.invoke()
+                host.widgetStartupFailure?.invoke()
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -436,12 +457,12 @@ class XMusicPlaybackService : MediaLibraryService() {
                                 player.playbackState == Player.STATE_BUFFERING,
                             playing = player.isPlaying
                         )
-                        widgetCommandHandler?.invoke(widgetCommand, session)
+                        host.widgetCommandHandler?.invoke(widgetCommand, session)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         reportServiceError("桌面播放控制失败", error)
-                        widgetStartupFailure?.invoke()
+                        host.widgetStartupFailure?.invoke()
                     } finally {
                         val stopId = widgetCommandStarts.finish()
                         if (!widgetCommandStarts.busy) finishResumeForeground()
@@ -472,7 +493,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         val notification = Notification.Builder(this, RESUME_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_xmusic_notification)
             .setContentTitle("正在恢复播放")
-            .setContentIntent(sessionActivity)
+            .setContentIntent(host.sessionActivity)
             .setOnlyAlertOnce(true)
             .build()
         try {
@@ -512,11 +533,11 @@ class XMusicPlaybackService : MediaLibraryService() {
             super.onUpdateNotification(session, startInForegroundRequired)
         } catch (error: IllegalStateException) {
             reportServiceError("更新媒体前台通知受系统限制", error)
-            runCatching { widgetStartupFailure?.invoke() }
+            runCatching { host.widgetStartupFailure?.invoke() }
             return
         } catch (error: SecurityException) {
             reportServiceError("更新媒体前台通知缺少权限或受系统限制", error)
-            runCatching { widgetStartupFailure?.invoke() }
+            runCatching { host.widgetStartupFailure?.invoke() }
             return
         } catch (error: RuntimeException) {
             reportServiceError("更新媒体通知发生意外异常", error)
@@ -564,7 +585,7 @@ class XMusicPlaybackService : MediaLibraryService() {
 
     private fun reportServiceError(message: String, throwable: Throwable) {
         Log.w("XMusicPlaybackService", message, throwable)
-        crashReporter.recordNonFatal(throwable, "XMusicPlaybackService", message)
+        host.crashReporter.recordNonFatal(throwable, "XMusicPlaybackService", message)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -574,17 +595,21 @@ class XMusicPlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onDestroy() {
         clearListener()
-        if (activeInstance === this) activeInstance = null
+        val isActive = activeInstance === this
+        if (isActive) {
+            activeInstance = null
+            // 仅清理属于当前服务实例的投影/恢复桥接与宿主生命周期通知；
+            // 不抹除长生命周期引擎持有的 controls 与切歌回调，避免服务交错或重连期按钮与小组件失联。
+            MediaActionBridge.resume?.reject?.invoke()
+            MediaActionBridge.resume = null
+            MediaActionBridge.refresh = null
+            MediaActionBridge.showTarget = null
+            host.widgetServiceDestroyed?.invoke()
+        }
+        artworkBitmapLoader?.clearCache()
+        artworkBitmapLoader = null
         finishResumeForeground()
         serviceScope.cancel()
-        widgetServiceDestroyed?.invoke()
-        MediaActionBridge.resume?.reject?.invoke()
-        MediaActionBridge.resume = null
-        MediaActionBridge.refresh = null
-        MediaActionBridge.showTarget = null
-        MediaActionBridge.onSkipNext = null
-        MediaActionBridge.onSkipPrevious = null
-        MediaActionBridge.onStopPlayback = null
         mediaSession?.run {
             player.release()
             release()
@@ -618,17 +643,9 @@ class XMusicPlaybackService : MediaLibraryService() {
         @Volatile
         private var activeInstance: XMusicPlaybackService? = null
 
-        var sessionActivity: PendingIntent? = null
-        var playbackPreferencesProvider: (() -> StateFlow<PlaybackPreferences>)? = null
-        var recentTrack: (() -> Track?)? = null
-        var isFavoriteProvider: (() -> Boolean)? = null
-        var toggleFavoriteAction: (() -> Boolean)? = null
-        var widgetServiceCreated: ((() -> Boolean) -> Unit)? = null
-        var widgetPlaybackChanged: (() -> Unit)? = null
-        var widgetTaskRemoved: (() -> Unit)? = null
-        var widgetServiceDestroyed: (() -> Unit)? = null
-        var widgetCommandHandler: (suspend (PlaybackWidgetCommand, PlaybackSessionSnapshot) -> Unit)? = null
-        var widgetStartupFailure: (() -> Unit)? = null
+        /** 由宿主应用在启动时一次性注入的播放服务宿主契约。 */
+        @Volatile
+        var host: PlaybackServiceHost = PlaybackServiceHost()
 
         /**
          * 由应用层在切歌或收藏状态变化时调用，实时同步锁屏与通知栏爱心图标。
@@ -640,17 +657,10 @@ class XMusicPlaybackService : MediaLibraryService() {
             }
         }
 
-        /**
-         * 可插拔崩溃上报契约，由宿主应用装配注入（用于上报后台前台服务受限等非致命异常）。
-         */
-        @Volatile
-        var crashReporter: CrashReporter = NoOpCrashReporter
-
-        /**
-         * 由当前持有播放依赖图的进程注册；迁移到独立播放进程后在该进程注册。
-         */
-        @Volatile
-        var resumptionProvider: PlaybackResumptionProvider? = null
+        /** 清理当前服务实例持有的通知栏封面内存 LRU 缓存。 */
+        fun clearArtworkCache() {
+            activeInstance?.artworkBitmapLoader?.clearCache()
+        }
     }
 }
 

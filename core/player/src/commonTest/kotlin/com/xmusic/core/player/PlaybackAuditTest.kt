@@ -98,14 +98,14 @@ class PlaybackAuditTest {
         assertEquals(PlaybackStatus.ERROR,p.state.value.status)
     }
 
-    @Test fun `未知时长初查和补查耗尽分支预算也应停留`() = runTest {
+    @Test fun `未知时长初查和补查耗尽分支预算时应作为L2兜底放行播放`() = runTest {
         val e=RecordingEngine()
         val p=DefaultAudioPlayerController(PlayUrlResolver(::ok),e,backgroundScope,
             isAutoSwitchSourceEnabled={true},fallbackProvider=TrackSourceFallbackProvider {emptyList()},
             durationProber=AudioDurationProber {url,_->if(url.endsWith("/a")) { delay(3500);null } else 240000 })
         p.setPlaybackMode(PlaybackMode.ORDER);p.playQueue(listOf(a,b));advanceTimeBy(20000)
         assertEquals(a.id,p.state.value.currentTrack?.id)
-        assertEquals(PlaybackStatus.ERROR,p.state.value.status)
+        assertEquals(PlaybackStatus.PLAYING,p.state.value.status)
     }
 
     @Test fun `无可用音源不能扣分也不能切走`() = runTest {
@@ -271,7 +271,7 @@ class PlaybackAuditTest {
         val p=DefaultAudioPlayerController(PlayUrlResolver {t,q-> delay(if(t==a) 4000 else 300);ok(t,q)},e,backgroundScope,
             pluginSettings=flags,isAutoSwitchSourceEnabled={flags.value.autoSwitchSource},
             fallbackProvider=TrackSourceFallbackProvider {listOf(alternative)})
-        p.playTrack(a);runCurrent()
+        p.playTrack(a);advanceTimeBy(2500);runCurrent()
         flags.value=flags.value.copy(autoSwitchSource=false);flags.value=flags.value.copy(autoSwitchSource=true)
         advanceTimeBy(500)
         assertFalse(e.actions.any {it.startsWith("装载 alt")},e.actions.toString())

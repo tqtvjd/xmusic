@@ -31,7 +31,9 @@ object TrialClipDetector {
     ): Boolean {
         if (probedDurationMs <= 0L) return false
         if (nominalDurationMs > 0L) {
-            return abs(probedDurationMs - nominalDurationMs) >= mismatchThresholdMs
+            if (abs(probedDurationMs - nominalDurationMs) >= mismatchThresholdMs) return true
+            // 原曲标称超过试听上限，但实测总时长 <= 32s，同样视为试听片段（避免误杀本身 <= 32s 的真短曲）。
+            return nominalDurationMs > MAX_TRIAL_DURATION_MS && probedDurationMs <= MAX_TRIAL_DURATION_MS
         }
         return probedDurationMs <= MAX_TRIAL_DURATION_MS
     }

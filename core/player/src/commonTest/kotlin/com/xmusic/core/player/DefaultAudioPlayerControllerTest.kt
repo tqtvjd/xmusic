@@ -13,6 +13,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,8 +44,13 @@ class DefaultAudioPlayerControllerTest {
         val preparedStartPositions = mutableListOf<Long>()
         val appendedTracks = mutableListOf<Pair<Track, ResolvedMusicUrl>>()
         val appendedCachedTracks = mutableListOf<Pair<Track, AudioQuality>>()
+        val updatedMetadataTracks = mutableListOf<Track>()
         private val playlist = mutableListOf<Track>()
         var playNextInPlaylistCalls = 0
+
+        override fun updateTrackMetadata(track: Track) {
+            updatedMetadataTracks.add(track)
+        }
 
         override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
             prepareAndPlay(track, resolvedUrl, 0L, true)
@@ -1297,5 +1304,289 @@ class DefaultAudioPlayerControllerTest {
         assertEquals(listOf(t1, searchTrack, t2, t3), controller.state.value.queue)
         assertEquals(3, controller.state.value.currentIndex)
         assertEquals(t3, controller.state.value.currentTrack)
+    }
+
+    @Test
+    fun `播控层切歌自动补全封面并同步状态队列与引擎元数据且切歌取消旧请求`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val slowFirst = CompletableDeferred<AppResult<String>>()
+        val requestedIds = mutableListOf<String>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            coverProvider = TrackCoverProvider { song, onStale ->
+                requestedIds.add(song.id)
+                when (song.id) {
+                    "kw_1" -> {
+                        onStale("https://stale-1.jpg")
+                        slowFirst.await()
+                    }
+                    else -> AppResult.Success("https://fresh-2.jpg")
+                }
+            }
+        )
+        val t1 = track("1").copy(coverUrl = null)
+        val t2 = track("2").copy(coverUrl = null)
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+
+        // 过期缓存先展示并同步到队列和引擎元数据
+        assertEquals("https://stale-1.jpg", controller.state.value.currentTrack?.coverUrl)
+        assertEquals("https://stale-1.jpg", controller.state.value.queue[0].coverUrl)
+        assertEquals(true, controller.state.value.currentTrack?.coverResolvedByRepository)
+        assertEquals("https://stale-1.jpg", engine.updatedMetadataTracks.lastOrNull()?.coverUrl)
+
+        // 切到下一首：取消第一首在途封面请求，自动补全第二首封面
+        controller.skipToNext()
+        runCurrent()
+        slowFirst.complete(AppResult.Success("https://late-1.jpg"))
+        runCurrent()
+
+        assertEquals(listOf("kw_1", "kw_2"), requestedIds)
+        assertEquals("https://fresh-2.jpg", controller.state.value.currentTrack?.coverUrl)
+        assertEquals("https://fresh-2.jpg", controller.state.value.queue[1].coverUrl)
+        assertEquals("https://fresh-2.jpg", engine.updatedMetadataTracks.lastOrNull()?.coverUrl)
+    }
+
+    @Test
+    fun `快照冷恢复时播控层自动补全缺失封面`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            coverProvider = TrackCoverProvider { _, _ -> AppResult.Success("https://restored-cover.jpg") }
+        )
+        val restored = track("1").copy(coverUrl = null)
+
+        controller.restoreSnapshot(
+            PlaybackSnapshot(queue = listOf(restored), currentIndex = 0, positionMs = 12_000L),
+            autoPlay = false
+        )
+        runCurrent()
+
+        assertEquals("https://restored-cover.jpg", controller.state.value.currentTrack?.coverUrl)
+        assertEquals("https://restored-cover.jpg", controller.state.value.queue[0].coverUrl)
+        assertEquals("https://restored-cover.jpg", engine.updatedMetadataTracks.lastOrNull()?.coverUrl)
+    }
+
+    @Test
+    fun `播放中检测到试听片段时立即淘汰对应缓存分片并失效直链`() = runTest {
+        val engine = FakeAudioPlayerEngine().apply {
+            reportedDurationOverride = { song -> if (song.id == "kw_1") 30_000L else song.durationMs }
+        }
+        val evictedKeys = mutableListOf<Triple<String, String, String>>()
+        val invalidatedTracks = mutableListOf<Track>()
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 0L
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evictedKeys.add(Triple(trackId, platformId, qualityKey))
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache,
+            invalidateUrl = { invalidatedTracks.add(it) },
+            isSmartSkipEnabled = { true }
+        )
+        val t1 = track("1").copy(durationMs = 240_000L)
+        val t2 = track("2").copy(durationMs = 200_000L)
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+
+        assertEquals(t2, controller.state.value.currentTrack)
+        assertTrue(invalidatedTracks.any { it.id == "kw_1" && it.platform == MusicPlatform.KW })
+        assertTrue(evictedKeys.contains(Triple("kw_1", "kw", AudioQuality.STANDARD_128K.lxKey)))
+    }
+
+    @Test
+    fun `清空音频缓存后自动作废已预取的本地缓存计划并重新预取线上资源`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var cachedSecond = true
+        val clearFlow = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+        val cache = object : AudioCacheManager {
+            override val clearEvents: Flow<Long> = clearFlow
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 0L
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() {
+                cachedSecond = false
+                clearFlow.tryEmit(1L)
+            }
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                cachedSecond && trackId == "kw_2"
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
+                if (cachedSecond && trackId == "kw_2") 200_000L else null
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache
+        )
+        val t1 = track("1").copy(durationMs = 200_000L)
+        val t2 = track("2").copy(durationMs = 200_000L)
+
+        controller.playQueue(listOf(t1, t2), startIndex = 0)
+        runCurrent()
+        // 首次预取命中 t2 的本地缓存
+        assertEquals(listOf(t2), engine.appendedCachedTracks.map { it.first })
+        assertTrue(engine.appendedTracks.isEmpty())
+
+        // 用户清空缓存后，播控层作废旧缓存预取计划并自动改为线上预取 t2
+        cache.clearCache()
+        runCurrent()
+        assertEquals(listOf(t2), engine.appendedTracks.map { it.first })
+    }
+
+    @Test
+    fun `单曲循环命中缓存播放后清空缓存不再复用已删缓存分片`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var hasCached = true
+        val clearFlow = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+        val cache = object : AudioCacheManager {
+            override val clearEvents: Flow<Long> = clearFlow
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 0L
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() {
+                hasCached = false
+                clearFlow.tryEmit(1L)
+            }
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = hasCached
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
+                if (hasCached) 200_000L else null
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache
+        )
+        val song = track("1").copy(durationMs = 200_000L)
+        controller.setPlaybackMode(PlaybackMode.REPEAT_ONE)
+        controller.playQueue(listOf(song), startIndex = 0)
+        runCurrent()
+        assertEquals(1, engine.preparedCachedTracks.size)
+        assertTrue(engine.preparedTracks.isEmpty())
+
+        // 清空缓存后自然播完单曲循环：必须走线上解析，不能再次投递已被删除的 Cached 目标
+        cache.clearCache()
+        runCurrent()
+        engine.simulateTrackEnded()
+        runCurrent()
+        assertEquals(1, engine.preparedCachedTracks.size)
+        assertEquals(listOf(song), engine.preparedTracks.map { it.first })
+    }
+
+    @Test
+    fun `同曲目首次封面补全失败后再次播放允许重试补全`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var attempts = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            coverProvider = TrackCoverProvider { _, _ ->
+                attempts++
+                if (attempts == 1) AppResult.Failure(AppError.Network("离线"))
+                else AppResult.Success("https://recovered-cover.jpg")
+            }
+        )
+        val song = track("1").copy(coverUrl = null)
+        controller.restoreSnapshot(
+            PlaybackSnapshot(queue = listOf(song), currentIndex = 0),
+            autoPlay = false
+        )
+        runCurrent()
+        assertEquals(1, attempts)
+        assertEquals(null, controller.state.value.currentTrack?.coverUrl)
+
+        // 恢复网络后起播同一首曲目，应重试并补全封面
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals("https://recovered-cover.jpg", controller.state.value.currentTrack?.coverUrl)
+    }
+
+    @Test
+    fun `原曲无封面时自动换源命中带封面候选会回填播放页曲目封面`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val original = track("1").copy(coverUrl = null, platform = MusicPlatform.KW)
+        val switched = track("tx_1").copy(coverUrl = "https://tx-cover.jpg", platform = MusicPlatform.TX)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                if (song.platform == MusicPlatform.KW) {
+                    AppResult.Failure(AppError.PlaybackError("原平台无资源"))
+                } else {
+                    AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            collaborators = PlaybackCollaborators(
+                fallbackProvider = PlatformSearches.withResult { _, platform ->
+                    if (platform == MusicPlatform.TX) CandidateSearchResult.Found(listOf(switched))
+                    else CandidateSearchResult.Ignored
+                }
+            ),
+            policy = PlaybackPolicyConfig(isAutoSwitchSourceEnabled = { true })
+        )
+
+        controller.playQueue(listOf(original), startIndex = 0)
+        runCurrent()
+
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals("https://tx-cover.jpg", controller.state.value.currentTrack?.coverUrl)
+        assertEquals(true, controller.state.value.currentTrack?.coverResolvedByRepository)
+    }
+
+    @Test
+    fun `音频解析途中封面已补全时交付引擎保留最新封面不覆盖回空白`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val urlGate = CompletableDeferred<Unit>()
+        val original = track("1").copy(coverUrl = null, platform = MusicPlatform.KW)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = { song, quality ->
+                urlGate.await()
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            collaborators = PlaybackCollaborators(
+                coverProvider = TrackCoverProvider { _, _ -> AppResult.Success("https://enriched-first.jpg") }
+            )
+        )
+
+        controller.playQueue(listOf(original), startIndex = 0)
+        runCurrent()
+        // 封面在音频解析完成前已经补全
+        assertEquals("https://enriched-first.jpg", controller.state.value.currentTrack?.coverUrl)
+
+        // 随后音频解析完成并交付引擎，引擎收到的曲目必须保留已补全封面，不能被旧闭包覆盖回 null
+        urlGate.complete(Unit)
+        runCurrent()
+        assertEquals("https://enriched-first.jpg", engine.preparedTracks.lastOrNull()?.first?.coverUrl)
     }
 }

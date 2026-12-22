@@ -317,18 +317,20 @@ class PlaybackContractTest {
         val player = DefaultAudioPlayerController(PlayUrlResolver { track, quality ->
             if (track == alternative) {
                 try { delay(400) } finally { cancelled = true }
-            } else delay(800)
+            } else delay(3_000)
             ok(track, quality)
         }, engine, backgroundScope, platformPriorityTracker = scores,
             isAutoSwitchSourceEnabled = { settings.value.autoSwitchSource }, pluginSettings = settings,
             fallbackProvider = TrackSourceFallbackProvider { listOf(alternative) })
         player.playTrack(a)
+        advanceTimeBy(2_600)
         runCurrent()
         settings.value = settings.value.copy(autoSwitchSource = false)
         runCurrent()
         assertTrue(cancelled)
         settings.value = settings.value.copy(autoSwitchSource = true)
-        advanceTimeBy(900)
+        advanceTimeBy(500)
+        runCurrent()
         assertEquals(listOf("装载 a 0 true"), engine.actions)
         assertEquals(0, scores.scoreOf(alternative.platform))
         assertEquals(0, scores.scoreOf(a.platform))
@@ -418,6 +420,7 @@ class PlaybackContractTest {
             else try { delay(3000); emptyList() } finally { cancelled++ }
         }, scores)
         val result = async { resolver.resolve(a, AudioQuality.STANDARD_128K, true) }
+        advanceTimeBy(2_600)
         runCurrent()
         assertTrue(result.isCompleted)
         assertEquals(alternative, (result.await() as Resolution.Ready).track)

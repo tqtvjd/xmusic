@@ -21,6 +21,7 @@ import androidx.media3.datasource.DefaultDataSource
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.Executors
 
 /**
@@ -40,7 +41,8 @@ import java.util.concurrent.Executors
 internal class NotificationArtworkBitmapLoader(
     context: Context,
     dataSourceFactory: DataSource.Factory,
-    private val onUnexpectedError: (Throwable) -> Unit = {}
+    private val onUnexpectedError: (Throwable) -> Unit = {},
+    private val sharedBitmapLoader: ((Uri, Int, (Bitmap?) -> Unit) -> Unit)? = null
 ) : BitmapLoader {
 
     private val delegate = DataSourceBitmapLoader(
@@ -55,7 +57,34 @@ internal class NotificationArtworkBitmapLoader(
 
     /** 通知一次刷新会并发触发多次同一 URI 的加载，合并为一次解码，其余等待同一结果。 */
     private val inFlightLoads = InFlightArtworkLoads<Uri, Bitmap> { uri ->
-        decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
+        val sharedLoader = sharedBitmapLoader
+        if (sharedLoader != null) {
+            val resultFuture = SettableFuture.create<Bitmap>()
+            runCatching {
+                sharedLoader(uri, ARTWORK_DECODE_LIMIT) { shared ->
+                    if (shared != null && !shared.isRecycled) {
+                        // 共享缓存返回的 Bitmap 可能被 UI 持有，此处绝不主动 recycle。
+                        artworkExecutor.execute {
+                            runCatching {
+                                shared.toSquareArtwork().also { artworkCache.put(uri.toString(), it) }
+                            }.onSuccess(resultFuture::set)
+                                .onFailure(resultFuture::setException)
+                        }
+                    } else {
+                        resultFuture.setFuture(
+                            decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
+                        )
+                    }
+                }
+            }.onFailure {
+                resultFuture.setFuture(
+                    decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
+                )
+            }
+            resultFuture
+        } else {
+            decorate(delegate.loadBitmap(uri)) { artworkCache.put(uri.toString(), it) }
+        }
     }
 
     fun clearCache() {

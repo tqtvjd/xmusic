@@ -64,14 +64,29 @@ internal class AutoSwitchPlugin(
 }
 
 /** 各平台独立返回，慢平台不会阻塞已有的匹配结果。 */
-class PlatformSearches(
-    private val search: suspend (Track, MusicPlatform) -> List<Track>
+class PlatformSearches private constructor(
+    private val query: PlatformCandidateQuery
 ) : TrackSourceFallbackProvider {
+    private fun interface PlatformCandidateQuery {
+        suspend fun search(original: Track, platform: MusicPlatform): CandidateSearchResult
+    }
+
+    constructor(search: suspend (Track, MusicPlatform) -> List<Track>) : this(
+        PlatformCandidateQuery { original, platform -> CandidateSearchResult.Found(search(original, platform)) }
+    )
+
     override fun searches(original: Track): List<CandidateSearch> =
         MusicPlatform.entries.filter { it != MusicPlatform.LOCAL && it != original.platform }
-            .map { platform -> CandidateSearch(platform) { search(original, platform) } }
+            .map { platform -> CandidateSearch(platform) { query.search(original, platform) } }
 
-    override suspend fun findFallbackCandidates(track: Track) = searches(track).flatMap { it.query() }
+    override suspend fun findFallbackCandidates(track: Track): List<Track> =
+        searches(track).flatMap { (it.query() as? CandidateSearchResult.Found)?.tracks.orEmpty() }
+
+    companion object {
+        /** 显式返回 [CandidateSearchResult]，避免使用异常控制流通知平台失败计分。 */
+        fun withResult(search: suspend (Track, MusicPlatform) -> CandidateSearchResult): PlatformSearches =
+            PlatformSearches(PlatformCandidateQuery { original, platform -> search(original, platform) })
+    }
 }
 
 internal fun interface DurationSkipPolicy {

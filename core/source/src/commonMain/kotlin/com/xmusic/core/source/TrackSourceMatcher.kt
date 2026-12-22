@@ -53,7 +53,24 @@ object TrackSourceMatcher {
             0
         }
 
-        return nameScore + singerScore + albumScore + durationScore
+        // 版本一致性校验：拦截伴奏/纯音乐错配，并压低 Live/DJ/Remix/翻唱等异版本优先级。
+        val targetAccompaniment = hasAnyTag(target.name, ACCOMPANIMENT_TAGS)
+        val candidateAccompaniment = hasAnyTag(candidate.name, ACCOMPANIMENT_TAGS)
+        if (targetAccompaniment != candidateAccompaniment) return -1
+
+        val baseScore = nameScore + singerScore + albumScore + durationScore
+        val targetVariant = variantKind(target.name)
+        val candidateVariant = variantKind(candidate.name)
+        return when {
+            targetVariant == candidateVariant -> baseScore + if (targetVariant != null) 1 else 0
+            candidateVariant == VariantKind.REMIX_OR_COVER || targetVariant == VariantKind.REMIX_OR_COVER ->
+                (baseScore - 2).coerceAtLeast(0)
+            else -> {
+                // 同歌手 Live 版保留为低优先级兜底候选，但压低在录音室版之后。
+                if (baseScore > MIN_SWITCH_MATCH_SCORE) (baseScore - 2).coerceAtLeast(MIN_SWITCH_MATCH_SCORE)
+                else baseScore
+            }
+        }
     }
 
     /**
@@ -112,6 +129,32 @@ object TrackSourceMatcher {
                 false
             }
         }
+    }
+
+    private enum class VariantKind { LIVE, REMIX_OR_COVER }
+
+    private val ACCOMPANIMENT_TAGS = listOf(
+        "伴奏", "纯音乐", "消音", "卡拉ok", "karaoke", "instrumental", "accompaniment", "offvocal", "inst"
+    )
+    private val LIVE_TAGS = listOf("live", "现场", "演唱会", "音乐节")
+    private val REMIX_OR_COVER_TAGS = listOf("dj", "remix", "翻唱", "cover", "电音", "串烧")
+
+    private fun hasAnyTag(rawName: String, tags: List<String>): Boolean {
+        val lower = rawName.lowercase()
+        val normalized = normalize(rawName)
+        return tags.any { tag ->
+            if (tag.all { it.isLetter() && it.code < 128 }) {
+                Regex("(?<![a-z0-9])$tag(?![a-z0-9])").containsMatchIn(lower)
+            } else {
+                normalized.contains(tag)
+            }
+        }
+    }
+
+    private fun variantKind(rawName: String): VariantKind? = when {
+        hasAnyTag(rawName, REMIX_OR_COVER_TAGS) -> VariantKind.REMIX_OR_COVER
+        hasAnyTag(rawName, LIVE_TAGS) -> VariantKind.LIVE
+        else -> null
     }
 
     private fun normalize(text: String): String =
