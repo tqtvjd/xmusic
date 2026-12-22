@@ -24,6 +24,11 @@ internal class TrackMetadataCache<T : Any>(
     private val flights = mutableMapOf<String, CompletableDeferred<AppResult<T>>>()
     private val missing = linkedMapOf<String, Pair<Long, AppResult<T>>>()
 
+    /** 清空内存负缓存，用户手动清缓存后立即可重新请求此前缺失/失败的条目。 */
+    suspend fun clearMemory() = mutex.withLock {
+        missing.clear()
+    }
+
     suspend fun resolve(
         key: String,
         onStale: (T) -> Unit,

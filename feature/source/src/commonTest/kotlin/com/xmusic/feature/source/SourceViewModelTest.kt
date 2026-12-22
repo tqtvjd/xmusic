@@ -305,4 +305,52 @@ class SourceViewModelTest {
         assertNull(reloaded.recentError)
         assertEquals("健康检查 · 初始化", reloaded.health?.error?.stage)
     }
+
+    @Test
+    fun `后台 SavedScriptBootstrapper 独立恢复后 SourceViewModel 复用已就绪引擎不重复加载`() = runTest {
+        var loadCount = 0
+        val engine = FakeEngine(onLoad = { loadCount++ })
+        val storage = InMemoryScriptStorage()
+        val saved = ScriptMeta(id = "bg_script", name = "后台音源", rawScript = "/* @name 后台音源 */")
+        storage.save(saved)
+        storage.setActiveScriptId(saved.id)
+
+        val bootstrapper = SavedScriptBootstrapper(engine, storage)
+        assertTrue(bootstrapper.ensureReady())
+        assertEquals(1, loadCount)
+        assertEquals(saved.id, engine.currentInitResult?.meta?.id)
+
+        // 再次调用应直接命中已就绪引擎
+        assertTrue(bootstrapper.ensureReady())
+        assertEquals(1, loadCount)
+
+        // 后续 UI 打开实例化 SourceViewModel 并恢复时，复用已有引擎不重复 loadScript
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope, bootstrapper = bootstrapper)
+        assertTrue(vm.restoreSavedScriptsSuspend())
+        assertEquals(1, loadCount)
+        assertEquals(saved.id, vm.state.value.activeScriptId)
+        assertEquals(SourceLoadStatus.READY, vm.state.value.diagnosticFor(saved.id).loadStatus)
+    }
+
+    @Test
+    fun `SourceViewModel 首次初始化失败后后台 SavedScriptBootstrapper 恢复成功时自动同步 UI 状态`() = runTest {
+        val engine = FakeEngine(shouldFail = true)
+        val storage = InMemoryScriptStorage()
+        val saved = ScriptMeta(id = "retry_script", name = "待恢复音源", rawScript = "/* @name 待恢复音源 */")
+        storage.save(saved)
+        storage.setActiveScriptId(saved.id)
+
+        val bootstrapper = SavedScriptBootstrapper(engine, storage)
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope, bootstrapper = bootstrapper)
+        assertEquals(false, vm.restoreSavedScriptsSuspend())
+        assertNull(vm.state.value.activeScriptId)
+        assertEquals(SourceLoadStatus.FAILED, vm.state.value.diagnosticFor(saved.id).loadStatus)
+
+        // 模拟网络恢复后播放解析触发后台 ensureReady 成功，已实例化的 SourceViewModel 应自动同步为 READY
+        engine.shouldFail = false
+        assertTrue(bootstrapper.ensureReady())
+        runCurrent()
+        assertEquals(saved.id, vm.state.value.activeScriptId)
+        assertEquals(SourceLoadStatus.READY, vm.state.value.diagnosticFor(saved.id).loadStatus)
+    }
 }

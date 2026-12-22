@@ -17,8 +17,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 
@@ -30,19 +28,54 @@ class SourceViewModel(
     private val httpClient: NetworkHttpClient,
     private val storage: ScriptStorage,
     private val scope: CoroutineScope,
+    private val bootstrapper: SavedScriptBootstrapper = SavedScriptBootstrapper(scriptEngine, storage),
     private val createCheckEngine: ((NetworkHttpClient) -> LxScriptEngine)? = null
 ) {
     private val _state = MutableStateFlow(SourceUiState())
     val state: StateFlow<SourceUiState> = _state.asStateFlow()
 
-    private val scriptMutex = Mutex()
     private var importJob: kotlinx.coroutines.Job? = null
     private val healthJobs = mutableMapOf<String, kotlinx.coroutines.Job>()
 
     init {
         scope.launch {
+            bootstrapper.readySyncEvents.collect { readyId ->
+                bootstrapper.withLock {
+                    val saved = storage.loadAll()
+                    val initResult = scriptEngine.currentInitResult?.takeIf { it.meta.id == readyId }
+                    if (readyId != null && initResult != null) {
+                        _state.update { state ->
+                            state.copy(
+                                scripts = saved,
+                                activeScriptId = readyId,
+                                activeCapabilities = initResult.sources,
+                                isLoading = false,
+                                errorMessage = null,
+                                diagnostics = state.diagnostics + (readyId to state.diagnosticFor(readyId)
+                                    .copy(loadStatus = SourceLoadStatus.READY)
+                                    .withReadyRuntime(scriptEngine.diagnostics.takeIf { runtime -> runtime.scriptId == readyId }))
+                            )
+                        }
+                    } else if (readyId == null && scriptEngine.currentInitResult == null) {
+                        _state.update { state ->
+                            state.copy(
+                                scripts = saved,
+                                activeScriptId = null,
+                                activeCapabilities = emptyMap(),
+                                diagnostics = state.diagnostics.mapValues { (_, diagnostic) ->
+                                    if (diagnostic.loadStatus == SourceLoadStatus.READY) {
+                                        diagnostic.copy(loadStatus = SourceLoadStatus.NOT_LOADED)
+                                    } else diagnostic
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        scope.launch {
             scriptEngine.diagnosticsUpdates.collect {
-                scriptMutex.withLock {
+                bootstrapper.withLock {
                     // 等切源提交后读取最新快照，避免消费切源前排队的事件。
                     val runtime = scriptEngine.diagnostics
                     val id = runtime.scriptId ?: return@withLock
@@ -65,9 +98,9 @@ class SourceViewModel(
     /**
      * 挂起式恢复已保存的自定义音源脚本并激活当前选中项，便于启动流程顺序等待。
      */
-    suspend fun restoreSavedScriptsSuspend(): Boolean = scriptMutex.withLock {
+    suspend fun restoreSavedScriptsSuspend(): Boolean = bootstrapper.withLock {
         // 读过存储不代表 JS 已就绪。失败、取消或会话被关闭后，后续播放必须重新加载。
-        if (!hasReadyScript()) reloadFromStorageLocked()
+        if (!hasReadyScript()) reloadFromStorageLocked(reuseReadyEngine = true)
         hasReadyScript()
     }
 
@@ -79,17 +112,17 @@ class SourceViewModel(
     /**
      * 从存储重新加载脚本列表并激活已选脚本（WebDAV 恢复后调用）。
      */
-    suspend fun reloadFromStorage() = scriptMutex.withLock { reloadFromStorageLocked() }
+    suspend fun reloadFromStorage() = bootstrapper.withLock { reloadFromStorageLocked() }
 
     /** 等待现有音源操作结束，恢复提交与运行态刷新期间阻止新的脚本修改。 */
     suspend fun <T> reloadAfterRestore(restore: suspend () -> T, committed: (T) -> Boolean): T =
-        scriptMutex.withLock {
+        bootstrapper.withLock {
             val result = restore()
             if (committed(result)) reloadFromStorageLocked()
             result
         }
 
-    private suspend fun reloadFromStorageLocked() {
+    private suspend fun reloadFromStorageLocked(reuseReadyEngine: Boolean = false) {
         _state.update { it.copy(isLoading = true, errorMessage = null) }
         val saved = storage.loadAll()
         val savedActiveId = storage.getActiveScriptId()
@@ -99,7 +132,23 @@ class SourceViewModel(
         }
         val target = saved.firstOrNull { it.id == savedActiveId }
         if (target != null) {
-            activateInternal(target)
+            val readyInit = scriptEngine.currentInitResult?.takeIf { reuseReadyEngine && it.meta.id == target.id }
+            if (readyInit != null) {
+                // 后台 ScriptBootstrapper 已提前初始化同一脚本时直接同步 UI 状态，避免重复加载沙箱。
+                _state.update { state ->
+                    state.copy(
+                        activeScriptId = target.id,
+                        activeCapabilities = readyInit.sources,
+                        isLoading = false,
+                        errorMessage = null,
+                        diagnostics = state.diagnostics + (target.id to state.diagnosticFor(target.id)
+                            .copy(loadStatus = SourceLoadStatus.READY)
+                            .withReadyRuntime(scriptEngine.diagnostics.takeIf { runtime -> runtime.scriptId == target.id }))
+                    )
+                }
+            } else {
+                activateInternal(target)
+            }
         } else {
             scriptEngine.close()
             _state.update { state ->
@@ -128,7 +177,7 @@ class SourceViewModel(
         }
         scope.launch {
             _state.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
-            scriptMutex.withLock { saveAndActivate(trimmed) }
+            bootstrapper.withLock { saveAndActivate(trimmed) }
         }
     }
 
@@ -159,7 +208,7 @@ class SourceViewModel(
                             )
                         }
                     } else {
-                        scriptMutex.withLock { saveAndActivate(res.data.body) }
+                        bootstrapper.withLock { saveAndActivate(res.data.body) }
                     }
                 }
             }
@@ -168,7 +217,7 @@ class SourceViewModel(
 
     fun activateScript(scriptId: String) {
         scope.launch {
-            scriptMutex.withLock {
+            bootstrapper.withLock {
                 val target = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return@withLock
                 activateInternal(target)
             }
@@ -178,7 +227,7 @@ class SourceViewModel(
     fun deleteScript(scriptId: String) {
         healthJobs.remove(scriptId)?.cancel()
         scope.launch {
-            scriptMutex.withLock {
+            bootstrapper.withLock {
                 val wasActive = _state.value.activeScriptId == scriptId
                 storage.delete(scriptId)
                 if (storage.getActiveScriptId() == scriptId) storage.setActiveScriptId(null)

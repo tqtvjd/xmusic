@@ -130,6 +130,11 @@ interface MusicSourceRepository {
      */
     fun invalidatePlayUrlCache(track: Track, quality: AudioQuality? = null) {}
 
+    /**
+     * 清空歌词/封面内存负缓存，配合设置页一键清缓存使用。
+     */
+    suspend fun clearMetadataMemoryCache() {}
+
     fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> = listOf(
         SongListSortOption(id = "hot", name = "最热"),
         SongListSortOption(id = "new", name = "最新")

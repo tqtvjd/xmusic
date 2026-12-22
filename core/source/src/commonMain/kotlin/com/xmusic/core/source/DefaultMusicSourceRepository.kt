@@ -310,6 +310,11 @@ class DefaultMusicSourceRepository(
 
     override suspend fun getCover(track: Track): AppResult<String> = getCoverWithCache(track) {}
 
+    override suspend fun clearMetadataMemoryCache() {
+        lyricCache.clearMemory()
+        coverCache.clearMemory()
+    }
+
     override suspend fun getCoverWithCache(track: Track, onStale: (String) -> Unit): AppResult<String> {
         getCachedCover(track)?.let { return AppResult.Success(it) }
         val result = coverCache.resolve(track.metadataCacheKey(), onStale) {
