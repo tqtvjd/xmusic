@@ -2810,6 +2810,90 @@
     }
     .scrim.active .dialog-card { transform: scale(1) translateY(0); }
 
+    /* 意见反馈弹窗（我的页右上角入口） */
+    .feedback-dialog h3 { margin: 0; font-size: 20px; color: var(--color-on-surface); }
+    .feedback-dialog .feedback-desc {
+      margin: 6px 0 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--color-on-surface-variant);
+    }
+    .feedback-dialog .feedback-field-wrap { position: relative; margin-bottom: 12px; }
+    .feedback-dialog textarea.search-input {
+      display: block;
+      width: 100%;
+      height: 112px;
+      padding: 12px 14px 26px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      font-size: 14px;
+      line-height: 1.5;
+      resize: none;
+    }
+    .feedback-dialog .feedback-counter {
+      position: absolute;
+      right: 12px;
+      bottom: 8px;
+      font-size: 11px;
+      color: var(--color-on-surface-variant);
+      pointer-events: none;
+    }
+    .feedback-dialog .feedback-contact {
+      display: block;
+      width: 100%;
+      padding: 12px 14px;
+      border: 0;
+      border-radius: 14px;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+    .feedback-dialog .feedback-diag-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--color-surface-container);
+      cursor: pointer;
+      margin-bottom: 10px;
+      transition: background 0.16s ease;
+    }
+    .feedback-dialog .feedback-diag-option input {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      flex-shrink: 0;
+      accent-color: var(--color-primary);
+    }
+    .feedback-dialog .feedback-diag-option:has(input:checked) {
+      background: var(--color-primary-container);
+    }
+    .feedback-dialog .feedback-diag-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--color-on-surface);
+    }
+    .feedback-dialog .feedback-diag-sub {
+      margin-top: 3px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--color-on-surface-variant);
+    }
+    .feedback-dialog .feedback-diag-option:has(input:checked) .feedback-diag-title,
+    .feedback-dialog .feedback-diag-option:has(input:checked) .feedback-diag-sub {
+      color: var(--color-on-primary-container);
+    }
+    .feedback-dialog [role="alert"] {
+      min-height: 18px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--color-error);
+    }
+
     /* ============================================================
        首次启动许可协议页 / 关于页协议文档
        ============================================================ */
@@ -4190,7 +4274,7 @@
         title: '六、隐私与本地数据',
         items: [
           '偏好、收藏、试听记录与播放进度默认仅保存在本地，本软件不会上传您的歌单或个人隐私内容。',
-          '为排查闪退与提升稳定性，在您同意本协议后，本软件会接入第三方崩溃分析服务（腾讯 Bugly SDK，运营主体：深圳市腾讯计算机系统有限公司），仅在发生异常或崩溃时上报脱敏后的崩溃堆栈、运行轨迹、设备型号、系统版本、应用版本及匿名安装标识，不采集 IMEI、定位、通讯录等敏感个人信息。',
+          '为排查闪退与提升稳定性，在您同意本协议后，本软件会接入第三方崩溃分析服务（Sentry SDK，运营主体：Functional Software, Inc.），仅在发生异常或崩溃时上报脱敏后的崩溃堆栈、运行轨迹、设备型号、系统版本、应用版本及匿名安装标识，不采集 IMEI、定位、通讯录等敏感个人信息；当您主动通过应用内“意见反馈”提交问题时，您填写的反馈内容、可选联系方式及（若您勾选附带的）脱敏运行日志亦将通过该服务送达，仅用于问题排查与产品改进。',
           'WebDAV 同步由您自行配置，数据直接传输至您指定的服务器。',
           '卸载应用或清除应用数据后，本地数据将被删除且无法恢复。'
         ]
@@ -4381,6 +4465,10 @@
       settings: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M10.1 2.5Q10.2 2 10.8 2H13.2Q13.8 2 13.9 2.5L14.4 4.5Q16 5 17.2 6.1L19.2 5.5Q19.8 5.3 20.1 5.8L21.3 7.9Q21.6 8.4 21.2 8.8L19.7 10.3Q20.1 12 19.7 13.7L21.2 15.2Q21.6 15.6 21.3 16.1L20.1 18.2Q19.8 18.7 19.2 18.5L17.2 17.9Q16 19 14.4 19.5L13.9 21.5Q13.8 22 13.2 22H10.8Q10.2 22 10.1 21.5L9.6 19.5Q8 19 6.8 17.9L4.8 18.5Q4.2 18.7 3.9 18.2L2.7 16.1Q2.4 15.6 2.8 15.2L4.3 13.7Q3.9 12 4.3 10.3L2.8 8.8Q2.4 8.4 2.7 7.9L3.9 5.8Q4.2 5.3 4.8 5.5L6.8 6.1Q8 5 9.6 4.5Z"/>
         <circle cx="12" cy="12" r="3.2"/>
+      </svg>`,
+      feedback: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16H9.8l-4 3.4a.6.6 0 0 1-1-.46V16A2.5 2.5 0 0 1 4.5 13.5Z"/>
+        <path d="M8.5 8.8h7M8.5 12h4.5"/>
       </svg>`,
       check: lineIcon('M5 12l4 4L19 6', 14),
       autoUpdate: lineIcon('M20 9a8.5 8.5 0 1 0 0 6M20 4v5h-5M12 8v4l3 2', 26),
@@ -5840,6 +5928,7 @@
         <div class="page-header">
           <h2 class="page-title">我的</h2>
           ${searchLaunchButton()}
+          <button class="icon-btn" onclick="openFeedbackDialog()" aria-label="意见反馈" title="意见反馈">${ICONS.feedback}</button>
           <button class="icon-btn" onclick="openSettingsOverlay()" aria-label="设置" title="设置">${ICONS.settings}</button>
         </div>
         <div class="library-shortcuts">
@@ -5962,6 +6051,68 @@
       if (!state.favoritesSearchOpen) state.favoritesSearchQuery = '';
       renderFavoritesOverlay();
       if (state.favoritesSearchOpen) document.getElementById('favorites-filter-input')?.focus();
+    }
+
+    let feedbackLastSentAt = 0;
+
+    function openFeedbackDialog() {
+      const card = document.getElementById('dialog-card');
+      card.innerHTML = `
+        <div class="feedback-dialog">
+          <h3>意见反馈</h3>
+          <p class="feedback-desc">遇到闪退、播放异常或有改进建议，欢迎告诉我们。</p>
+          <div class="feedback-field-wrap">
+            <textarea id="feedback-message-input" class="search-input" maxlength="500" placeholder="请描述遇到的问题或改进建议（至少 5 个字）" oninput="updateFeedbackCounter()"></textarea>
+            <span id="feedback-counter" class="feedback-counter">0 / 500</span>
+          </div>
+          <input id="feedback-contact-input" class="search-input feedback-contact" maxlength="100" placeholder="联系方式（选填，如邮箱 / QQ / 微信）" />
+          <label class="feedback-diag-option">
+            <input id="feedback-diag-check" type="checkbox" checked />
+            <div>
+              <div class="feedback-diag-title">附带脱敏诊断日志</div>
+              <div class="feedback-diag-sub">包含应用版本、设备型号、播放状态及脱敏运行轨迹，不含音源脚本与个人隐私。</div>
+            </div>
+          </label>
+          <div id="feedback-error" role="alert"></div>
+          <div class="settings-dialog-actions">
+            <button class="btn-tonal-pill" onclick="closeDialog()">取消</button>
+            <button id="feedback-submit-btn" class="btn-primary-pill" style="height:40px;" onclick="submitFeedbackForm()">提交反馈</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('dialog-scrim').classList.add('active');
+      document.getElementById('feedback-message-input')?.focus();
+    }
+
+    function updateFeedbackCounter() {
+      const input = document.getElementById('feedback-message-input');
+      const counter = document.getElementById('feedback-counter');
+      const errorEl = document.getElementById('feedback-error');
+      if (input && counter) {
+        counter.textContent = `${input.value.trim().length} / 500`;
+      }
+      if (errorEl) errorEl.textContent = '';
+    }
+
+    function submitFeedbackForm() {
+      const input = document.getElementById('feedback-message-input');
+      const diagCheck = document.getElementById('feedback-diag-check');
+      const errorEl = document.getElementById('feedback-error');
+      const message = (input?.value || '').trim();
+      const now = Date.now();
+      const remainingSec = Math.ceil((60000 - (now - feedbackLastSentAt)) / 1000);
+      if (feedbackLastSentAt > 0 && remainingSec > 0) {
+        if (errorEl) errorEl.textContent = `提交过于频繁，请 ${remainingSec} 秒后再试`;
+        return;
+      }
+      if (message.length < 5) {
+        if (errorEl) errorEl.textContent = '反馈内容至少需要 5 个字';
+        input?.focus();
+        return;
+      }
+      feedbackLastSentAt = now;
+      closeDialog();
+      showProtoToast(diagCheck?.checked ? '反馈已提交（已附带脱敏日志），感谢建议' : '反馈已提交，感谢你的建议');
     }
 
     function openCreateFavCategoryDialog() {
@@ -10005,6 +10156,11 @@
     applyLyricOffsetVariant();
     startPlaybackTicker();
     if (previewParams.get('preview') === 'review') reviewPage('mine');
+    if (previewParams.get('preview') === 'feedback') {
+      state.firstLaunchVisible = false;
+      switchTab('mine');
+      openFeedbackDialog();
+    }
     if (location.search === '?preview=favorites') {
       state.firstLaunchVisible = false;
       jumpTo('favorites');

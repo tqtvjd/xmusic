@@ -87,6 +87,9 @@ import com.xmusic.feature.mine.ImportPlaylistDialog
 import com.xmusic.feature.mine.ListeningHistoryScreen
 import com.xmusic.feature.sync.LocalBackupScreen
 import com.xmusic.feature.mine.MineScreen
+import com.xmusic.feature.mine.UserFeedbackDialog
+import com.xmusic.feature.mine.UserFeedbackUiState
+import com.xmusic.feature.mine.FEEDBACK_MESSAGE_MIN_LENGTH
 import com.xmusic.feature.settings.SettingsScreen
 import com.xmusic.feature.settings.UpdateUiState
 import com.xmusic.feature.settings.UpdateViewModel
@@ -95,7 +98,10 @@ import com.xmusic.core.designsystem.theme.LocalShowOriginalPlatformName
 import com.xmusic.core.designsystem.theme.XMusicTheme
 import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.model.CrashReporter
+import com.xmusic.core.model.FeedbackSubmission
+import com.xmusic.core.model.FeedbackSubmitResult
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.model.UserFeedbackReporter
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
@@ -170,6 +176,7 @@ fun App(
 ) {
     val userPrefsStorage: UserPreferencesStorage = koinInject()
     val crashReporter: CrashReporter = koinInject()
+    val feedbackReporter: UserFeedbackReporter = koinInject()
     val initialDisplayPrefs = remember { userPrefsStorage.loadDisplayPreferences() }
     var acceptedAgreementVersion by remember {
         mutableIntStateOf(userPrefsStorage.loadAcceptedAgreementVersion())
@@ -212,6 +219,7 @@ fun App(
     val localBackupViewModel: LocalBackupViewModel = koinInject()
     val externalPlaylistImportViewModel: ExternalPlaylistImportViewModel = koinInject()
     val appScope = rememberCoroutineScope()
+    var feedbackUiState by remember { mutableStateOf(UserFeedbackUiState()) }
 
     val songListState by songListViewModel.state.collectAsState()
     val detailState by songListViewModel.detailState.collectAsState()
@@ -560,6 +568,12 @@ fun App(
                                                             onShowFavoritesChange(true)
                                                         },
                                                         onOpenHistory = { onShowHistoryChange(true) },
+                                                        onOpenFeedback = {
+                                                            feedbackUiState = feedbackUiState.copy(
+                                                                visible = true,
+                                                                errorMessage = null
+                                                            )
+                                                        },
                                                         onOpenSettings = { onShowSettingsChange(true) }
                                                     )
                                                 }
@@ -1055,6 +1069,73 @@ fun App(
                         onDismiss = externalPlaylistImportViewModel::dismiss
                     )
                 }
+
+                UserFeedbackDialog(
+                    state = feedbackUiState,
+                    onMessageChange = { text ->
+                        feedbackUiState = feedbackUiState.copy(message = text, errorMessage = null)
+                    },
+                    onContactChange = { text ->
+                        feedbackUiState = feedbackUiState.copy(contact = text, errorMessage = null)
+                    },
+                    onIncludeDiagnosticsChange = { checked ->
+                        feedbackUiState = feedbackUiState.copy(includeDiagnostics = checked)
+                    },
+                    onSubmit = {
+                        if (feedbackUiState.isSubmitting) return@UserFeedbackDialog
+                        val trimmed = feedbackUiState.message.trim()
+                        val remaining = feedbackReporter.remainingCooldownSeconds()
+                        if (remaining > 0) {
+                            feedbackUiState = feedbackUiState.copy(errorMessage = "提交过于频繁，请 $remaining 秒后再试")
+                            return@UserFeedbackDialog
+                        }
+                        if (trimmed.length < FEEDBACK_MESSAGE_MIN_LENGTH) {
+                            feedbackUiState = feedbackUiState.copy(errorMessage = "反馈内容至少需要 $FEEDBACK_MESSAGE_MIN_LENGTH 个字")
+                            return@UserFeedbackDialog
+                        }
+                        val submission = FeedbackSubmission(
+                            message = trimmed,
+                            contact = feedbackUiState.contact.trim().takeIf { it.isNotEmpty() },
+                            includeDiagnostics = feedbackUiState.includeDiagnostics
+                        )
+                        feedbackUiState = feedbackUiState.copy(isSubmitting = true, errorMessage = null)
+                        appScope.launch {
+                            when (val result = feedbackReporter.submitFeedback(submission)) {
+                                FeedbackSubmitResult.Submitted -> {
+                                    feedbackUiState = UserFeedbackUiState()
+                                    onShowToast(
+                                        if (submission.includeDiagnostics) {
+                                            "反馈已提交（已附带脱敏日志），感谢建议"
+                                        } else {
+                                            "反馈已提交，感谢你的建议"
+                                        }
+                                    )
+                                }
+                                is FeedbackSubmitResult.Cooldown -> {
+                                    feedbackUiState = feedbackUiState.copy(
+                                        isSubmitting = false,
+                                        errorMessage = "提交过于频繁，请 ${result.remainingSeconds} 秒后再试"
+                                    )
+                                }
+                                FeedbackSubmitResult.Disabled -> {
+                                    feedbackUiState = feedbackUiState.copy(
+                                        isSubmitting = false,
+                                        errorMessage = "当前构建未启用在线反馈"
+                                    )
+                                }
+                                is FeedbackSubmitResult.Failed -> {
+                                    feedbackUiState = feedbackUiState.copy(
+                                        isSubmitting = false,
+                                        errorMessage = result.reason
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = {
+                        feedbackUiState = feedbackUiState.copy(visible = false, errorMessage = null)
+                    }
+                )
             }
         }
         }

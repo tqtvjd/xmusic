@@ -28,6 +28,75 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-22 Bugly 全量替换为 Sentry 与「我的」页意见反馈（H5 + Compose 已同步）
+
+- **Bugly → Sentry 全量替换**：
+  - 依赖与构建：`gradle/libs.versions.toml` 移除 Bugly `4.1.9.7`、接入 `io.sentry:sentry-android:8.69.1`；`composeApp/build.gradle.kts` 切换为读取 `XMUSIC_SENTRY_DSN` / `xmusic.sentry.dsn` 及 `XMUSIC_SENTRY_PROGUARD_UUID`；`AndroidManifest.xml` 禁用 `io.sentry.auto-init`，保持“同意许可协议后再初始化”合规门禁；移除 `proguard-rules.pro` 中的 Bugly 规则、`BuglyCrashReporter.kt` 与 `scripts/tools/buglyqq-upload-symbol.jar`。
+  - 跨平台契约与实现：`core:model` 新增 `UserFeedbackReporter` / `FeedbackSubmission` / `FeedbackSubmitResult` / `NoOpUserFeedbackReporter`（补充单测）；`composeApp` 新增 `SentryCrashReporter`（同时实现 `CrashReporter` 与 `UserFeedbackReporter`，关闭 Tracing/默认 PII/自动截图、对瞬时网络异常与 60s 内同类非致命异常节流保护免费额度，支持附带脱敏诊断日志附件与 60s 反馈冷却）；`AndroidAppModule` 完成 DI 替换。
+  - CI 与合规：更新 `scripts/upload-symbols.sh` 与 `.github/workflows/release.yml` 切换为 `sentry-cli debug-files proguard upload --uuid`；同步更新 `docs/COMPLIANCE.md`、`AgreementDocument.kt`、`docs/ui-prototype/index.html` 隐私条款为 Sentry（不递增 `AgreementDocument.VERSION`）。
+- **「我的」页右上角意见反馈入口与弹窗（用户确认 H5 原型后已同步 Compose）**：
+  - `XMusicIcons.Feedback` 同步 H5 线框对话框图标；`MineScreen` 在右上角设置图标左侧增加意见反馈按钮；新增 `feature/mine/.../UserFeedbackDialog.kt`（5–500 字正文与实时计数、选填联系方式、默认勾选“附带脱敏诊断日志”卡片、提交中状态与错误提示）；`App.kt` 注入 `UserFeedbackReporter` 完成提交、60s 冷却与 Toast 反馈闭环。
+- **门禁与真机验证**：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过；已将 Sentry DSN 写入本地忽略文件 `local.properties`（`xmusic.sentry.dsn`，移除旧 `xmusic.bugly.appId`）。PLW110（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug` 1.1.4 返回 `Success`（`lastUpdateTime=2026-12-22 16:48:03`）；logcat 确认 `io.sentry.auto-init read: false` 且 `SentryCrashReporter` 正常初始化；实机截图核对「我的」页右上角图标与反馈弹窗样式与 H5 一致，实际提交测试反馈（附带脱敏日志）弹出「反馈已提交（已附带脱敏日志），感谢建议」Toast，零报错，截图位于 `build/verification/mine-feedback-{entry,dialog,after}.png`。
+
+### 2026-12-22 播放器批次 A+B 收尾改造与专项对抗式审查修复
+
+- **批次 A（接口、缓存与封面收尾）**：
+  - `SessionControls` 合并可空 `next/previous/stop` 回调，`XMusicPlaybackService` 优先走 `SessionControls` 并兼容旧回退；清理 `playbackActions()` 废弃的 `hasPlayedPrevious` 参数。
+  - `AndroidAudioCacheManager.metadataReaders` 改为有界守护线程池（`ArrayBlockingQueue(4)` + 饱和拒绝兜底 + 取消 `purge()`）；`AndroidDiscoverCacheStorage`（歌单/排行榜缓存）补齐统一 `@Synchronized` 锁、`getCacheSizeBytes()` 与 `clearAll()` 并接入 `AndroidAppCacheCoordinator`。
+  - `DefaultAudioPlayerController` 在 `commitReady()` 与 `enterEngineItem()` 补齐原曲无封面时的换源封面兜底，且 `commitReady()` 始终读取最新队列曲目封面防止旧闭包覆盖 `TrackCoverEnricher` 刚补好的封面。
+- **批次 B（小组件与契约优化）**：
+  - `PlaybackWidgetProvider` 点击暂停且进程内播控活跃时直接进程内暂停，避免拉起前台恢复通知；抽离 `WidgetArtworkLoader` 负责小组件封面加载、居中方图裁切与 5s 冷却重试。
+  - `PlayerLyricsSection` 参数收拢为 `@Immutable` 的 `LyricDisplayStyle`（默认 `LEFT`）与 `LyricInteractionCallbacks`，在 `FullPlayerScreen` 中 `remember` 缓存；`TrackSourceFallbackProvider` / `PlatformSearches` / `TrackResolver` 改用显式 `CandidateSearchResult`（`Found` / `Failed` / `Ignored`）替代异常控制流。
+- **专项对抗式审查修复**：发现并闭环修复 **3 个 P1、3 个 P2、1 个 P3**（`AndroidDiscoverCacheStorage` 并发加锁、`XMusicPlaybackService.onDestroy` 将 `widgetServiceDestroyed` 移入 `isActive` 保护块与 `setPlayWhenReady` 拦截外部无 `controls` 穿透、`commitReady` 读取最新封面防竞态回退 + `enterEngineItem` 补齐换源封面兜底、`SessionControls` 可空回退、`WidgetArtworkLoader` 失败冷却重试、`FullPlayerScreen` `remember` 缓存）。
+- **单测与门禁**：`DefaultAudioPlayerControllerTest` 新增换源封面回填与解析途中封面防覆盖回归用例。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 P2 对抗式审查与缺陷修复
+
+- 针对 P2 全部改动完成独立对抗式审查，共发现并闭环修复 **1 个 P1、3 个 P2、3 个 P3** 真实问题：
+  1. **[P1]** `LyricController` 后台切歌时同步复位 `loadedLyricTrackKey = null`，彻底解决「A → 后台切 B → 后台切回 A → 回前台」歌词永久空白的缺陷。
+  2. **[P2]** `LyricController.setDemandActive(false)` 立即取消在途拉词协程并复位已加载键（已完成加载的歌词保持展示不闪白）；后台歌词已清空态直接短路，消除每 500ms 冗余状态拷贝。
+  3. **[P2]** `PlayerViewModel.setLyricDemandActive` 与 `retryLoadLyric` 补齐 `syncLyricState()`，消除回前台闪一帧“暂无歌词”及同步状态滞后。
+  4. **[P3]** `DefaultAudioPlayerController` 次构造去掉 `collaborators` 默认值避免 3 参重载歧义；`AppModule` 恢复 `get<MusicSourceRepository>()` 延迟求值减少冷启动开销；清理 `PlayerLyricsSection.kt` 与 `App.kt` 残留未用 import。
+- `PlayerViewModelTest` 补齐后台切回原歌、拉词在途退后台及同步 loading 态 3 项回归断言。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 播放器 P2 歌词解耦与播控装配瘦身
+
+- **独立 `LyricController` 与按需加载**：新增 `LyricController` 与 `LyricSessionState`（`feature/player/.../LyricController.kt`），把切歌拉词（SWR）、曲目级时间偏移、点击高亮接管（`LyricHighlightPin`）从 `PlayerViewModel` 完整剥离，支持后续桌面/锁屏歌词复用；新增 `setDemandActive(active)` 并在 `App.kt` 联动 `isAppForeground`，退后台切歌不再盲目触发跨平台搜词，回前台立即按需补拉。
+- **拆分 `PlayerLyricsSection.kt`**：将原 946 行单文件按职责拆分为 `PlayerLyricsSection.kt`（歌词列表与顶部入口，约 429 行）、`PlayerLyricPopups.kt`（显示设置浮层、偏移调节浮层与步进矢量按钮）和 `AnchoredPopover.kt`（通用锚定浮层外壳），视觉与交互逻辑完全不变。
+- **收拢播控协作者与 DI 装配**：新增 `PlaybackCollaborators` 与 `PlaybackPolicyConfig`（`core/player/.../PlaybackConfig.kt`），为 `DefaultAudioPlayerController` 提供高内聚推荐构造入口并保持向后兼容；`AppModule.kt` 同步切换至新构造并抽出 `createPlatformFallbackProvider` 辅助函数。
+- **单测与门禁**：`PlayerViewModelTest` 新增后台切歌不主动拉词、回前台按需补拉回归用例。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 P0/P1 对抗式审查与缺陷修复
+
+- 针对本轮 P0/P1 全部改动完成独立对抗式审查，共发现并闭环修复 **1 个 P0、5 个 P1、3 个 P2** 真实问题：
+  1. **[P0]** `AndroidAppCacheCoordinator.clearAllCaches()` 移除在 Coil `diskCache.clear()` 后的 `imageCacheDir.deleteRecursively()`，避免删除运行中 `DiskLruCache` 父目录导致后续图片写入永久失败。
+  2. **[P1]** `XMusicPlaybackService` 拆分 `isInternalCaller()` 与 `MediaActionBridge.controls`，确保外部控制或桥接未就绪时绝不穿透到 `super.seekToNext/Previous/stop/seekTo`。
+  3. **[P1]** `XMusicPlaybackService.onDestroy()` 仅在 `activeInstance === this` 保护下清理服务侧桥接，不再抹除长生命周期引擎持有的 `controls` 与切歌回调，消除服务重建/重连窗口期按钮失效。
+  4. **[P1]** `AndroidAudioCacheManager.applyLimit()` 关闭缓存同步发射 `clearEvents`；`PlaybackSessionState` 新增 `activeCachedInvalidated` 并在清缓存时作废 `Cached` 活跃资源，彻底阻止单曲循环复用已删除的本地缓存分片。
+  5. **[P1]** `SavedScriptBootstrapper` 新增 `readySyncEvents`（`replay = 1`），`SourceViewModel.init` 订阅并在锁内自动同步后台恢复结果，消除引擎就绪但 UI 显示未启用的脱节。
+  6. **[P1]** `TrackCoverEnricher` 修复同曲目首次封面补全失败后永久不重试的缺陷，并清理不可达的 `inheritedResolvedCover` 死代码。
+  7. **[P2]** `AudioCacheWritePolicy` 新增 `evict(key)` 递增写代数阻止旧试听流回写磁盘；`clearAllCaches()` 联动清理 `TrackMetadataCache` 内存负缓存与通知栏封面 LRU；`AndroidMediaMetadataCacheStorage` 补齐异常 `.tmp` 清理、损坏旧 SP 键删除与淘汰时保护刚写入文件。
+- 补充 3 项回归单测（单曲循环清缓存不复用旧分片、封面失败重试、后台恢复同步 UI）。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 播放器 P1 播控入口收口、服务契约化与统一缓存门面
+
+- **播控入口收口与服务宿主契约**：
+  - `PlaybackControls` 补齐 `Action.PAUSE` 与 `seekTo()`，修复 `dispatchAndAwaitStart(controller, action)` 形参与 `active` 不一致的隐患；`XMusicApplication` 小组件暂停与 `App.kt` 启动续播、进度拖动统一收口至 `PlaybackControls`；清理 `PlayerViewModel` 中 4 个已无引用的冗余转发方法；`DefaultAudioPlayerController.togglePlayPause()` 纳入 `session.dispatch` 消除竞态。
+  - 新增 `PlaybackServiceHost`（`core/player/.../PlaybackServiceHost.kt`），将 `XMusicPlaybackService.Companion` 的 13 个零散静态字段一次性收拢为单一 `host` 契约；修复 `ForwardingPlayer` 对 `seekToNext` / `seekToPrevious` 未校验 `externalControls()` 与 `actions()` 的不对称问题，并在 `onDestroy()` 中对称清理 `MediaActionBridge.controls`。
+- **统一图片加载与通知栏共享缓存**：
+  - `XMusicApplication` 统一配置 Coil `SingletonImageLoader`（固定磁盘目录 `cacheDir/image_cache`、100 MiB 上限），并通过 `PlaybackServiceHost.loadArtworkBitmap` 异步回调提供给 `NotificationArtworkBitmapLoader`，使系统通知栏复用 App 内 Coil 内存/磁盘缓存（零 `runBlocking`、零重复走网，失败自动回退 Media3 加载器）。
+- **元数据缓存迁出 SP 与统一缓存门面**：
+  - `AndroidMediaMetadataCacheStorage` 从单个 `SharedPreferences` XML 迁移至 `cacheDir/media_metadata_cache/{lyrics,covers}/<sha256>.json` 独立文件存储，读命中仅更新文件 `lastModified` 消除全量 XML 重写，并兼容旧 SP 只读平滑迁移。
+  - 新增跨平台 `AppCacheCoordinator` 与 Android 实现 `AndroidAppCacheCoordinator`，在设置页统一统计与一键清理音频分片缓存、Coil 图片缓存与媒体元数据缓存；`AudioCacheManager` 新增 `clearEvents` 流，清空音频缓存后 `DefaultAudioPlayerController` 自动作废已预取的 `Cached` 计划并重新预取线上资源。
+- **单测与门禁**：`DefaultAudioPlayerControllerTest` 新增清缓存作废预取计划回归测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 播放器 P0 架构解耦与缓存隐患修复
+
+- **封面补全下沉至 `core:player`**：新增 `TrackCoverProvider` 与 `TrackCoverEnricher`（`core/player/.../TrackCoverProvider.kt`），接入 `DefaultAudioPlayerController` 并在切歌、预置切入、快照恢复与清空队列全路径统一触发封面补全，同步刷新队列、播控状态与引擎元数据（通知栏/锁屏/桌面小组件在后台冷启动无 `PlayerViewModel` 场景下也能补全封面）。同步移除 `PlayerViewModel` 中的封面拉取与反向回写 `updateCurrentTrackMetadata` 逻辑。
+- **脚本自动恢复下沉，斩断反向依赖**：新增跨平台契约 `ScriptBootstrapper`（`core/script/.../ScriptBootstrapper.kt`）与非 UI 实现 `SavedScriptBootstrapper`（`feature/source/.../SavedScriptBootstrapper.kt`）；`AppModule` 中 `PlayUrlResolver` 改调 `ScriptBootstrapper.ensureReady()`，不再依赖 `SourceViewModel`；`SourceViewModel` 通过注入同一个 `SavedScriptBootstrapper` 共享互斥锁，后台已加载同一脚本时直接复用引擎避免重复初始化。
+- **修复两处缓存隐患**：`XMusicPlaybackService.onCreate` 调用 `AndroidAudioCacheManager.getOrCreate` 时提前传入已保存的 `maxCacheSizeBytes`，消除服务先于 Koin 启动时 `limitConfigured == false` 导致缓存读写静默关闭的时序窗口；`DefaultAudioPlayerController.tryHandleDurationMismatch` 检测到 30 秒试听片段时立即调用 `invalidateUrl` 失效直链并异步调用 `audioCacheManager.evictTrackCache` 淘汰刚写入磁盘的脏分片。
+- **单测与门禁**：更新 `PlayerViewModelTest`，在 `DefaultAudioPlayerControllerTest` 与 `SourceViewModelTest` 补充 4 项回归用例。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
 ### 2026-12-22 切到随机模式保留当前队列已听历史至洗牌前半段
 
 - `PlaybackQueueManager` 新增跨模式队列内播放历史 `playedHistory`：`markPlaying()` 在所有播放模式下均去重保序记录已起播条目，`setPlaybackMode()` 切换播放模式时不清空历史（仅替换/清空队列时重置，`removeAt` 同步移出）。

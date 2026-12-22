@@ -643,6 +643,18 @@ object XMusicIcons {
         )
     }
 
+    val Feedback: ImageVector by lazy {
+        icon(
+            "Feedback",
+            Shape(
+                "M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16H9.8l-4 3.4a.6.6 0 0 1-1-.46V16A2.5 2.5 0 0 1 4.5 13.5Z",
+                fillAlpha = 0f,
+                strokeWidth = 1.8f
+            ),
+            Shape("M8.5 8.8h7M8.5 12h4.5", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
     val Shuffle: ImageVector by lazy {
         icon(
             "Shuffle",

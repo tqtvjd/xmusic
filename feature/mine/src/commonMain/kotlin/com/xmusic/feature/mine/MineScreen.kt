@@ -80,6 +80,7 @@ fun MineScreen(
     bottomContentPadding: Dp,
     onOpenFavorites: (String?, Boolean) -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenFeedback: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     onPlay: (List<Track>, Int) -> Unit,
     onAddToQueue: (Track) -> Unit,
@@ -98,6 +99,11 @@ fun MineScreen(
         item {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 XMusicSearchTitle("我的", onOpenSearch)
+                if (onOpenFeedback != null) {
+                    IconButton(onClick = onOpenFeedback) {
+                        Icon(XMusicIcons.Feedback, "意见反馈", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 IconButton(onClick = onOpenSettings) {
                     Icon(XMusicIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
