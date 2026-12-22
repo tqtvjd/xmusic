@@ -200,11 +200,11 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun `封面命中缓存时直接回填且不再请求平台`() = runTest {
+    fun `封面补全已下沉至播控层时 ViewModel 直接透传状态且不重复请求封面`() = runTest {
         val controller = FakePlayerController()
         val repo = FakeSourceRepo(cachedCover = "https://cached.jpg")
         val vm = PlayerViewModel(controller, repo, backgroundScope)
-        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+        val track = Track("kw_1", "1", "测试歌", "歌手", coverUrl = "https://from-controller.jpg", platform = MusicPlatform.KW)
 
         controller.mutableState.value = PlaybackState(
             currentTrack = track,
@@ -212,7 +212,7 @@ class PlayerViewModelTest {
         )
         runCurrent()
 
-        assertEquals("https://cached.jpg", vm.state.value.playback.currentTrack?.coverUrl)
+        assertEquals("https://from-controller.jpg", vm.state.value.playback.currentTrack?.coverUrl)
         assertEquals(0, repo.coverCalls)
     }
 
@@ -548,5 +548,100 @@ class PlayerViewModelTest {
         assertEquals(1, vm.state.value.lyricLines.size)
         assertEquals("重试成功", vm.state.value.lyricLines.first().text)
         assertEquals(2, repo.lyricCalls)
+    }
+
+    @Test
+    fun `后台切歌不主动拉取歌词，回前台后按需补拉`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo()
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val trackA = Track("kw_1", "1", "第一首", "歌手", platform = MusicPlatform.KW)
+        val trackB = Track("kw_2", "2", "第二首", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(currentTrack = trackA, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        assertEquals(1, repo.lyricCalls)
+        assertEquals(3, vm.state.value.lyricLines.size)
+
+        // 退后台后切到第二首：清空旧歌词但不触发平台拉词请求
+        vm.setLyricDemandActive(false)
+        controller.mutableState.value = PlaybackState(currentTrack = trackB, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        assertEquals(1, repo.lyricCalls)
+        assertEquals(0, vm.state.value.lyricLines.size)
+
+        // 回到前台后立即同步进入加载态并按需补拉第二首歌词
+        vm.setLyricDemandActive(true)
+        assertEquals(true, vm.state.value.isLyricLoading)
+        runCurrent()
+        assertEquals(2, repo.lyricCalls)
+        assertEquals(3, vm.state.value.lyricLines.size)
+    }
+
+    @Test
+    fun `后台切歌再切回原歌后回前台不会永久空白`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo()
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val trackA = Track("kw_1", "1", "第一首", "歌手", platform = MusicPlatform.KW)
+        val trackB = Track("kw_2", "2", "第二首", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(currentTrack = trackA, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        assertEquals(1, repo.lyricCalls)
+        assertEquals(3, vm.state.value.lyricLines.size)
+
+        // 退后台 -> 切 B -> 再切回 A
+        vm.setLyricDemandActive(false)
+        controller.mutableState.value = PlaybackState(currentTrack = trackB, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        controller.mutableState.value = PlaybackState(currentTrack = trackA, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        assertEquals(1, repo.lyricCalls)
+        assertEquals(0, vm.state.value.lyricLines.size)
+
+        // 回到前台必须重新拉取 A 的歌词，不能因旧键残留而卡死在暂无歌词
+        vm.setLyricDemandActive(true)
+        assertEquals(true, vm.state.value.isLyricLoading)
+        runCurrent()
+        assertEquals(2, repo.lyricCalls)
+        assertEquals(3, vm.state.value.lyricLines.size)
+    }
+
+    @Test
+    fun `拉词在途中退后台会取消请求且回前台后重新拉取`() = runTest {
+        val controller = FakePlayerController()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var attempts = 0
+        val repo = FakeSourceRepo(
+            lyricProvider = {
+                attempts++
+                if (attempts == 1) gate.await()
+                AppResult.Success(
+                    LyricData(rawLrc = "", lines = listOf(LyricLine(1_000L, "恢复后的歌词")))
+                )
+            }
+        )
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        val trackA = Track("kw_1", "1", "第一首", "歌手", platform = MusicPlatform.KW)
+
+        controller.mutableState.value = PlaybackState(currentTrack = trackA, status = PlaybackStatus.PLAYING)
+        runCurrent()
+        assertEquals(1, attempts)
+        assertEquals(true, vm.state.value.isLyricLoading)
+
+        // 拉词尚未返回时退后台：取消在途请求，停止 loading
+        vm.setLyricDemandActive(false)
+        assertEquals(false, vm.state.value.isLyricLoading)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(0, vm.state.value.lyricLines.size)
+
+        // 回前台后重新发起拉词并展示
+        vm.setLyricDemandActive(true)
+        assertEquals(true, vm.state.value.isLyricLoading)
+        runCurrent()
+        assertEquals(2, attempts)
+        assertEquals(listOf("恢复后的歌词"), vm.state.value.lyricLines.map { it.text })
     }
 }

@@ -247,6 +247,34 @@ fun FullPlayerScreen(
                     onLongClickFavorite = { onOpenFavoriteCategories(track) },
                     onSwitchToLyrics = onToggleLyricsView
                 )
+                val lyricDisplayStyle = remember(lyricTextAlign, lyricFontSize, showLyricTranslation) {
+                    LyricDisplayStyle(
+                        textAlign = lyricTextAlign,
+                        fontSize = lyricFontSize,
+                        showTranslation = showLyricTranslation
+                    )
+                }
+                val lyricCallbacks = remember(
+                    onSeekToLyricLine,
+                    onNudgeLyricOffset,
+                    onResetLyricOffset,
+                    onSelectLyricTextAlign,
+                    onSelectLyricFontSize,
+                    onToggleLyricTranslation,
+                    onRetryLyric,
+                    onToggleLyricsView
+                ) {
+                    LyricInteractionCallbacks(
+                        onSeekToLyricLine = onSeekToLyricLine,
+                        onNudgeLyricOffset = onNudgeLyricOffset,
+                        onResetLyricOffset = onResetLyricOffset,
+                        onSelectLyricTextAlign = onSelectLyricTextAlign,
+                        onSelectLyricFontSize = onSelectLyricFontSize,
+                        onToggleLyricTranslation = onToggleLyricTranslation,
+                        onRetryLyric = onRetryLyric,
+                        onSwitchToVinyl = onToggleLyricsView
+                    )
+                }
                 PlayerLyricsSection(
                     track = track,
                     transition = transition,
@@ -254,19 +282,10 @@ fun FullPlayerScreen(
                     lyricLines = state.lyricLines,
                     activeLyricIndex = state.activeLyricIndex,
                     lyricOffsetMs = state.lyricOffsetMs,
-                    lyricTextAlign = lyricTextAlign,
-                    lyricFontSize = lyricFontSize,
-                    showLyricTranslation = showLyricTranslation,
+                    displayStyle = lyricDisplayStyle,
                     isLyricLoading = state.isLyricLoading,
                     lyricError = state.lyricError,
-                    onSeekToLyricLine = onSeekToLyricLine,
-                    onNudgeLyricOffset = onNudgeLyricOffset,
-                    onResetLyricOffset = onResetLyricOffset,
-                    onSelectLyricTextAlign = onSelectLyricTextAlign,
-                    onSelectLyricFontSize = onSelectLyricFontSize,
-                    onToggleLyricTranslation = onToggleLyricTranslation,
-                    onRetryLyric = onRetryLyric,
-                    onSwitchToVinyl = onToggleLyricsView
+                    callbacks = lyricCallbacks
                 )
             }
 
