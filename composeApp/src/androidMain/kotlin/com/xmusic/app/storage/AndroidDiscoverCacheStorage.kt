@@ -41,6 +41,7 @@ internal class AndroidDiscoverCacheStorage<T>(
         restoreIndex()
     }
 
+    @Synchronized
     fun loadEntry(key: String): DiscoverCacheEntry<T>? {
         val raw = prefs.getString(key, null) ?: return null
         val entry = decodeEntry(raw)
@@ -53,6 +54,7 @@ internal class AndroidDiscoverCacheStorage<T>(
         return entry
     }
 
+    @Synchronized
     fun saveEntry(key: String, items: List<T>, savedAtEpochMs: Long) {
         runCatching {
             val raw = buildJsonObject {
@@ -66,6 +68,19 @@ internal class AndroidDiscoverCacheStorage<T>(
             editor.apply()
         }.onFailure { error ->
             logger.e(tag, "保存${label}缓存失败 ($key)", error)
+        }
+    }
+
+    @Synchronized
+    fun getCacheSizeBytes(): Long = index.snapshot().sumOf { it.sizeBytes }
+
+    @Synchronized
+    fun clearAll() {
+        runCatching {
+            index.restore(emptyList())
+            prefs.edit().clear().apply()
+        }.onFailure { error ->
+            logger.w(tag, "清空${label}缓存失败", error)
         }
     }
 

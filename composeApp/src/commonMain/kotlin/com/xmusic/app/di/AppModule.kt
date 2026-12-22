@@ -15,12 +15,18 @@ import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.network.WebDavClient
 import com.xmusic.core.network.createPlatformHttpClient
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.CandidateSearchResult
 import com.xmusic.core.player.DefaultAudioPlayerController
 import com.xmusic.core.player.PlayUrlResolver
+import com.xmusic.core.player.PlaybackCollaborators
+import com.xmusic.core.player.PlaybackPolicyConfig
 import com.xmusic.core.player.SleepTimer
 import com.xmusic.core.player.PlatformSearches
+import com.xmusic.core.player.TrackCoverProvider
+import com.xmusic.core.player.TrackSourceFallbackProvider
 import com.xmusic.core.script.LxScriptEngine
 import com.xmusic.core.script.QuickJsLxScriptEngine
+import com.xmusic.core.script.ScriptBootstrapper
 import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.ExternalPlaylistImporter
 import com.xmusic.core.source.MusicSourceRepository
@@ -35,6 +41,7 @@ import com.xmusic.feature.player.LyricOffsetStore
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
+import com.xmusic.feature.source.SavedScriptBootstrapper
 import com.xmusic.feature.source.SourceViewModel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,6 +82,13 @@ val commonAppModule = module {
             metadataCacheStorage = get()
         )
     }
+    single {
+        SavedScriptBootstrapper(
+            scriptEngine = get(),
+            storage = get()
+        )
+    }
+    single<ScriptBootstrapper> { get<SavedScriptBootstrapper>() }
     single<PlayUrlResolver> {
         object : PlayUrlResolver {
             override suspend fun resolve(
@@ -88,8 +102,8 @@ val commonAppModule = module {
                 preferredQuality: com.xmusic.core.model.AudioQuality,
                 allowFallback: Boolean
             ): AppResult<com.xmusic.core.model.ResolvedMusicUrl> {
-                // 将初始化放在实际解析入口，冷启动、会话重连和前台播放都不能绕过。
-                return if (get<SourceViewModel>().restoreSavedScriptsSuspend()) {
+                // 将初始化放在实际解析入口，冷启动、会话重连和前台播放都不能绕过，且不反向依赖 SourceViewModel。
+                return if (get<ScriptBootstrapper>().ensureReady()) {
                     get<MusicSourceRepository>().resolvePlayUrl(
                         track = track,
                         preferredQuality = preferredQuality,
@@ -118,28 +132,25 @@ val commonAppModule = module {
             urlResolver = get(),
             engine = get(),
             scope = get(),
-            logger = get(),
-            audioCacheManager = get(),
-            onSaveSnapshot = { snapshot ->
-                snapshotChannel.trySend(snapshot.copy(savedAtEpochMs = currentEpochMillis()))
-            },
-            scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged(),
-            scriptGeneration = { scripts.currentSessionGeneration },
-            invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
-            pluginSettings = settings,
-            fallbackProvider = PlatformSearches { track, platform ->
-                val result = get<MusicSourceRepository>().findSwitchSourceCandidates(track, platforms = listOf(platform))
-                when (result) {
-                    is AppResult.Success -> result.data.map { it.track }
-                    is AppResult.Failure -> when (val cause = result.error) {
-                        is AppError.Network -> if (cause.statusCode == null) emptyList() else error("候选平台请求失败")
-                        is AppError.ScriptInitFailed -> emptyList()
-                        else -> error("候选平台搜索失败")
-                    }
+            collaborators = PlaybackCollaborators(
+                logger = get(),
+                audioCacheManager = get(),
+                onSaveSnapshot = { snapshot ->
+                    snapshotChannel.trySend(snapshot.copy(savedAtEpochMs = currentEpochMillis()))
+                },
+                fallbackProvider = createPlatformFallbackProvider { get<MusicSourceRepository>() },
+                durationProber = getOrNull(),
+                invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
+                coverProvider = TrackCoverProvider { track, onStale ->
+                    get<MusicSourceRepository>().getCoverWithCache(track, onStale)
                 }
-            },
-            durationProber = getOrNull(),
-            prefetchDelayMs = 2_500L
+            ),
+            policy = PlaybackPolicyConfig(
+                prefetchDelayMs = 2_500L,
+                pluginSettings = settings,
+                scriptGeneration = { scripts.currentSessionGeneration },
+                scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged()
+            )
         ).also { get<PlaybackControls>().attach(it) }
     }
     single { SleepTimer(controller = get(), scope = get()) }
@@ -172,7 +183,8 @@ val commonAppModule = module {
             scope = get(),
             createCheckEngine = { probeClient ->
                 QuickJsLxScriptEngine(networkClient = probeClient, logger = appLogger)
-            }
+            },
+            bootstrapper = get()
         )
     }
     single {
@@ -252,5 +264,19 @@ val commonAppModule = module {
             scope = get(),
             restoreStore = get()
         )
+    }
+}
+
+private fun createPlatformFallbackProvider(
+    sourceRepositoryProvider: () -> MusicSourceRepository
+): TrackSourceFallbackProvider = PlatformSearches.withResult { track, platform ->
+    val result = sourceRepositoryProvider().findSwitchSourceCandidates(track, platforms = listOf(platform))
+    when (result) {
+        is AppResult.Success -> CandidateSearchResult.Found(result.data.map { it.track })
+        is AppResult.Failure -> when (val cause = result.error) {
+            is AppError.Network -> if (cause.statusCode == null) CandidateSearchResult.Ignored else CandidateSearchResult.Failed
+            is AppError.ScriptInitFailed -> CandidateSearchResult.Ignored
+            else -> CandidateSearchResult.Failed
+        }
     }
 }

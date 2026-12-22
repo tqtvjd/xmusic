@@ -3,9 +3,19 @@ package com.xmusic.app
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.xmusic.app.di.androidAppModule
 import com.xmusic.app.di.commonAppModule
 import com.xmusic.app.diagnostics.CrashDiagnosticsManager
+import com.xmusic.app.storage.AndroidAppCacheCoordinator
 import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
@@ -17,6 +27,7 @@ import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.PlaybackServiceHost
 import com.xmusic.core.player.StartResult
 import com.xmusic.core.player.PlaybackResumeRequest
 import com.xmusic.core.player.PlaybackResumptionProvider
@@ -32,10 +43,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import okio.Path.Companion.toOkioPath
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.context.startKoin
+import java.io.File
 
 /**
  * XMusic Android 应用入口，负责初始化 Koin 依赖注入容器。
@@ -60,6 +73,7 @@ class XMusicApplication : Application(), KoinComponent {
     override fun onCreate() {
         super.onCreate()
         CrashDiagnosticsManager.install(this)
+        configureSharedImageLoader()
         startKoin {
             androidContext(this@XMusicApplication)
             modules(androidAppModule, commonAppModule)
@@ -76,7 +90,6 @@ class XMusicApplication : Application(), KoinComponent {
             }
         }
         val crashReporter = get<CrashReporter>()
-        XMusicPlaybackService.crashReporter = crashReporter
         // 合规门禁：仅在用户已同意当前版本许可协议后才初始化第三方崩溃上报插件。
         if (get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION) {
             crashReporter.initialize()
@@ -89,36 +102,85 @@ class XMusicApplication : Application(), KoinComponent {
             }
         }
         get<AndroidWebDavRestoreStore>().recoverAtStartup()
-        XMusicPlaybackService.sessionActivity = playerEntry
-        XMusicPlaybackService.playbackPreferencesProvider = {
-            get<UserPreferencesViewModel>().playbackPreferences
-        }
-        XMusicPlaybackService.isFavoriteProvider = {
-            get<PlaybackControls>().isCurrentTrackFavorite()
-        }
-        XMusicPlaybackService.toggleFavoriteAction = {
-            val favorite = get<PlaybackControls>().toggleCurrentTrackFavorite()
-            playbackWidget.refresh()
-            favorite
-        }
-        XMusicPlaybackService.widgetCommandHandler = ::handleWidgetCommand
-        XMusicPlaybackService.widgetStartupFailure = { playbackWidget.reportStartupFailure() }
-        XMusicPlaybackService.widgetServiceCreated = { isPlaying ->
-            playbackWidget.onServiceCreated(isPlaying)
-            startNotificationFavoriteSync()
-        }
-        XMusicPlaybackService.widgetPlaybackChanged = { playbackWidget.reconcile() }
-        XMusicPlaybackService.widgetTaskRemoved = { playbackWidget.onTaskRemoved() }
-        XMusicPlaybackService.widgetServiceDestroyed = {
-            stopNotificationFavoriteSync()
-            playbackWidget.onServiceDestroyed()
-        }
-        registerPlaybackResumption()
+        XMusicPlaybackService.host = PlaybackServiceHost(
+            sessionActivity = playerEntry,
+            playbackPreferencesProvider = {
+                get<UserPreferencesViewModel>().playbackPreferences
+            },
+            recentTrack = {
+                val prefs = get<UserPreferencesStorage>()
+                if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) {
+                    null
+                } else {
+                    prefs.loadPlaybackSnapshot()?.let { snapshot ->
+                        snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull()
+                    }
+                }
+            },
+            isFavoriteProvider = {
+                get<PlaybackControls>().isCurrentTrackFavorite()
+            },
+            toggleFavoriteAction = {
+                val favorite = get<PlaybackControls>().toggleCurrentTrackFavorite()
+                playbackWidget.refresh()
+                favorite
+            },
+            widgetServiceCreated = { isPlaying ->
+                playbackWidget.onServiceCreated(isPlaying)
+                startNotificationFavoriteSync()
+            },
+            widgetPlaybackChanged = { playbackWidget.reconcile() },
+            widgetTaskRemoved = { playbackWidget.onTaskRemoved() },
+            widgetServiceDestroyed = {
+                stopNotificationFavoriteSync()
+                playbackWidget.onServiceDestroyed()
+            },
+            widgetCommandHandler = ::handleWidgetCommand,
+            widgetStartupFailure = { playbackWidget.reportStartupFailure() },
+            crashReporter = crashReporter,
+            resumptionProvider = PlaybackResumptionProvider {
+                withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { resumeFromSnapshot() }
+            },
+            loadArtworkBitmap = ::loadSharedArtworkBitmap
+        )
         // 旧版本关闭自启动开关时会把挂件自愈组件显式置为 DISABLED，该状态会跨版本保留，
         // 启动时重置为 DEFAULT，让组件状态重新跟随 manifest，避免升级后一直收不到开机广播。
         BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
+    }
+
+    /** 统一配置 Coil 全局磁盘缓存目录与上限，供 UI、桌面小组件与系统通知栏共享。 */
+    private fun configureSharedImageLoader() {
+        SingletonImageLoader.setSafe { context ->
+            val diskCacheDir = File(context.cacheDir, AndroidAppCacheCoordinator.IMAGE_CACHE_DIR_NAME)
+            ImageLoader.Builder(context)
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(diskCacheDir.toOkioPath())
+                        .maxSizeBytes(AndroidAppCacheCoordinator.IMAGE_DISK_CACHE_MAX_BYTES)
+                        .build()
+                }
+                .build()
+        }
+    }
+
+    /** 异步复用 Coil 全局内存/磁盘缓存加载通知栏封面位图，避免阻塞线程与重复走网。 */
+    private fun loadSharedArtworkBitmap(uri: Uri, maxSizePx: Int, onResult: (Bitmap?) -> Unit) {
+        val request = ImageRequest.Builder(this)
+            .data(uri.toString())
+            .size(maxSizePx)
+            .allowHardware(false)
+            .build()
+        get<CoroutineScope>().launch(Dispatchers.IO) {
+            val bitmap = runCatching {
+                val result = withTimeoutOrNull(15_000L) {
+                    SingletonImageLoader.get(this@XMusicApplication).execute(request)
+                }
+                (result as? SuccessResult)?.image?.toBitmap()
+            }.getOrNull()
+            onResult(bitmap)
+        }
     }
 
     /**
@@ -149,26 +211,6 @@ class XMusicApplication : Application(), KoinComponent {
         notificationFavoriteJob = null
     }
 
-    /**
-     * 注册系统媒体恢复入口。依赖在真正恢复时才通过 Koin 获取，避免拖慢冷启动；
-     * 迁移到独立播放进程后，这段注册会随 Application 一起在播放进程执行。
-     */
-    private fun registerPlaybackResumption() {
-        XMusicPlaybackService.recentTrack = {
-            val prefs = get<UserPreferencesStorage>()
-            if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) {
-                null
-            } else {
-                prefs.loadPlaybackSnapshot()?.let { snapshot ->
-                    snapshot.queue.getOrNull(snapshot.currentIndex) ?: snapshot.queue.firstOrNull()
-                }
-            }
-        }
-        XMusicPlaybackService.resumptionProvider = PlaybackResumptionProvider {
-            withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { resumeFromSnapshot() }
-        }
-    }
-
     private suspend fun resumeFromSnapshot(): PlaybackResumeRequest? {
         val prefs = get<UserPreferencesStorage>()
         if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return null
@@ -197,7 +239,7 @@ class XMusicApplication : Application(), KoinComponent {
         playbackWidget.reconcile()
         val action = when (command) {
             PlaybackWidgetCommand.PLAY -> PlaybackControls.Action.PLAY
-            PlaybackWidgetCommand.PAUSE -> return controller.pause()
+            PlaybackWidgetCommand.PAUSE -> return controls.dispatch(PlaybackControls.Action.PAUSE, controller)
             PlaybackWidgetCommand.PREVIOUS -> PlaybackControls.Action.PREVIOUS
             PlaybackWidgetCommand.NEXT -> PlaybackControls.Action.NEXT
         }

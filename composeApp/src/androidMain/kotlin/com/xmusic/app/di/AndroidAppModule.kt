@@ -15,6 +15,7 @@ import com.xmusic.core.network.AndroidManifestVerifier
 import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.network.ReleaseUpdates
 import com.xmusic.core.network.UpdatePolicy
+import com.xmusic.app.storage.AndroidAppCacheCoordinator
 import com.xmusic.app.storage.AndroidLeaderboardCacheStorage
 import com.xmusic.app.storage.AndroidLyricOffsetStorage
 import com.xmusic.app.storage.AndroidMediaMetadataCacheStorage
@@ -24,6 +25,7 @@ import com.xmusic.app.storage.AndroidSearchHistoryStorage
 import com.xmusic.app.storage.AndroidSongListCacheStorage
 import com.xmusic.app.storage.AndroidUserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
+import com.xmusic.app.storage.AppCacheCoordinator
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.sync.WebDavRestoreStore
 import com.xmusic.core.model.AppLogger
@@ -171,12 +173,13 @@ val androidAppModule = module {
     single<UserPreferencesStorage> { get<AndroidUserPreferencesStorage>() }
     single { AndroidWebDavRestoreStore(androidContext(), get(), get(), get(), get()) }
     single<WebDavRestoreStore> { get<AndroidWebDavRestoreStore>() }
-    single<SongListCacheStorage> {
+    single {
         AndroidSongListCacheStorage(
             context = androidContext(),
             logger = get()
         )
     }
+    single<SongListCacheStorage> { get<AndroidSongListCacheStorage>() }
     single<SearchHistoryStorage> {
         AndroidSearchHistoryStorage(
             context = androidContext(),
@@ -189,23 +192,35 @@ val androidAppModule = module {
             logger = get()
         )
     }
-    single<LeaderboardCacheStorage> {
+    single {
         AndroidLeaderboardCacheStorage(
             context = androidContext(),
             logger = get()
         )
     }
-    single<TrackMetadataCacheStorage> {
+    single<LeaderboardCacheStorage> { get<AndroidLeaderboardCacheStorage>() }
+    single {
         AndroidMediaMetadataCacheStorage(
             context = androidContext(),
             logger = get()
         )
     }
+    single<TrackMetadataCacheStorage> { get<AndroidMediaMetadataCacheStorage>() }
     single<AudioCacheManager> {
         val prefs = get<UserPreferencesStorage>().loadPlaybackPreferences()
         AndroidAudioCacheManager.getOrCreate(
             context = androidContext(),
             initialMaxBytes = prefs.maxCacheSizeBytes
+        )
+    }
+    single<AppCacheCoordinator> {
+        AndroidAppCacheCoordinator(
+            context = androidContext(),
+            audioCacheManager = get(),
+            metadataCacheStorage = get(),
+            sourceRepository = get(),
+            songListCacheStorage = get(),
+            leaderboardCacheStorage = get()
         )
     }
     single<AudioDurationProber> { AndroidAudioDurationProber(logger = get()) }

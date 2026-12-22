@@ -28,6 +28,24 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-22 队列播放历史游标与全模式上一首回退修复
+
+- **根因定位**：原 `PlaybackQueueManager` 仅维护无游标列表 `playedHistory`，存在 3 处缺陷：① 回退上一首起播时 `markPlaying()` 会把当前曲目挪到历史末尾导致历史顺序颠倒（再切模式后上一首跳回刚退出的歌）；② 从随机模式切回顺序/列表循环/单曲循环后 `previousIndex()` 仅按 `index - 1` 忽略真实播放历史；③ 顺序模式停在第 0 首但有历史路径时，`playbackActions` 误禁上一首按钮。
+- **修复实现**：
+  - [PlaybackQueueManager.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackQueueManager.kt) 引入 `historyCursor` 游标模型：`markPlaying()` 在游标命中时不改写历史、前进命中时推进游标、历史中间分叉播放新曲时截断旧前进分支；`previousIndex()` / `selectPrevious()` 在所有模式下优先沿真实播放历史回退，退到历史起点后再按各模式默认规则回退；`rebuildShuffleOrder()` 仅取截至当前游标的历史放前半段；同步维护 `removeAt()`、`setQueue()` 恢复与 `playedIds` 导出。
+  - [PlaybackActions.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackActions.kt) 新增 `hasHistoryPrevious` 参数并由 `PlaybackState.actions()` 透传；[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 在 `markPlaying()` 后同步刷新 `hasPlayedPrevious`。
+- **测试与门禁**：`PlaybackQueueManagerTest` 新增 5 项回归用例（回退起播再切模式不颠倒、随机切列表循环/顺序模式按真实历史回退、顺序模式第 0 首有历史可回退、历史中间分叉截断旧分支、退到历史起点继续按模式循环点上一首插头防乒乓死循环）；同步修复 `DefaultAudioPlayerController.enterEngineItem()` 在 `_state.update` 前先 `markPlaying()` 消除预置切项 `hasPlayedPrevious` 滞后一帧。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
+### 2026-12-22 换源策略重构（原源 2.5s 宽限 + L1/L2 分级兜底 + 未验证放行三重自愈）
+
+- **同曲版本一致性校验**：[TrackSourceMatcher.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/TrackSourceMatcher.kt) 拦截原曲与候选的伴奏/纯音乐/卡拉 OK 错配，并压低 DJ/Remix/翻唱/Live 异版本优先级；补充 `TrackSourceMatcherTest` 用例。
+- **原源优先与 L1/L2 分级兜底**：[TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt) 的 `Resolution.Ready` 新增 `durationVerified` 区分 L1（时长确定且合格，修复原曲无标称时长但实测 > 32s 被误拒的问题）与 L2（探测时长未知兜底）。健康原平台先宽限 2.5s 再触发跨平台搜源（失败/试听/L2/原平台健康分 < 0 或熔断则立刻搜源），跨平台候选解析限并发 2 路；L1 立即胜出，L2 入兜底池排在 L1 之后放行（不再直接弹“无法确认音频时长”拒播）。新增 `excludedPlatforms` 参数防止运行时重试换回同一坏平台。
+- **未验证放行三重自愈清理**：[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt) 与 [DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 实现：
+  1. Media3 就绪回调真实时长不合格（≤ 32s 试听或与标称差 ≥ 30s）→ 立即暂停、失效直链、`evictTrackCache`、排除坏平台并重新换源；若确认时长合格则解除观察期（此后即使 5s 切走也保留缓存）。
+  2. 无头流媒体在未确认总时长状态下播到 ≤ 32s 自然 EOF → 删缓存、排除坏平台并重新换源。
+  3. L2 放行且 Media3 仍未确认时长时，听不满 10s 主动切歌 → 静默删缓存与失效直链，不反向换源打断切歌。
+- **测试与门禁**：更新 4 项旧策略契约用例并在 `AutoSwitchSourcePlaybackTest` 新增 9 项全链路与对抗式回归单测（补齐预置切项路径 30s 自然 EOF 拦截、连续多平台 L2 实测试听排除与继续换源、同平台备选音质 L1 优于 L2 及短曲/总时长 < 30s 试听判定修复）；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未提交、未安装真机。
+
 ### 2026-12-22 Bugly 全量替换为 Sentry 与「我的」页意见反馈（H5 + Compose 已同步）
 
 - **Bugly → Sentry 全量替换**：

@@ -11,12 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import com.xmusic.core.player.playbackActions
 import android.util.TypedValue
-import android.graphics.Bitmap
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import androidx.core.content.ContextCompat
 import com.xmusic.app.R
 import com.xmusic.app.XMusicApplication
@@ -33,11 +27,8 @@ import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.PlaybackWidgetCommand
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -111,6 +102,22 @@ open class PlaybackWidgetProvider : AppWidgetProvider() {
                 }
                 widget.toggleFavorite(key)
             }
+            // 暂停时若当前进程内播控已活跃，直接进程内暂停，避免无谓拉起前台恢复通知。
+            WidgetControl.PAUSE -> {
+                if (!widget.pauseInProcess()) {
+                    val command = control.serviceCommand ?: return
+                    if (!command.shouldExecute(widget.livePlaying() == true, widget.busy)) return
+                    try {
+                        ContextCompat.startForegroundService(context, command.asServiceIntent(context))
+                    } catch (error: IllegalStateException) {
+                        widget.reportNonFatal("小组件启动前台播放服务被系统限制", error)
+                        widget.reportStartupFailure()
+                    } catch (error: SecurityException) {
+                        widget.reportNonFatal("小组件启动前台播放服务缺少权限", error)
+                        widget.reportStartupFailure()
+                    }
+                }
+            }
             else -> {
                 val command = control.serviceCommand ?: return
                 if (!command.shouldExecute(widget.livePlaying() == true, widget.busy)) return
@@ -156,9 +163,7 @@ internal class PlaybackWidget(
         }
     }
 
-    private var coverJob: Job? = null
-    private var coverUrl: String? = null
-    private var cover: Bitmap? = null
+    private val artworkLoader = WidgetArtworkLoader(context, scope, crashReporter) { refresh() }
     private val startupStatus = MutableStateFlow<PlaybackStatus?>(null)
     private var controller: AudioPlayerController? = null
     private var watchJob: Job? = null
@@ -177,6 +182,15 @@ internal class PlaybackWidget(
     fun reconcile() {
         val active = controls.active
         if (active != null && controller !== active) attach(active) else refresh()
+    }
+
+    /** 进程内播控已活跃且正在播放时直接暂停并刷新视图，返回 true 表示已处理。 */
+    fun pauseInProcess(): Boolean {
+        val active = controls.active ?: return false
+        if (livePlaying() != true && active.state.value.status != PlaybackStatus.PLAYING) return false
+        controls.dispatch(PlaybackControls.Action.PAUSE, active)
+        refresh()
+        return true
     }
 
     /** null 表示当前进程没有存活的播放会话（进程或服务已被强停）。 */
@@ -206,10 +220,7 @@ internal class PlaybackWidget(
         busy = false
         watchJob?.cancel()
         watchJob = null
-        coverJob?.cancel()
-        coverJob = null
-        coverUrl = null
-        cover = null
+        artworkLoader.clear()
     }
 
     private var failureReset: Job? = null
@@ -302,7 +313,7 @@ internal class PlaybackWidget(
         val history = snapshot?.let { saved ->
             saved.playedEntryIds.any { it != saved.entryIds.getOrNull(index) }
         } ?: (state?.hasPlayedPrevious == true)
-        val actions = playbackActions(queue.size, index, mode, status, history)
+        val actions = playbackActions(queue.size, index, mode, status)
         val track = state?.currentTrack ?: queue.getOrNull(index) ?: queue.firstOrNull()
         return WidgetModel(
             track = track,
@@ -325,35 +336,7 @@ internal class PlaybackWidget(
             .getOrDefault(IntArray(0))
         val ids = compactIds + expandedIds
         val url = model.track?.coverUrl?.takeIf { expandedIds.isNotEmpty() && it.isNotBlank() }
-        if (url != coverUrl) {
-            coverJob?.cancel()
-            cover = null
-            coverUrl = url
-            if (url != null) coverJob = scope.launch {
-                val loadedBitmap = try {
-                    withContext(Dispatchers.IO) {
-                        val request = ImageRequest.Builder(context)
-                            .data(url)
-                            .size(312)
-                            .allowHardware(false)
-                            .build()
-                        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
-                        result?.image?.toBitmap()
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    android.util.Log.w("PlaybackWidget", "加载小组件封面失败", e)
-                    crashReporter.recordBreadcrumb("PlaybackWidget", "加载小组件封面失败: ${e::class.java.simpleName}")
-                    null
-                }
-                if (loadedBitmap != null && coverUrl == url) {
-                    cover = loadedBitmap
-                    // 加载期间可能已经切歌或暂停，始终按最新状态刷新。
-                    refresh()
-                }
-            }
-        }
+        artworkLoader.request(url)
         if (ids.isEmpty()) return
         val playing = model.status == PlaybackStatus.PLAYING
         val rawLoading = model.status == PlaybackStatus.LOADING || model.status == PlaybackStatus.BUFFERING
@@ -405,7 +388,7 @@ internal class PlaybackWidget(
                             views.setViewLayoutWidth(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
                             views.setViewLayoutHeight(R.id.playback_widget_artwork, side, TypedValue.COMPLEX_UNIT_DIP)
                         }
-                        val bitmap = cover
+                        val bitmap = artworkLoader.bitmap
                         if (bitmap == null) views.setImageViewResource(R.id.playback_widget_artwork, R.drawable.playback_widget_note)
                         else views.setImageViewBitmap(R.id.playback_widget_artwork, bitmap)
                         val subtitle = if (failed) model.track?.name else model.track?.artist

@@ -31,4 +31,8 @@ class AndroidLeaderboardCacheStorage(
     override fun load(key: String): List<Track> = loadEntry(key)?.items.orEmpty()
 
     override fun save(key: String, tracks: List<Track>) = saveEntry(key, tracks, currentEpochMillis())
+
+    fun getCacheSizeBytes(): Long = delegate.getCacheSizeBytes()
+
+    fun clearAll() = delegate.clearAll()
 }

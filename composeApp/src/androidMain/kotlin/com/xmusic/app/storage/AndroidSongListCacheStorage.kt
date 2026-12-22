@@ -31,4 +31,8 @@ class AndroidSongListCacheStorage(
     override fun load(key: String): List<SongListItem> = loadEntry(key)?.items.orEmpty()
 
     override fun save(key: String, items: List<SongListItem>) = saveEntry(key, items, currentEpochMillis())
+
+    fun getCacheSizeBytes(): Long = delegate.getCacheSizeBytes()
+
+    fun clearAll() = delegate.clearAll()
 }

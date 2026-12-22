@@ -72,16 +72,21 @@ internal class PlaybackControls(
         if (expected == null || track.favoriteTrackKey() == expected) preferences.toggleFavorite(track)
     }
 
-    enum class Action { TOGGLE, PLAY, PREVIOUS, NEXT }
+    enum class Action { TOGGLE, PLAY, PAUSE, PREVIOUS, NEXT }
 
-    fun dispatch(action: Action) {
-        val controller = active ?: return
+    fun dispatch(action: Action, target: AudioPlayerController? = active) {
+        val controller = target ?: return
         when (action) {
             Action.TOGGLE -> controller.togglePlayPause()
             Action.PLAY -> controller.resumeCurrentTrack()
+            Action.PAUSE -> controller.pause()
             Action.PREVIOUS -> controller.skipToPrevious()
             Action.NEXT -> controller.skipToNext()
         }
+    }
+
+    fun seekTo(positionMs: Long, target: AudioPlayerController? = active) {
+        target?.seekTo(positionMs)
     }
 
     /** 服务入口只等待自己发起的请求，不能因旧请求超时中断新的播放。 */
@@ -90,6 +95,6 @@ internal class PlaybackControls(
         action: Action
     ): StartResult {
         if (controller.state.value.currentTrack == null) return StartResult.FAILED
-        return controller.awaitStartResult { dispatch(action) }
+        return controller.awaitStartResult { dispatch(action, controller) }
     }
 }

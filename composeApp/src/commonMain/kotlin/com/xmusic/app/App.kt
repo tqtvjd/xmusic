@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
+import com.xmusic.app.storage.AppCacheCoordinator
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.favoriteTrackKey
@@ -105,7 +106,6 @@ import com.xmusic.core.model.UserFeedbackReporter
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
-import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.SleepTimer
 import com.xmusic.feature.discover.LeaderboardScreen
@@ -214,7 +214,7 @@ fun App(
     val playerController: AudioPlayerController = koinInject()
     val controls: PlaybackControls = koinInject()
     val sleepTimer: SleepTimer = koinInject()
-    val audioCacheManager: AudioCacheManager = koinInject()
+    val appCacheCoordinator: AppCacheCoordinator = koinInject()
     val webDavSyncViewModel: WebDavSyncViewModel = koinInject()
     val localBackupViewModel: LocalBackupViewModel = koinInject()
     val externalPlaylistImportViewModel: ExternalPlaylistImportViewModel = koinInject()
@@ -234,6 +234,7 @@ fun App(
     val searchState by searchViewModel.state.collectAsState()
     var playerState by remember { mutableStateOf(playerViewModel.state.value) }
     LaunchedEffect(playerViewModel, isAppForeground) {
+        playerViewModel.setLyricDemandActive(isAppForeground)
         if (!isAppForeground) return@LaunchedEffect
         // 回前台立即同步一次最新播放状态，退后台期间暂停订阅，避免后台每 500ms 触发 UI 重组。
         playerState = playerViewModel.state.value
@@ -329,13 +330,13 @@ fun App(
             sourceViewModel.state.value.scripts.isNotEmpty() &&
             playerController.state.value.queue.isNotEmpty()
         ) {
-            playerController.resumeCurrentTrack()
+            controls.dispatch(PlaybackControls.Action.PLAY, playerController)
         }
     }
 
     LaunchedEffect(showSettings) {
         if (showSettings) {
-            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
         }
     }
 
@@ -779,14 +780,14 @@ fun App(
                                     onSelectMaxCacheSize = { maxBytes ->
                                         userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
                                         appScope.launch {
-                                            audioCacheManager.updateMaxCacheSizeBytes(maxBytes)
-                                            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+                                            appCacheCoordinator.updateMaxAudioCacheSizeBytes(maxBytes)
+                                            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
                                         }
                                     },
                                     onClearAudioCache = {
                                         appScope.launch {
-                                            audioCacheManager.clearCache()
-                                            cacheSizeBytes = audioCacheManager.getCacheSizeBytes()
+                                            appCacheCoordinator.clearAllCaches()
+                                            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
                                         }
                                     },
                                     onOpenWebDavSettings = {
@@ -977,7 +978,7 @@ fun App(
                             onTogglePlayPause = togglePlayback,
                             onSkipToNext = skipToNext,
                             onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
-                            onSeekTo = playerViewModel::seekTo,
+                            onSeekTo = controls::seekTo,
                             onSeekToLyricLine = playerViewModel::seekToLyricLine,
                             onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
                             onResetLyricOffset = playerViewModel::resetLyricOffset,
