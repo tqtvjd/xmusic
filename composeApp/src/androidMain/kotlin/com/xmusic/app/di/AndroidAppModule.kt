@@ -4,10 +4,11 @@ import android.util.Log
 import android.content.Context
 import com.xmusic.app.BuildConfig
 import com.xmusic.app.PlaybackControls
-import com.xmusic.app.diagnostics.BuglyCrashReporter
+import com.xmusic.app.diagnostics.SentryCrashReporter
 import com.xmusic.app.diagnostics.CrashDiagnosticsManager
 import com.xmusic.core.model.CompositeCrashReporter
 import com.xmusic.core.model.CrashReporter
+import com.xmusic.core.model.UserFeedbackReporter
 import kotlinx.coroutines.CancellationException
 import com.xmusic.feature.settings.UpdateViewModel
 import com.xmusic.core.network.AndroidManifestVerifier
@@ -105,34 +106,36 @@ val androidAppModule = module {
             logger = get()
         )
     }
-    single<CrashReporter> {
-        // 插件式崩溃上报装配点：后续替换或追加 Sentry / Cloudflare Worker 只需调整此处列表。
-        CompositeCrashReporter(
-            plugins = listOf(
-                BuglyCrashReporter(
-                    context = androidContext(),
-                    appId = BuildConfig.BUGLY_APP_ID,
-                    isDebug = BuildConfig.DEBUG,
-                    appVersion = BuildConfig.VERSION_NAME,
-                    extraDataProvider = {
-                        val active = runCatching { get<PlaybackControls>().active?.state?.value }.getOrNull()
-                        if (active == null) {
-                            mapOf("playback_state" to "inactive")
-                        } else {
-                            val track = active.currentTrack
-                            mapOf(
-                                "playback_status" to active.status.name,
-                                "playback_platform" to (track?.platform?.id ?: "-"),
-                                "playback_quality" to active.currentQuality.lxKey,
-                                "playback_switched" to active.isSourceSwitched.toString(),
-                                "playback_queue_size" to active.queue.size.toString()
-                            )
-                        }
-                    }
-                )
-            )
+    single {
+        SentryCrashReporter(
+            context = androidContext(),
+            dsn = BuildConfig.SENTRY_DSN,
+            isDebug = BuildConfig.DEBUG,
+            appVersion = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            proguardUuid = BuildConfig.SENTRY_PROGUARD_UUID,
+            extraDataProvider = {
+                val active = runCatching { get<PlaybackControls>().active?.state?.value }.getOrNull()
+                if (active == null) {
+                    mapOf("playback_state" to "inactive")
+                } else {
+                    val track = active.currentTrack
+                    mapOf(
+                        "playback_status" to active.status.name,
+                        "playback_platform" to (track?.platform?.id ?: "-"),
+                        "playback_quality" to active.currentQuality.lxKey,
+                        "playback_switched" to active.isSourceSwitched.toString(),
+                        "playback_queue_size" to active.queue.size.toString()
+                    )
+                }
+            }
         )
     }
+    single<CrashReporter> {
+        // 插件式崩溃上报装配点：后续扩展其他上报通道只需追加插件列表。
+        CompositeCrashReporter(plugins = listOf(get<SentryCrashReporter>()))
+    }
+    single<UserFeedbackReporter> { get<SentryCrashReporter>() }
     single<AppLogger> { AndroidAppLogger(crashReporter = get()) }
     single<CoroutineScope> {
         val logger = get<AppLogger>()

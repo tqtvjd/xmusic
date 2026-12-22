@@ -41,19 +41,24 @@ val gitTag: String? = runCatching {
 val projectVersionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
     ?: gitTag?.removePrefix("v") ?: "1.1.4"
 
-// 从环境变量或 local.properties 读取可选崩溃上报 AppID（不把凭证硬编码进源码仓库）。
+// 从环境变量或 local.properties 读取可选崩溃上报 DSN 与符号表 UUID（不把凭证硬编码进源码仓库）。
 val localProps: Properties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.isFile) {
         file.inputStream().use(::load)
     }
 }
-val buglyAppId: String = (
-    providers.environmentVariable("XMUSIC_BUGLY_APP_ID").orNull
-        ?: localProps.getProperty("xmusic.bugly.appId")
+val sentryDsn: String = (
+    providers.environmentVariable("XMUSIC_SENTRY_DSN").orNull
+        ?: localProps.getProperty("xmusic.sentry.dsn")
         ?: ""
     ).trim()
-val escapedBuglyAppId: String = buglyAppId.replace("\\", "\\\\").replace("\"", "\\\"")
+val escapedSentryDsn: String = sentryDsn.replace("\\", "\\\\").replace("\"", "\\\"")
+val sentryProguardUuid: String = (
+    providers.environmentVariable("XMUSIC_SENTRY_PROGUARD_UUID").orNull
+        ?: ""
+    ).trim()
+val escapedSentryProguardUuid: String = sentryProguardUuid.replace("\\", "\\\\").replace("\"", "\\\"")
 
 kotlin {
     androidTarget {
@@ -68,7 +73,7 @@ kotlin {
             // 显式对齐至 1.1.0，覆盖 Compose 传递引入的旧版以修复 16 KB 内存页对齐告警
             implementation(libs.androidx.graphics.path)
             implementation(libs.koin.android)
-            implementation(libs.bugly.crashreport)
+            implementation(libs.sentry.android)
         }
         commonMain.dependencies {
             implementation(projects.core.model)
@@ -122,7 +127,8 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = versionCodeFor(projectVersionName)
         versionName = projectVersionName
-        buildConfigField("String", "BUGLY_APP_ID", "\"$escapedBuglyAppId\"")
+        buildConfigField("String", "SENTRY_DSN", "\"$escapedSentryDsn\"")
+        buildConfigField("String", "SENTRY_PROGUARD_UUID", "\"$escapedSentryProguardUuid\"")
     }
 
     buildFeatures {

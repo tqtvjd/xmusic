@@ -79,7 +79,7 @@ jobs:
         shell: bash
         env:
           XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          XMUSIC_BUGLY_APP_ID: ${{ secrets.XMUSIC_BUGLY_APP_ID }}
+          XMUSIC_SENTRY_DSN: ${{ secrets.XMUSIC_SENTRY_DSN }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -89,6 +89,10 @@ jobs:
           : "${ANDROID_KEYSTORE_PASSWORD:?缺少 ANDROID_KEYSTORE_PASSWORD}"
           : "${ANDROID_KEY_ALIAS:?缺少 ANDROID_KEY_ALIAS}"
           : "${ANDROID_KEY_PASSWORD:?缺少 ANDROID_KEY_PASSWORD}"
+
+          XMUSIC_SENTRY_PROGUARD_UUID="$(cat /proc/sys/kernel/random/uuid)"
+          export XMUSIC_SENTRY_PROGUARD_UUID
+          printf 'XMUSIC_SENTRY_PROGUARD_UUID=%s\n' "$XMUSIC_SENTRY_PROGUARD_UUID" >> "$GITHUB_ENV"
 
           XMUSIC_RELEASE_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/xmusic-release.XXXXXX")"
           export XMUSIC_RELEASE_KEYSTORE_PATH
@@ -120,9 +124,10 @@ jobs:
         env:
           XMUSIC_RELEASE_VERSION_NAME: ${{ steps.version.outputs.name }}
           XMUSIC_MAPPING_DIR: composeApp/build/outputs/mapping/release
-          XMUSIC_BUGLY_APP_ID: ${{ secrets.XMUSIC_BUGLY_APP_ID }}
-          XMUSIC_BUGLY_APP_KEY: ${{ secrets.XMUSIC_BUGLY_APP_KEY }}
-          XMUSIC_BUGLY_SYMBOL_JAR_URL: ${{ secrets.XMUSIC_BUGLY_SYMBOL_JAR_URL }}
+          XMUSIC_SENTRY_PROGUARD_UUID: ${{ env.XMUSIC_SENTRY_PROGUARD_UUID }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
         run: bash scripts/upload-symbols.sh
 
       - name: 发布到 GitHub Releases

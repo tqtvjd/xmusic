@@ -22,7 +22,7 @@ koin = "4.0.0"
 media3 = "1.11.1"
 coil = "3.0.4"
 quickjs-kt = "1.1.3"
-bugly = "4.1.9.7"
+sentry = "8.69.1"
 
 [libraries]
 # Kotlin 标准扩展
@@ -59,8 +59,8 @@ coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.r
 # JS 脚本沙箱 (QuickJS)
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs-kt" }
 
-# 崩溃上报插件 (Bugly)
-bugly-crashreport = { module = "com.tencent.bugly:crashreport", version.ref = "bugly" }
+# 崩溃与反馈上报插件 (Sentry)
+sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

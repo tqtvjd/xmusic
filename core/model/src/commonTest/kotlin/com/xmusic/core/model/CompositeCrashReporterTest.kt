@@ -90,4 +90,10 @@ class CompositeCrashReporterTest {
         assertFalse(hub.isEnabled)
         assertEquals("composite(empty)", hub.id)
     }
+
+    @Test
+    fun `空反馈上报器默认处于禁用态且冷却为零`() {
+        assertFalse(NoOpUserFeedbackReporter.isEnabled)
+        assertEquals(0, NoOpUserFeedbackReporter.remainingCooldownSeconds())
+    }
 }
