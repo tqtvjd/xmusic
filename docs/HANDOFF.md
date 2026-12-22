@@ -34,6 +34,34 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - 切换到随机模式或重建洗牌序列时，`rebuildShuffleOrder` 将当前队列已听历史保留在洗牌序列前半段、当前曲目紧接其后，仅对未听曲目洗牌；同时通过 `playedIds` 同步快照持久化与冷启动恢复。
 - 补充 `PlaybackQueueManagerTest` 与 `DefaultAudioPlayerControllerTest` 单元测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
 
+### 2026-12-22 发现页一键清除分类已同步 H5、Compose 和 Android
+
+名称和 × 分区点击，直接清除立即收起 180ms，保留排序。H5 默认启用，`filter-name.html?clear` 保留对照。320px 分隔线左右 2px 验证通过。真机首轮发现连点穿透与「飙升」选中背景滞后，已让吸顶栏参与命中测试，并让分段条在绘制时读取当前布局坐标。PLW110 Debug 覆盖安装成功，更新时间 2026-12-22 10:36:42。UI 监工复审录屏通过，已恢复小咪音乐和默认筛选。Gradle 红线、单测、构建、原型检查通过。
+
+### 2026-12-22 发现页筛选名称收放已同步 H5、Compose 和 Android
+
+默认漏斗在筛选后向左展开为分类名和箭头，展开 220ms、恢复 180ms，分段条同步收放。H5 在 `docs/ui-prototype/filter-name.html` 保留旧版对照。320px 逐帧验证四字、两字与默认切换右缘稳定。真机首轮发现收起时圆底消失，已改为独立绘制并加长交叉淡化。PLW110 覆盖安装 Debug 成功，更新时间 2026-12-22 10:03:48。UI 监工复核小枸音乐五项与经典老歌收放录屏通过，测试后切回原小咪音乐。Gradle 红线、单测、构建及原型门禁通过。
+
+### 2026-12-22 发现和排行榜分类操作图标已同步 H5、Compose 和 Android
+
+用户确认图标版。H5 默认启用，`docs/ui-prototype/category-icons.html` 保留文字版对照。Compose 复用 `CategoryActionButton`，筛选生效时高亮并显示角点。H5 已验证 320px 和 360px。Gradle 红线、单测、Debug 构建和原型门禁通过。PLW110 覆盖安装 `com.xmusic.app.debug` 成功，更新时间 2026-12-22 09:40:24。UI 监工复核真机小枸五分类、华语筛选、排行榜四宫格通过。已恢复原小云音乐和默认筛选。
+
+### 2026-12-21 统一分类、筛选和收藏标签高度，已同步 Android
+
+- 用户确认 30dp 灰底、26dp 选中态并要求其他分类同步。统一配置位于 `XMusicTokens.kt` 的 `XMusicCategoryDefaults`，选中高度由背景高度与上下内边距计算，点击区域至少 36dp。发现、排行榜、搜索结果、筛选、全部榜单及收藏分类已接入。H5 使用相同尺寸，收藏保留选中描边。
+- 只读 API 36 模拟器已验证 320dp 浅色的五项排序、灰底边缘点击、筛选抽屉、排行榜、搜索结果和收藏。412dp 深色 115% 字号下修正末项选中背景裁切，按字号调整水平间距并滚动到选中项。原型同步检查、代码门禁、单测和 Debug 构建通过。未在真机安装。
+
+### 2026-12-21 发现与全局搜索已同步 Compose，分类与筛选灰底微调待确认
+
+- 用户确认的三栏导航、标题旁半透明搜索按钮、紧凑历史与搜索页已同步。新配置默认小枸音乐、三列，已保存的平台与列数优先。小枸实际提供第五项「飙升」，原型已补齐。三页共用实测圆心，展开 320ms，收起 280ms，搜索与详情逐层返回，重新进入自动全选旧词。
+- UI 监工首轮退回后已修正动画中段色差、输入框位置、键盘收起及查询列表重置。复审通过。只读 API 36 模拟器实测 320dp 五项排序、吸顶标题裁剪、三入口、真实搜索、歌单详情返回及慢速动效。未安装真机。架构门禁、单测、Debug 构建和原型同步检查通过。
+- [H5](ui-prototype/discover.html) 分类与筛选高度已获确认，后续同步范围见上方记录。
+
+### 2026-12-21 标题旁圆形搜索入口与双向过渡（仅 H5，待用户确认）
+
+- [发现交互原型](ui-prototype/discover.html) 的发现和排行榜默认小枸音乐，发现页第二行保留推荐、最热、最新、热藏与筛选。三页标题旁的 34px 半透明按钮使用 44px 点击区域，按实际位置展开为搜索框（320ms），返回时收回原位（280ms）。
+- UI 监工首轮退回后已修正展开起点偏移、图标越界、返回描边滞留和背景叠加，关键帧复审通过。无头 Edge 验证 412px 浅色、320px 深色、快速折返及减少动态效果。原型同步检查、架构门禁、单测和 Debug 构建通过。未同步 Compose，未做真机验证。
+
 ### 2026-12-21 随机模式改用洗牌序列并修复小组件漏传 hasPlayedPrevious
 
 - 洗牌序列：`PlaybackQueueManager` 将随机模式（`PlaybackMode.SHUFFLE`）由“临时随机抽取 + 仅按播放历史回退”改为维护完整洗牌序列（`shuffleOrder`），以当前曲目为起点洗牌，支持上下曲双向循环且单轮不重复；同步适配 `addToQueue`、`insertNext`（插到洗牌序列紧邻下一位）、`insertAndSelect`、`removeAt` 与 `nextAfterFailure`。
@@ -52,6 +80,14 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - 采用方案 A：搜索结果点击单曲不再替换整份播放队列，改为调用 `AudioPlayerController.playTrackInQueue(track)`（底层 `PlaybackQueueManager.insertAndSelect`）。
 - 具体行为：当前队列为空时直接入队并播放；曲目已在队列中时保留原队列顺序，更新元数据并直接定位播放；不在队列中时插入当前曲目下一位并立即播放。排行榜、推荐歌单详情与收藏分组仍保持整表替换播放。
 - 补充 `PlaybackQueueManagerTest`、`DefaultAudioPlayerControllerTest`、`SearchViewModelTest` 单元测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
+
+### 2026-12-21 发现与全局搜索 H5 原型待用户确认
+
+- 根据用户截图缩小搜索历史标签，视觉高度由 44px 改为 28px，左侧留白 9px，删除按钮宽 26px，图标 14px。仅调整 H5。
+
+- 打开 [发现交互原型](ui-prototype/discover.html) 直接体验，实际实现位于 `index.html?preview=discover`。底栏为发现、排行榜、我的。三页均可通过标题旁的放大镜进入同一个搜索页。示例数据仅供本地演示，可试搜「周杰伦」并切换歌曲、歌单。
+- UI 监工首轮退回后，已修正窄屏排序指示器、迷你条文字渐隐和搜索样例匹配，调整歌单封面并通过第二轮复审。无头 Edge 已检查桌面、412px 及 320px 窄屏，覆盖三入口返回、滚动位置、详情返回和 Esc 收起输入。
+- 本轮仅改 H5，未改 Compose。待用户确认后再同步，Android 软键盘、系统返回手势与转场仍需真机验证。
 
 ### 2026-12-21 全屏播放页定时图标已同步
 

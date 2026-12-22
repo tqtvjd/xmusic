@@ -72,6 +72,8 @@ import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.filterTracksLocally
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.XMusicCategoryDefaults
+import androidx.compose.foundation.layout.wrapContentHeight
 import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.FavoriteCategory
@@ -917,10 +919,13 @@ private fun CategoryChip(
 ) {
     Box(
         modifier = Modifier
-            .height(32.dp)
+            .height(XMusicCategoryDefaults.touchHeight)
             .widthIn(max = 182.dp)
-            .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
+            .clip(CircleShape)
             .clickable(onClick = onClick)
+            .wrapContentHeight()
+            .height(XMusicCategoryDefaults.height)
+            .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {

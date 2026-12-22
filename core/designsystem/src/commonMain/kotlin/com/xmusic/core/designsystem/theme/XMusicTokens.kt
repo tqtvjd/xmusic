@@ -24,3 +24,12 @@ object XMusicRadius {
     val lg = 20.dp
     val full = 999.dp
 }
+
+/** 分类条、筛选入口和收藏分类共用的视觉尺寸，交互区域独立于背景。 */
+object XMusicCategoryDefaults {
+    val height = 30.dp
+    val indicatorInset = 2.dp
+    val indicatorHeight = height - indicatorInset * 2
+    val horizontalInset = 3.dp
+    val touchHeight = maxOf(36.dp, height)
+}

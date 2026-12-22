@@ -1,6 +1,20 @@
 package com.xmusic.app
 
 import com.xmusic.core.designsystem.component.XMusicResultDialog
+import androidx.compose.runtime.key
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -109,14 +123,13 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 private enum class MainTab(val title: String, val icon: ImageVector) {
-    PLAYLIST("歌单", XMusicIcons.GridView),
+    DISCOVER("发现", XMusicIcons.Explore),
     LEADERBOARD("排行榜", XMusicIcons.Leaderboard),
-    SEARCH("搜索", XMusicIcons.Search),
     MINE("我的", XMusicIcons.PersonOutline)
 }
 
 /**
- * XMusic 跨平台根界面：4 Tab 导航（歌单/排行榜/搜索/我的）+ 黑胶悬浮迷你条 + 全屏黑胶播放页共享元素转场。
+ * XMusic 跨平台根界面：三栏导航（发现/排行榜/我的）和全局搜索+ 黑胶悬浮迷你条 + 全屏黑胶播放页共享元素转场。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -135,6 +148,8 @@ fun App(
     onShowFullPlayerChange: (Boolean) -> Unit = {},
     showFavorites: Boolean = false,
     onShowFavoritesChange: (Boolean) -> Unit = {},
+    showSearch: Boolean = false,
+    onShowSearchChange: (Boolean) -> Unit = {},
     showHistory: Boolean = false,
     onShowHistoryChange: (Boolean) -> Unit = {},
     showSettings: Boolean = false,
@@ -227,7 +242,28 @@ fun App(
     val webDavState by webDavSyncViewModel.state.collectAsState()
     val localBackupState by localBackupViewModel.state.collectAsState()
 
-    var currentTab by remember { mutableStateOf(MainTab.PLAYLIST) }
+    var currentTab by remember { mutableStateOf(MainTab.DISCOVER) }
+    var searchCenter by remember { mutableStateOf(Offset.Zero) }
+    var requestSearchInput by remember { mutableStateOf(false) }
+    val searchSongs = key(searchState.submissionId) { rememberLazyListState() }
+    val searchPlaylists = key(searchState.submissionId) { rememberLazyListState() }
+    val mineList = rememberLazyListState()
+    val boardList = key(leaderboardState.selectedPlatform, leaderboardState.selectedBoardId) {
+        rememberLazyListState()
+    }
+    val searchProgress = remember { Animatable(0f) }
+    val animatingSearch by remember { derivedStateOf { searchProgress.value > 0f } }
+    val searchMounted = showSearch || animatingSearch
+    val openSearch: ((Offset) -> Unit)? = if (searchMounted) null else { center ->
+        searchCenter = center
+        requestSearchInput = true
+        onShowSearchChange(true)
+    }
+    LaunchedEffect(showSearch) {
+        val target = if (showSearch) 1f else 0f
+        val duration = (if (showSearch) 320 else 280) * kotlin.math.abs(target - searchProgress.value)
+        searchProgress.animateTo(target, tween(duration.toInt(), easing = LinearEasing))
+    }
     var mineGroupId by remember { mutableStateOf<String?>(null) }
     var createMineGroup by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
@@ -253,6 +289,7 @@ fun App(
         onShowFullPlayerChange(false)
         onShowFavoritesChange(false)
         onShowHistoryChange(false)
+        onShowSearchChange(false)
         currentTab = MainTab.MINE
         onShowSettingsChange(true)
         onShowSourceManagerChange(true)
@@ -296,9 +333,8 @@ fun App(
 
     LaunchedEffect(currentTab) {
         when (currentTab) {
-            MainTab.PLAYLIST -> songListViewModel.ensureLoaded()
+            MainTab.DISCOVER -> songListViewModel.ensureLoaded()
             MainTab.LEADERBOARD -> leaderboardViewModel.ensureLoaded()
-            MainTab.SEARCH,
             MainTab.MINE -> Unit
         }
     }
@@ -311,7 +347,7 @@ fun App(
         showWebDavSettings ||
         showLocalBackup ||
         showAgreementDocument
-    val hasOverlay = detailState.songList != null || hasMainSubOverlay
+    val hasOverlay = detailState.songList != null || hasMainSubOverlay || showSearch
     val songListGridState = rememberLazyGridState()
 
     val currentTrack = playerState.playback.currentTrack
@@ -323,7 +359,8 @@ fun App(
             userPrefsViewModel.recordListeningHistory(currentTrack)
         }
     }
-    val showMiniBar = currentTrack != null &&
+    val searchKeyboardVisible = searchMounted && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val showMiniBar = currentTrack != null && !searchKeyboardVisible &&
         !showSettings &&
         !showDisplaySettings &&
         !showSourceManager &&
@@ -428,7 +465,7 @@ fun App(
                                         favoriteCountProvider = favoriteCountProvider
                                     )
                                 } else {
-                                    // 主 4 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
+                                    // 主 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
                                     Column(modifier = Modifier.fillMaxSize()) {
                                         Box(
                                             modifier = Modifier
@@ -444,11 +481,18 @@ fun App(
                                                 },
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .statusBarsPadding(),
+                                                    .statusBarsPadding()
+                                                    .then(if (searchMounted) Modifier.clearAndSetSemantics { } else Modifier)
+                                                    .graphicsLayer {
+                                                        alpha = 1f - FastOutSlowInEasing.transform(
+                                                            (searchProgress.value / 0.55f).coerceIn(0f, 1f)
+                                                        )
+                                                    },
                                                 label = "mainTabContent"
                                             ) { tab ->
                                                 when (tab) {
-                                                    MainTab.PLAYLIST -> SongListScreen(
+                                                    MainTab.DISCOVER -> SongListScreen(
+                                                        onOpenSearch = openSearch,
                                                         state = songListState,
                                                         columns = displayPrefs.playlistColumns,
                                                         bottomContentPadding = tabBottomPadding,
@@ -476,6 +520,8 @@ fun App(
                                                         onOpenDetail = songListViewModel::openDetail
                                                     )
                                                     MainTab.LEADERBOARD -> LeaderboardScreen(
+                                                        listState = boardList,
+                                                        onOpenSearch = openSearch,
                                                         state = leaderboardState,
                                                         rowPlayback = rowPlayback,
                                                         bottomContentPadding = tabBottomPadding,
@@ -493,43 +539,9 @@ fun App(
                                                         onSwitchSource = playerViewModel::openSwitchSource,
                                                         favoriteCountProvider = favoriteCountProvider
                                                     )
-                                                    MainTab.SEARCH -> SearchScreen(
-                                                        state = searchState,
-                                                        rowPlayback = rowPlayback,
-                                                        bottomContentPadding = tabBottomPadding,
-                                                        onKeywordChange = searchViewModel::onKeywordChange,
-                                                        onSearchFocused = searchViewModel::showHistory,
-                                                        onClearHistory = searchViewModel::clearHistory,
-                                                        onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
-                                                        onSearchHistoryEntry = { entry ->
-                                                            searchViewModel.searchHistoryEntry(entry)
-                                                            userPrefsViewModel.setLastSearchPlatform(entry.platform)
-                                                        },
-                                                        onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
-                                                        onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
-                                                        onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
-                                                        onSelectSuggestion = searchViewModel::onSelectSuggestion,
-                                                        onFillSuggestion = searchViewModel::onFillSuggestion,
-                                                        onSelectPlatform = { platform ->
-                                                            userPrefsViewModel.setLastSearchPlatform(platform)
-                                                            searchViewModel.onSelectPlatform(platform)
-                                                        },
-                                                        onSelectCategory = searchViewModel::onSelectCategory,
-                                                        onSearch = searchViewModel::search,
-                                                        onRetrySearch = {
-                                                            searchViewModel.retrySearch()
-                                                            userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
-                                                        },
-                                                        onLoadMore = searchViewModel::loadMore,
-                                                        onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
-                                                        onAddToQueue = searchViewModel::onAddToQueue,
-                                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                                        favoriteCountProvider = favoriteCountProvider,
-                                                        onPlaylistClick = songListViewModel::openDetail
-                                                    )
                                                     MainTab.MINE -> MineScreen(
+                                                        listState = mineList,
+                                                        onOpenSearch = openSearch,
                                                         favoriteCount = favoriteTracks.size,
                                                         songListCount = favoriteSongLists.size,
                                                         categories = favoriteCategories,
@@ -553,7 +565,60 @@ fun App(
                                                 }
                                             }
 
-                                            if (!hasMainSubOverlay) {
+                                            if (searchMounted) {
+                                                SearchScreen(
+                                                    modifier = Modifier.statusBarsPadding().imePadding().navigationBarsPadding(),
+                                                    state = searchState,
+                                                    rowPlayback = rowPlayback,
+                                                    bottomContentPadding = if (showMiniBar) 92.dp else 24.dp,
+                                                    origin = searchCenter,
+                                                    progress = { searchProgress.value },
+                                                    requestInput = requestSearchInput && showSearch,
+                                                    onInputRequested = { requestSearchInput = false },
+                                                    onBack = { onShowSearchChange(false) },
+                                                    songListState = searchSongs,
+                                                    playlistListState = searchPlaylists,
+                                                    onKeywordChange = { keyword ->
+                                                        searchViewModel.onKeywordChange(keyword)
+                                                        if (!searchState.showHistory) searchViewModel.showHistory()
+                                                    },
+                                                    onClearHistory = searchViewModel::clearHistory,
+                                                    onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
+                                                    onSearchHistoryEntry = { entry ->
+                                                        searchViewModel.searchHistoryEntry(entry)
+                                                        userPrefsViewModel.setLastSearchPlatform(entry.platform)
+                                                    },
+                                                    onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
+                                                    onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
+                                                    onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
+                                                    onSelectSuggestion = searchViewModel::onSelectSuggestion,
+                                                    onFillSuggestion = searchViewModel::onFillSuggestion,
+                                                    onSelectPlatform = { platform ->
+                                                        userPrefsViewModel.setLastSearchPlatform(platform)
+                                                        searchViewModel.onSelectPlatform(platform)
+                                                    },
+                                                    onSelectCategory = searchViewModel::onSelectCategory,
+                                                    onSearch = searchViewModel::search,
+                                                    onRetrySearch = {
+                                                        searchViewModel.retrySearch()
+                                                        userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
+                                                    },
+                                                    onLoadMore = searchViewModel::loadMore,
+                                                    onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
+                                                    onAddToQueue = searchViewModel::onAddToQueue,
+                                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                                    onManageFavorite = { track -> categoryPickerTrack = track },
+                                                    onSwitchSource = playerViewModel::openSwitchSource,
+                                                    favoriteCountProvider = favoriteCountProvider,
+                                                    onPlaylistClick = songListViewModel::openDetail
+                                                )
+                                                if (!showSearch) {
+                                                    // 收起期间阻止透明控件误触下层列表。
+                                                    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+                                                }
+                                            }
+
+                                            if (!hasMainSubOverlay && !searchMounted) {
                                                 Box(
                                                     modifier = Modifier
                                                         .align(Alignment.BottomCenter)
@@ -572,16 +637,16 @@ fun App(
                                         }
 
                                         AnimatedVisibility(
-                                            visible = !hasMainSubOverlay,
+                                            visible = !hasMainSubOverlay && !showSearch,
                                             enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
                                                 fadeIn(tween(200)),
-                                            exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { it } +
+                                            exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
                                                 fadeOut(tween(180))
                                         ) {
                                             XMusicBottomNavBar(
                                                 currentTab = currentTab,
                                                 compact = displayPrefs.compactNavigationBar,
-                                                onSelectTab = { currentTab = it }
+                                                onSelectTab = { if (!searchMounted) currentTab = it }
                                             )
                                         }
                                     }

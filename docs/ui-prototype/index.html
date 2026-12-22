@@ -374,7 +374,15 @@
     }
 
     /* 统一分类 Tab（弹性滑行指示器 + 柔和横向扫光加载） */
+    :root {
+      --category-height: 30px;
+      --category-inset: 2px;
+      --category-indicator: calc(var(--category-height) - 2 * var(--category-inset));
+      --category-hit: 36px;
+      --category-padding: calc((var(--category-hit) - var(--category-height)) / 2);
+    }
     .unified-tab-scroll {
+      padding-block: var(--category-padding);
       overflow-x: auto;
       scrollbar-width: none;
       max-width: 100%;
@@ -385,17 +393,17 @@
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      height: 36px;
-      padding: 3px;
+      height: var(--category-height);
+      padding: var(--category-inset) 3px;
       border-radius: var(--radius-full);
       background: var(--color-surface-container);
       vertical-align: middle;
     }
     .unified-tab-indicator {
       position: absolute;
-      top: 3px;
+      top: var(--category-inset);
       left: 0;
-      height: 30px;
+      height: var(--category-indicator);
       border-radius: var(--radius-full);
       background: var(--color-primary);
       box-shadow: 0 3px 10px var(--color-primary-glow);
@@ -417,7 +425,7 @@
     .unified-tab-item {
       position: relative;
       z-index: 1;
-      height: 30px;
+      height: var(--category-indicator);
       padding: 0 14px;
       border: none;
       background: transparent;
@@ -431,6 +439,10 @@
       align-items: center;
       justify-content: center;
       transition: color 0.22s ease, transform 0.14s ease;
+    }
+    .unified-tab-item::after, .tag-filter-btn::after, .fav-chip::after {
+      content:""; position:absolute; inset-inline:0;
+      top:50%; transform:translateY(-50%); height:var(--category-hit);
     }
     .unified-tab-item:active { transform: scale(0.95); }
     .unified-tab-item.active {
@@ -640,7 +652,8 @@
       box-shadow: 0 3px 10px var(--color-primary-glow);
     }
     .tag-filter-btn {
-      height: 32px;
+      position:relative;
+      height: var(--category-height);
       padding: 0 12px;
       border-radius: var(--radius-full);
       border: none;
@@ -871,7 +884,7 @@
       -webkit-mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
       mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
     }
-    .board-nav .tag-filter-btn { flex: none; height: 36px; gap: 6px; color: var(--color-on-surface); }
+    .board-nav .tag-filter-btn { flex: none; gap: 6px; color: var(--color-on-surface); }
     .sheet.board-sheet { max-height: 86%; }
     .board-sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
     .board-sheet-head h3 { margin: 0; font-size: 19px; }
@@ -1085,20 +1098,21 @@
     }
     .search-section-action:hover { background: var(--color-surface-container); color: var(--color-on-surface); }
     .search-section-action:active { transform: scale(0.96); }
+    [aria-labelledby="search-history-title"] .search-section-header { margin-bottom: 2px; }
     .search-history-chips {
-      display: flex; flex-wrap: wrap; gap: 8px;
+      display: flex; flex-wrap: wrap; gap: 8px 6px;
     }
     .search-history-chip {
       display: inline-flex; align-items: center; max-width: 100%;
-      height: 44px; border-radius: 999px;
+      height: 28px; border-radius: 999px;
       background: var(--color-surface-container);
       color: var(--color-on-surface);
       transition: background-color 0.14s ease;
     }
     .search-history-chip:hover { background: var(--color-surface-container-high); }
     .search-history-chip-btn {
-      display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-      height: 100%; padding: 0 4px 0 12px; border: 0; background: transparent;
+      display: inline-flex; align-items: center; gap: 3px; min-width: 0;
+      height: 100%; padding: 0 0 0 9px; border: 0; background: transparent;
       color: inherit; font: inherit; font-size: 13px; cursor: pointer;
     }
     .search-history-chip-kw {
@@ -1109,10 +1123,13 @@
     }
     .search-history-chip-del {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 44px; height: 44px; margin-right: 0; border: 0; border-radius: 999px;
+      width: 26px; height: 100%; padding: 0; border: 0; border-radius: 999px;
       background: transparent; color: var(--color-on-surface-variant); cursor: pointer;
       flex-shrink: 0;
     }
+    /* 向上下各借用半行间距，扩大点击区域，不侵入相邻标签。 */
+    .search-history-chip button { position: relative; }
+    .search-history-chip button::after { content: ""; position: absolute; inset: -4px 0; }
     .search-history-chip-del:hover { background: color-mix(in srgb, var(--color-on-surface) 8%, transparent); color: var(--color-on-surface); }
     .search-hot-source-tag {
       font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 999px;
@@ -1182,16 +1199,6 @@
     }
 
     /* 搜索顶栏居中分类 Tab、歌单结果行与自动加载底栏 */
-    .search-page-header {
-      position: relative;
-      min-height: 56px;
-    }
-    .search-category-center {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-    }
     .search-playlist-row {
       display: flex;
       align-items: center;
@@ -1682,7 +1689,7 @@
     .source-error-log pre { margin: 8px 0 0; padding: 10px; border-radius: 8px; background: var(--color-surface-container); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
     /* ============================================================
-       悬浮胶囊 MiniPlayerBar + 底部 4 Tab 导航栏
+       悬浮胶囊 MiniPlayerBar + 底部三栏导航
        ============================================================ */
     .bottom-dock {
       position: absolute;
@@ -1853,7 +1860,7 @@
     .bottom-nav-row {
       height: 56px;
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       transition: height 0.22s var(--ease-emphasized);
     }
     .compact-nav .bottom-nav-row { height: 46px; }
@@ -2100,15 +2107,16 @@
       overflow-x: auto;
       scrollbar-width: none;
       margin-bottom: 12px;
-      padding-bottom: 2px;
+      padding-block: var(--category-padding);
     }
     .fav-chip-row::-webkit-scrollbar { display: none; }
     .fav-chip {
+      position:relative;
       flex-shrink: 0;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      height: 34px;
+      height: var(--category-height);
       padding: 0 13px;
       border-radius: 999px;
       border: none;
@@ -3120,10 +3128,11 @@
     .group-entry button:last-child.icon-btn:hover { color:var(--color-error); }
     .group-list + .fav-actions { justify-content:space-between; padding-top:12px; }
     .group-strip .fav-chip { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:95%; }
-    .search-box { height:48px; gap:2px; padding-right:2px; }
+    .search-box { height:46px; gap:0; padding-right:2px; }
+    .search-source-trigger { margin-right:8px; padding-right:0; }
     .search-box .icon-btn { width:44px !important; height:44px !important; }
     .search-box .icon-btn[hidden] { display:none; }
-    .search-history-chip-del svg { width:18px; height:18px; }
+    .search-history-chip-del svg { width:14px; height:14px; }
     .source-filter-chip[hidden] { display:none; }
     .dialog-card button:disabled { opacity:.42; cursor:default; }
     .search-discovery { margin-inline:0; }
@@ -3176,6 +3185,184 @@
       .search-hot-grid { gap:0 8px; padding-inline:10px; }
     }
   </style>
+  <style>
+    /* 搜索入口和筛选一起吸顶，收起时不改变列表高度。 */
+    .discover-head, .search-head {
+      position:sticky; top:0; z-index:12; background:var(--color-bg);
+      padding:8px var(--space-lg) 6px; margin:0 calc(-1 * var(--space-lg)) 6px;
+    }
+    .discover-head { transition:top .2s var(--ease-standard); }
+    .search-folded .discover-head:not(:has(:focus-visible, .platform-popup-menu.open)) { top:-54px; }
+    .discover-head .page-header { padding:1px 0 0; }
+    .discover-head .filter-toolbar { margin:8px 0 0; gap:8px; min-height:var(--category-hit); }
+    .discover-head .platform-trigger { white-space:nowrap; }
+    .discover-head .tag-filter-btn span { max-width:5em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    /* 默认采用图标，分类对比页可切回文字版。 */
+    .category-icons .filter-toolbar .tag-filter-btn, .category-icons .board-nav .tag-filter-btn {
+      flex:none; width:var(--category-height); padding:0; gap:0; justify-content:center; font-size:0;
+    }
+    .category-icons .tag-filter-btn::after { inset-inline:calc((var(--category-height) - var(--category-hit)) / 2); }
+    .category-icons .tag-filter-btn > :not(:first-child) { display:none; }
+    .category-icons .tag-filter-btn > svg:first-child { width:18px; height:18px; }
+    .category-icons .discover-head .unified-tab-item { padding-inline:clamp(6px, calc(10cqw - 22px), 12px); }
+    .category-icons .tag-filter-btn.active::before {
+      content:""; position:absolute; top:1px; right:1px; width:6px; height:6px;
+      border-radius:50%; background:var(--color-primary); border:1px solid var(--color-bg);
+    }
+    /* 筛选后用名称代替漏斗，右边缘固定。 */
+    /* 名称与清除按钮各自接收点击，右侧热区延伸到胶囊外。 */
+    .tag-name-preview .discover-head .tag-filter-btn.active.tag-split { padding:0; gap:0; }
+    .tag-name-preview .discover-head .tag-split.active > button {
+      position:relative; display:grid; place-items:center; max-width:none;
+      height:var(--category-hit); padding:0 5px 0 9px; border:0; background:transparent;
+      color:inherit; font:inherit; cursor:pointer; border-radius:12px;
+    }
+    .tag-name-preview .discover-head .tag-split.active > button.tag-clear {
+      width:26px; padding:0; display:grid; max-width:none;
+    }
+    .tag-split.tag-filter-btn::after { pointer-events:none; }
+    .tag-split .tag-clear::before {
+      content:""; position:absolute; left:0; width:1px; height:12px; background:currentColor; opacity:.2;
+    }
+    .tag-split .tag-clear::after { content:""; position:absolute; inset:0 -8px 0 0; }
+    .tag-split button:active { opacity:.55; }
+    .tag-name-preview .discover-head .filter-toolbar:has(.tag-split.active:not(.short-tag)) .unified-tab-item {
+      padding-inline:clamp(4px, calc(10cqw - 28px), 12px);
+    }
+    .discover-head .tag-filter-btn.tag-split span { max-width:4em; }
+    .tag-name-preview #tag-sheet-scrim:not(.active) {
+      transition:opacity .1s ease, visibility 0s linear .24s;
+    }
+    .tag-name-preview .discover-head .tag-filter-btn { transition:background-color .15s; }
+    .tag-name-preview .discover-head .tag-filter-btn > * { flex:none; }
+    .tag-name-preview .discover-head .tag-filter-btn.active {
+      width:auto; padding-inline:9px 6px; gap:2px; font-size:12px; color:var(--color-on-primary-container);
+    }
+    .tag-name-preview .discover-head .tag-filter-btn.active::before,
+    .tag-name-preview .discover-head .tag-filter-btn.active > svg:first-child { display:none; }
+    .tag-name-preview .discover-head .tag-filter-btn.active > :not(:first-child) { display:block; max-width:4em; }
+    .tag-name-preview .discover-head .filter-toolbar:has(.tag-filter-btn.active) .unified-tab-item {
+      padding-inline:clamp(5px, calc(10cqw - 27px), 12px);
+    }
+    .tag-name-preview .discover-head .filter-toolbar:has(.tag-filter-btn.short-tag.active) .unified-tab-item {
+      padding-inline:clamp(7px, calc(10cqw - 25px), 12px);
+    }
+    :root { --search-tint:color-mix(in srgb,var(--color-on-surface) 6%,transparent); }
+    :root:is([data-theme="dark"],[data-theme="amoled"]) {
+      --search-tint:color-mix(in srgb,var(--color-on-surface) 10%,transparent);
+    }
+    .page-header:has(.search-launch) { gap:5px; }
+    .search-launch, .search-launch:hover {
+      width:44px; height:44px; padding:0; margin-right:auto;
+      background:transparent; -webkit-tap-highlight-color:transparent;
+    }
+    .search-launch span {
+      display:grid; place-items:center; width:34px; height:34px; border-radius:50%;
+      background:var(--search-tint); transition:transform 80ms ease-out, background 80ms ease-out;
+    }
+    .search-launch:active span {
+      transform:scale(.92); background:color-mix(in srgb,var(--color-on-surface) 15%,transparent);
+    }
+    /* 圆形和胶囊共用一个背景。文字、图标只淡入淡出，不随背景拉伸。 */
+    #screen-search {
+      --morph-ease:cubic-bezier(.4,0,.2,1);
+      z-index:1; transform:none; opacity:1; transition:visibility 0s 280ms;
+    }
+    #screen-search.active { transition-delay:0s; }
+    .screen.search-origin {
+      transform:none; transition:opacity 165ms ease-in-out, visibility 0s 165ms;
+    }
+    .screen.search-origin.active { transition:opacity 165ms ease-out 115ms; }
+    .screen.search-origin .search-launch span { opacity:0; }
+    .screen.search-origin.active .search-launch span { opacity:1; transition:opacity 0s 280ms; }
+    .screen.search-origin:not(.active) .page-title { opacity:0; transition:opacity 105ms ease-out; }
+    #screen-search .search-head { background:transparent; transition:background-color 80ms; }
+    #screen-search.active .search-head { background:var(--color-bg); transition-delay:140ms; }
+    #screen-search .search-box {
+      position:relative; isolation:isolate; background:transparent; box-shadow:none;
+    }
+    #screen-search .search-box::before {
+      content:""; position:absolute; z-index:-1; border-radius:999px;
+      inset:var(--circle-inset, 6px calc(100% - 34px) 6px 0);
+      background:var(--search-tint);
+      transition:inset 245ms var(--morph-ease) 35ms, background-color 210ms ease 40ms,
+        box-shadow 65ms;
+    }
+    #screen-search.measuring .search-box::before { transition:none; }
+    #screen-search.active .search-box::before {
+      inset:0; background:var(--color-surface);
+      transition:inset 275ms var(--morph-ease) 45ms, background-color 220ms ease 45ms,
+        box-shadow 90ms ease 210ms;
+    }
+    #screen-search.active .search-box:has(input:focus)::before {
+      box-shadow:inset 0 0 0 1.5px var(--color-primary);
+    }
+    #screen-search .morph-icon {
+      position:absolute; left:var(--circle-x); top:var(--circle-y); translate:-50% -50%;
+      display:flex; color:var(--color-on-surface-variant); pointer-events:none;
+      transition:opacity 125ms ease-out 65ms;
+    }
+    #screen-search.active .morph-icon { opacity:0; transition:opacity 110ms ease-in 75ms; }
+    #screen-search :is(.search-box > :not(.morph-icon), .search-box-wrap > button, .search-category-center) {
+      opacity:0; transition:opacity 65ms ease-in;
+    }
+    #screen-search.active :is(.search-box > :not(.morph-icon), .search-box-wrap > button, .search-category-center) {
+      opacity:1; transition:opacity 130ms ease-out 185ms;
+    }
+    #screen-search.active .search-box > .icon-btn { transition:opacity 80ms ease-out 240ms; }
+    #screen-search #search-content { opacity:0; translate:0 8px; transition:opacity 130ms, translate 160ms; }
+    #screen-search.active #search-content {
+      opacity:1; translate:0; transition:opacity 185ms ease-out 135ms, translate 185ms ease-out 135ms;
+    }
+    .search-head .search-box-wrap { display:flex; align-items:center; margin:0 0 0 -10px; }
+    .search-head .search-box { min-width:0; flex:1; }
+    .search-head .search-category-center { display:flex; align-items:center; justify-content:center; min-height:var(--category-hit); margin-top:10px; }
+    .search-head .search-category-center[hidden] { display:none; }
+    .search-head .search-source-dropdown { left:40px; max-width:calc(100% - 40px); }
+    #screen-search .search-discovery { margin-inline:4px; }
+    .cover.playlist-cover { box-shadow:0 2px 6px rgb(15 23 42 / 9%); }
+    .cover:is(.playlist-cover,.search-playlist-cover,.detail-hero-cover) > svg { display:none; }
+    .discover-head .unified-tab-track { display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr; }
+    .discover-head .unified-tab-indicator { min-width:0; }
+    .discover-head .unified-tab-item { min-width:0; }
+    .discover-head .unified-tab-scroll { scrollbar-width:none; }
+    .discover-head .unified-tab-item:focus-visible { outline-offset:-2px; }
+    @container (max-width:395px) {
+      .discover-head .unified-tab-item { padding-inline:8px; }
+    }
+    @container (max-width:375px) {
+      .mini-player { gap:2px; padding-right:3px; }
+      .mini-single-line { margin-left:5px; }
+      .mini-title { font-size:13px; padding-right:1px; }
+      .mini-artist { font-size:12px; padding-right:1px; }
+      .discover-head .platform-trigger { padding-inline:2px; }
+      .discover-head .tag-filter-btn span { max-width:3em; }
+      .search-box .search-input:placeholder-shown ~ .icon-btn[aria-label="搜索"] { display:none; }
+    }
+    @container (max-width:340px) {
+      .mini-player { gap:0; }
+      .mini-player .mini-queue-btn { width:36px; }
+      .mini-title { padding-right:3px; }
+    }
+    @container (max-width:345px) {
+      .discover-head .unified-tab-item { padding-inline:6px; }
+      .discover-head .tag-filter-btn { padding-inline:8px; gap:2px; flex:none; }
+    }
+    @media (prefers-reduced-motion:reduce) {
+      .discover-head, .search-launch span, .screen.search-origin, .screen.search-origin .page-title, #screen-search,
+      #screen-search *, #screen-search .search-box::before { transition:none !important; animation:none !important; }
+      .search-launch:active span { transform:none; }
+    }
+    @media (min-width:521px) {
+      .discover-preview .phone-frame { height:clamp(580px, calc(100dvh - 56px), 915px); }
+      .discover-preview .console { max-height:calc(100dvh - 56px); overflow:auto; scrollbar-width:thin; }
+    }
+    @media (max-width:520px) {
+      .stage { padding:0; gap:0; }
+      .phone-frame { width:100%; height:100dvh; border-radius:0; box-shadow:none; }
+      .console { display:none; }
+    }
+  </style>
 </head>
 <body>
   <div class="stage">
@@ -3205,7 +3392,7 @@
         <section id="overlay-agreement" class="overlay-screen sub-level"></section>
       </div>
 
-      <!-- 底部悬浮 MiniPlayerBar + 4 Tab 导航 -->
+      <!-- 底部悬浮 MiniPlayerBar + 三栏导航 -->
       <div class="bottom-dock">
         <div class="mini-player-wrap">
           <div id="mini-playback-notice" class="playback-notice" role="status" hidden></div>
@@ -3234,16 +3421,12 @@
         <nav class="bottom-nav">
           <div class="bottom-nav-row">
             <button class="nav-tab active" data-tab="playlist" onclick="switchTab('playlist')">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2.2"/><rect x="13" y="4" width="7" height="7" rx="2.2"/><rect x="4" y="13" width="7" height="7" rx="2.2"/><rect x="13" y="13" width="7" height="7" rx="2.2"/></svg>
-              <span class="nav-label">歌单</span>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z" fill="currentColor"/></svg>
+              <span class="nav-label">发现</span>
             </button>
             <button class="nav-tab" data-tab="leaderboard" onclick="switchTab('leaderboard')">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="10.5" width="4.2" height="9.5" rx="2.1"/><rect x="9.9" y="4" width="4.2" height="16" rx="2.1"/><rect x="16.3" y="8" width="4.2" height="12" rx="2.1"/></svg>
               <span class="nav-label">排行榜</span>
-            </button>
-            <button class="nav-tab" data-tab="search" onclick="switchTab('search')">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
-              <span class="nav-label">搜索</span>
             </button>
             <button class="nav-tab" data-tab="mine" onclick="switchTab('mine')">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.6"/><path d="M5.5 19.5c.8-3.2 3.3-5 6.5-5s5.7 1.8 6.5 5"/></svg>
@@ -3453,7 +3636,17 @@
       </div>
 
       <div class="ctrl-group">
-        <span class="ctrl-label">本轮优化预览</span>
+        <span class="ctrl-label">发现与搜索</span>
+        <div class="review-links">
+          <button class="ctrl-btn" onclick="reviewPage('playlist')">发现</button>
+          <button class="ctrl-btn" onclick="reviewPage('leaderboard')">排行榜</button>
+          <button class="ctrl-btn" onclick="reviewPage('mine')">我的</button>
+          <button class="ctrl-btn" onclick="reviewPage('search')">搜索</button>
+        </div>
+        <p class="console-caption">点击标题旁的放大镜，试搜「周杰伦」。点击左上角返回，观察搜索框收回按钮的动画。</p>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">更多页面预览</span>
         <div class="review-links">
           <button class="ctrl-btn" onclick="reviewPage('mine')">我的</button>
           <button class="ctrl-btn" onclick="reviewPage('favorites')">我的收藏</button>
@@ -3572,7 +3765,7 @@
       <div class="ctrl-group">
         <span class="ctrl-label">页面与弹层快捷入口</span>
         <div class="ctrl-pills">
-          <button class="ctrl-btn" onclick="jumpTo('playlist')">歌单广场</button>
+          <button class="ctrl-btn" onclick="jumpTo('playlist')">发现</button>
           <button class="ctrl-btn" onclick="jumpTo('detail')">歌单详情</button>
           <button class="ctrl-btn" onclick="jumpTo('leaderboard')">排行榜</button>
           <button class="ctrl-btn" onclick="jumpTo('search')">搜索页</button>
@@ -3664,6 +3857,17 @@
       'linear-gradient(135deg, #30CFD0 0%, #330867 100%)'
     ];
 
+    // 使用本地几何纹理区分歌单，列表、详情与共享转场使用同一张封面。
+    const playlistArt = [
+      'linear-gradient(158deg,transparent 62%,#262548 62%),linear-gradient(205deg,transparent 62%,#504670 62%),radial-gradient(circle at 67% 43%,#fff0c6 0 12%,transparent 12.6%),linear-gradient(#433973,#ed8999 62%,#ffbf86)',
+      'repeating-linear-gradient(0deg,transparent 0 4%,#30215b66 4% 5%) bottom/100% 38% no-repeat,radial-gradient(circle at 50% 57%,#ffb485 0 29%,transparent 30%),linear-gradient(135deg,#132852,#995aa2 56%,#fc7891)',
+      'repeating-radial-gradient(ellipse at 100% 108%,transparent 0 6%,#edf9ec88 6.2% 6.7%),linear-gradient(135deg,#315965,#b2d7c7)',
+      'linear-gradient(145deg,transparent 60%,#183e36 60%),linear-gradient(215deg,transparent 58%,#477058 58%),radial-gradient(circle at 35% 40%,#fff1bc 0 13%,transparent 14%),linear-gradient(#8ebfbb,#ffe3a3)',
+      'repeating-linear-gradient(120deg,#fc7345 0 3%,transparent 3% 10%) center/60% 60% no-repeat,linear-gradient(145deg,#17192e,#54304e)',
+      'radial-gradient(circle,#261f2c 2%,#e89e5d 3% 14%,transparent 15%),repeating-radial-gradient(circle,#291d27 0 3%,#44333c 3% 4%) center/80% 80% no-repeat,linear-gradient(135deg,#952b32,#e87350)',
+      'radial-gradient(circle at 64% 52%,#522d24 0 18%,#fbddb4 19% 24%,transparent 25%),linear-gradient(65deg,#935c42 50%,#d49b64 50%)',
+      'repeating-conic-gradient(from 20deg at 40% 62%,#f4d5a7 0 6deg,transparent 6deg 20deg),linear-gradient(#29324c,#a53835)'
+    ];
     const PLAYLISTS = [
       { id: '1', name: '华语精选：深夜单曲循环的温柔时光', author: '云音乐官方', playCount: '128.5万', desc: '收录近十年最耐听的华语抒情与民谣佳作，适合深夜戴上耳机静静聆听。', grad: 0 },
       { id: '2', name: 'City Pop 霓虹都市漫游指南', author: '复古电台', playCount: '86.2万', desc: '80年代都市浪漫律动，穿行在霓虹与晚风之间。', grad: 1 },
@@ -3728,6 +3932,10 @@
       { id: 'sp19', name: '华语对唱情歌：双人合唱精选', author: '心动频率', trackCount: 33, playCount: '116.4万', desc: '珊瑚海、屋顶等经典男女对唱曲目合集。', grad: 0, platform: '酷我音乐' },
       { id: 'sp20', name: '睡前助眠 · 轻柔吉他与低吟浅唱', author: '晚安电台', trackCount: 29, playCount: '69.8万', desc: '把音量调低一点，伴随温暖旋律安心入睡。', grad: 2, platform: '汽水音乐' }
     ];
+
+    PLAYLISTS[6].grad = 6;
+    PLAYLISTS[7].grad = 7;
+    PLAYLISTS.push(...SEARCH_DEMO_PLAYLISTS.filter(p => !PLAYLISTS.some(item => item.name === p.name)));
 
     function findTrackById(id) {
       return TRACKS.find(t => t.id === id)
@@ -3797,7 +4005,8 @@
           { id: 'recommend', name: '推荐' },
           { id: 'hot', name: '最热' },
           { id: 'new', name: '最新' },
-          { id: 'collect', name: '热藏' }
+          { id: 'hot_collect', name: '热藏' },
+          { id: 'soar', name: '飙升' }
         ],
         hotTags: ['DJ', '网络红歌', '经典老歌', '伤感', '广场舞', '粤语'],
         tagGroups: [
@@ -3806,8 +4015,8 @@
           { name: '风格', tags: ['流行', '摇滚', '民谣', '古风', 'ACG'] }
         ],
         boards: [
-          { id: 'kg_6666', name: '酷狗飙升榜', updated: '每日更新 · 100首' },
-          { id: 'kg_8888', name: '酷狗TOP500', updated: '每日更新 · 500首' },
+          { id: 'kg_6666', name: '小枸飙升榜', updated: '每日更新 · 100首' },
+          { id: 'kg_8888', name: '小枸TOP500', updated: '每日更新 · 500首' },
           { id: 'kg_23784', name: '网络红歌榜', updated: '每周更新 · 100首' },
           { id: 'kg_24971', name: 'DJ热歌榜', updated: '每周更新 · 100首' },
           { id: 'kg_31308', name: '华语新歌榜', updated: '每日更新 · 100首' }
@@ -4041,11 +4250,11 @@
       sourceLoading: false,
       sourceInitFailed: false,
       playbackError: null,
-      platformPlaylist: '网易云音乐',
-      sortPlaylist: 'hot',
+      platformPlaylist: '酷狗音乐',
+      sortPlaylist: 'recommend',
       playlistTag: '默认',
-      platformBoard: '网易云音乐',
-      selectedBoard: 'wy_3778678',
+      platformBoard: '酷狗音乐',
+      selectedBoard: 'kg_6666',
       platformSearch: '聚合搜索',
       searchCategory: 'song',
       platformPopupTarget: null,
@@ -4148,8 +4357,10 @@
     }
 
     function coverHtml(gradIdx, cls, extra = '') {
+      const art = ['playlist-cover','search-playlist-cover','detail-hero-cover'].includes(cls)
+        ? playlistArt[gradIdx] : COVER_GRADIENTS[gradIdx % COVER_GRADIENTS.length];
       return `
-        <div class="cover ${cls}" style="background:${COVER_GRADIENTS[gradIdx % COVER_GRADIENTS.length]};">
+        <div class="cover ${cls}" style="background:${art};">
           <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
           ${extra}
         </div>
@@ -4420,17 +4631,27 @@
         : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);flex:1;">${sortObj.name}歌单</span>`;
 
       el.innerHTML = `
-        <div class="page-header">
-          <h2 class="page-title">歌单</h2>
-          ${platformPopupHtml('playlist', state.platformPlaylist)}
-        </div>
-        <div class="filter-toolbar" style="gap:8px;">
+        <div class="discover-head">
+          <div class="page-header">
+            <h2 class="page-title">发现</h2>
+            ${searchLaunchButton()}
+            ${platformPopupHtml('playlist', state.platformPlaylist)}
+          </div>
+        <div class="filter-toolbar">
           ${sortHtml}
-          <button class="tag-filter-btn ${tagActive ? 'active' : ''}" onclick="openTagSheet()">
+          ${tagActive && document.documentElement.classList.contains('tag-clear-preview') ? `
+          <div class="tag-filter-btn active tag-split ${state.playlistTag.length <= 2 ? 'short-tag' : ''}">
+            <button aria-label="更换筛选分类，当前为${state.playlistTag}" onclick="openTagSheet()"><span>${state.playlistTag}</span></button>
+            <button class="tag-clear" aria-label="清除筛选，恢复默认" onclick="selectPlaylistTag('默认', true)">
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
+          </div>` : `
+          <button class="tag-filter-btn ${tagActive ? 'active' : ''} ${tagActive && state.playlistTag.length <= 2 ? 'short-tag' : ''}" aria-label="筛选歌单${tagActive ? '，当前为' + state.playlistTag : ''}" onclick="openTagSheet()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16l-6 7.5v5l-4 1.5v-6.5z"/></svg>
             <span>${tagActive ? state.playlistTag : '筛选'}</span>
             ${ICONS.chevronDown}
-          </button>
+          </button>`}
+        </div>
         </div>
         <div class="tab-content-anim">
           ${resultFeedback.playlist.issue === 'refresh' ? cachedErrorHtml('playlist') : ''}
@@ -4680,6 +4901,7 @@
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">排行榜</h2>
+          ${searchLaunchButton()}
           ${platformPopupHtml('board', state.platformBoard)}
         </div>
         <div class="board-nav">
@@ -5137,7 +5359,15 @@
     }
 
     function getSearchPool(category) {
-      const base = category === 'playlist' ? SEARCH_DEMO_PLAYLISTS : SEARCH_DEMO_TRACKS;
+      const word = state.submittedSearch?.keyword.trim().toLowerCase() || '';
+      const matches = (...fields) => fields.join(' ').toLowerCase().includes(word);
+      const songs = SEARCH_DEMO_TRACKS.filter(t => matches(t.name, t.artist, t.album));
+      const base = category === 'playlist'
+        ? PLAYLISTS.filter(p => matches(p.name, p.author, p.desc) ||
+            songs.some(t => p.desc.includes(t.name))).map(p => ({
+              trackCount: TRACKS.length, platform:state.platformPlaylist, ...p
+            }))
+        : songs;
       const platform = state.submittedSearch?.platform || state.platformSearch;
       if (platform === '聚合搜索') return base;
       return base.map(item => ({ ...item, platform }));
@@ -5378,13 +5608,12 @@
       `;
 
       el.innerHTML = `
-        <div class="page-header search-page-header">
-          <h2 class="page-title">搜索</h2>
-          ${categoryCenterHtml}
-        </div>
+        <div class="search-head">
         <div id="search-source-backdrop" class="search-source-backdrop ${state.searchPlatformDropdownOpen ? 'open' : ''}" onclick="toggleSearchSourceDropdown(false)"></div>
         <div class="search-box-wrap">
+          <button class="icon-btn" onclick="closeGlobalSearch()" aria-label="返回上一页">${ICONS.backRounded}</button>
           <div class="search-box">
+            <span class="morph-icon" aria-hidden="true">${ICONS.searchRounded(20, 'currentColor')}</span>
             <button id="search-source-trigger" class="search-source-trigger" aria-expanded="${state.searchPlatformDropdownOpen}" aria-controls="search-source-dropdown" onclick="toggleSearchSourceDropdown()">
               <span>${shortLabel}</span>
               ${ICONS.chevronDown}
@@ -5395,9 +5624,10 @@
               enterkeyhint="search"
               aria-label="搜索关键词"
               placeholder="搜索歌曲、歌手、专辑或歌单"
-              onfocus="showSearchHistory()"
+              onfocus="syncChromeVisibility()"
+              onblur="syncChromeVisibility()"
               oninput="handleSearchInput(this)"
-              onkeydown="if(event.key==='Enter'){triggerHtmlSearch()}"
+              onkeydown="if(event.key==='Enter' && !event.isComposing){triggerHtmlSearch()}"
             />
             <button class="icon-btn" style="width:30px;height:30px;flex-shrink:0;" ${state.searchKeyword ? '' : 'hidden'} onclick="clearSearchInput()" aria-label="清空关键词">
               ${ICONS.closeRounded}
@@ -5424,6 +5654,8 @@
             </div>
           </div>
         </div>
+          ${state.showSearchHistory ? '' : categoryCenterHtml}
+        </div>
         <div id="search-content" class="tab-content-anim">${body}</div>
         <div class="detail-scroll-spacer"></div>
       `;
@@ -5438,6 +5670,9 @@
     }
 
     function handleSearchInput(inputEl) {
+      document.getElementById('screen-search').scrollTop = 0;
+      const categories = document.querySelector('.search-category-center');
+      if (categories) categories.hidden = true;
       state.searchKeyword = inputEl.value;
       if (inputEl.nextElementSibling) inputEl.nextElementSibling.hidden = !inputEl.value;
       if (!state.showSearchHistory) {
@@ -5457,20 +5692,6 @@
       disconnectSearchLoadMoreObserver();
       renderSearch();
       document.querySelector('#screen-search .search-input')?.focus();
-    }
-
-    function showSearchHistory() {
-      if (state.showSearchHistory) return;
-      state.showSearchHistory = true;
-      disconnectSearchLoadMoreObserver();
-      const content = document.getElementById('search-content');
-      if (content) {
-        if (state.searchKeyword.trim()) {
-          scheduleSearchSuggest(state.searchKeyword);
-        } else {
-          renderSearchDiscovery(content);
-        }
-      }
     }
 
     function toggleSearchSourceDropdown(forceState) {
@@ -5618,6 +5839,7 @@
       el.innerHTML = `
         <div class="page-header">
           <h2 class="page-title">我的</h2>
+          ${searchLaunchButton()}
           <button class="icon-btn" onclick="openSettingsOverlay()" aria-label="设置" title="设置">${ICONS.settings}</button>
         </div>
         <div class="library-shortcuts">
@@ -7002,7 +7224,8 @@
       const arc = cover * lyrics * (anchors.art[1].w - anchors.art[2].w);
       const titleY = coord(labels, 'cy', weights);
       const titleX = coord(labels, 'x', weights) + arc;
-      const size = blend(weights, 14, 22, 15);
+      const narrow = anchors.width <= 375;
+      const size = blend(weights, narrow ? 13 : 14, 22, 15);
       // 在单行与双行之间先分开基线。歌手有独立的延迟，反向时限制最小行距。
       const stagger = smooth(0, .24, expansion) * (1 - expansion);
       const artistPath = coord(byline, 'x', artistWeights) + arc + 24 * stagger;
@@ -7029,7 +7252,7 @@
       label(shared.title, titleX, titleY, available, size / 22, anchors.titleWidth);
       const album = shared.artist.lastElementChild;
       album.style.opacity = smooth(.72, .98, artistWeights[1]);
-      const artistScale = blend(artistWeights, 13, 15, 12) / 15;
+      const artistScale = blend(artistWeights, narrow ? 12 : 13, 15, 12) / 15;
       label(shared.artist, artistX, artistY, coord(byline, 'w', artistWeights), artistScale,
         anchors.artistWidth + (artistWeights[1] > .72 ? anchors.albumWidth : 0));
       shared.separator.style.transform = `translate(${anchors.separator.x}px,${anchors.separator.y}px)`;
@@ -7296,7 +7519,103 @@
     /* ============================================================
        交互控制
        ============================================================ */
+    const discovery = document.getElementById('screen-playlist');
+    new ResizeObserver(() => initUnifiedTabIndicators()).observe(discovery);
+    const searchPage = document.getElementById('screen-search');
+    let previousTop = 0;
+    discovery.addEventListener('scroll', () => {
+      const top = discovery.scrollTop;
+      if (top < 58 || top < previousTop - 3) discovery.classList.remove('search-folded');
+      else if (top > previousTop + 3) discovery.classList.add('search-folded');
+      if (Math.abs(top - previousTop) > 3) previousTop = top;
+    }, { passive:true });
+
+    function searchLaunchButton() {
+      return `<button class="icon-btn search-launch" onclick="openGlobalSearch()" aria-label="搜索音乐"><span>${ICONS.searchRounded(20, 'currentColor')}</span></button>`;
+    }
+
+    // 按两个控件的实际边界计算四边距离，标题长度、屏宽改变后仍可原路收回。
+    function measureSearchCircle(origin) {
+      const launch = origin.querySelector('.search-launch').getBoundingClientRect();
+      const box = searchPage.querySelector('.search-box').getBoundingClientRect();
+      const x = launch.left + launch.width / 2 - box.left;
+      // 控制台可在标题滚出视口时打开搜索，此时从对应标题的正常高度展开。
+      const y = Math.max(22, launch.top + launch.height / 2 - box.top);
+      searchPage.style.setProperty('--circle-x', x + 'px');
+      searchPage.style.setProperty('--circle-y', y + 'px');
+      searchPage.style.setProperty('--circle-inset',
+        [y - 17, box.width - x - 17, box.height - y - 17, x - 17].map(n => n + 'px').join(' '));
+    }
+
+    // 搜索独立于三个主页面，保留来源页面的 DOM、筛选和滚动位置。
+    let searchOrigin = null;
+    function openGlobalSearch(focus = true) {
+      if (searchOrigin) return;
+      closePlatformSheet();
+      searchOrigin = document.getElementById('screen-' + state.tab);
+      // 首次进入或换来源时直接定位，收起中再次点击则从当前帧折返。
+      if (getComputedStyle(searchPage).visibility === 'hidden') searchPage.classList.add('measuring');
+      measureSearchCircle(searchOrigin);
+      getComputedStyle(searchPage.querySelector('.search-box'), '::before').left;
+      searchPage.classList.remove('measuring');
+      searchOrigin.classList.add('search-origin');
+      searchOrigin.classList.remove('active');
+      searchPage.classList.add('active');
+      history.pushState({ globalSearch:true }, '');
+      syncChromeVisibility();
+      initUnifiedTabIndicators();
+      const input = searchPage.querySelector('input');
+      if (focus) {
+        input.focus({ preventScroll:true });
+        input.select();
+      }
+    }
+
+    function closeGlobalSearch(fromHistory = false) {
+      if (!searchOrigin) return;
+      toggleSearchSourceDropdown(false);
+      measureSearchCircle(searchOrigin);
+      searchPage.classList.remove('active');
+      searchPage.querySelector('input')?.blur();
+      searchOrigin.classList.add('active');
+      const origin = searchOrigin;
+      searchOrigin = null;
+      const finish = () => {
+        if (searchOrigin !== origin) origin.classList.remove('search-origin');
+      };
+      const hiding = searchPage.getAnimations().find(animation => animation.transitionProperty === 'visibility');
+      if (hiding) hiding.finished.then(finish, finish);
+      else finish();
+      syncChromeVisibility();
+      if (!fromHistory && history.state?.globalSearch) history.back();
+    }
+
+    function backWithinSearch() {
+      if (state.selectedDetailPlaylist) closeDetail();
+      else if (state.searchPlatformDropdownOpen) toggleSearchSourceDropdown(false);
+      else if (document.activeElement.matches('#screen-search input')) document.activeElement.blur();
+      else return false;
+      return true;
+    }
+    window.addEventListener('popstate', () => {
+      if (!searchOrigin) return;
+      if (backWithinSearch()) history.pushState({ globalSearch:true }, '');
+      else closeGlobalSearch(true);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !searchOrigin || event.isComposing || event.defaultPrevented ||
+          document.querySelector('.scrim.active, .full-player.active')) return;
+      event.preventDefault();
+      if (!backWithinSearch()) closeGlobalSearch();
+    });
+
     function switchTab(tab) {
+      if (tab === 'search') {
+        renderSearch();
+        openGlobalSearch(state.showSearchHistory);
+        return;
+      }
+      if (searchOrigin) closeGlobalSearch();
       closeBoardSheet();
       state.tab = tab;
       state.selectedDetailPlaylist = null;
@@ -7312,7 +7631,7 @@
       state.webDavPasswordVisible = false;
       closeFullPlayer(true);
       closeQueueSheet();
-      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active', 'search-origin'));
       document.getElementById('screen-' + tab).classList.add('active');
       document.querySelectorAll('.nav-tab').forEach(n => n.classList.toggle('active', n.dataset.tab === tab));
       renderAll();
@@ -7327,8 +7646,7 @@
 
       const ghost = document.createElement('div');
       ghost.className = 'shared-cover-ghost';
-      ghost.style.background = COVER_GRADIENTS[gradIdx % COVER_GRADIENTS.length];
-      ghost.innerHTML = `<svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`;
+      ghost.style.background = playlistArt[gradIdx];
 
       ghost.style.left = (r1.left - phoneRect.left) + 'px';
       ghost.style.top = (r1.top - phoneRect.top) + 'px';
@@ -7388,10 +7706,9 @@
     function closeDetail() {
       const playlist = state.selectedDetailPlaylist;
       const fromCover = document.getElementById('detail-hero-cover');
-      const toCover = playlist
-        ? (document.querySelector(`[data-playlist-cover="${playlist.id}"]`)
-          || document.querySelector(`[data-search-playlist-cover="${playlist.id}"]`))
-        : null;
+      const toCover = playlist && (searchOrigin
+        ? searchPage.querySelector(`[data-search-playlist-cover="${playlist.id}"]`)
+        : discovery.querySelector(`[data-playlist-cover="${playlist.id}"]`));
       const isSearchCover = Boolean(toCover?.hasAttribute('data-search-playlist-cover'));
       const cardRadius = isSearchCover ? 12 : (state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18);
       state.selectedDetailPlaylist = null;
@@ -9111,10 +9428,59 @@
       document.getElementById('tag-sheet-scrim').classList.add('active');
     }
     function closeTagSheet() { document.getElementById('tag-sheet-scrim').classList.remove('active'); }
-    function selectPlaylistTag(tag) {
-      state.playlistTag = tag;
+    function selectPlaylistTag(tag, directClear = false) {
       closeTagSheet();
+      if (state.playlistTag === tag) return;
+      const bar = document.querySelector('.tag-name-preview .discover-head .filter-toolbar');
+      const old = bar?.querySelector('.tag-filter-btn');
+      const from = old && {
+        width:old.offsetWidth, color:getComputedStyle(old).backgroundColor,
+        padding:bar.querySelector('.unified-tab-item') && getComputedStyle(bar.querySelector('.unified-tab-item')).paddingLeft,
+        indicatorWidth:bar.querySelector('.unified-tab-item.active')?.offsetWidth,
+        indicator:bar.querySelector('.unified-tab-indicator')?.style.transform
+      };
+      state.playlistTag = tag;
       requestPlaylist();
+      // 请求会重建标题栏，仅在用户切换标签时衔接前后两次布局。
+      if (!from?.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const toolbar = document.querySelector('.discover-head .filter-toolbar');
+      const button = toolbar.querySelector('.tag-filter-btn');
+      const duration = tag === '默认' ? 180 : 220;
+      const delay = directClear ? 0 : 90;
+      const motion = {duration, delay, fill:'backwards', easing:'cubic-bezier(.4,0,.2,1)'};
+      const items = toolbar.querySelectorAll('.unified-tab-item');
+      const indicator = toolbar.querySelector('.unified-tab-indicator');
+      const width = button.offsetWidth;
+      const color = getComputedStyle(button).backgroundColor;
+      if (items.length && from.padding) {
+        const target = getComputedStyle(items[0]).paddingLeft;
+        const endWidth = toolbar.querySelector('.unified-tab-item.active').offsetWidth;
+        const end = indicator.style.transform;
+        items.forEach(item => item.animate([{paddingInline:from.padding}, {paddingInline:target}], motion));
+        indicator.animate([{width:from.indicatorWidth+'px', transform:from.indicator}, {width:endWidth+'px', transform:end}], motion);
+      }
+      const morph = button.animate([
+        {width:from.width+'px', backgroundColor:from.color, clipPath:'inset(0 round 99px)'},
+        {width:width+'px', backgroundColor:color, clipPath:'inset(0 round 99px)'}
+      ], motion);
+      // 离场的 × 与新漏斗位置相近，收起途中不响应第二次轻触。
+      if (directClear) {
+        button.inert = true;
+        morph.onfinish = morph.oncancel = () => { button.inert = false; };
+      }
+      for (const child of button.children) {
+        child.animate([{opacity:0}, {opacity:1}], {duration:duration-50, delay:delay+50, fill:'backwards'});
+      }
+      // 旧内容在原位淡出，不参与新按钮的排版和点击。
+      old.removeAttribute('onclick');
+      old.inert = true;
+      old.style.cssText = 'position:absolute;right:0;top:50%;transform:translateY(-50%);background:transparent;pointer-events:none';
+      const overlay = document.createElement('div');
+      overlay.className = 'filter-toolbar';
+      overlay.style.cssText = 'position:absolute;right:var(--space-lg);bottom:6px;margin:0;width:0';
+      overlay.append(old);
+      toolbar.after(overlay);
+      old.animate([{opacity:1},{opacity:0}], {duration:120, delay, fill:'both'}).onfinish = () => overlay.remove();
     }
 
     function platformPopupHtml(target, currentName) {
@@ -9122,7 +9488,7 @@
       return `
         <div id="platform-backdrop-${target}" class="search-source-backdrop ${isOpen ? 'open' : ''}" onclick="closePlatformSheet()"></div>
         <div class="platform-popup-wrap">
-          <button class="platform-trigger" aria-controls="platform-popup-${target}" aria-expanded="${isOpen}" onclick="openPlatformSheet('${target}')">${currentName}${ICONS.chevronDown}</button>
+          <button class="platform-trigger" aria-controls="platform-popup-${target}" aria-expanded="${isOpen}" onclick="openPlatformSheet('${target}')">${getPlatformDisplayName(currentName)}${ICONS.chevronDown}</button>
           <div id="platform-popup-${target}" class="platform-popup-menu ${isOpen ? 'open' : ''}">
             <div class="search-source-header">
               <span>选择音乐平台</span>
@@ -9133,7 +9499,7 @@
                 const isSelected = p === currentName;
                 return `
                   <button class="search-source-option ${isSelected ? 'active' : ''}" onclick="selectDiscoverPlatform('${target}', '${p}')">
-                    <span>${p}</span>
+                    <span>${getPlatformDisplayName(p)}</span>
                     ${isSelected ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
                   </button>
                 `;
@@ -9345,13 +9711,15 @@
       );
       phone.querySelectorAll('.screen').forEach(screen => { screen.inert = hasOverlay; });
       const miniVisible = state.showMiniBar &&
+        !document.activeElement?.matches('#screen-search input') &&
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
         !state.showSourceOverlay &&
         !state.showWebDavOverlay &&
         !state.showAgreementOverlay &&
         !state.firstLaunchVisible;
-      phone.classList.toggle('nav-hidden', hasOverlay);
+      phone.classList.toggle('nav-hidden', hasOverlay || !!searchOrigin);
+      phone.querySelector('.bottom-nav').inert = hasOverlay || !!searchOrigin;
       phone.classList.toggle('mini-visible', miniVisible);
       phone.classList.toggle('has-mini', miniVisible);
       phone.classList.toggle('compact-nav', state.compactNav);
@@ -9584,6 +9952,24 @@
 
     applyThemeTokens();
     const previewParams = new URLSearchParams(location.search);
+    if (previewParams.get('categoryIcons') !== '0') document.documentElement.classList.add('category-icons');
+    if (previewParams.get('categoryIcons') !== '0' && previewParams.get('tagName') !== '0') {
+      document.documentElement.classList.add('tag-name-preview');
+      if (previewParams.get('tagClear') !== '0') document.documentElement.classList.add('tag-clear-preview');
+    }
+    if (previewParams.get('preview') === 'discover') {
+      document.documentElement.classList.add('discover-preview');
+      const sampleTag = previewParams.get('sampleTag');
+      if (['华语', '经典老歌'].includes(sampleTag)) state.playlistTag = sampleTag;
+      state.firstLaunchVisible = false;
+      setPlaylistCols(3);
+      setSourceDemo('ok');
+      try {
+        if (localStorage.getItem(searchHistoryKey) === null) {
+          searchHistory = ['周杰伦', '晴天', '陈奕迅', '七里香'].map(keyword => ({ keyword, platform:'聚合搜索' }));
+        }
+      } catch { /* 禁用本地存储时仅使用本次会话的历史。 */ }
+    }
     if (['mine', 'mine-empty'].includes(previewParams.get('preview'))) {
       state.firstLaunchVisible = false;
       if (previewParams.get('preview') === 'mine-empty') state.historyIds = [];
@@ -9623,7 +10009,7 @@
       state.firstLaunchVisible = false;
       jumpTo('favorites');
     }
-    if (location.search === '?preview=leaderboard') {
+    if (previewParams.get('preview') === 'leaderboard') {
       state.firstLaunchVisible = false;
       switchTab('leaderboard');
     }
@@ -9634,7 +10020,8 @@
       state.showSearchHistory = false;
       state.searchCategory = previewParams.get('category') === 'playlist' ? 'playlist' : 'song';
       populateSearchPage(state.searchCategory, 1);
-      switchTab('search');
+      renderSearch();
+      openGlobalSearch(false);
     }
 
     // 独立预览演示三个页面之间的双向切换，用户主动操作即停止自动切换。

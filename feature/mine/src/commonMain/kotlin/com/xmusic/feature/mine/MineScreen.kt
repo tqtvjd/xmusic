@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.Track
@@ -69,6 +70,8 @@ internal class RecentPlayback(history: List<Track>) {
 
 @Composable
 fun MineScreen(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onOpenSearch: ((androidx.compose.ui.geometry.Offset) -> Unit)?,
     favoriteCount: Int,
     songListCount: Int,
     categories: List<FavoriteCategory>,
@@ -88,12 +91,13 @@ fun MineScreen(
 ) {
     val recent = remember(historyTracks) { RecentPlayback(historyTracks) }
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize().padding(horizontal = XMusicSpacing.lg),
         contentPadding = PaddingValues(bottom = bottomContentPadding)
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("我的", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                XMusicSearchTitle("我的", onOpenSearch)
                 IconButton(onClick = onOpenSettings) {
                     Icon(XMusicIcons.Settings, "设置", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

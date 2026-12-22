@@ -336,6 +336,14 @@ object XMusicIcons {
         )
     }
 
+    val Explore: ImageVector by lazy {
+        icon(
+            "Explore",
+            Shape("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z", fillAlpha = 0f, strokeWidth = 2f),
+            Shape("M17 7l-3 7-7 3 3-7Z")
+        )
+    }
+
     val GridView: ImageVector by lazy {
         icon(
             "GridView",

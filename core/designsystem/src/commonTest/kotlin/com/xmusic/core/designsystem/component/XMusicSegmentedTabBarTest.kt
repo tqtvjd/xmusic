@@ -2,8 +2,21 @@ package com.xmusic.core.designsystem.component
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import com.xmusic.core.designsystem.theme.XMusicCategoryDefaults
 
 class XMusicSegmentedTabBarTest {
+
+    @Test
+    fun `分类背景保留上下内边距且不压缩点击区域`() {
+        with(XMusicCategoryDefaults) {
+            assertTrue(indicatorHeight.value > 0f)
+            assertTrue(indicatorInset.value > 0f)
+            assertEquals(height, indicatorHeight + indicatorInset * 2)
+            assertTrue(touchHeight >= height)
+            assertTrue(touchHeight.value >= 36f)
+        }
+    }
 
     @Test
     fun `居中滚动偏移正确钳制在首尾边界内`() {

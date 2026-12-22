@@ -1,7 +1,5 @@
 package com.xmusic.feature.discover
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -27,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,15 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
@@ -63,6 +57,8 @@ import com.xmusic.core.model.Track
  */
 @Composable
 fun LeaderboardScreen(
+    listState: LazyListState,
+    onOpenSearch: ((androidx.compose.ui.geometry.Offset) -> Unit)?,
     state: LeaderboardUiState,
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
@@ -80,11 +76,8 @@ fun LeaderboardScreen(
 ) {
     val selectedBoard = state.boards.firstOrNull { it.bangId == state.selectedBoardId }
         ?: state.boards.firstOrNull()
-    val listState = rememberLazyListState()
     var showBoardSheet by remember { mutableStateOf(false) }
     var boardTabRecenterKey by remember { mutableIntStateOf(0) }
-    // 换榜后回到榜单顶部，避免停在上一张榜单的中段位置
-    LaunchedEffect(state.selectedBoardId) { listState.scrollToItem(0) }
 
     Column(
         modifier = modifier
@@ -98,11 +91,7 @@ fun LeaderboardScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "排行榜",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            XMusicSearchTitle("排行榜", onOpenSearch)
             XMusicPlatformSelector(
                 selectedPlatform = state.selectedPlatform,
                 platforms = state.availablePlatforms,
@@ -128,8 +117,9 @@ fun LeaderboardScreen(
                 )
                 // 榜单超过 4 个时，横向芯片不足以快速定位，固定入口改为分组抽屉
                 if (state.boards.size > 4) {
-                    BoardAllEntry(
-                        count = state.boards.size,
+                    CategoryActionButton(
+                        icon = XMusicIcons.GridView,
+                        description = "全部榜单，共 ${state.boards.size} 个",
                         onClick = { showBoardSheet = true }
                     )
                 }
@@ -245,42 +235,6 @@ fun LeaderboardScreen(
                 onSelectBoard(bangId)
             },
             onDismiss = { showBoardSheet = false }
-        )
-    }
-}
-
-/**
- * 「全部」入口：无背景容器、36dp 高度的胶囊按钮，打开分组榜单抽屉。
- */
-@Composable
-private fun BoardAllEntry(
-    count: Int,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .height(36.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "全部榜单，共 $count 个" }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = XMusicIcons.GridView,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = "全部",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false
         )
     }
 }

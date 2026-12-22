@@ -1,7 +1,14 @@
 package com.xmusic.feature.discover
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -24,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,10 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
@@ -76,8 +84,9 @@ import kotlinx.coroutines.flow.filter
  */
 @Composable
 fun SongListScreen(
+    onOpenSearch: ((androidx.compose.ui.geometry.Offset) -> Unit)?,
     state: SongListUiState,
-    columns: Int = 2,
+    columns: Int = 3,
     bottomContentPadding: Dp = 84.dp,
     gridState: LazyGridState = rememberLazyGridState(),
     coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
@@ -105,12 +114,15 @@ fun SongListScreen(
         else -> 18.dp
     }
 
-    val showStickyFilter by remember(gridState) {
+    // 标题只在下滑浏览时收起，筛选栏始终吸顶，网格不随动画重排。
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.roundToPx() }
+    val folded by remember(gridState, threshold) {
         derivedStateOf {
-            gridState.firstVisibleItemIndex > 1 ||
-                (gridState.firstVisibleItemIndex == 1 && gridState.firstVisibleItemScrollOffset > 0)
+            !gridState.lastScrolledBackward &&
+                (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset >= threshold)
         }
     }
+    val headerOffset by animateDpAsState(if (folded) (-54).dp else 0.dp, tween(200), label = "发现标题收放")
     val currentState by rememberUpdatedState(state)
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
 
@@ -138,12 +150,13 @@ fun SongListScreen(
     val showSkeleton = (state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty() && state.errorMessage == null
     val skeletonAlphaState = if (showSkeleton) rememberSkeletonAlphaState() else null
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(safeColumns),
             contentPadding = PaddingValues(
                 start = XMusicSpacing.lg,
+                top = 112.dp,
                 end = XMusicSpacing.lg,
                 bottom = bottomContentPadding
             ),
@@ -151,39 +164,6 @@ fun SongListScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            item(span = { GridItemSpan(safeColumns) }, key = "header_title") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "歌单",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    XMusicPlatformSelector(
-                        selectedPlatform = state.selectedPlatform,
-                        platforms = state.availablePlatforms,
-                        onSelectPlatform = onSelectPlatform
-                    )
-                }
-            }
-
-            item(span = { GridItemSpan(safeColumns) }, key = "header_filter") {
-                SongListFilterToolbar(
-                    sorts = state.availableSorts,
-                    selectedSortId = state.selectedSortId,
-                    selectedTag = state.selectedTag,
-                    isLoading = state.isLoading,
-                    hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
-                    onSelectSortId = onSelectSortId,
-                    onOpenTagSheet = { showTagSheet = true }
-                )
-            }
-
             if (state.errorMessage != null && state.items.isNotEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "refresh_error") {
                     XMusicErrorBanner(
@@ -251,42 +231,37 @@ fun SongListScreen(
             }
         }
 
-        if (showStickyFilter) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = XMusicSpacing.lg)
-                ) {
-                    SongListFilterToolbar(
-                        sorts = state.availableSorts,
-                        selectedSortId = state.selectedSortId,
-                        selectedTag = state.selectedTag,
-                        isLoading = state.isLoading,
-                        hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
-                        onSelectSortId = onSelectSortId,
-                        onOpenTagSheet = { showTagSheet = true }
-                    )
+        Column(
+            Modifier.fillMaxWidth()
+                .offset { IntOffset(0, headerOffset.roundToPx()) }
+                .background(MaterialTheme.colorScheme.background)
+                // 整个吸顶栏参与命中测试，收起时腾出的空白也不会穿透到歌单网格。
+                .pointerInput(Unit) {
+                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.06f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                .padding(horizontal = XMusicSpacing.lg)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp).height(44.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                XMusicSearchTitle("发现", onOpenSearch)
+                XMusicPlatformSelector(
+                    selectedPlatform = state.selectedPlatform,
+                    platforms = state.availablePlatforms,
+                    onSelectPlatform = onSelectPlatform
                 )
             }
+            SongListFilterToolbar(
+                sorts = state.availableSorts,
+                selectedSortId = state.selectedSortId,
+                selectedTag = state.selectedTag,
+                isLoading = state.isLoading,
+                hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
+                onSelectSortId = onSelectSortId,
+                onClearTag = { onSelectTag(null) },
+                onOpenTagSheet = { showTagSheet = true }
+            )
         }
     }
 
@@ -309,83 +284,59 @@ private fun SongListFilterToolbar(
     isLoading: Boolean = false,
     hasTags: Boolean,
     onSelectSortId: (String) -> Unit,
+    onClearTag: () -> Unit,
     onOpenTagSheet: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        if (sorts.size > 1) {
-            XMusicSegmentedTabBar(
-                items = sorts.map { XMusicTabItem(id = it.id, label = it.name) },
-                selectedId = selectedSortId,
-                isLoading = isLoading,
-                onSelect = onSelectSortId,
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            Text(
-                text = sorts.firstOrNull()?.let { "${it.name}歌单" } ?: "推荐歌单",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = maxWidth
+        // 放大系统字号时优先收紧水平间距，保留文字大小及固定的筛选入口。
+        val textSpace = available / androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val label = selectedTag?.name
+        val (minimum, reduction) = when {
+            label == null -> 6.dp to 0.dp
+            label.length <= 2 -> 6.dp to 4.dp
+            else -> 4.dp to 6.dp
         }
-
-        if (hasTags) {
-            Spacer(modifier = Modifier.width(8.dp))
-            val tagActive = selectedTag != null
-            Row(
-                modifier = Modifier
-                    .height(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (tagActive) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                    )
-                    .clickable(onClick = onOpenTagSheet)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = XMusicIcons.FilterList,
-                    contentDescription = null,
-                    tint = if (tagActive) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(15.dp)
+        val itemPadding by animateDpAsState(
+            ((textSpace + XMusicSpacing.lg * 2) / 10 - 22.dp - reduction).coerceIn(minimum, 12.dp),
+            tween(categoryMotionMillis(label)),
+            label = "筛选时调整排序间距"
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (sorts.size > 1) {
+                XMusicSegmentedTabBar(
+                    items = sorts.map { XMusicTabItem(id = it.id, label = it.name) },
+                    selectedId = selectedSortId,
+                    centerSelected = true,
+                    itemPadding = itemPadding,
+                    isLoading = isLoading,
+                    onSelect = onSelectSortId,
+                    modifier = Modifier.weight(1f)
                 )
+            } else {
                 Text(
-                    text = selectedTag?.name ?: "筛选",
-                    fontSize = 12.sp,
+                    text = sorts.firstOrNull()?.let { "${it.name}歌单" } ?: "推荐歌单",
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = if (tagActive) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
                 )
-                Icon(
-                    imageVector = XMusicIcons.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = if (tagActive) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(15.dp)
+            }
+
+            if (hasTags) {
+                Spacer(modifier = Modifier.width(8.dp))
+                CategoryActionButton(
+                    icon = XMusicIcons.FilterList,
+                    description = selectedTag?.let { "更换筛选分类，当前为${it.name}" } ?: "筛选歌单",
+                    label = label,
+                    onClear = onClearTag,
+                    onClick = onOpenTagSheet
                 )
             }
         }

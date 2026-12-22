@@ -17,6 +17,8 @@ enum class SearchCategory(val label: String) {
  * 音乐搜索页面不可变 UI 状态。
  */
 data class SearchUiState(
+    /** 只在提交新查询时改变，分类切换、重试和返回时保留各自列表位置。 */
+    val submissionId: Long = 0L,
     val keyword: String = "",
     /** 选中搜索平台；`null` 表示“聚合搜索”全平台并发查找。 */
     val selectedPlatform: MusicPlatform? = null,

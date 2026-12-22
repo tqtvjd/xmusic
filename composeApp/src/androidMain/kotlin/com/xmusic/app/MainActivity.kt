@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
             }
             var showFavorites by remember { mutableStateOf(false) }
             var showHistory by remember { mutableStateOf(false) }
+            var showSearch by remember { mutableStateOf(false) }
             var showSettings by remember { mutableStateOf(false) }
             var showDisplaySettings by remember { mutableStateOf(false) }
             var showSourceManager by remember { mutableStateOf(false) }
@@ -243,6 +244,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val hasOverlay = showFullPlayer ||
+                showSearch ||
                 showDisplaySettings ||
                 showSourceManager ||
                 showWebDavSettings ||
@@ -265,6 +267,7 @@ class MainActivity : ComponentActivity() {
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
                     detailState.songList != null -> songListViewModel.clearDetail()
+                    showSearch -> showSearch = false
                 }
             }
 
@@ -300,6 +303,8 @@ class MainActivity : ComponentActivity() {
                 showFavorites = showFavorites,
                 onShowFavoritesChange = { showFavorites = it },
                 showHistory = showHistory,
+                showSearch = showSearch,
+                onShowSearchChange = { showSearch = it },
                 onShowHistoryChange = { showHistory = it },
                 showSettings = showSettings,
                 onShowSettingsChange = { showSettings = it },

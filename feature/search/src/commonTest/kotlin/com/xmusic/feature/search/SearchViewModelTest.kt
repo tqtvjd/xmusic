@@ -201,6 +201,23 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `仅新提交重置结果列表位置标识，重试和切换分类保留标识`() = runTest {
+        val vm = SearchViewModel(FakeRepo(), FakePlayerController(), backgroundScope)
+        vm.onKeywordChange("晴天")
+        vm.search()
+        runCurrent()
+        val first = vm.state.value.submissionId
+        vm.onSelectCategory(SearchCategory.PLAYLIST)
+        runCurrent()
+        vm.retrySearch()
+        runCurrent()
+        vm.onKeywordChange("七里香")
+        assertEquals(first, vm.state.value.submissionId)
+        vm.search()
+        assertEquals(first + 1L, vm.state.value.submissionId)
+    }
+
+    @Test
     fun `聚合搜索分页沿用已提交条件且切换平台后可重新提交`() = runTest {
         val repo = FakeRepo()
         val player = FakePlayerController()

@@ -12,7 +12,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +41,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -110,7 +117,13 @@ fun SearchScreen(
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 84.dp,
     onKeywordChange: (String) -> Unit,
-    onSearchFocused: () -> Unit,
+    origin: Offset,
+    progress: () -> Float,
+    requestInput: Boolean,
+    onInputRequested: () -> Unit,
+    onBack: () -> Unit,
+    songListState: LazyListState,
+    playlistListState: LazyListState,
     onClearHistory: () -> Unit,
     onRemoveHistoryEntry: (SearchHistoryEntry) -> Unit,
     onSearchHistoryEntry: (SearchHistoryEntry) -> Unit,
@@ -138,8 +151,19 @@ fun SearchScreen(
         if (state.keyword.isNotBlank()) focusManager.clearFocus()
         onSearch()
     }
-    val songListState = rememberLazyListState()
-    val playlistListState = rememberLazyListState()
+    val requester = remember { FocusRequester() }
+    var editValue by remember { mutableStateOf(TextFieldValue(state.keyword)) }
+    val field = if (editValue.text == state.keyword) editValue else {
+        TextFieldValue(state.keyword, TextRange(state.keyword.length))
+    }
+    LaunchedEffect(requestInput) {
+        if (requestInput) {
+            snapshotFlow { progress() }.first { it >= .68f }
+            editValue = TextFieldValue(state.keyword, TextRange(0, state.keyword.length))
+            requester.requestFocus()
+            onInputRequested()
+        }
+    }
 
     LaunchedEffect(state.selectedPlatform) {
         onLoadHotKeywords()
@@ -148,28 +172,9 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }
             .padding(horizontal = XMusicSpacing.lg)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 12.dp)
-        ) {
-            Text(
-                text = "搜索",
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.CenterStart)
-            )
-            XMusicSegmentedTabBar(
-                items = SEARCH_CATEGORY_TABS,
-                selectedId = state.selectedCategory,
-                isLoading = !state.showHistory && state.activeIsLoading,
-                onSelect = onSelectCategory,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
         var inputFocused by remember { mutableStateOf(false) }
         val focusAlpha by animateFloatAsState(
             targetValue = if (inputFocused) 1f else 0f,
@@ -197,23 +202,17 @@ fun SearchScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = focusAlpha), CircleShape)
-                .padding(start = 6.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SearchMorphBar(origin, progress, focusAlpha, {
+            focusManager.clearFocus()
+            onBack()
+        }) {
             Box {
                 Row(
                     modifier = Modifier
                         .height(34.dp)
                         .clip(CircleShape)
                         .clickable { platformMenuExpanded = !platformMenuExpanded }
-                        .padding(start = 10.dp, end = 8.dp),
+                        .padding(start = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -290,8 +289,11 @@ fun SearchScreen(
                     )
                 }
                 BasicTextField(
-                    value = state.keyword,
-                    onValueChange = onKeywordChange,
+                    value = field,
+                    onValueChange = { value ->
+                        editValue = value
+                        if (value.text != state.keyword) onKeywordChange(value.text)
+                    },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface
@@ -299,16 +301,17 @@ fun SearchScreen(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                    modifier = Modifier.fillMaxWidth().focusRequester(requester).onFocusChanged {
                         inputFocused = it.isFocused
-                        if (it.isFocused) onSearchFocused()
                     }
                 )
             }
             if (state.keyword.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
-                    onClick = { onKeywordChange("") },
+                    onClick = {
+                        onKeywordChange("")
+                        requester.requestFocus()
+                    },
                     modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
@@ -319,10 +322,9 @@ fun SearchScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
             IconButton(
                 onClick = submit,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(40.dp).graphicsLayer { alpha = progress().phase(.76f, 1f) }
             ) {
                 Icon(
                     imageVector = XMusicIcons.Search,
@@ -333,161 +335,177 @@ fun SearchScreen(
             }
         }
 
-        state.keywordError?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                alpha = progress().phase(.42f, 1f)
+                translationY = (1f - alpha) * 8.dp.toPx()
+            }
+        ) {
+            if (!state.showHistory) {
+                XMusicSegmentedTabBar(
+                    items = SEARCH_CATEGORY_TABS,
+                    selectedId = state.selectedCategory,
+                    isLoading = state.activeIsLoading,
+                    onSelect = onSelectCategory,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp)
+                )
+            }
+            state.keywordError?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-        when {
-            state.showHistory && state.keyword.isNotBlank() -> {
-                SearchSuggestionsList(
-                    query = state.keyword.trim(),
-                    suggestions = state.suggestions,
-                    isLoading = state.isSuggestionsLoading,
-                    bottomContentPadding = bottomContentPadding,
-                    onDirectSearch = submit,
-                    onSelectSuggestion = { keyword ->
-                        focusManager.clearFocus()
-                        onSelectSuggestion(keyword)
-                    },
-                    onFillSuggestion = onFillSuggestion,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            state.showHistory && (state.history.isNotEmpty() || state.hotKeywords.isNotEmpty() || state.isHotKeywordsLoading) -> {
-                SearchDiscoveryContent(
-                    history = state.history,
-                    hotKeywords = state.hotKeywords,
-                    isHotLoading = state.isHotKeywordsLoading,
-                    selectedPlatform = state.selectedPlatform,
-                    bottomContentPadding = bottomContentPadding,
-                    onClearHistory = onClearHistory,
-                    onRemoveHistoryEntry = onRemoveHistoryEntry,
-                    onSearchHistoryEntry = { entry ->
-                        focusManager.clearFocus()
-                        onSearchHistoryEntry(entry)
-                    },
-                    onRefreshHotKeywords = onRefreshHotKeywords,
-                    onSelectHotKeyword = { keyword ->
-                        focusManager.clearFocus()
-                        onSelectHotKeyword(keyword)
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            state.showHistory -> {
-                XMusicEmptyState(
-                    icon = XMusicIcons.Search,
-                    title = "探索想听的音乐",
-                    description = "输入歌名、歌手、专辑或歌单名，选择平台后点击搜索"
-                )
-            }
-            state.activeIsLoading -> {
-                if (state.selectedCategory == SearchCategory.PLAYLIST) {
-                    SearchPlaylistSkeletonList(count = 6)
-                } else {
-                    XMusicTrackSkeletonList(count = 6)
+            when {
+                state.showHistory && state.keyword.isNotBlank() -> {
+                    SearchSuggestionsList(
+                        query = state.keyword.trim(),
+                        suggestions = state.suggestions,
+                        isLoading = state.isSuggestionsLoading,
+                        bottomContentPadding = bottomContentPadding,
+                        onDirectSearch = submit,
+                        onSelectSuggestion = { keyword ->
+                            focusManager.clearFocus()
+                            onSelectSuggestion(keyword)
+                        },
+                        onFillSuggestion = onFillSuggestion,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-            }
-            state.activeErrorMessage != null -> {
-                XMusicRequestErrorState(title = "搜索请求失败", onRetry = onRetrySearch)
-            }
-            state.selectedCategory == SearchCategory.SONG -> {
-                if (state.tracks.isEmpty()) {
+                state.showHistory && (state.history.isNotEmpty() || state.hotKeywords.isNotEmpty() || state.isHotKeywordsLoading) -> {
+                    SearchDiscoveryContent(
+                        history = state.history,
+                        hotKeywords = state.hotKeywords,
+                        isHotLoading = state.isHotKeywordsLoading,
+                        selectedPlatform = state.selectedPlatform,
+                        bottomContentPadding = bottomContentPadding,
+                        onClearHistory = onClearHistory,
+                        onRemoveHistoryEntry = onRemoveHistoryEntry,
+                        onSearchHistoryEntry = { entry ->
+                            focusManager.clearFocus()
+                            onSearchHistoryEntry(entry)
+                        },
+                        onRefreshHotKeywords = onRefreshHotKeywords,
+                        onSelectHotKeyword = { keyword ->
+                            focusManager.clearFocus()
+                            onSelectHotKeyword(keyword)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                state.showHistory -> {
                     XMusicEmptyState(
                         icon = XMusicIcons.Search,
-                        title = "未找到相关歌曲",
-                        description = "试试其他关键词或切换搜索平台。"
+                        title = "探索想听的音乐",
+                        description = "输入歌名、歌手、专辑或歌单名，选择平台后点击搜索"
                     )
-                } else {
-                    AutoLoadMoreEffect(
-                        listState = songListState,
-                        itemCount = state.tracks.size,
-                        hasMore = state.hasMore,
-                        isLoadingMore = state.isLoadingMore,
-                        loadMoreError = state.loadMoreError,
-                        onLoadMore = onLoadMore
-                    )
-                    LazyColumn(
-                        state = songListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        itemsIndexed(
-                            items = state.tracks,
-                            key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
-                        ) { _, track ->
-                            XMusicTrackRow(
-                                track = track,
-                                showCover = true,
-                                playback = rowPlayback,
-                                onClick = { onTrackClick(track) },
-                                onAddToQueue = { onAddToQueue(track) },
-                                onPlayNext = { onPlayNext(track) },
-                                onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
-                                onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
-                                favoriteCategoryCount = favoriteCountProvider(track)
-                            )
-                        }
+                }
+                state.activeIsLoading -> {
+                    if (state.selectedCategory == SearchCategory.PLAYLIST) {
+                        SearchPlaylistSkeletonList(count = 6)
+                    } else {
+                        XMusicTrackSkeletonList(count = 6)
+                    }
+                }
+                state.activeErrorMessage != null -> {
+                    XMusicRequestErrorState(title = "搜索请求失败", onRetry = onRetrySearch)
+                }
+                state.selectedCategory == SearchCategory.SONG -> {
+                    if (state.tracks.isEmpty()) {
+                        XMusicEmptyState(
+                            icon = XMusicIcons.Search,
+                            title = "未找到相关歌曲",
+                            description = "试试其他关键词或切换搜索平台。"
+                        )
+                    } else {
+                        AutoLoadMoreEffect(
+                            listState = songListState,
+                            itemCount = state.tracks.size,
+                            hasMore = state.hasMore,
+                            isLoadingMore = state.isLoadingMore,
+                            loadMoreError = state.loadMoreError,
+                            onLoadMore = onLoadMore
+                        )
+                        LazyColumn(
+                            state = songListState,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            itemsIndexed(
+                                items = state.tracks,
+                                key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
+                            ) { _, track ->
+                                XMusicTrackRow(
+                                    track = track,
+                                    showCover = true,
+                                    playback = rowPlayback,
+                                    onClick = { onTrackClick(track) },
+                                    onAddToQueue = { onAddToQueue(track) },
+                                    onPlayNext = { onPlayNext(track) },
+                                    onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
+                                    onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
+                                    favoriteCategoryCount = favoriteCountProvider(track)
+                                )
+                            }
 
-                        item(key = "song_list_footer") {
-                            SearchListFooter(
-                                isLoadingMore = state.isLoadingMore,
-                                hasMore = state.hasMore,
-                                loadMoreError = state.loadMoreError,
-                                onRetryLoadMore = onLoadMore
-                            )
+                            item(key = "song_list_footer") {
+                                SearchListFooter(
+                                    isLoadingMore = state.isLoadingMore,
+                                    hasMore = state.hasMore,
+                                    loadMoreError = state.loadMoreError,
+                                    onRetryLoadMore = onLoadMore
+                                )
+                            }
                         }
                     }
                 }
-            }
-            else -> {
-                if (state.playlists.isEmpty()) {
-                    XMusicEmptyState(
-                        icon = XMusicIcons.Search,
-                        title = "未找到相关歌单",
-                        description = "试试其他关键词或切换搜索平台。"
-                    )
-                } else {
-                    AutoLoadMoreEffect(
-                        listState = playlistListState,
-                        itemCount = state.playlists.size,
-                        hasMore = state.playlistHasMore,
-                        isLoadingMore = state.isPlaylistLoadingMore,
-                        loadMoreError = state.playlistLoadMoreError,
-                        onLoadMore = onLoadMore
-                    )
-                    LazyColumn(
-                        state = playlistListState,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = bottomContentPadding),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        itemsIndexed(
-                            items = state.playlists,
-                            key = { idx, p -> "${p.platform.id}_${p.id}_$idx" }
-                        ) { _, playlist ->
-                            SearchPlaylistRow(
-                                playlist = playlist,
-                                showPlatformTag = state.isAggregateSearch,
-                                onClick = { onPlaylistClick(playlist) }
-                            )
-                        }
+                else -> {
+                    if (state.playlists.isEmpty()) {
+                        XMusicEmptyState(
+                            icon = XMusicIcons.Search,
+                            title = "未找到相关歌单",
+                            description = "试试其他关键词或切换搜索平台。"
+                        )
+                    } else {
+                        AutoLoadMoreEffect(
+                            listState = playlistListState,
+                            itemCount = state.playlists.size,
+                            hasMore = state.playlistHasMore,
+                            isLoadingMore = state.isPlaylistLoadingMore,
+                            loadMoreError = state.playlistLoadMoreError,
+                            onLoadMore = onLoadMore
+                        )
+                        LazyColumn(
+                            state = playlistListState,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            itemsIndexed(
+                                items = state.playlists,
+                                key = { idx, p -> "${p.platform.id}_${p.id}_$idx" }
+                            ) { _, playlist ->
+                                SearchPlaylistRow(
+                                    playlist = playlist,
+                                    showPlatformTag = state.isAggregateSearch,
+                                    onClick = { onPlaylistClick(playlist) }
+                                )
+                            }
 
-                        item(key = "playlist_list_footer") {
-                            SearchListFooter(
-                                isLoadingMore = state.isPlaylistLoadingMore,
-                                hasMore = state.playlistHasMore,
-                                loadMoreError = state.playlistLoadMoreError,
-                                onRetryLoadMore = onLoadMore
-                            )
+                            item(key = "playlist_list_footer") {
+                                SearchListFooter(
+                                    isLoadingMore = state.isPlaylistLoadingMore,
+                                    hasMore = state.playlistHasMore,
+                                    loadMoreError = state.playlistLoadMoreError,
+                                    onRetryLoadMore = onLoadMore
+                                )
+                            }
                         }
                     }
                 }
@@ -767,7 +785,7 @@ private fun SearchDiscoveryContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 32.dp)
-                            .padding(bottom = 10.dp),
+                            .padding(bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -786,7 +804,7 @@ private fun SearchDiscoveryContent(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "清除",
+                                text = "清空",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -796,7 +814,7 @@ private fun SearchDiscoveryContent(
 
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         history.forEach { entry ->
@@ -804,16 +822,16 @@ private fun SearchDiscoveryContent(
                             val platformShort = entry.platform?.localizedName()?.removeSuffix("音乐")
                             Row(
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .height(28.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainer),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     modifier = Modifier
-                                        .height(34.dp)
+                                        .height(28.dp)
                                         .clickable(role = Role.Button) { onSearchHistoryEntry(entry) }
-                                        .padding(start = 12.dp, end = 4.dp),
+                                        .padding(start = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -836,8 +854,7 @@ private fun SearchDiscoveryContent(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .padding(end = 3.dp)
-                                        .size(40.dp)
+                                        .size(width = 26.dp, height = 28.dp)
                                         .clip(CircleShape)
                                         .clickable(
                                             role = Role.Button,
@@ -849,7 +866,7 @@ private fun SearchDiscoveryContent(
                                         imageVector = XMusicIcons.Close,
                                         contentDescription = "删除搜索记录 ${entry.keyword}（$platformFull）",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }

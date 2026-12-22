@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>发现页 · 筛选状态对比</title>
+<style>
+  body { margin:0; color:#303340; font:600 15px/22px "Microsoft YaHei UI",sans-serif; }
+  main { display:grid; grid-template-columns:repeat(auto-fit,320px); justify-content:center; gap:22px 16px; max-width:656px; margin:20px auto; }
+  a { display:block; color:inherit; text-decoration:none; text-align:center; }
+  div { margin-top:9px; height:212px; overflow:hidden; border-radius:18px; }
+  iframe { width:320px; height:680px; border:0; pointer-events:none; transform:translateY(-34px); }
+  a:nth-child(n+3) { color:#c72547; }
+</style>
+<main></main>
+<script>
+  const compareClear = new URLSearchParams(location.search).has('clear');
+  for (const [title, tag, mode] of compareClear ? [
+    ['旧版 · 华语', '华语', 0], ['旧版 · 经典老歌', '经典老歌', 0],
+    ['可清除 · 华语', '华语', 1], ['可清除 · 经典老歌', '经典老歌', 1]
+  ] : [
+    ['未筛选', '', 1], ['旧版 · 已选华语', '华语', 0],
+    ['名称版 · 两字分类', '华语', 1], ['名称版 · 四字分类', '经典老歌', 1]
+  ]) {
+    const link = document.createElement('a');
+    link.href = 'index.html?preview=discover&' + (compareClear ? 'tagClear=' : 'tagName=') + mode + '&sampleTag=' + encodeURIComponent(tag);
+    link.innerHTML = title + '<div><iframe tabindex="-1" title="'+title+'" src="'+link.href+'"></iframe></div>';
+    document.querySelector('main').append(link);
+  }
+</script>
+</html>

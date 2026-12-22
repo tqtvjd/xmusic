@@ -269,6 +269,7 @@ class SearchViewModel(
         val activeCategory = _state.value.selectedCategory
         _state.update {
             it.copy(
+                submissionId = it.submissionId + 1,
                 keyword = query.keyword,
                 selectedPlatform = query.platform,
                 tracks = emptyList(),

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +48,14 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.theme.XMusicCategoryDefaults
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -97,6 +99,7 @@ fun <T> XMusicSegmentedTabBar(
     edgeFade: Boolean = false,
     centerSelected: Boolean = false,
     recenterKey: Int = 0,
+    itemPadding: androidx.compose.ui.unit.Dp = 14.dp,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -108,11 +111,12 @@ fun <T> XMusicSegmentedTabBar(
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var recenterTrigger by remember { mutableIntStateOf(0) }
     var hasCenteredOnce by remember { mutableStateOf(false) }
-    val trackPaddingPx = with(LocalDensity.current) { 3.dp.toPx() }
+    val trackPaddingPx = with(LocalDensity.current) { XMusicCategoryDefaults.horizontalInset.toPx() }
 
     val indicatorOffset = remember { Animatable(0f) }
     val indicatorWidth = remember { Animatable(0f) }
     var hasInitialized by remember { mutableStateOf(false) }
+    var indicatorId by remember { mutableStateOf(selectedId) }
 
     // 左右两侧独立判定：只要该侧范围外还有未展示的分类即绘制 18dp 渐隐遮罩
     val fadeLeft = edgeFade && scrollState.canScrollBackward
@@ -154,11 +158,13 @@ fun <T> XMusicSegmentedTabBar(
 
     LaunchedEffect(selectedId, selectedBounds) {
         val target = selectedBounds ?: return@LaunchedEffect
-        if (!hasInitialized) {
+        // 筛选按钮收放时，排序间距本身已在逐帧变化，同一项无需再叠加弹簧动画。
+        if (!hasInitialized || indicatorId == selectedId) {
             indicatorOffset.snapTo(target.first)
             indicatorWidth.snapTo(target.second.toFloat())
             hasInitialized = true
         } else {
+            indicatorId = selectedId
             val animSpec = spring<Float>(dampingRatio = 0.85f, stiffness = 1400f)
             launch { indicatorOffset.animateTo(target.first, animSpec) }
             launch { indicatorWidth.animateTo(target.second.toFloat(), animSpec) }
@@ -218,6 +224,7 @@ fun <T> XMusicSegmentedTabBar(
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
+    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Box(
         modifier = modifier
@@ -227,34 +234,46 @@ fun <T> XMusicSegmentedTabBar(
     ) {
         Box(
             modifier = Modifier
-                .height(36.dp)
+                .height(XMusicCategoryDefaults.touchHeight)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(3.dp)
+                .drawBehind {
+                    val height = XMusicCategoryDefaults.height.toPx()
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset(0f, (size.height - height) / 2f),
+                        size = Size(size.width, height),
+                        cornerRadius = CornerRadius(height / 2f)
+                    )
+                }
+                .padding(horizontal = XMusicCategoryDefaults.horizontalInset)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.drawBehind {
-                    val bounds = selectedBounds ?: return@drawBehind
-                    val currentWidthPx = if (hasInitialized && indicatorWidth.value > 0f) {
+                    // 同项变宽时在绘制阶段读取本帧布局，避免等到下次重组才移动底色。
+                    val bounds = tabBounds[selectedId] ?: return@drawBehind
+                    val switching = hasInitialized && (indicatorId != selectedId ||
+                        indicatorOffset.isRunning || indicatorWidth.isRunning)
+                    val currentWidthPx = if (switching && indicatorWidth.value > 0f) {
                         indicatorWidth.value
                     } else {
                         bounds.second.toFloat()
                     }
-                    val currentOffsetPx = if (hasInitialized) {
+                    val currentOffsetPx = if (switching) {
                         indicatorOffset.value
                     } else {
                         bounds.first
                     }
                     if (currentWidthPx <= 0f) return@drawBehind
 
-                    val radius = size.height / 2f
-                    val cornerRadius = CornerRadius(radius, radius)
+                    val height = XMusicCategoryDefaults.indicatorHeight.toPx()
+                    val pillTop = (size.height - height) / 2f
+                    val cornerRadius = CornerRadius(height / 2f)
                     drawRoundRect(
                         color = primaryColor,
-                        topLeft = Offset(currentOffsetPx, 0f),
-                        size = Size(currentWidthPx, size.height),
+                        topLeft = Offset(currentOffsetPx, pillTop),
+                        size = Size(currentWidthPx, height),
                         cornerRadius = cornerRadius
                     )
 
@@ -264,9 +283,9 @@ fun <T> XMusicSegmentedTabBar(
                         pillPath.addRoundRect(
                             RoundRect(
                                 left = currentOffsetPx,
-                                top = 0f,
+                                top = pillTop,
                                 right = currentOffsetPx + currentWidthPx,
-                                bottom = size.height,
+                                bottom = pillTop + height,
                                 cornerRadius = cornerRadius
                             )
                         )
@@ -276,11 +295,11 @@ fun <T> XMusicSegmentedTabBar(
                             drawRect(
                                 brush = Brush.linearGradient(
                                     colors = shimmerColors,
-                                    start = Offset(startX, 0f),
-                                    end = Offset(startX + bandWidth, size.height)
+                                    start = Offset(startX, pillTop),
+                                    end = Offset(startX + bandWidth, pillTop + height)
                                 ),
-                                topLeft = Offset(currentOffsetPx, 0f),
-                                size = Size(currentWidthPx, size.height)
+                                topLeft = Offset(currentOffsetPx, pillTop),
+                                size = Size(currentWidthPx, height)
                             )
                         }
                     }
@@ -300,18 +319,13 @@ fun <T> XMusicSegmentedTabBar(
                     )
                     Box(
                         modifier = Modifier
-                            .height(30.dp)
-                            .onGloballyPositioned { coords ->
+                            .height(XMusicCategoryDefaults.touchHeight)
+                            .onPlaced { coords ->
                                 val nextBounds = coords.positionInParent().x to coords.size.width
                                 if (tabBounds[item.id] != nextBounds) {
                                     tabBounds[item.id] = nextBounds
                                 }
                             }
-                            .clip(CircleShape)
-                            .background(
-                                color = if (selected && selectedBounds == null) primaryColor else Color.Transparent,
-                                shape = CircleShape
-                            )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -322,7 +336,13 @@ fun <T> XMusicSegmentedTabBar(
                                     onSelect(item.id)
                                 }
                             )
-                            .padding(horizontal = 14.dp),
+                            .wrapContentHeight()
+                            .height(XMusicCategoryDefaults.indicatorHeight)
+                            .background(
+                                color = if (selected && selectedBounds == null) primaryColor else Color.Transparent,
+                                shape = CircleShape
+                            )
+                            .padding(horizontal = itemPadding),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

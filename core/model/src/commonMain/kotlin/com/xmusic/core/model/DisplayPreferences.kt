@@ -57,14 +57,14 @@ data class CoverEffects(
 /** 用户外观与显示偏好设置。 */
 @Serializable
 data class DisplayPreferences(
-    val playlistColumns: Int = 2,
+    val playlistColumns: Int = 3,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePreset: ThemePreset = ThemePreset.CORAL,
     val dynamicColorEnabled: Boolean = true,
     val compactNavigationBar: Boolean = false,
     val showOriginalPlatformName: Boolean = false,
-    val lastSongListPlatform: MusicPlatform = MusicPlatform.WY,
-    val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.WY,
+    val lastSongListPlatform: MusicPlatform = MusicPlatform.KG,
+    val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.KG,
     val lastSearchPlatform: MusicPlatform? = null,
     val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     val lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
