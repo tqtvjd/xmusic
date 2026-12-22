@@ -243,4 +243,135 @@ class PlaybackQueueManagerTest {
         assertTrue(restored.selectPrevious())
         assertEquals(0, restored.currentIndex)
     }
+
+    @Test
+    fun `回退后起播不破坏历史顺序且再次切换模式仍可正确回退`() {
+        val manager = PlaybackQueueManager(Random(11))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 0)
+        manager.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+
+        // 依次听过 0 -> 1 -> 2
+        manager.markPlaying()
+        manager.selectIndex(1)
+        manager.markPlaying()
+        manager.selectIndex(2)
+        manager.markPlaying()
+
+        // 切随机模式并回退到 1，且 1 正常起播（触发 markPlaying）
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+        assertTrue(manager.selectPrevious())
+        assertEquals(1, manager.currentIndex)
+        manager.markPlaying()
+
+        // 再来回切换播放模式（SHUFFLE -> ORDER -> SHUFFLE），在 1 点上一首仍应回到 0，绝不能跳回 2
+        manager.setPlaybackMode(PlaybackMode.ORDER)
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+        assertTrue(manager.selectPrevious())
+        assertEquals(0, manager.currentIndex)
+        manager.markPlaying()
+    }
+
+    @Test
+    fun `从随机模式切到列表循环或顺序模式后上一首仍按真实播放历史回退`() {
+        val manager = PlaybackQueueManager(Random(19))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 0)
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+
+        // 随机模式下实际听了 0 -> 3 -> 1
+        manager.markPlaying()
+        manager.selectIndex(3)
+        manager.markPlaying()
+        manager.selectIndex(1)
+        manager.markPlaying()
+
+        // 切到列表循环，点上一首应回到刚才听的 3，而不是机械的 index-1(0)
+        manager.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+        assertTrue(manager.selectPrevious())
+        assertEquals(3, manager.currentIndex)
+        manager.markPlaying()
+
+        // 切到顺序播放再点上一首，继续沿历史回到 0
+        manager.setPlaybackMode(PlaybackMode.ORDER)
+        assertTrue(manager.selectPrevious())
+        assertEquals(0, manager.currentIndex)
+        manager.markPlaying()
+
+        // 退到历史起点且 index=0 时，顺序播放下不可再回退
+        kotlin.test.assertFalse(manager.hasPlayedPrevious)
+    }
+
+    @Test
+    fun `顺序模式停在第0首但存在历史路径时上一首按钮可用并可回退`() {
+        val manager = PlaybackQueueManager(Random(23))
+        val tracks = (1..4).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 3)
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+
+        // 从第 3 首起播后切到第 0 首起播
+        manager.markPlaying()
+        manager.selectIndex(0)
+        manager.markPlaying()
+
+        // 切到顺序模式：虽然 currentIndex == 0，但历史上一首是 3，按钮应启用且可回退
+        manager.setPlaybackMode(PlaybackMode.ORDER)
+        assertTrue(manager.hasPlayedPrevious)
+        val actions = playbackActions(
+            size = manager.queue.size,
+            index = manager.currentIndex,
+            mode = manager.playbackMode,
+            status = com.xmusic.core.model.PlaybackStatus.PLAYING,
+            hasHistoryPrevious = manager.hasPlayedPrevious
+        )
+        assertTrue(actions.previous)
+        assertTrue(manager.selectPrevious())
+        assertEquals(3, manager.currentIndex)
+    }
+
+    @Test
+    fun `历史中间分叉播放新曲目时截断旧前进分支并保持新历史回退`() {
+        val manager = PlaybackQueueManager(Random(31))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 0)
+
+        // 听了 0 -> 1 -> 2，回退到 1
+        manager.markPlaying()
+        manager.selectIndex(1)
+        manager.markPlaying()
+        manager.selectIndex(2)
+        manager.markPlaying()
+        assertTrue(manager.selectPrevious())
+        assertEquals(1, manager.currentIndex)
+        manager.markPlaying()
+
+        // 从 1 跳播新曲 4，历史变为 [0, 1, 4]
+        manager.selectIndex(4)
+        manager.markPlaying()
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+
+        assertTrue(manager.selectPrevious())
+        assertEquals(1, manager.currentIndex)
+        manager.markPlaying()
+        assertTrue(manager.selectPrevious())
+        assertEquals(0, manager.currentIndex)
+    }
+
+    @Test
+    fun `退到历史起点后继续按模式循环点上一首不会乒乓死循环`() {
+        val manager = PlaybackQueueManager(Random(37))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 0)
+        manager.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+
+        // 从 0 起播后连续点上一首且每次都起播，应顺滑循环 0 -> 4 -> 3 -> 2 -> 1 -> 0，绝不 0 <-> 4 乒乓
+        manager.markPlaying()
+        val visited = mutableListOf(manager.currentIndex)
+        repeat(5) {
+            assertTrue(manager.selectPrevious())
+            manager.markPlaying()
+            visited += manager.currentIndex
+        }
+        assertEquals(listOf(0, 4, 3, 2, 1, 0), visited)
+    }
 }

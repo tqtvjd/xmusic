@@ -22,21 +22,62 @@ class PlaybackQueueManager(
     private val random: Random = Random.Default
 ) {
     private val playedHistory = mutableListOf<Long>()
+    /** 当前曲目在 [playedHistory] 中的游标位置；-1 表示尚未入史。 */
+    private var historyCursor: Int = -1
     private val shuffleOrder = mutableListOf<Long>()
     private val ids = mutableListOf<Long>()
     private var nextId = 0L
     val currentId get() = ids.getOrNull(currentIndex)
     val entryIds get() = ids.toList()
-    val hasPlayedPrevious get() = _queue.size > 1 && currentIndex in _queue.indices
-    val playedIds get() = playedHistory.toList()
+    /**
+     * 当前队列是否可回退上一首：
+     * - 存在历史回退路径时，任何模式（含 ORDER 第 0 首）均可回退；
+     * - 无历史时，非 ORDER 模式多曲队列可循环回退，ORDER 模式需 currentIndex > 0。
+     */
+    val hasPlayedPrevious: Boolean
+        get() = _queue.size > 1 && currentIndex in _queue.indices && (
+            hasHistoryPrevious || playbackMode != PlaybackMode.ORDER || currentIndex > 0
+        )
+    /** 是否存在可沿真实播放历史回退的上一首。 */
+    val hasHistoryPrevious: Boolean
+        get() = historyPreviousIndex() != null
+    val playedIds: List<Long>
+        get() {
+            val curId = currentId
+            return when {
+                historyCursor in playedHistory.indices && playedHistory[historyCursor] == curId ->
+                    playedHistory.subList(0, historyCursor + 1).toList()
+                curId != null && curId in playedHistory ->
+                    playedHistory.subList(0, playedHistory.indexOf(curId) + 1).toList()
+                else -> playedHistory.toList()
+            }
+        }
     fun idAt(index: Int) = ids.getOrNull(index)
 
-    /** 在所有播放模式下记录当前队列内实际起播过的条目，切换播放模式时不清空。 */
+    /**
+     * 在所有播放模式下记录当前队列内实际起播过的条目，切换播放模式时不清空。
+     * 若当前曲目正是通过上一首回退到达的游标位置，则保持历史顺序不被破坏。
+     */
     fun markPlaying() {
         val id = currentId ?: return
-        if (playedHistory.lastOrNull() == id) return
-        playedHistory.remove(id)
+        if (historyCursor in playedHistory.indices && playedHistory[historyCursor] == id) return
+        // 若正好沿着既有历史前进一步（例如先上一首再下一首），直接推进游标。
+        if (historyCursor + 1 in playedHistory.indices && playedHistory[historyCursor + 1] == id) {
+            historyCursor++
+            return
+        }
+        // 从历史中间切向新分支时，截断游标之后的旧未来路径。
+        if (historyCursor in 0 until playedHistory.lastIndex) {
+            while (playedHistory.lastIndex > historyCursor) {
+                playedHistory.removeAt(playedHistory.lastIndex)
+            }
+        }
+        val existingIdx = playedHistory.indexOf(id)
+        if (existingIdx >= 0) {
+            playedHistory.removeAt(existingIdx)
+        }
         playedHistory.add(id)
+        historyCursor = playedHistory.lastIndex
     }
 
     private fun ensureShuffleOrder() {
@@ -52,8 +93,13 @@ class PlaybackQueueManager(
         shuffleOrder.clear()
         if (ids.isEmpty()) return
         val idSet = ids.toSet()
-        // 保留当前队列中已听过的播放顺序在前半段，当前曲目紧接其后，仅对未听曲目洗牌。
-        for (id in playedHistory) {
+        // 仅保留截至当前游标的已听历史在前半段，当前曲目紧接其后，未听曲目随机洗牌在后半段。
+        val activeHistory = if (historyCursor in playedHistory.indices) {
+            playedHistory.subList(0, historyCursor + 1)
+        } else {
+            playedHistory
+        }
+        for (id in activeHistory) {
             if (id in idSet && id != anchorId) {
                 shuffleOrder.add(id)
             }
@@ -91,6 +137,7 @@ class PlaybackQueueManager(
             nextId = maxOf(nextId, ids.maxOrNull() ?: 0L)
         } else repeat(tracks.size) { ids.add(++nextId) }
         playedHistory.clear()
+        historyCursor = -1
         shuffleOrder.clear()
         _queue.clear()
         _queue.addAll(tracks)
@@ -105,6 +152,12 @@ class PlaybackQueueManager(
             -1
         } else {
             startIndex.coerceIn(0, _queue.lastIndex)
+        }
+        val curId = currentId
+        historyCursor = when {
+            playedHistory.isEmpty() -> -1
+            curId != null && curId in playedHistory -> playedHistory.indexOf(curId)
+            else -> playedHistory.lastIndex
         }
         if (playbackMode == PlaybackMode.SHUFFLE) {
             rebuildShuffleOrder(currentId)
@@ -200,7 +253,16 @@ class PlaybackQueueManager(
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
         val removed = ids.removeAt(index)
-        playedHistory.remove(removed)
+        val removedHistoryIdx = playedHistory.indexOf(removed)
+        if (removedHistoryIdx >= 0) {
+            playedHistory.removeAt(removedHistoryIdx)
+            historyCursor = when {
+                playedHistory.isEmpty() -> -1
+                removedHistoryIdx < historyCursor -> historyCursor - 1
+                removedHistoryIdx == historyCursor -> (historyCursor - 1).coerceAtMost(playedHistory.lastIndex)
+                else -> historyCursor.coerceAtMost(playedHistory.lastIndex)
+            }
+        }
         shuffleOrder.remove(removed)
         _queue.removeAt(index)
         currentIndex = when {
@@ -215,6 +277,7 @@ class PlaybackQueueManager(
     fun clear() {
         ids.clear()
         playedHistory.clear()
+        historyCursor = -1
         shuffleOrder.clear()
         _queue.clear()
         currentIndex = -1
@@ -298,15 +361,47 @@ class PlaybackQueueManager(
         }
     }
 
+    private fun historyPreviousIndex(): Int? {
+        if (playedHistory.isEmpty() || _queue.size <= 1) return null
+        val curId = currentId
+        if (historyCursor in playedHistory.indices && playedHistory[historyCursor] == curId) {
+            if (historyCursor <= 0) return null
+            val prevId = playedHistory[historyCursor - 1]
+            return ids.indexOf(prevId).takeIf { it >= 0 && it != currentIndex }
+        }
+        // 当前曲目尚未触发 markPlaying()（如加载中即点上一首），回退到历史游标指向的上一首。
+        if (historyCursor in playedHistory.indices) {
+            val prevId = playedHistory[historyCursor]
+            return ids.indexOf(prevId).takeIf { it >= 0 && it != currentIndex }
+        }
+        return null
+    }
+
     fun selectPrevious(): Boolean {
+        val curId = currentId
+        val fromHistory = historyPreviousIndex()
+        if (fromHistory != null) {
+            if (historyCursor in playedHistory.indices && playedHistory[historyCursor] == curId) {
+                historyCursor--
+            }
+            selectIndex(fromHistory)
+            return true
+        }
         val index = previousIndex() ?: return false
         if (index !in ids.indices || index == currentIndex) return false
+        // 历史已退到起点后按模式默认规则继续往回翻：将目标插至历史头部并置游标为 0，
+        // 避免起播 markPlaying() 将其追加到末尾导致下一轮上一首乒乓死循环。
+        val targetId = ids[index]
+        playedHistory.remove(targetId)
+        playedHistory.add(0, targetId)
+        historyCursor = 0
         selectIndex(index)
         return true
     }
 
     fun previousIndex(): Int? {
         if (_queue.isEmpty()) return null
+        historyPreviousIndex()?.let { return it }
         val size = _queue.size
         val safeCurrent = currentIndex.coerceIn(0, size - 1)
         return when (playbackMode) {

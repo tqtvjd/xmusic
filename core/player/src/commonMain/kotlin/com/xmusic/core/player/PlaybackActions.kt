@@ -12,12 +12,12 @@ fun playbackActions(
     index: Int,
     mode: PlaybackMode,
     status: PlaybackStatus,
-    hasPlayedPrevious: Boolean = false
+    hasHistoryPrevious: Boolean = false
 ): PlaybackActions {
     val valid = index in 0 until size
     val wrap = mode != PlaybackMode.ORDER
     return PlaybackActions(
-        previous = valid && size > 1 && (wrap || index > 0),
+        previous = valid && size > 1 && (wrap || index > 0 || hasHistoryPrevious),
         next = valid && size > 1 && (wrap || index < size - 1),
         toggle = valid && status != PlaybackStatus.LOADING && status != PlaybackStatus.BUFFERING
     )
@@ -29,5 +29,8 @@ class SessionControls(
     val actions: () -> PlaybackActions,
     val play: () -> Unit,
     val pause: () -> Unit,
-    val seek: (Long) -> Unit
+    val seek: (Long) -> Unit,
+    val next: (() -> Unit)? = null,
+    val previous: (() -> Unit)? = null,
+    val stop: (() -> Unit)? = null
 )
