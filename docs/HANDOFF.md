@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-22 准备 v1.1.5 发版、真机冒烟、缓存展示口径优化与 README 截图更新
+
+- **PLW110 真机冒烟验证**：针对 `v1.1.4` 之后的 14 个提交（含播放器 P0/P1/P2 重构、换源分级自愈、跨模式队列历史游标与 Sentry 迁移）完成真机冒烟，冷启动与脚本自举、起播切歌、MediaSession/通知栏与小组件同步、退后台媒体键切歌与回前台状态恢复、跨模式上一首按历史回退均通过，应用进程零 `ERROR` / 零崩溃。
+- **缓存展示口径与明细拆分（已提交 `10f2e98`）**：冒烟发现设置页「本地音频缓存」副标题展示 `已用 523.0 MB · 上限 512 MB` 易误解为音频缓存超限。[AppCacheCoordinator.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/storage/AppCacheCoordinator.kt) 新增 `CacheUsageSnapshot(audioBytes, otherBytes)` 与 `getCacheUsage()`，[AndroidAppCacheCoordinator.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/storage/AndroidAppCacheCoordinator.kt) 拆分统计音频分片缓存与图片/歌词/发现页元数据缓存；[index.html](ui-prototype/index.html) 与 [SettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/SettingsScreen.kt) 同步为「本地缓存 / 本地缓存设置」并清晰展示 `总计已占用` 与 `音频 · 图片与数据` 明细。PLW110 覆盖安装复核通过（`lastUpdateTime=2026-12-22 19:39:08`）。
+- **README 真机截图更新（已提交 `3c4e201`）**：在 PLW110（珊瑚红主题、双列歌单）重新截取并替换 `docs/screenshots/{discover,charts,search,profile,settings,player}.jpg`（原生 `1080×2344` JPEG），同步将 `README.md` / `README.en.md` 首列标题更新为「发现 / Discover」。
+- **准备 `v1.1.5` 本地发布**：更新 `composeApp/build.gradle.kts` 无标签回退版本为 `1.1.5`（`versionCode = 10105999`），新增 `docs/releases/v1.1.5.md`；指定 `XMUSIC_RELEASE_VERSION_NAME=1.1.5` 运行全量门禁并核对 Debug `output-metadata.json` 为 `1.1.5` / `10105999`，已创建本地 `main` 提交与附注标签 `v1.1.5`，待用户确认后推送触发 GitHub Actions 签名打包发布。
+
 ### 2026-12-22 队列播放历史游标与全模式上一首回退修复
 
 - **根因定位**：原 `PlaybackQueueManager` 仅维护无游标列表 `playedHistory`，存在 3 处缺陷：① 回退上一首起播时 `markPlaying()` 会把当前曲目挪到历史末尾导致历史顺序颠倒（再切模式后上一首跳回刚退出的歌）；② 从随机模式切回顺序/列表循环/单曲循环后 `previousIndex()` 仅按 `index - 1` 忽略真实播放历史；③ 顺序模式停在第 0 首但有历史路径时，`playbackActions` 误禁上一首按钮。

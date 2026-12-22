@@ -39,7 +39,7 @@ val gitTag: String? = runCatching {
 
 // 源码压缩包或无标签的浅克隆使用当前正式版。
 val projectVersionName = providers.environmentVariable("XMUSIC_RELEASE_VERSION_NAME").orNull
-    ?: gitTag?.removePrefix("v") ?: "1.1.4"
+    ?: gitTag?.removePrefix("v") ?: "1.1.5"
 
 // 从环境变量或 local.properties 读取可选崩溃上报 DSN 与符号表 UUID（不把凭证硬编码进源码仓库）。
 val localProps: Properties = Properties().apply {
