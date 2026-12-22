@@ -23,14 +23,17 @@ class AndroidAppCacheCoordinator(
     private val appContext = context.applicationContext
     private val imageCacheDir = File(appContext.cacheDir, IMAGE_CACHE_DIR_NAME)
 
-    override suspend fun getTotalCacheSizeBytes(): Long {
+    override suspend fun getCacheUsage(): CacheUsageSnapshot {
         val audioBytes = audioCacheManager.getCacheSizeBytes()
         val metadataBytes = metadataCacheStorage.getCacheSizeBytes()
         val discoverBytes = withContext(Dispatchers.IO) {
             songListCacheStorage.getCacheSizeBytes() + leaderboardCacheStorage.getCacheSizeBytes()
         }
         val imageBytes = withContext(Dispatchers.IO) { directorySizeBytes(imageCacheDir) }
-        return audioBytes + metadataBytes + discoverBytes + imageBytes
+        return CacheUsageSnapshot(
+            audioBytes = audioBytes.coerceAtLeast(0L),
+            otherBytes = (metadataBytes + discoverBytes + imageBytes).coerceAtLeast(0L)
+        )
     }
 
     override suspend fun updateMaxAudioCacheSizeBytes(maxBytes: Long) {

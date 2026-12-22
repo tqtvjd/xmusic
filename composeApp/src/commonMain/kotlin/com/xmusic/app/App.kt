@@ -74,6 +74,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AppCacheCoordinator
+import com.xmusic.app.storage.CacheUsageSnapshot
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.favoriteTrackKey
@@ -280,7 +281,7 @@ fun App(
     var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
     var sourcesRestored by remember { mutableStateOf(false) }
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
-    var cacheSizeBytes by remember { mutableLongStateOf(0L) }
+    var cacheUsage by remember { mutableStateOf(CacheUsageSnapshot()) }
 
     fun playWithSource(play: () -> Unit) {
         if (!sourcesRestored) return
@@ -336,7 +337,7 @@ fun App(
 
     LaunchedEffect(showSettings) {
         if (showSettings) {
-            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
+            cacheUsage = appCacheCoordinator.getCacheUsage()
         }
     }
 
@@ -767,7 +768,9 @@ fun App(
                                     currentQuality = playerState.playback.currentQuality,
                                     displayPreferences = displayPrefs,
                                     playbackPreferences = playbackPrefs,
-                                    currentCacheSizeBytes = cacheSizeBytes,
+                                    currentCacheSizeBytes = cacheUsage.totalBytes,
+                                    currentAudioCacheSizeBytes = cacheUsage.audioBytes,
+                                    currentOtherCacheSizeBytes = cacheUsage.otherBytes,
                                     webDavConfigured = webDavState.config.isConfigured,
                                     onBack = { onShowSettingsChange(false) },
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
@@ -781,13 +784,13 @@ fun App(
                                         userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
                                         appScope.launch {
                                             appCacheCoordinator.updateMaxAudioCacheSizeBytes(maxBytes)
-                                            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
+                                            cacheUsage = appCacheCoordinator.getCacheUsage()
                                         }
                                     },
                                     onClearAudioCache = {
                                         appScope.launch {
                                             appCacheCoordinator.clearAllCaches()
-                                            cacheSizeBytes = appCacheCoordinator.getTotalCacheSizeBytes()
+                                            cacheUsage = appCacheCoordinator.getCacheUsage()
                                         }
                                     },
                                     onOpenWebDavSettings = {

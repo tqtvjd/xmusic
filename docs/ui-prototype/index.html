@@ -4362,7 +4362,8 @@
       switchedTrackPlatforms: {},
       lyricStatus: 'normal',
       cacheLimit: '512 MB',
-      cacheUsedMb: 128, // 用于演示清空缓存的示例用量。
+      cacheAudioUsedMb: 116, // 用于演示清空缓存的音频缓存示例用量。
+      cacheOtherUsedMb: 12, // 图片与歌词/元数据缓存示例用量。
       webDav: { serverUrl: '', username: '', password: '', remoteDir: '/XMusic', includeScripts: false },
       webDavBusy: false,
       webDavNotice: '',
@@ -6548,8 +6549,8 @@
           <button type="button" class="settings-row" onclick="openCacheDialog()">
             <span class="settings-icon-box">${ICONS.storage}</span>
             <span class="settings-row-copy">
-              <span class="track-title">本地音频缓存</span>
-              <span class="track-sub">已用 ${state.cacheUsedMb} MB · 上限 ${state.cacheLimit === '关闭' ? '已关闭' : state.cacheLimit}</span>
+              <span class="track-title">本地缓存</span>
+              <span class="track-sub">总计已用 ${state.cacheAudioUsedMb + state.cacheOtherUsedMb} MB · ${state.cacheLimit === '关闭' ? '音频缓存已关闭' : `音频上限 ${state.cacheLimit}`}</span>
             </span>
             ${ICONS.chevronRight}
           </button>
@@ -8694,10 +8695,13 @@
     }
 
     function openCacheDialog() {
-      showSettingsDialog('本地音频缓存设置', `
+      const totalUsedMb = state.cacheAudioUsedMb + state.cacheOtherUsedMb;
+      showSettingsDialog('本地缓存设置', `
         <button type="button" class="icon-btn cache-dialog-close" onclick="closeDialog()" aria-label="关闭弹窗">${ICONS.closeRounded}</button>
-        <p class="settings-caption cache-usage">当前已占用 <strong>${state.cacheUsedMb} MB</strong></p>
-        <div class="cache-option-grid" role="radiogroup" aria-label="缓存上限">
+        <p class="settings-caption cache-usage">总计已占用 <strong>${totalUsedMb} MB</strong></p>
+        <p class="settings-caption" style="margin-top:-10px;margin-bottom:12px;">音频 ${state.cacheAudioUsedMb} MB · 图片与数据 ${state.cacheOtherUsedMb} MB</p>
+        <p class="settings-caption" style="margin:0 0 8px;font-weight:600;">音频缓存上限</p>
+        <div class="cache-option-grid" role="radiogroup" aria-label="音频缓存上限">
           ${CACHE_LIMITS.map(limit => {
             const selected = state.cacheLimit === limit;
             return `
@@ -8717,18 +8721,19 @@
 
     function setCacheLimit(limit) {
       state.cacheLimit = limit;
-      if (limit === '关闭') state.cacheUsedMb = 0;
+      if (limit === '关闭') state.cacheAudioUsedMb = 0;
       closeDialog();
       renderSettings();
     }
 
     function requestCacheClear() {
-      showActionDialog('清空缓存？', '下次播放时将重新加载音频，不影响收藏。',
+      showActionDialog('清空缓存？', '将清除音频、图片与歌词等本地缓存，不影响收藏和试听记录。',
         '<button class="btn-primary-pill fav-danger" onclick="clearAudioCache()">确认清空</button>');
     }
 
     function clearAudioCache() {
-      state.cacheUsedMb = 0;
+      state.cacheAudioUsedMb = 0;
+      state.cacheOtherUsedMb = 0;
       closeDialog();
       renderSettings();
     }
