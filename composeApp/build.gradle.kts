@@ -59,6 +59,11 @@ val sentryProguardUuid: String = (
         ?: ""
     ).trim()
 val escapedSentryProguardUuid: String = sentryProguardUuid.replace("\\", "\\\\").replace("\"", "\\\"")
+val sentryEnableInDebug: Boolean = (
+    providers.environmentVariable("XMUSIC_SENTRY_ENABLE_IN_DEBUG").orNull
+        ?: localProps.getProperty("xmusic.sentry.enableInDebug")
+        ?: "false"
+    ).trim().equals("true", ignoreCase = true)
 
 kotlin {
     androidTarget {
@@ -129,6 +134,7 @@ android {
         versionName = projectVersionName
         buildConfigField("String", "SENTRY_DSN", "\"$escapedSentryDsn\"")
         buildConfigField("String", "SENTRY_PROGUARD_UUID", "\"$escapedSentryProguardUuid\"")
+        buildConfigField("boolean", "SENTRY_ENABLE_IN_DEBUG", sentryEnableInDebug.toString())
     }
 
     buildFeatures {

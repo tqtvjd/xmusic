@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
 private const val SENTRY_PLUGIN_TAG = "SentryCrashReporter"
 private const val DIAG_PREFS_NAME = "xmusic_diagnostics"
 private const val KEY_ANON_INSTALL_ID = "anon_install_id"
-private const val NON_FATAL_THROTTLE_WINDOW_MS = 60_000L
+private const val MAX_NON_FATAL_PER_SESSION = 5
 private const val FEEDBACK_COOLDOWN_MS = 60_000L
 private const val FEEDBACK_MIN_LENGTH = 5
 private const val FEEDBACK_MAX_LENGTH = 500
@@ -42,17 +42,94 @@ private const val FEEDBACK_CONTACT_MAX_LENGTH = 100
 private const val MAX_DIAGNOSTIC_ATTACHMENT_BYTES = 64 * 1024
 
 /**
+ * 免费版配额守卫：过滤外部数据源/网络噪音，并对单次进程生命周期内的非致命异常做去重与总数封顶。
+ * 真崩溃（UncaughtException / Native Crash）、ANR 与用户主动反馈不经过本守卫，始终 100% 上报。
+ */
+internal class SentryNonFatalQuotaGuard(
+    private val maxPerSession: Int = MAX_NON_FATAL_PER_SESSION
+) {
+    private val reportedKeys = ConcurrentHashMap.newKeySet<String>()
+    private val reportedCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * 判断该非致命异常是否应占用 Error 配额上报；返回 `false` 时应降级为 Breadcrumb。
+     */
+    fun shouldCapture(throwable: Throwable, tag: String): Boolean {
+        if (tag in BREADCRUMB_ONLY_TAGS) return false
+        if (isNoiseThrowable(throwable, isCrashed = false)) return false
+        val key = "${tag.take(32)}:${throwable::class.java.name}"
+        if (!reportedKeys.add(key)) return false
+        while (true) {
+            val current = reportedCount.get()
+            if (current >= maxPerSession) {
+                reportedKeys.remove(key)
+                return false
+            }
+            if (reportedCount.compareAndSet(current, current + 1)) {
+                return true
+            }
+        }
+    }
+
+    companion object {
+        /** 外部网络、第三方音源 JS 脚本等业务层失败仅记入 Breadcrumb 与本地日志，不消耗 Error 配额。 */
+        private val BREADCRUMB_ONLY_TAGS = setOf(
+            "KtorNetworkHttpClient",
+            "QuickJsLxScriptEngine",
+            "LxScriptSession"
+        )
+
+        /** 按简单类名识别常见外部网络超时/HTTP 错误及 Media3 音源直链播放失败，避免模块耦合。 */
+        private val NOISE_CLASS_NAMES = setOf(
+            "HttpRequestTimeoutException",
+            "ConnectTimeoutException",
+            "ClientRequestException",
+            "ServerResponseException",
+            "ResponseException",
+            "PlaybackException",
+            "ExoPlaybackException"
+        )
+
+        fun isNoiseThrowable(throwable: Throwable, isCrashed: Boolean): Boolean {
+            if (isCrashed) return false
+            var current: Throwable? = throwable
+            var depth = 0
+            while (current != null && depth < 6) {
+                if (
+                    current is CancellationException ||
+                    current is UnknownHostException ||
+                    current is SocketTimeoutException ||
+                    current is ConnectException ||
+                    current is SSLException ||
+                    current::class.java.simpleName in NOISE_CLASS_NAMES
+                ) {
+                    return true
+                }
+                if (current is IOException && current.message?.contains("Canceled", ignoreCase = true) == true) {
+                    return true
+                }
+                current = current.cause
+                depth++
+            }
+            return false
+        }
+    }
+}
+
+/**
  * Sentry 崩溃与用户反馈上报插件实现（仅封装第三方 SDK 细节，外部通过 [CrashReporter] / [UserFeedbackReporter] 契约交互）。
  *
  * 合规与额度说明：
  * 1. AndroidManifest 已禁用 `io.sentry.auto-init`，仅在用户同意许可协议后由宿主调用 [initialize]；
- * 2. 关闭性能 Tracing、默认 PII 采集及自动截图，并对瞬时网络噪音和重复非致命异常做节流，保护免费版月度配额；
- * 3. 用户主动提交意见反馈时支持附带脱敏诊断日志附件，并执行 60 秒防刷冷却。
+ * 2. Debug 构建默认关闭上报（可通过 `local.properties` 的 `xmusic.sentry.enableInDebug=true` 按需开启），避免日常开发消耗月度额度；
+ * 3. 关闭性能 Tracing、默认 PII 采集及自动截图；外部网络/脚本/直链播放失败降级为 Breadcrumb，非致命异常按单会话去重并限 5 条封顶；
+ * 4. 用户主动提交意见反馈时支持附带脱敏诊断日志附件，并执行 60 秒防刷冷却。
  */
 internal class SentryCrashReporter(
     context: Context,
     private val dsn: String,
     private val isDebug: Boolean,
+    private val enableInDebug: Boolean = false,
     private val appVersion: String,
     private val versionCode: Int,
     private val proguardUuid: String = "",
@@ -61,11 +138,11 @@ internal class SentryCrashReporter(
 
     private val appContext = context.applicationContext
     private val initialized = AtomicBoolean(false)
-    private val nonFatalLastSentAt = ConcurrentHashMap<String, Long>()
+    private val nonFatalGuard = SentryNonFatalQuotaGuard()
     private val lastFeedbackElapsedMs = AtomicLong(-FEEDBACK_COOLDOWN_MS)
 
     override val id: String = "sentry"
-    override val isEnabled: Boolean = dsn.isNotBlank()
+    override val isEnabled: Boolean = dsn.isNotBlank() && (!isDebug || enableInDebug)
 
     override fun initialize() {
         if (!isEnabled || !initialized.compareAndSet(false, true)) return
@@ -89,7 +166,7 @@ internal class SentryCrashReporter(
 
                 options.beforeSend = SentryOptions.BeforeSendCallback { event, _ ->
                     val throwable = event.throwable
-                    if (throwable != null && shouldDropNoiseThrowable(throwable, event.isCrashed)) {
+                    if (throwable != null && SentryNonFatalQuotaGuard.isNoiseThrowable(throwable, event.isCrashed)) {
                         return@BeforeSendCallback null
                     }
                     event.setExtra("os_version", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
@@ -133,13 +210,11 @@ internal class SentryCrashReporter(
 
     override fun recordNonFatal(throwable: Throwable, tag: String, message: String?) {
         if (!initialized.get()) return
-        if (throwable is CancellationException) return
-        if (shouldDropNoiseThrowable(throwable, isCrashed = false)) return
-        val throttleKey = "${tag.take(32)}:${throwable::class.java.name}"
-        val now = SystemClock.elapsedRealtime()
-        val prev = nonFatalLastSentAt[throttleKey]
-        if (prev != null && now - prev < NON_FATAL_THROTTLE_WINDOW_MS) return
-        nonFatalLastSentAt[throttleKey] = now
+        if (!nonFatalGuard.shouldCapture(throwable, tag)) {
+            val fallbackMsg = message?.takeIf { it.isNotBlank() } ?: throwable::class.java.simpleName
+            recordBreadcrumb(tag, "[non-fatal-suppressed] $fallbackMsg")
+            return
+        }
 
         runCatching {
             val safeMsg = message?.takeIf { it.isNotBlank() }
@@ -219,29 +294,6 @@ internal class SentryCrashReporter(
                 FeedbackSubmitResult.Failed("提交失败，请稍后重试")
             }
         }
-    }
-
-    private fun shouldDropNoiseThrowable(throwable: Throwable, isCrashed: Boolean): Boolean {
-        if (isCrashed) return false
-        var current: Throwable? = throwable
-        var depth = 0
-        while (current != null && depth < 6) {
-            if (
-                current is CancellationException ||
-                current is UnknownHostException ||
-                current is SocketTimeoutException ||
-                current is ConnectException ||
-                current is SSLException
-            ) {
-                return true
-            }
-            if (current is IOException && current.message?.contains("Canceled", ignoreCase = true) == true) {
-                return true
-            }
-            current = current.cause
-            depth++
-        }
-        return false
     }
 
     private fun looksLikeEmail(value: String): Boolean {

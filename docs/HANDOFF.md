@@ -36,6 +36,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
   - CI 与合规：更新 `scripts/upload-symbols.sh` 与 `.github/workflows/release.yml` 切换为 `sentry-cli debug-files proguard upload --uuid`；同步更新 `docs/COMPLIANCE.md`、`AgreementDocument.kt`、`docs/ui-prototype/index.html` 隐私条款为 Sentry（不递增 `AgreementDocument.VERSION`）。
 - **「我的」页右上角意见反馈入口与弹窗（用户确认 H5 原型后已同步 Compose）**：
   - `XMusicIcons.Feedback` 同步 H5 线框对话框图标；`MineScreen` 在右上角设置图标左侧增加意见反馈按钮；新增 `feature/mine/.../UserFeedbackDialog.kt`（5–500 字正文与实时计数、选填联系方式、默认勾选“附带脱敏诊断日志”卡片、提交中状态与错误提示）；`App.kt` 注入 `UserFeedbackReporter` 完成提交、60s 冷却与 Toast 反馈闭环。
+- **免费版配额守卫收紧**：新增 `SentryNonFatalQuotaGuard`（配齐 `SentryNonFatalQuotaGuardTest` 单测），将 `KtorNetworkHttpClient` / `QuickJsLxScriptEngine` / `LxScriptSession` 及 Media3 `PlaybackException`、Ktor 超时/响应异常等外部依赖失败降级为 Breadcrumb，非致命异常按单进程同 `tag+异常类` 去重且单会话上限 5 条（真崩溃、ANR、用户反馈不受限）；`composeApp/build.gradle.kts` 新增 `xmusic.sentry.enableInDebug`（默认 `false`），Debug 构建默认不消耗线上配额。
 - **门禁与真机验证**：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过；已将 Sentry DSN 写入本地忽略文件 `local.properties`（`xmusic.sentry.dsn`，移除旧 `xmusic.bugly.appId`）。PLW110（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug` 1.1.4 返回 `Success`（`lastUpdateTime=2026-12-22 16:48:03`）；logcat 确认 `io.sentry.auto-init read: false` 且 `SentryCrashReporter` 正常初始化；实机截图核对「我的」页右上角图标与反馈弹窗样式与 H5 一致，实际提交测试反馈（附带脱敏日志）弹出「反馈已提交（已附带脱敏日志），感谢建议」Toast，零报错，截图位于 `build/verification/mine-feedback-{entry,dialog,after}.png`。
 
 ### 2026-12-22 播放器批次 A+B 收尾改造与专项对抗式审查修复

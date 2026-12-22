@@ -111,6 +111,7 @@ val androidAppModule = module {
             context = androidContext(),
             dsn = BuildConfig.SENTRY_DSN,
             isDebug = BuildConfig.DEBUG,
+            enableInDebug = BuildConfig.SENTRY_ENABLE_IN_DEBUG,
             appVersion = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
             proguardUuid = BuildConfig.SENTRY_PROGUARD_UUID,
