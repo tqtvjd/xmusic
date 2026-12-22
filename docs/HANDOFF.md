@@ -28,6 +28,12 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-22 切到随机模式保留当前队列已听历史至洗牌前半段
+
+- `PlaybackQueueManager` 新增跨模式队列内播放历史 `playedHistory`：`markPlaying()` 在所有播放模式下均去重保序记录已起播条目，`setPlaybackMode()` 切换播放模式时不清空历史（仅替换/清空队列时重置，`removeAt` 同步移出）。
+- 切换到随机模式或重建洗牌序列时，`rebuildShuffleOrder` 将当前队列已听历史保留在洗牌序列前半段、当前曲目紧接其后，仅对未听曲目洗牌；同时通过 `playedIds` 同步快照持久化与冷启动恢复。
+- 补充 `PlaybackQueueManagerTest` 与 `DefaultAudioPlayerControllerTest` 单元测试。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），未安装真机。
+
 ### 2026-12-21 随机模式改用洗牌序列并修复小组件漏传 hasPlayedPrevious
 
 - 洗牌序列：`PlaybackQueueManager` 将随机模式（`PlaybackMode.SHUFFLE`）由“临时随机抽取 + 仅按播放历史回退”改为维护完整洗牌序列（`shuffleOrder`），以当前曲目为起点洗牌，支持上下曲双向循环且单轮不重复；同步适配 `addToQueue`、`insertNext`（插到洗牌序列紧邻下一位）、`insertAndSelect`、`removeAt` 与 `nextAfterFailure`。

@@ -21,17 +21,23 @@ data class QueueSnapshot(
 class PlaybackQueueManager(
     private val random: Random = Random.Default
 ) {
+    private val playedHistory = mutableListOf<Long>()
     private val shuffleOrder = mutableListOf<Long>()
     private val ids = mutableListOf<Long>()
     private var nextId = 0L
     val currentId get() = ids.getOrNull(currentIndex)
     val entryIds get() = ids.toList()
     val hasPlayedPrevious get() = _queue.size > 1 && currentIndex in _queue.indices
-    val playedIds get() = emptyList<Long>()
+    val playedIds get() = playedHistory.toList()
     fun idAt(index: Int) = ids.getOrNull(index)
 
-    /** 保留钩子以兼容既有调用方；随机模式已改由洗牌序列驱动上下曲。 */
-    fun markPlaying() = Unit
+    /** 在所有播放模式下记录当前队列内实际起播过的条目，切换播放模式时不清空。 */
+    fun markPlaying() {
+        val id = currentId ?: return
+        if (playedHistory.lastOrNull() == id) return
+        playedHistory.remove(id)
+        playedHistory.add(id)
+    }
 
     private fun ensureShuffleOrder() {
         if (ids.isEmpty()) {
@@ -45,16 +51,20 @@ class PlaybackQueueManager(
     private fun rebuildShuffleOrder(anchorId: Long?) {
         shuffleOrder.clear()
         if (ids.isEmpty()) return
-        if (anchorId != null && anchorId in ids) {
-            shuffleOrder.add(anchorId)
-            val rest = ids.filter { it != anchorId }.toMutableList()
-            rest.shuffle(random)
-            shuffleOrder.addAll(rest)
-        } else {
-            val all = ids.toMutableList()
-            all.shuffle(random)
-            shuffleOrder.addAll(all)
+        val idSet = ids.toSet()
+        // 保留当前队列中已听过的播放顺序在前半段，当前曲目紧接其后，仅对未听曲目洗牌。
+        for (id in playedHistory) {
+            if (id in idSet && id != anchorId) {
+                shuffleOrder.add(id)
+            }
         }
+        if (anchorId != null && anchorId in idSet) {
+            shuffleOrder.add(anchorId)
+        }
+        val placed = shuffleOrder.toSet()
+        val rest = ids.filter { it !in placed }.toMutableList()
+        rest.shuffle(random)
+        shuffleOrder.addAll(rest)
     }
 
     private val _queue = mutableListOf<Track>()
@@ -80,9 +90,17 @@ class PlaybackQueueManager(
             ids.addAll(restoredIds)
             nextId = maxOf(nextId, ids.maxOrNull() ?: 0L)
         } else repeat(tracks.size) { ids.add(++nextId) }
+        playedHistory.clear()
         shuffleOrder.clear()
         _queue.clear()
         _queue.addAll(tracks)
+        val idSet = ids.toSet()
+        for (id in played) {
+            if (id in idSet) {
+                playedHistory.remove(id)
+                playedHistory.add(id)
+            }
+        }
         currentIndex = if (_queue.isEmpty()) {
             -1
         } else {
@@ -182,6 +200,7 @@ class PlaybackQueueManager(
     fun removeAt(index: Int): Track? {
         if (index !in _queue.indices) return currentTrack
         val removed = ids.removeAt(index)
+        playedHistory.remove(removed)
         shuffleOrder.remove(removed)
         _queue.removeAt(index)
         currentIndex = when {
@@ -195,6 +214,7 @@ class PlaybackQueueManager(
 
     fun clear() {
         ids.clear()
+        playedHistory.clear()
         shuffleOrder.clear()
         _queue.clear()
         currentIndex = -1

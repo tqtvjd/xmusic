@@ -205,4 +205,42 @@ class PlaybackQueueManagerTest {
         val nextAfterRemove = manager.nextIndex(fromAutoEnd = false)!!
         assertNotEquals(removedId, manager.queue[nextAfterRemove].id)
     }
+
+    @Test
+    fun `切换为随机模式保留当前队列已听历史在洗牌前半段`() {
+        val manager = PlaybackQueueManager(Random(7))
+        val tracks = (1..5).map { track(it.toString()) }
+        manager.setQueue(tracks, startIndex = 0)
+        manager.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+
+        // 列表循环下依次听过 0 -> 1 -> 2
+        manager.markPlaying()
+        manager.selectIndex(1)
+        manager.markPlaying()
+        manager.selectIndex(2)
+        manager.markPlaying()
+
+        // 切换到随机模式：前半段应保留 [0, 1, 2]，后半段为未听过的 {3, 4} 洗牌
+        manager.setPlaybackMode(PlaybackMode.SHUFFLE)
+        assertTrue(manager.selectPrevious())
+        assertEquals(1, manager.currentIndex)
+        assertTrue(manager.selectPrevious())
+        assertEquals(0, manager.currentIndex)
+
+        // 再前进回到 2，接下来的两首应是未听过的 3 和 4
+        manager.selectIndex(2)
+        val next1 = manager.nextIndex(fromAutoEnd = false)!!
+        manager.selectIndex(next1)
+        val next2 = manager.nextIndex(fromAutoEnd = false)!!
+        assertEquals(setOf(3, 4), setOf(next1, next2))
+
+        // 通过快照恢复后，仍保留已听历史
+        val restored = PlaybackQueueManager(Random(7))
+        restored.setPlaybackMode(PlaybackMode.SHUFFLE)
+        restored.setQueue(tracks, startIndex = 2, restoredIds = manager.entryIds, played = manager.playedIds)
+        assertTrue(restored.selectPrevious())
+        assertEquals(1, restored.currentIndex)
+        assertTrue(restored.selectPrevious())
+        assertEquals(0, restored.currentIndex)
+    }
 }

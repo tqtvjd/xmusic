@@ -1039,6 +1039,47 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
+    fun `顺序播放多首后切到随机模式点上一首回到刚听过的曲目`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine, queueManager = PlaybackQueueManager(Random(11))) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}.mp3", quality, song.platform))
+        }
+        val songs = (1..5).map { track(it.toString()) }
+        controller.setPlaybackMode(PlaybackMode.REPEAT_ALL)
+        controller.playQueue(songs, startIndex = 0)
+        runCurrent()
+
+        // 列表循环下依次听过 1 -> 2 -> 3
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[1], controller.state.value.currentTrack)
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[2], controller.state.value.currentTrack)
+
+        // 切到随机模式后，点上一首应依次回到 2 -> 1，不丢失切换前历史
+        controller.setPlaybackMode(PlaybackMode.SHUFFLE)
+        runCurrent()
+        controller.skipToPrevious()
+        runCurrent()
+        assertEquals(songs[1], controller.state.value.currentTrack)
+        controller.skipToPrevious()
+        runCurrent()
+        assertEquals(songs[0], controller.state.value.currentTrack)
+
+        // 再顺着前进回到 3，下一首应从未听过的 4 / 5 中选取
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[1], controller.state.value.currentTrack)
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(songs[2], controller.state.value.currentTrack)
+        controller.skipToNext()
+        runCurrent()
+        assertTrue(controller.state.value.currentTrack in setOf(songs[3], songs[4]))
+    }
+
+    @Test
     fun `预置下一首后自动切歌不重建媒体项`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val controller = createController(engine) { t, q ->
