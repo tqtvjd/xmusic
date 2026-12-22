@@ -55,7 +55,7 @@ XMusic 的音乐解析设计参考了洛雪音乐（[LX Music](https://github.co
 
 以下为 PLW110 真机截图，使用珊瑚红主题与双列歌单布局。
 
-| 歌单 | 排行榜 | 搜索 |
+| 发现 | 排行榜 | 搜索 |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/discover.jpg" alt="双列歌单与底部迷你播放器" width="220"> | <img src="docs/screenshots/charts.jpg" alt="排行榜页" width="220"> | <img src="docs/screenshots/search.jpg" alt="聚合搜索结果与音质标识" width="220"> |
 

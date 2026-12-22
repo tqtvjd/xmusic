@@ -55,7 +55,7 @@ XMusic's resolution architecture is inspired by [LX Music](https://github.com/ly
 
 Captured on a real device (PLW110) with the Coral Red theme and 2-column playlist grid.
 
-| Playlists | Leaderboards | Search |
+| Discover | Leaderboards | Search |
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/discover.jpg" alt="2-column playlists and mini player" width="220"> | <img src="docs/screenshots/charts.jpg" alt="Leaderboards" width="220"> | <img src="docs/screenshots/search.jpg" alt="Aggregated search with quality badges" width="220"> |
 
