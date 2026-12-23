@@ -8,6 +8,16 @@ import kotlin.test.assertTrue
 
 class PlayerMotionEngineTest {
     @Test
+    fun `唱臂在窄屏收小外旋角度且只在唱片到位后完全落针`() {
+        assertEquals(-17f, tonearmAngle(340f, 0f, 1f))
+        assertEquals(-20f, tonearmAngle(341f, 0f, 1f))
+        assertEquals(-20f, tonearmAngle(390f, 1f, .73f))
+        assertEquals(-10f, tonearmAngle(390f, .5f, 1f))
+        assertEquals(0f, tonearmAngle(320f, 1f, 1f), .001f)
+        assertTrue(tonearmAngle(390f, 1f, .9f) in -19f..-1f)
+    }
+
+    @Test
     fun `六段转场按原型时长完成且歌手延后启动`() {
         val engine = PlayerMotionEngine(PlayerPage.Mini)
         val route = listOf(

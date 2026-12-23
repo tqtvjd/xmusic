@@ -68,7 +68,7 @@ fun PlayerVinylSection(
         modifier = modifier.fillMaxSize().then(transition.stage(false)).then(transition.drag),
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        // 黑胶唱盘与顶部唱针
+        // 黑胶唱盘与右上方唱臂
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f, fill = false)

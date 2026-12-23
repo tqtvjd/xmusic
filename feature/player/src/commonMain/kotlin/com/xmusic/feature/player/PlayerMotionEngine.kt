@@ -145,6 +145,13 @@ internal class PlayerMotionEngine(initial: PlayerPage) {
 internal fun advanceVinyl(angle: Float, elapsedMs: Float): Float =
     (angle + elapsedMs.coerceIn(0f, 100f) * .015f) % 360f
 
+/** 唱片接近到位才落针，窄屏减少外旋，避免唱头贴边。 */
+internal fun tonearmAngle(widthDp: Float, contact: Float, cover: Float): Float {
+    val rest = if (widthDp <= 340f) -17f else -20f
+    val down = contact * smooth(.73f, 1f, cover)
+    return rest * (1f - smooth(0f, 1f, down))
+}
+
 internal fun smooth(start: Float, end: Float, value: Float): Float {
     val t = ((value - start) / (end - start)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)

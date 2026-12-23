@@ -1,6 +1,7 @@
 package com.xmusic.feature.player
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -9,20 +10,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.xmusic.core.designsystem.component.XMusicCoverImage
@@ -61,10 +54,10 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
     val playing = playback.status == PlaybackStatus.PLAYING
     val contactState = animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
-        animationSpec = tween(210),
+        animationSpec = tween(210, easing = LinearEasing),
         label = "唱针落下"
     )
-    val armPath = remember { Path() }
+    val armSkin = LocalTonearmSkin.current
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             val record = motion.record(density) ?: return@Canvas
@@ -124,13 +117,10 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
             val cover = motion.frame.position.cover
             val opacity = smooth(.62f, .9f, cover)
             if (opacity <= 0f) return@Canvas
-            val metal = if (colors.background.red < .5f) colors.onSurface else colors.surface
-            val unit = halo.width / 272f
-            translate(halo.center.x + 2 * unit, halo.top - 18 * unit) {
-                rotate(-24f * (1 - contactState.value * smooth(.73f, 1f, cover)), Offset.Zero) {
-                    drawArm(armPath, unit, metal.copy(alpha = opacity), colors.onSurfaceVariant.copy(alpha = opacity))
-                }
-            }
+            drawTonearm(
+                halo, armSkin, colors, opacity,
+                tonearmAngle(size.width / density, contactState.value, cover)
+            )
         }
         SharedPlayerLabels(motion, track)
         SharedPlayerButtons(motion, playback)
@@ -139,14 +129,3 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
 
 private val HALO_SHADOW_COLORS = listOf(Color.Black.copy(alpha = .2f), Color.Transparent)
 private val VINYL_GRADIENT_COLORS = listOf(Color(0xff28292f), Color(0xff141518), Color(0xff262830), Color(0xff101114))
-
-private fun DrawScope.drawArm(path: Path, unit: Float, metal: Color, pivot: Color) {
-    drawCircle(metal, 9 * unit, Offset.Zero)
-    drawCircle(pivot, 4 * unit, Offset.Zero)
-    path.rewind()
-    path.moveTo(3 * unit, 4 * unit)
-    path.lineTo(38 * unit, 45 * unit)
-    path.lineTo(76 * unit, 55 * unit)
-    drawPath(path, metal, style = Stroke(4.5f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawLine(metal, Offset(74 * unit, 55 * unit), Offset(86 * unit, 58 * unit), 9 * unit, StrokeCap.Round)
-}
