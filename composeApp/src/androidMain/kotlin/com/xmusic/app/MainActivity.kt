@@ -89,6 +89,19 @@ class MainActivity : ComponentActivity() {
         (application as XMusicApplication).playbackWidget.checkAdded()
     }
 
+    private fun handleBluetoothLyricToggle(enable: Boolean) {
+        val prefsVm = get<UserPreferencesViewModel>()
+        prefsVm.setBluetoothLyricEnabled(enable)
+        if (enable) {
+            (application as XMusicApplication).ensureBluetoothLyricStartedIfConsented()
+        }
+        android.widget.Toast.makeText(
+            this,
+            if (enable) "已开启蓝牙车载歌词推送" else "已关闭蓝牙车载歌词推送",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun handleDesktopLyricToggle(enable: Boolean) {
         val prefsVm = get<UserPreferencesViewModel>()
         if (!enable) {
@@ -343,6 +356,7 @@ class MainActivity : ComponentActivity() {
                 widgetAdded = widgetAdded,
                 onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
                 onRequestDesktopLyricToggle = ::handleDesktopLyricToggle,
+                onRequestBluetoothLyricToggle = ::handleBluetoothLyricToggle,
                 onOpenAutoStart = {
                     // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
                     BackgroundAutoStart.allow(this@MainActivity)

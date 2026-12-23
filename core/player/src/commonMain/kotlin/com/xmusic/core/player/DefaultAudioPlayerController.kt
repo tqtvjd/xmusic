@@ -726,12 +726,42 @@ class DefaultAudioPlayerController(
         persistSnapshot(force = true)
     }
 
+    /** 蓝牙车载 AVRCP 临时展示元数据覆写：(trackKey, title, artist)；切歌时自动失效。 */
+    private var sessionMetadataOverride: Triple<String, String, String>? = null
+
+    override fun overrideSessionDisplayMetadata(trackKey: String?, title: String?, artist: String?) = session.dispatch {
+        val current = queueManager.currentTrack
+        if (trackKey == null || title.isNullOrBlank()) {
+            val hadOverride = sessionMetadataOverride != null
+            sessionMetadataOverride = null
+            if (hadOverride && current != null && !live.waitingForTransition) {
+                publishMetadata(current)
+            }
+            return@dispatch
+        }
+        if (current == null || current.lyricOffsetKey() != trackKey) return@dispatch
+        val nextOverride = Triple(trackKey, title, artist.orEmpty())
+        if (sessionMetadataOverride == nextOverride) return@dispatch
+        sessionMetadataOverride = nextOverride
+        if (!live.waitingForTransition) publishMetadata(current)
+    }
+
     private fun publishMetadata(track: Track) {
         val resource = live.activeResource?.track?.takeIf { it.id == live.activeEngineMediaId }
-        val metadata = resource?.copy(name = track.name, artist = track.artist,
-            album = track.album, coverUrl = track.coverUrl) ?: track
-        if (resource != null) live.relabelActiveResource(metadata)
-        engine.updateTrackMetadata(metadata)
+        val baseMetadata = resource?.copy(
+            name = track.name,
+            artist = track.artist,
+            album = track.album,
+            coverUrl = track.coverUrl
+        ) ?: track
+        if (resource != null) live.relabelActiveResource(baseMetadata)
+        val override = sessionMetadataOverride?.takeIf { it.first == track.lyricOffsetKey() }
+        val effectiveMetadata = if (override != null) {
+            baseMetadata.copy(name = override.second, artist = override.third)
+        } else {
+            baseMetadata
+        }
+        engine.updateTrackMetadata(effectiveMetadata)
     }
 
     override fun switchTrackSource(replacement: Track, targetTrack: Track?) = session.dispatch {

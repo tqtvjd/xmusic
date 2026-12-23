@@ -109,6 +109,7 @@ import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.SleepTimer
 import com.xmusic.feature.discover.LeaderboardScreen
 import com.xmusic.feature.discover.LeaderboardViewModel
@@ -146,6 +147,7 @@ fun App(
     widgetAdded: Boolean = false,
     onPinWidget: (Boolean) -> Unit = {},
     onRequestDesktopLyricToggle: (Boolean) -> Unit = {},
+    onRequestBluetoothLyricToggle: (Boolean) -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
     onPickLocalScriptFile: ((String?) -> Unit) -> Unit = {},
@@ -218,6 +220,7 @@ fun App(
     val searchViewModel: SearchViewModel = koinInject()
     val playerViewModel: PlayerViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
+    val audioPlayerEngine: AudioPlayerEngine = koinInject()
     val controls: PlaybackControls = koinInject()
     val sleepTimer: SleepTimer = koinInject()
     val appCacheCoordinator: AppCacheCoordinator = koinInject()
@@ -806,6 +809,7 @@ fun App(
                                     onOpenAutoStart = onOpenAutoStart,
                                     onToggleDesktopLyric = onRequestDesktopLyricToggle,
                                     onUpdateDesktopLyric = userPrefsViewModel::updateDesktopLyric,
+                                    onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
                                     appVersionName = appVersionName,
                                     updateState = updateState,
                                     onCheckUpdate = { updates.check(manual = true) },
@@ -1034,6 +1038,7 @@ fun App(
                             lyricTextAlign = displayPrefs.lyricTextAlign,
                             lyricFontSize = displayPrefs.lyricFontSize,
                             showLyricTranslation = displayPrefs.showLyricTranslation,
+                            showLyricRomaji = displayPrefs.showLyricRomaji,
                             desktopLyricEnabled = displayPrefs.desktopLyric.enabled,
                             desktopLyricLocked = displayPrefs.desktopLyric.locked,
                             showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
@@ -1042,7 +1047,9 @@ fun App(
                             onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
                             onSelectLyricFontSize = userPrefsViewModel::setLyricFontSize,
                             onToggleLyricTranslation = userPrefsViewModel::setShowLyricTranslation,
+                            onToggleLyricRomaji = userPrefsViewModel::setShowLyricRomaji,
                             onToggleDesktopLyric = onRequestDesktopLyricToggle,
+                            estimatedPositionProvider = audioPlayerEngine::currentEstimatedPositionMs,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
                             onSelectPlaybackSpeed = playerViewModel::setPlaybackSpeed,

@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +55,7 @@ internal fun LyricDisplayPopup(
     currentAlign: LyricTextAlign,
     currentFontSize: LyricFontSize,
     showTranslation: Boolean,
+    showRomaji: Boolean = false,
     desktopLyricEnabled: Boolean = false,
     desktopLyricLocked: Boolean = false,
     anchorBounds: Rect,
@@ -61,6 +64,7 @@ internal fun LyricDisplayPopup(
     onSelectAlign: (LyricTextAlign) -> Unit,
     onSelectFontSize: (LyricFontSize) -> Unit,
     onToggleTranslation: (Boolean) -> Unit,
+    onToggleRomaji: (Boolean) -> Unit = {},
     onToggleDesktopLyric: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -73,7 +77,11 @@ internal fun LyricDisplayPopup(
         cardWidth = cardWidth,
         onDismiss = onDismiss
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp)
+        ) {
             Text(
                 text = "歌词显示",
                 fontSize = 13.sp,
@@ -209,6 +217,35 @@ internal fun LyricDisplayPopup(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
+                        text = "显示音译 / 罗马音",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "歌曲包含音译轨道时同步显示",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = showRomaji,
+                    onCheckedChange = onToggleRomaji
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
                         text = "桌面歌词",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -259,7 +296,11 @@ internal fun LyricOffsetPopup(
         cardWidth = cardWidth,
         onDismiss = onDismiss
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp)
+        ) {
             Text(
                 text = "歌词偏移",
                 fontSize = 13.sp,

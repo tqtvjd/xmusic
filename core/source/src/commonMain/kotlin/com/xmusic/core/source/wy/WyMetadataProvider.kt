@@ -158,7 +158,7 @@ class WyMetadataProvider(
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val id = UrlEncoder.encodeUrlComponent(track.songMid)
         val request = HttpRequestSpec(
-            url = "https://music.163.com/api/song/lyric?id=$id&lv=1&kv=1&tv=-1",
+            url = "https://music.163.com/api/song/lyric?id=$id&lv=1&kv=1&tv=-1&yv=1&rv=1",
             method = "GET",
             headers = mapOf("Referer" to "https://music.163.com/")
         )

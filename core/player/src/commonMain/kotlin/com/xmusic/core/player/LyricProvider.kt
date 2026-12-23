@@ -40,5 +40,7 @@ enum class ProgressDemandSource {
     /** 应用主界面处于前台。 */
     APP_FOREGROUND,
     /** 桌面悬浮歌词处于显示态。 */
-    DESKTOP_LYRIC
+    DESKTOP_LYRIC,
+    /** 蓝牙车载 AVRCP 歌词推送活跃态。 */
+    BLUETOOTH_AVRCP
 }

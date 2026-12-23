@@ -193,6 +193,14 @@ object XMusicIcons {
         )
     }
 
+    val BluetoothLyric: ImageVector by lazy {
+        icon(
+            "BluetoothLyric",
+            Shape("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", fillAlpha = 0.14f, strokeWidth = 1.9f),
+            Shape("M8.8 9.2l6.2 5.6-3.2 2.8V6.4l3.2 2.8-6.2 5.6", fillAlpha = 0f, strokeWidth = 1.7f)
+        )
+    }
+
     val SmartSkip: ImageVector by lazy {
         icon(
             "SmartSkip",

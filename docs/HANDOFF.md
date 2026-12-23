@@ -28,6 +28,34 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 自动换源与多源竞速流水线重构（含流水线文档化与独立对抗式审查闭环修复）
+
+- **流水线架构文档化**：新增 [docs/AUTO_SWITCH_SOURCE_PIPELINE.md](AUTO_SWITCH_SOURCE_PIPELINE.md)，完整记录 5 阶段换源流水线 Mermaid 图、关键参数表及线上排障日志速查清单。
+- **核心改造落地**：
+  - **召回与零成本预筛**（[TrackSourceMatcher.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/TrackSourceMatcher.kt)、[DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt)、[MusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/MusicSourceRepository.kt)）：新增 `buildSearchKeywords` 迭代清洗非版本装饰括号/装饰破折号副标题（保留伴奏/Live/DJ 版本词与连字符歌名）并提取主歌手、0 结果纯歌名补搜、繁简归一化与歌手括号英文别名提取、标称时长预筛（仅 `target.durationMs > 32s` 启用且歌词兜底可放宽），单平台保留上限放宽至 `6` 首、默认 `limitPerPlatform = 12`。
+  - **脚本平台预剪枝 + Search-Ahead 预搜 + 总配额轮转调度**（[PlaybackPlugins.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackPlugins.kt)、[AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt)、[TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)）：仅搜当前脚本 `sources` 声明支持的平台（含原平台同曲异 ID）；健康原平台延迟 `800ms` 仅预搜纯元数据（不调脚本），满 `2.5s` 宽限或原平台失败/试听/L2 立即开闸 `0ms` 并发解析；取消按 `platform` 一刀切改为 `(platform, id)` 去重，按 `(平台内顺位 rank 升序 → 平台健康分降序 → 同分原平台第 2 版优先 → 到达顺序)` 轮转出队（并发 3 路、总尝试上限 8 首，单平台独占 5 条候选自动吃满配额）。
+  - **高音质可达与音质交集**（[ScriptPlayUrlResolver.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ScriptPlayUrlResolver.kt)、[TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)）：`buildQualityCandidates` 增加 `track.availableQualities` 交集与多档 `3.5s` 单档子超时；有损音质（128k/320k）命中 30 秒试听或失效时，在总时间预算内优先向上跳试 `flac` / `flac24bit`。
+  - **两段式轻量验链与时长探测**（[AudioDurationProber.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioDurationProber.kt)、[AndroidAudioDurationProber.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AndroidAudioDurationProber.kt)）：新增 `StreamProbeResult` 与 `probeStream`；第 1 段在独立 4 线程可取消池执行 HTTP `Range: bytes=0-0` 预检（2s 超时、支持 3 跳 `http -> https` 重定向），秒杀 401/403/404/410/5xx、HTML 错误页及低于保守下界的试听短片；第 2 段 `MediaMetadataRetriever` 线程池扩至 4 线程并取消在线 `repeat(2)`。
+- **独立对抗式审查闭环（0 P0 + 8 P1 + 3 P2 全部修复）**：
+  - **[P1]** 修正 `race()` 批处理排序让 L1 确定可播源（`100_000+`）永不被 `UnverifiedDeadline` 抢占；收紧 `stripDecorativeSuffix` 防止误伤 `Anti-Hero` / `Love - Part 2` / 书名号与保留版本词；预检改为 `suspendCancellableCoroutine` + `disconnect()` 可取消与手动跨协议 302 跟随，且非 `audio/flac` 统一采用 `500KB` 安全下界防误杀脚本虚标 FLAC 的 128k 完整版；`online()` 引入 `TimeSource.Monotonic` 总预算并去重已试音质；`QUALITY_FIRST` 第一阶段不误扣平台分且 `!allowFallback` 按脚本声明音质快筛；精准记账 `commitRoundScore` 不对 L2 放行平台或仍有未试候选的平台扣分；对齐搜源超时（`6.5s`）防掐断补搜。
+  - **[P2]** 标称时长硬筛豁免 `target <= 32s` 与异版本且歌词兜底关闭硬筛；改用 `try/finally` 单次 `trySend` 消除 `pending` 双减竞态并清理 `primaryRunning` 死变量；修正繁简表 `'鈞' to '钧'` 与去重并同步文档。
+- **单测与门禁验证**：新增/扩充 [TrackSourceMatcherTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/TrackSourceMatcherTest.kt)、[AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt)、[AudioDurationProberPreflightTest.kt](../core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/AudioDurationProberPreflightTest.kt) 并同步 [PlaybackContractTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackContractTest.kt)；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
+
+### 2026-12-23 歌词生态进阶：逐字卡拉 OK（YRC/QRC/增强LRC）、罗马音与蓝牙车载 AVRCP 歌词推送（含对抗式审查闭环）
+
+- **前置提交**：上一阶段「桌面悬浮歌词与独立歌词核心下沉」已提交至 `main`（`aff6622`）。
+- **逐字卡拉 OK 与罗马音解析**：
+  - 新增 [KaraokeLyricParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricParser.kt)（支持网易云 YRC、QQ QRC 明文格式、按相邻时间标签区间切分保留歌词圆括号、首尾空白同步裁剪 `trimWords` 保障 `words == text` 恒等、辅助轨道按解析非空回退合并译文与罗马音）。
+  - [LrcParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/LrcParser.kt) 补齐 `rawRomajiLrc` 合并与增强 LRC `<mm:ss.xx>` 逐字标签提取；[WyMetadataProvider.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/wy/WyMetadataProvider.kt) 与 [WyResponseParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/wy/WyResponseParser.kt) 升级请求参数 `yv=1&rv=1`，优先解析 `yrc`/`ytlrc`/`yromalrc` 并无缝回退标准 LRC。
+- **全屏卡拉 OK 逐字染色与罗马音展示**：
+  - [AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt) 新增跨平台 `currentEstimatedPositionMs()` 与 `ProgressDemandSource.BLUETOOTH_AVRCP`。
+  - [PlayerLyricsSection.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerLyricsSection.kt) 新增 `KaraokeFullLyricText`（`drawWithContent` 逐视觉行精确 `clipRect` 染色，60fps 零重组，接入 `LocalPlaybackWaveVisible` 前后台停帧门控与暂停态 `positionMs` 实时同步）及罗马音渲染；[PlayerLyricPopups.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerLyricPopups.kt) 与 [docs/ui-prototype/index.html](ui-prototype/index.html) 同步新增「显示音译 / 罗马音」开关并补齐弹窗纵向滚动；[DesktopLyricManager.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/DesktopLyricManager.kt) 同步支持罗马音副行回退与即时刷新。
+- **蓝牙车载 AVRCP 歌词推送**：
+  - [AudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerController.kt) 与 [DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 新增 `overrideSessionDisplayMetadata(trackKey, title, artist)` 统一代理媒体会话临时标题覆写（自动适配换源 `activeResource` ID 且与封面异步补全零冲突）。
+  - 新增 [BluetoothLyricBroadcaster.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/bluetooth/BluetoothLyricBroadcaster.kt)（基于 `AudioManager.registerAudioDeviceCallback` 零权限检测蓝牙 A2DP/BLE 音频输出，严格校验 `lyric.trackKey` 防切歌串台，弱网 `BUFFERING` 保稳防闪烁，断开/暂停/关开关自动还原原歌名）；[XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt)、[SettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/SettingsScreen.kt)、[docs/ui-prototype/index.html](ui-prototype/index.html) 同步新增「蓝牙车载歌词」设置项；[XMusicApplication.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/XMusicApplication.kt) 合规惰性装配。
+- **独立对抗式审查闭环（3 P0 + 5 P1 + 4 P2 共 12 项全部修复）**：全屏折行末字倒退闪烁、蓝牙切歌跨曲目歌词串台、换源歌曲 AVRCP 静默失效、封面补全互踩、YRC/QRC 括号吞字、首尾空白索引偏移、暂停态跳转不刷新、桌面歌词罗马音开关即时刷新、空壳 `ytlrc` 遮蔽 `tlyric`、弱网缓冲闪烁、弹窗大字号裁切与前后台帧循环门控全部修复。
+- **验证**：新增 [KaraokeLyricParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricParserTest.kt) 5 项单测；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks）。未提交、未安装真机。
+
 ### 2026-12-23 桌面悬浮歌词全链路落地（阶段 1~3）与独立对抗式审查闭环修复
 
 - **阶段 1 · 核心层解耦与卡拉 OK 逐字预留**：

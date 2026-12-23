@@ -6,6 +6,7 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.source.KaraokeLyricParser
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
@@ -58,12 +59,32 @@ internal object WyResponseParser {
     fun parseLyricResponse(rawJson: String): AppResult<LyricData> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
-            val lrcObj = root["lrc"] as? JsonObject
-            val rawLrc = lrcObj?.get("lyric")?.jsonPrimitive?.contentOrNull.orEmpty()
-            val tlyricObj = root["tlyric"] as? JsonObject
-            val rawTranslation = tlyricObj?.get("lyric")?.jsonPrimitive?.contentOrNull
+            val rawYrc = (root["yrc"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawYtlrc = (root["ytlrc"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull
+            val rawYromalrc = (root["yromalrc"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull
+            val rawLrc = (root["lrc"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val rawTranslation = (root["tlyric"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull
+            val rawRomaji = (root["romalrc"] as? JsonObject)?.get("lyric")?.jsonPrimitive?.contentOrNull
 
-            AppResult.Success(LrcParser.parse(rawLrc = rawLrc, rawTranslationLrc = rawTranslation))
+            // 优先使用 YRC 逐字卡拉 OK 歌词，辅助轨按解析非空回退（防止空壳 ytlrc 遮蔽有效 tlyric）
+            val karaoke = KaraokeLyricParser.parseYrc(
+                rawYrc = rawYrc,
+                rawTranslation = rawYtlrc,
+                rawRomaji = rawYromalrc,
+                fallbackTranslation = rawTranslation,
+                fallbackRomaji = rawRomaji
+            )
+            if (karaoke != null) {
+                AppResult.Success(karaoke)
+            } else {
+                AppResult.Success(
+                    LrcParser.parse(
+                        rawLrc = rawLrc,
+                        rawTranslationLrc = rawTranslation,
+                        rawRomajiLrc = rawRomaji
+                    )
+                )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云歌词响应解析失败", e))
         }

@@ -29,15 +29,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextLayoutResult
+import com.xmusic.core.player.LyricTimeline
 import com.xmusic.core.player.formatLyricOffset
 import com.xmusic.core.player.lyricOffsetKey
 import androidx.compose.ui.layout.boundsInWindow
@@ -46,8 +52,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
@@ -65,6 +73,7 @@ data class LyricDisplayStyle(
     val textAlign: LyricTextAlign = LyricTextAlign.LEFT,
     val fontSize: LyricFontSize = LyricFontSize.NORMAL,
     val showTranslation: Boolean = true,
+    val showRomaji: Boolean = false,
     val desktopLyricEnabled: Boolean = false,
     val desktopLyricLocked: Boolean = false
 )
@@ -80,13 +89,14 @@ data class LyricInteractionCallbacks(
     val onSelectLyricTextAlign: (LyricTextAlign) -> Unit,
     val onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
     val onToggleLyricTranslation: (Boolean) -> Unit = {},
+    val onToggleLyricRomaji: (Boolean) -> Unit = {},
     val onToggleDesktopLyric: (Boolean) -> Unit = {},
     val onRetryLyric: () -> Unit = {},
     val onSwitchToVinyl: () -> Unit
 )
 
 /**
- * 全屏播放页沉浸式歌词视图：顶部迷你头（含歌词偏移入口与切回唱片按钮）+ 滚动高亮歌词列表。
+ * 全屏播放页沉浸式歌词视图：顶部迷你头（含歌词偏移入口与切回唱片按钮）+ 滚动高亮/逐字卡拉 OK 歌词列表。
  */
 @Composable
 fun PlayerLyricsSection(
@@ -100,11 +110,53 @@ fun PlayerLyricsSection(
     isLyricLoading: Boolean,
     lyricError: String?,
     callbacks: LyricInteractionCallbacks,
+    isPlaying: Boolean = false,
+    positionMs: Long = 0L,
+    estimatedPositionProvider: () -> Long = { positionMs },
     modifier: Modifier = Modifier
 ) {
     val lyricTextAlign = displayStyle.textAlign
     val lyricFontSize = displayStyle.fontSize
     val showLyricTranslation = displayStyle.showTranslation
+    val showLyricRomaji = displayStyle.showRomaji
+    val foregroundVisible = LocalPlaybackWaveVisible.current
+    val activeLine = lyricLines.getOrNull(activeLyricIndex)
+    val activeLineHasWords = activeLine?.hasWordTimings == true
+    val karaokeSungCharsState = remember(track.lyricOffsetKey(), activeLyricIndex) {
+        mutableFloatStateOf(
+            if (activeLineHasWords) {
+                val initialPos = if (isPlaying) estimatedPositionProvider() else positionMs
+                LyricTimeline(lyricOffsetMs)
+                    .resolveLineProgress(lyricLines, activeLyricIndex, initialPos)
+                    .sungCharCount
+            } else {
+                activeLine?.text?.length?.toFloat() ?: 0f
+            }
+        )
+    }
+    // 暂停态下拖动进度条或点击跳转时，立即按最新 positionMs 刷新逐字进度
+    LaunchedEffect(selected, isPlaying, positionMs, activeLyricIndex, lyricOffsetMs, activeLineHasWords) {
+        if (!selected || !activeLineHasWords || isPlaying) return@LaunchedEffect
+        karaokeSungCharsState.floatValue = LyricTimeline(lyricOffsetMs)
+            .resolveLineProgress(lyricLines, activeLyricIndex, positionMs)
+            .sungCharCount
+    }
+    // 仅在应用前台、全屏歌词可见、正在播放且当前高亮行包含逐字时间轴时运行 60fps 本地插值，零无效功耗
+    LaunchedEffect(selected, foregroundVisible, isPlaying, activeLyricIndex, lyricOffsetMs, lyricLines, activeLineHasWords) {
+        if (!selected || !foregroundVisible || !activeLineHasWords) return@LaunchedEffect
+        val timeline = LyricTimeline(lyricOffsetMs)
+        fun sampleOnce() {
+            val posMs = estimatedPositionProvider()
+            karaokeSungCharsState.floatValue = timeline
+                .resolveLineProgress(lyricLines, activeLyricIndex, posMs)
+                .sungCharCount
+        }
+        sampleOnce()
+        if (!isPlaying) return@LaunchedEffect
+        while (true) {
+            withFrameMillis { sampleOnce() }
+        }
+    }
     val onSeekToLyricLine = callbacks.onSeekToLyricLine
     val onNudgeLyricOffset = callbacks.onNudgeLyricOffset
     val onResetLyricOffset = callbacks.onResetLyricOffset
@@ -186,6 +238,7 @@ fun PlayerLyricsSection(
                         currentAlign = lyricTextAlign,
                         currentFontSize = lyricFontSize,
                         showTranslation = showLyricTranslation,
+                        showRomaji = showLyricRomaji,
                         desktopLyricEnabled = displayStyle.desktopLyricEnabled,
                         desktopLyricLocked = displayStyle.desktopLyricLocked,
                         anchorBounds = alignEntryBounds,
@@ -194,6 +247,7 @@ fun PlayerLyricsSection(
                         onSelectAlign = onSelectLyricTextAlign,
                         onSelectFontSize = onSelectLyricFontSize,
                         onToggleTranslation = onToggleLyricTranslation,
+                        onToggleRomaji = callbacks.onToggleLyricRomaji,
                         onToggleDesktopLyric = callbacks.onToggleDesktopLyric,
                         onDismiss = { showAlignPopup = false }
                     )
@@ -299,19 +353,49 @@ fun PlayerLyricsSection(
                                     .clickable { onSeekToLyricLine(index) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp)
                             ) {
-                                Text(
-                                    text = line.text,
-                                    fontSize = if (isActive) activeSize else baseSize,
-                                    lineHeight = if (isActive) activeLh else baseLh,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isActive) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                    },
-                                    textAlign = textAlign,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                if (isActive && line.hasWordTimings) {
+                                    KaraokeFullLyricText(
+                                        text = line.text,
+                                        fontSize = activeSize,
+                                        lineHeight = activeLh,
+                                        textAlign = textAlign,
+                                        baseColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                                        highlightColor = MaterialTheme.colorScheme.onSurface,
+                                        sungCharCountProvider = { karaokeSungCharsState.floatValue },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    Text(
+                                        text = line.text,
+                                        fontSize = if (isActive) activeSize else baseSize,
+                                        lineHeight = if (isActive) activeLh else baseLh,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isActive) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        },
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                val romaji = line.romaji?.takeIf { showLyricRomaji && it.isNotBlank() }
+                                if (romaji != null) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = romaji,
+                                        fontSize = transSize,
+                                        lineHeight = transLh,
+                                        fontWeight = FontWeight.Normal,
+                                        color = if (isActive) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                        textAlign = textAlign,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 val translation = line.translation?.takeIf { showLyricTranslation && it.isNotBlank() }
                                 if (translation != null) {
                                     Spacer(Modifier.height(3.dp))
@@ -460,5 +544,93 @@ private fun LyricBackToCoverButton(onClick: () -> Unit) {
                 maxLines = 1
             )
         }
+    }
+}
+
+/**
+ * 全屏播放页卡拉 OK 逐字染色文本：
+ * 底层绘制未唱淡色，顶层在 `drawWithContent` 阶段按视觉行精确裁剪高亮色，
+ * 60fps 帧循环仅触发绘制而不触发 Composable 重组，完整兼容自动换行与左/中/右对齐。
+ */
+@Composable
+private fun KaraokeFullLyricText(
+    text: String,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    textAlign: TextAlign,
+    baseColor: Color,
+    highlightColor: Color,
+    sungCharCountProvider: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    var layoutResult by remember(text, fontSize, textAlign) { mutableStateOf<TextLayoutResult?>(null) }
+    Box(modifier = modifier) {
+        Text(
+            text = text,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.Bold,
+            color = baseColor,
+            textAlign = textAlign,
+            onTextLayout = { layoutResult = it },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            text = text,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = FontWeight.Bold,
+            color = highlightColor,
+            textAlign = textAlign,
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    val layout = layoutResult ?: return@drawWithContent
+                    val sungChars = sungCharCountProvider()
+                    if (sungChars <= 0f) return@drawWithContent
+                    val textLen = text.length
+                    if (textLen == 0) return@drawWithContent
+                    for (lineIdx in 0 until layout.lineCount) {
+                        val lineStart = layout.getLineStart(lineIdx)
+                        val lineEnd = layout.getLineEnd(lineIdx, visibleEnd = true)
+                        if (sungChars <= lineStart) break
+                        val top = layout.getLineTop(lineIdx)
+                        val bottom = layout.getLineBottom(lineIdx)
+                        if (sungChars >= lineEnd) {
+                            clipRect(0f, top, size.width, bottom) {
+                                this@drawWithContent.drawContent()
+                            }
+                        } else {
+                            var unitStart = sungChars.toInt().coerceIn(lineStart, (lineEnd - 1).coerceAtLeast(lineStart))
+                            if (unitStart > lineStart &&
+                                text[unitStart].isLowSurrogate() &&
+                                text[unitStart - 1].isHighSurrogate()
+                            ) {
+                                unitStart -= 1
+                            }
+                            val unitLen = if (
+                                unitStart + 1 < lineEnd &&
+                                text[unitStart].isHighSurrogate() &&
+                                text[unitStart + 1].isLowSurrogate()
+                            ) 2 else 1
+                            val unitEnd = (unitStart + unitLen).coerceAtMost(lineEnd)
+                            val frac = ((sungChars - unitStart) / unitLen.toFloat()).coerceIn(0f, 1f)
+                            val startX = layout.getHorizontalPosition(unitStart, usePrimaryDirection = true)
+                            // 关键：折行末字 unitEnd == lineEnd 时必须取本行右边界，否则会跳到下一行行首导致倒退闪烁
+                            val endX = if (unitEnd < lineEnd) {
+                                layout.getHorizontalPosition(unitEnd, usePrimaryDirection = true)
+                            } else {
+                                layout.getLineRight(lineIdx)
+                            }
+                            val splitX = (startX + (endX - startX) * frac).coerceIn(0f, size.width)
+                            if (splitX > 0f) {
+                                clipRect(0f, top, splitX, bottom) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                        }
+                    }
+                }
+        )
     }
 }

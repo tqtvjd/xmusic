@@ -75,6 +75,8 @@ interface AudioPlayerEngine {
         positionMs = engineState.value.positionMs,
         isPlaying = engineState.value.status == PlaybackStatus.PLAYING
     )
+    /** 返回基于当前单调时钟推算的精确播放位置（毫秒），跨平台免依赖 Android SystemClock。 */
+    fun currentEstimatedPositionMs(): Long = engineState.value.positionMs
     /** 清除预置的后续媒体项，保留当前曲目和进度。 */
     fun clearUpcoming() {}
     fun stop()

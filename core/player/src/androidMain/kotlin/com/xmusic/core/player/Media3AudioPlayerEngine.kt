@@ -522,6 +522,9 @@ class Media3AudioPlayerEngine(
 
     override fun currentClockAnchor(): PlaybackClockAnchor = clockAnchor
 
+    override fun currentEstimatedPositionMs(): Long =
+        clockAnchor.estimatedPositionMs(SystemClock.elapsedRealtime())
+
     override fun clearUpcoming() {
         withControllerOnMain { controller ->
             val first = controller.currentMediaItemIndex + 1

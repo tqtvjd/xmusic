@@ -20,6 +20,7 @@ import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
+import com.xmusic.app.bluetooth.BluetoothLyricBroadcaster
 import com.xmusic.app.overlay.DesktopLyricManager
 import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppLogger
@@ -84,6 +85,31 @@ class XMusicApplication : Application(), KoinComponent {
             },
             logger = get()
         )
+    }
+
+    internal val bluetoothLyricBroadcaster by lazy {
+        BluetoothLyricBroadcaster(
+            context = this,
+            scope = get(),
+            playerController = get(),
+            playerEngine = get(),
+            lyricController = get(),
+            prefsViewModel = get(),
+            hasAcceptedAgreement = {
+                get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION
+            },
+            logger = get()
+        )
+    }
+
+    @Volatile
+    private var bluetoothLyricInitialized: Boolean = false
+
+    internal fun ensureBluetoothLyricStartedIfConsented() {
+        val prefs = get<UserPreferencesStorage>()
+        if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return
+        bluetoothLyricInitialized = true
+        bluetoothLyricBroadcaster.start()
     }
 
     @Volatile
@@ -182,6 +208,13 @@ class XMusicApplication : Application(), KoinComponent {
                 ) {
                     ensureDesktopLyricStartedIfConsented()
                 }
+                if (bluetoothLyricInitialized) {
+                    bluetoothLyricBroadcaster.onServiceCreated()
+                } else if (get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION &&
+                    get<UserPreferencesStorage>().loadDisplayPreferences().bluetoothLyricEnabled
+                ) {
+                    ensureBluetoothLyricStartedIfConsented()
+                }
             },
             widgetPlaybackChanged = { playbackWidget.reconcile() },
             widgetTaskRemoved = { playbackWidget.onTaskRemoved() },
@@ -190,6 +223,9 @@ class XMusicApplication : Application(), KoinComponent {
                 playbackWidget.onServiceDestroyed()
                 if (desktopLyricInitialized) {
                     desktopLyricManager.onServiceDestroyed()
+                }
+                if (bluetoothLyricInitialized) {
+                    bluetoothLyricBroadcaster.onServiceDestroyed()
                 }
             },
             widgetCommandHandler = ::handleWidgetCommand,
@@ -205,12 +241,16 @@ class XMusicApplication : Application(), KoinComponent {
         BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
-        // 合规门禁：仅当已同意许可协议且用户开启了桌面歌词时才在冷启动装配悬浮窗管理器。
+        // 合规门禁：仅当已同意许可协议且用户开启对应能力时才在冷启动装配管理器。
         val startupPrefs = get<UserPreferencesStorage>()
-        if (startupPrefs.loadAcceptedAgreementVersion() >= AgreementDocument.VERSION &&
-            startupPrefs.loadDisplayPreferences().desktopLyric.enabled
-        ) {
-            ensureDesktopLyricStartedIfConsented()
+        if (startupPrefs.loadAcceptedAgreementVersion() >= AgreementDocument.VERSION) {
+            val display = startupPrefs.loadDisplayPreferences()
+            if (display.desktopLyric.enabled) {
+                ensureDesktopLyricStartedIfConsented()
+            }
+            if (display.bluetoothLyricEnabled) {
+                ensureBluetoothLyricStartedIfConsented()
+            }
         }
     }
 

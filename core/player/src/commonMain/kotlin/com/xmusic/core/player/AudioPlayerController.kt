@@ -58,6 +58,12 @@ interface AudioPlayerController {
     fun updateCurrentTrackMetadata(track: Track) {}
 
     /**
+     * 临时覆写系统媒体会话展示标题与副标题（如蓝牙 AVRCP 车载歌词推送），
+     * 自动适配换源后的底层 mediaId 且与封面补全互不覆盖；传入 null 恢复原始曲目元数据。
+     */
+    fun overrideSessionDisplayMetadata(trackKey: String?, title: String?, artist: String?) {}
+
+    /**
      * 手动换源播放：用其他平台候选曲目替换目标曲目并立即起播。
      */
     fun switchTrackSource(replacement: Track, targetTrack: Track? = null) {}

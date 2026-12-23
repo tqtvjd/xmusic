@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
  */
 private data class DesktopLyricSyncSnapshot(
     val prefs: DesktopLyricPreferences,
+    val showLyricRomaji: Boolean,
     val hasTrack: Boolean,
     val status: PlaybackStatus,
     val lyricTrackKey: String?,
@@ -99,6 +100,7 @@ internal class DesktopLyricManager(
     private var screenReceiverRegistered: Boolean = false
 
     private var latestPrefs: DesktopLyricPreferences = prefsViewModel.displayPreferences.value.desktopLyric
+    private var latestShowRomaji: Boolean = prefsViewModel.displayPreferences.value.showLyricRomaji
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -138,6 +140,7 @@ internal class DesktopLyricManager(
             ) { display, playback, lyric ->
                 DesktopLyricSyncSnapshot(
                     prefs = display.desktopLyric,
+                    showLyricRomaji = display.showLyricRomaji,
                     hasTrack = playback.currentTrack != null,
                     status = playback.status,
                     lyricTrackKey = lyric.trackKey,
@@ -150,6 +153,7 @@ internal class DesktopLyricManager(
                 .distinctUntilChanged()
                 .collect { snapshot ->
                     latestPrefs = snapshot.prefs
+                    latestShowRomaji = snapshot.showLyricRomaji
                     if (snapshot.status == PlaybackStatus.PLAYING ||
                         snapshot.status == PlaybackStatus.BUFFERING ||
                         snapshot.status == PlaybackStatus.LOADING
@@ -404,6 +408,8 @@ internal class DesktopLyricManager(
             null
         } else if (prefs.showTranslation && !currentLine.translation.isNullOrBlank()) {
             currentLine.translation
+        } else if (latestShowRomaji && !currentLine.romaji.isNullOrBlank()) {
+            currentLine.romaji
         } else {
             lines.getOrNull(effectiveIndex + 1)?.text
         }

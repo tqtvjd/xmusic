@@ -91,6 +91,7 @@ fun FullPlayerScreen(
     lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
     showLyricTranslation: Boolean = true,
+    showLyricRomaji: Boolean = false,
     desktopLyricEnabled: Boolean = false,
     desktopLyricLocked: Boolean = false,
     showOriginalPlatformName: Boolean = false,
@@ -99,7 +100,9 @@ fun FullPlayerScreen(
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
     onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
     onToggleLyricTranslation: (Boolean) -> Unit = {},
+    onToggleLyricRomaji: (Boolean) -> Unit = {},
     onToggleDesktopLyric: (Boolean) -> Unit = {},
+    estimatedPositionProvider: () -> Long = { state.playback.positionMs },
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onSelectPlaybackSpeed: (Float) -> Unit = {},
@@ -255,6 +258,7 @@ fun FullPlayerScreen(
                     lyricTextAlign,
                     lyricFontSize,
                     showLyricTranslation,
+                    showLyricRomaji,
                     desktopLyricEnabled,
                     desktopLyricLocked
                 ) {
@@ -262,6 +266,7 @@ fun FullPlayerScreen(
                         textAlign = lyricTextAlign,
                         fontSize = lyricFontSize,
                         showTranslation = showLyricTranslation,
+                        showRomaji = showLyricRomaji,
                         desktopLyricEnabled = desktopLyricEnabled,
                         desktopLyricLocked = desktopLyricLocked
                     )
@@ -273,6 +278,7 @@ fun FullPlayerScreen(
                     onSelectLyricTextAlign,
                     onSelectLyricFontSize,
                     onToggleLyricTranslation,
+                    onToggleLyricRomaji,
                     onToggleDesktopLyric,
                     onRetryLyric,
                     onToggleLyricsView
@@ -284,6 +290,7 @@ fun FullPlayerScreen(
                         onSelectLyricTextAlign = onSelectLyricTextAlign,
                         onSelectLyricFontSize = onSelectLyricFontSize,
                         onToggleLyricTranslation = onToggleLyricTranslation,
+                        onToggleLyricRomaji = onToggleLyricRomaji,
                         onToggleDesktopLyric = onToggleDesktopLyric,
                         onRetryLyric = onRetryLyric,
                         onSwitchToVinyl = onToggleLyricsView
@@ -299,7 +306,10 @@ fun FullPlayerScreen(
                     displayStyle = lyricDisplayStyle,
                     isLyricLoading = state.isLyricLoading,
                     lyricError = state.lyricError,
-                    callbacks = lyricCallbacks
+                    callbacks = lyricCallbacks,
+                    isPlaying = state.playback.status == PlaybackStatus.PLAYING,
+                    positionMs = state.playback.positionMs,
+                    estimatedPositionProvider = estimatedPositionProvider
                 )
             }
 

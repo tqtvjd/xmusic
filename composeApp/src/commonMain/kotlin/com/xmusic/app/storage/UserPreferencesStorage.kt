@@ -159,6 +159,14 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(lyricTextAlign = align) }
     }
 
+    fun setShowLyricRomaji(show: Boolean) {
+        updateDisplay { it.copy(showLyricRomaji = show) }
+    }
+
+    fun setBluetoothLyricEnabled(enabled: Boolean) {
+        updateDisplay { it.copy(bluetoothLyricEnabled = enabled) }
+    }
+
     /** 原子更新桌面悬浮歌词偏好设置（自动钳制位置与字号边界）。 */
     fun updateDesktopLyric(transform: (DesktopLyricPreferences) -> DesktopLyricPreferences) {
         updateDisplay { current ->

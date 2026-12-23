@@ -4285,6 +4285,17 @@
           <div class="lyric-display-section">
             <div class="lyric-toggle-row">
               <div>
+                <div class="lyric-display-label" style="color:var(--color-on-surface);">显示音译 / 罗马音</div>
+                <div style="font-size:11px;color:var(--color-on-surface-variant);margin-top:2px;">歌曲包含音译轨道时同步显示</div>
+              </div>
+              <div id="lyric-romaji-switch" class="m3-switch" role="switch" aria-checked="false" tabindex="0" onclick="toggleLyricRomaji()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleLyricRomaji();}">
+                <div class="m3-switch-thumb"></div>
+              </div>
+            </div>
+          </div>
+          <div class="lyric-display-section">
+            <div class="lyric-toggle-row">
+              <div>
                 <div class="lyric-display-label" style="color:var(--color-on-surface);">桌面歌词</div>
                 <div id="lyric-desktop-sub" style="font-size:11px;color:var(--color-on-surface-variant);margin-top:2px;">退至后台时悬浮显示歌词</div>
               </div>
@@ -4993,6 +5004,8 @@
       showOriginalPlatformName: false,
       lyricFontSize: 'normal', // small | normal | large
       showLyricTranslation: true,
+      showLyricRomaji: false,
+      bluetoothLyricEnabled: false,
       desktopLyricEnabled: false,
       desktopLyricLocked: false,
       desktopLyricDoubleLine: true,
@@ -5194,6 +5207,10 @@
         <path d="M7.2 8.8h5.8M7.2 12.6h3.2" stroke-width="1.7"/>
         <circle cx="13.8" cy="15.6" r="2" stroke-width="1.7"/>
         <path d="M15.8 15.6V10.6h1.8" stroke-width="1.7"/>
+      </svg>`,
+      bluetoothLyric: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M8.8 9.2l6.2 5.6-3.2 2.8V6.4l3.2 2.8-6.2 5.6" stroke-width="1.7"/>
       </svg>`,
       backupTransfer: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="4.2" width="17" height="15.6" rx="2" fill="currentColor" fill-opacity="0.14"/>
@@ -7428,6 +7445,15 @@
             <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${state.desktopLyricEnabled ? 'primary' : 'on-surface-variant'})">${state.desktopLyricEnabled ? (state.desktopLyricLocked ? '已锁定' : '已开启') : '已关闭'}</span>
             ${ICONS.chevronRight}
           </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" role="switch" aria-checked="${state.bluetoothLyricEnabled}" onclick="state.bluetoothLyricEnabled=!state.bluetoothLyricEnabled;renderSettings();showProtoToast(state.bluetoothLyricEnabled ? '已开启蓝牙车载歌词推送' : '已关闭蓝牙车载歌词推送');">
+            <span class="settings-icon-box">${ICONS.bluetoothLyric}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">蓝牙车载歌词</span>
+              <span class="track-sub">连接蓝牙播放时通过 AVRCP 推送歌词（同步显示于通知栏）</span>
+            </span>
+            <span class="m3-switch ${state.bluetoothLyricEnabled ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
+          </button>
         </div>
 
         <div class="group-label">数据与同步</div>
@@ -9465,6 +9491,15 @@
         sw.setAttribute('aria-checked', String(state.showLyricTranslation));
       }
       renderLyricLines();
+    }
+    function toggleLyricRomaji() {
+      state.showLyricRomaji = !state.showLyricRomaji;
+      const sw = document.getElementById('lyric-romaji-switch');
+      if (sw) {
+        sw.classList.toggle('on', state.showLyricRomaji);
+        sw.setAttribute('aria-checked', String(state.showLyricRomaji));
+      }
+      showProtoToast(state.showLyricRomaji ? '已开启音译 / 罗马音显示' : '已关闭音译 / 罗马音显示');
     }
     const DESKTOP_LYRIC_COLORS = ['#FF5A5F', '#4FC3F7', '#5CE08A', '#F5B73B', '#BA68C8'];
     function syncDesktopLyricUi() {

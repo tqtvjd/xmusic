@@ -107,6 +107,8 @@ data class DisplayPreferences(
     val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     val lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
     val showLyricTranslation: Boolean = true,
+    val showLyricRomaji: Boolean = false,
+    val bluetoothLyricEnabled: Boolean = false,
     val coverEffects: CoverEffects = CoverEffects(),
     val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences()
 ) {

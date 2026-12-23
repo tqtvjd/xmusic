@@ -107,6 +107,7 @@ fun SettingsScreen(
     onOpenAgreement: () -> Unit,
     onToggleDesktopLyric: (Boolean) -> Unit = {},
     onUpdateDesktopLyric: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit = {},
+    onToggleBluetoothLyric: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
@@ -269,6 +270,14 @@ fun SettingsScreen(
                         },
                         statusHighlighted = desktopLyric.enabled,
                         onClick = { showDesktopLyricDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = XMusicIcons.BluetoothLyric,
+                        title = "蓝牙车载歌词",
+                        subtitle = "连接蓝牙播放时通过 AVRCP 推送歌词（同步显示于通知栏）",
+                        checked = displayPreferences.bluetoothLyricEnabled,
+                        onCheckedChange = onToggleBluetoothLyric
                     )
                 }
 
