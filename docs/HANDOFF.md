@@ -28,6 +28,15 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 准备 v1.2.0 发版、补齐白话发版说明与技术日志规范
+
+- **合并右上唱臂改版**：将工作区已验证的全屏播放页右上唱臂 Compose 同步改动提交至 `main`（`fd488e0`），纳入 `v1.2.0`。
+- **发版说明规范落地**：在 [.agents/rules/01-workflow-and-git.md](../.agents/rules/01-workflow-and-git.md) 新增第 4 节「发版说明与技术日志规范」——面向用户的 `docs/releases/vX.Y.Z.md` 统一使用简短白话、不写技术术语，并同步维护对应的 `docs/releases/vX.Y.Z-tech.md` 技术变更日志。
+- **v1.2.0 发版准备**：
+  - 更新 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts) 无标签回退版本号为 `1.2.0`（`versionCode = 10200999`）；
+  - 新增面向用户的简短白话更新说明 [docs/releases/v1.2.0.md](releases/v1.2.0.md) 与配套技术变更日志 [docs/releases/v1.2.0-tech.md](releases/v1.2.0-tech.md)。
+- **验证与状态**：指定 `XMUSIC_RELEASE_VERSION_NAME=1.2.0` 运行 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），核对 Debug `output-metadata.json` 为 `1.2.0` / `10200999`。已创建本地 `main` 提交与附注标签 `v1.2.0`，待用户确认后推送分支与标签触发 GitHub Actions 签名打包发布。
+
 ### 2026-12-23 升级弹窗更新日志悬挂缩进排版优化（H5 原型与 Android Compose 已同步）
 
 - **H5 原型**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：
