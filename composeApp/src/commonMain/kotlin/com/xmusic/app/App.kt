@@ -14,6 +14,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -54,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -418,10 +421,19 @@ fun App(
 
     val tabBottomPadding = 76.dp
     val overlayBottomPadding = 96.dp
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var cachedDetailState by remember { mutableStateOf(detailState) }
-    LaunchedEffect(detailState) {
+    SideEffect {
         if (detailState.songList != null) {
             cachedDetailState = detailState
+        }
+    }
+    LaunchedEffect(detailState.songList != null) {
+        if (detailState.songList != null) {
+            // 底层主界面与搜索页已常驻保活，进入详情页时主动清焦点并收起软键盘，避免搜索框键盘残留。
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
         }
     }
 
@@ -690,51 +702,57 @@ fun App(
                                 val isFavList = favoriteSongLists.any {
                                     detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
                                 }
-                                SongListDetailScreen(
-                                    state = activeDetail,
-                                    rowPlayback = rowPlayback,
-                                    bottomContentPadding = overlayBottomPadding,
-                                    searchOpen = detailSearchOpen,
-                                    onSearchOpenChange = onDetailSearchOpenChange,
-                                    coverModifier = if (detailInfo != null) {
-                                        Modifier.sharedElement(
-                                            sharedContentState = rememberSharedContentState(
-                                                key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
-                                            ),
-                                            animatedVisibilityScope = detailTransitionScope,
-                                            boundsTransform = { _, _ ->
-                                                tween(
-                                                    durationMillis = 250,
-                                                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                                )
-                                            },
-                                            zIndexInOverlay = 0f
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                    overlayLayerModifier = { zIndex ->
-                                        Modifier.renderInSharedTransitionScopeOverlay(
-                                            renderInOverlay = { isTransitionActive && isDetailActive },
-                                            zIndexInOverlay = zIndex
-                                        )
-                                    },
-                                    isSharedTransitionActive = isTransitionActive && isDetailActive,
-                                    isFavoriteSongList = isFavList,
-                                    onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
-                                    onImmersiveStatusBarChange = { immersive ->
-                                        detailImmersiveStatusBar = immersive
-                                    },
-                                    onBack = songListViewModel::clearDetail,
-                                    onRetry = songListViewModel::retryDetail,
-                                    onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
-                                    onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
-                                    onAddToQueue = songListViewModel::addToQueue,
-                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                    onManageFavorite = { track -> categoryPickerTrack = track },
-                                    onSwitchSource = playerViewModel::openSwitchSource,
-                                    favoriteCountProvider = favoriteCountProvider
-                                )
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    SongListDetailScreen(
+                                        state = activeDetail,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = overlayBottomPadding,
+                                        searchOpen = detailSearchOpen,
+                                        onSearchOpenChange = onDetailSearchOpenChange,
+                                        coverModifier = if (detailInfo != null) {
+                                            Modifier.sharedElement(
+                                                sharedContentState = rememberSharedContentState(
+                                                    key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
+                                                ),
+                                                animatedVisibilityScope = detailTransitionScope,
+                                                boundsTransform = { _, _ ->
+                                                    tween(
+                                                        durationMillis = 250,
+                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                    )
+                                                },
+                                                zIndexInOverlay = 0f
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                        overlayLayerModifier = { zIndex ->
+                                            Modifier.renderInSharedTransitionScopeOverlay(
+                                                renderInOverlay = { isTransitionActive && isDetailActive },
+                                                zIndexInOverlay = zIndex
+                                            )
+                                        },
+                                        isSharedTransitionActive = isTransitionActive && isDetailActive,
+                                        isFavoriteSongList = isFavList,
+                                        onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            detailImmersiveStatusBar = immersive
+                                        },
+                                        onBack = songListViewModel::clearDetail,
+                                        onRetry = songListViewModel::retryDetail,
+                                        onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
+                                        onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                        favoriteCountProvider = favoriteCountProvider
+                                    )
+                                    if (!isDetailActive) {
+                                        // 退场淡出期间拦截触摸，防止误点正在消失的详情页曲目或按钮。
+                                        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+                                    }
+                                }
                             }
 
                             // 3. 二级全屏页：我的收藏

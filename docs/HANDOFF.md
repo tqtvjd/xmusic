@@ -48,6 +48,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **改动内容**（[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)）：
   - 将原互斥 `AnimatedContent(targetState = detailState.songList != null)` 拆分为**底层主 Tab 树常驻保活 + 上层 `AnimatedVisibility` 歌单详情页叠加层**，消除进出歌单详情页时整棵主 Tab 树（`SongListScreen` 网格、`SearchScreen`、底部导航栏）被销毁并从零重建导致的长帧掉帧。
   - 发现页歌单卡片改用 `Modifier.sharedElementWithCallerManagedVisibility`，仅将**当前点击匹配的 1 张封面**设为 `visible = !isMatchedDetailCover`（其余卡片保持常驻可见、零状态切换与 Lookahead 开销），并在 `searchMounted || hasMainSubOverlay` 时跳过共享锚点；详情页叠加层退场动画与 `230ms` 共享封面飞行同频，底层在详情页覆盖时补充 `clearAndSetSemantics` 隔离无障碍树。
+- **独立对抗式审查闭环（0 P0 + 2 P1 + 1 P2 全部修复）**：
+  - **[P1]** 底层 `SearchScreen` 保活后直接点歌单进入详情页可能残留输入焦点与软键盘：新增 `LaunchedEffect(detailState.songList != null)` 在进入详情页时主动 `focusManager.clearFocus(force = true)` 与 `keyboardController?.hide()`。
+  - **[P1]** 详情页 230ms 退场淡出期间半透明曲目/按钮仍可被误点：在 `!isDetailActive` 时叠加全屏指针拦截层，与 `SearchScreen` 收起保护对齐。
+  - **[P2]** `cachedDetailState` 由 `LaunchedEffect` 异步更新改为 `SideEffect` 同步快照，消除快进快退 1 帧旧歌单残留窗口。
 - **门禁与 PLW110 真机验证**：
   - `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。
   - 覆盖安装 `com.xmusic.app.debug`（`versionName=1.2.0`，`lastUpdateTime=2026-12-23 19:43:19`）至 PLW110（`3B65BF01YNJ00000`），同口径执行连续 3 次进出歌单详情页 `dumpsys gfxinfo` 实测（Debug 无 R8 包）：
