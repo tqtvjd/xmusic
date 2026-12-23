@@ -21,7 +21,6 @@
     <color name="playback_widget_on_surface_variant">#646773</color>
     <color name="playback_widget_primary">#FA2D48</color>
     <color name="playback_widget_on_primary">#FFFFFF</color>
-    <color name="playback_widget_primary_container">#FFE4E8</color>
     <color name="playback_widget_outline_variant">#14121316</color>
     <color name="playback_widget_primary_disabled">#61FA2D48</color>
 

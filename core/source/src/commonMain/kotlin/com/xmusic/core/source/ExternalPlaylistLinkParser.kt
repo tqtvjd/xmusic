@@ -27,9 +27,6 @@ object ExternalPlaylistLinkParser {
     private val MG_PATH_ID = Regex("""/playlist/(\d{4,20})""", RegexOption.IGNORE_CASE)
     private val MG_QUERY_ID = Regex("""[?&#](?:id|playlistId)=(\d{4,20})""", RegexOption.IGNORE_CASE)
 
-    private val QS_PATH_ID = Regex("""/playlist[^0-9]*(\d{5,24})""", RegexOption.IGNORE_CASE)
-    private val QS_QUERY_ID = Regex("""[?&#](?:playlist_id|id)=(\d{5,24})""", RegexOption.IGNORE_CASE)
-
     private val SCHEME_PREFIX_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*://""")
 
     /**
@@ -163,16 +160,6 @@ object ExternalPlaylistLinkParser {
                     ?: MG_QUERY_ID.find(url)?.groupValues?.get(1)
                 ExternalPlaylistLink(
                     platform = MusicPlatform.MG,
-                    listId = id,
-                    extractedUrl = url,
-                    needsRedirectResolve = id == null
-                )
-            }
-            host.endsWith("qishui.com") || host.endsWith("douyin.com") -> {
-                val id = QS_QUERY_ID.find(url)?.groupValues?.get(1)
-                    ?: QS_PATH_ID.find(url)?.groupValues?.get(1)
-                ExternalPlaylistLink(
-                    platform = MusicPlatform.QS,
                     listId = id,
                     extractedUrl = url,
                     needsRedirectResolve = id == null

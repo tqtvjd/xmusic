@@ -39,9 +39,6 @@ suspend fun AudioPlayerController.awaitStartResult(start: () -> Unit): StartResu
     }
 }
 
-suspend fun AudioPlayerController.awaitPlaybackStart(start: () -> Unit): Boolean =
-    awaitStartResult(start) == StartResult.PLAYING
-
 /** 命令到达时直接采样平台播放器，避免以桌面上的旧图标决定播放方向。 */
 data class PlaybackSessionSnapshot(
     val mediaId: String?,

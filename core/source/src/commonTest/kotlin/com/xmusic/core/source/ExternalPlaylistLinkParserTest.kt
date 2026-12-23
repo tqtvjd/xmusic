@@ -28,7 +28,7 @@ class ExternalPlaylistLinkParserTest {
     }
 
     @Test
-    fun `应正确解析酷我酷狗咪咕汽水链接及纯ID`() {
+    fun `应正确解析酷我酷狗咪咕链接及纯ID`() {
         val kw = ExternalPlaylistLinkParser.parse("https://www.kuwo.cn/playlist_detail/3509123456")
         assertEquals(MusicPlatform.KW, kw?.platform)
         assertEquals("3509123456", kw?.listId)

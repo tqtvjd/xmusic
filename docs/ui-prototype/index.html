@@ -10536,8 +10536,7 @@
       { id: 'tx', label: '小企音乐' },
       { id: 'kw', label: '小蜗音乐' },
       { id: 'kg', label: '小枸音乐' },
-      { id: 'mg', label: '小咪音乐' },
-      { id: 'qs', label: '小汽音乐' }
+      { id: 'mg', label: '小咪音乐' }
     ];
     let importPlaylistStep = 'input'; // input | preview
     let importPlaylistInput = '';
@@ -10558,8 +10557,6 @@
       if (kgMatch) return { platform: 'kg', platformName: '小枸音乐', listId: kgMatch[1] };
       const mgMatch = text.match(/music\.migu\.cn[^\s]*?playlist\/(\d+)/i);
       if (mgMatch) return { platform: 'mg', platformName: '小咪音乐', listId: mgMatch[1] };
-      const qsMatch = text.match(/(?:qishui|douyin)\.com[^\s]*?playlist[^\d]*(\d+)/i);
-      if (qsMatch) return { platform: 'qs', platformName: '小汽音乐', listId: qsMatch[1] };
       if (/^\d{5,20}$/.test(text)) {
         const manual = importPlaylistPlatform === 'auto' ? null : EXTERNAL_IMPORT_PLATFORMS.find(p => p.id === importPlaylistPlatform);
         return { platform: manual ? manual.id : null, platformName: manual ? manual.label : null, listId: text, isRawId: true };

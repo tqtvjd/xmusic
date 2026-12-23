@@ -79,8 +79,7 @@ private val IMPORT_PLATFORMS = listOf(
     MusicPlatform.TX,
     MusicPlatform.KW,
     MusicPlatform.KG,
-    MusicPlatform.MG,
-    MusicPlatform.QS
+    MusicPlatform.MG
 )
 
 /**

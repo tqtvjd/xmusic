@@ -7,7 +7,6 @@ import com.xmusic.core.source.kg.KgDiscoverParser
 import com.xmusic.core.source.kg.KgResponseParser
 import com.xmusic.core.source.mg.MgDiscoverParser
 import com.xmusic.core.source.mg.MgResponseParser
-import com.xmusic.core.source.qs.QsResponseParser
 import com.xmusic.core.source.tx.TxResponseParser
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -129,44 +128,6 @@ class MultiPlatformParserTest {
         val lyricRes = MgResponseParser.parseLyricResponse("""{"lyric": "[00:05.00]对这个世界如果你有太多的抱怨"}""")
         assertTrue(lyricRes is AppResult.Success)
         assertEquals("对这个世界如果你有太多的抱怨", lyricRes.data.lines.first().text)
-    }
-
-    @Test
-    fun `汽水音乐搜索与歌词解析正确`() {
-        val rawSearch = """
-            {
-              "has_more": false,
-              "result_groups": [
-                {
-                  "data": [
-                    {
-                      "entity": {
-                        "track": {
-                          "id": "7123456789",
-                          "name": "夜曲",
-                          "artists": [{"name": "周杰伦"}],
-                          "album": {"name": "十一月的萧邦", "cover_url": "https://p1.music.douyin.com/cover.jpg"},
-                          "duration": 226000
-                        }
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-        """.trimIndent()
-
-        val result = QsResponseParser.parseSearchResponse(rawSearch, page = 1, limit = 20)
-        assertTrue(result is AppResult.Success)
-        val track = result.data.tracks.single()
-        assertEquals("qs_7123456789", track.id)
-        assertEquals(MusicPlatform.QS, track.platform)
-        assertEquals("夜曲", track.name)
-        assertEquals("周杰伦", track.artist)
-
-        val lyricRes = QsResponseParser.parseLyricResponse("""{"lyric": {"content": "[00:03.00]一群嗜血的蚂蚁"}}""")
-        assertTrue(lyricRes is AppResult.Success)
-        assertEquals("一群嗜血的蚂蚁", lyricRes.data.lines.first().text)
     }
 
     @Test

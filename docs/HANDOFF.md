@@ -28,6 +28,22 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 清理未使用资源与死代码、修复 MediaButtonReceiver 与汽水入口收口（方案 A）
+
+- **Manifest 修复**：将 [composeApp/src/androidMain/AndroidManifest.xml](../composeApp/src/androidMain/AndroidManifest.xml) 中不存在的 `androidx.media3.session.MediaButtonReceiver` 修正为 `androidx.media.session.MediaButtonReceiver`，消除 Release Lint `MissingClass` 错误并与 `XMusicPlaybackService` 前台恢复逻辑对齐。
+- **未使用资源与纯死代码清理**：
+  - 删除 [values/playback_widget.xml](../composeApp/src/androidMain/res/values/playback_widget.xml) 与 [values-night/playback_widget.xml](../composeApp/src/androidMain/res/values-night/playback_widget.xml) 中无引用的 `playback_widget_primary_container`。
+  - 删除无调用的 `feature/discover/.../DiscoverComponents.kt`（`tabShimmerSweep`）与 [XMusicStateViews.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicStateViews.kt) 中的 `rememberSkeletonAlpha()`。
+- **测试辅助代码迁移至 `commonTest`**：
+  - 将 `InMemoryScriptStorage` 从 [ScriptStorage.kt](../feature/source/src/commonMain/kotlin/com/xmusic/feature/source/ScriptStorage.kt) 移至 [InMemoryScriptStorage.kt](../feature/source/src/commonTest/kotlin/com/xmusic/feature/source/InMemoryScriptStorage.kt)。
+  - 将 `awaitPlaybackStart` 从 [PlaybackRecovery.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackRecovery.kt) 移至 [PlaybackRecoveryTestHelpers.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackRecoveryTestHelpers.kt)。
+  - 保留 `NoOpUserFeedbackReporter` 作为 `core:model` 跨平台契约标准空对象。
+- **汽水音乐（QS）方案 A 清理**：
+  - 删除未注册的 `core/source/.../qs/QsMetadataProvider.kt`、`QsResponseParser.kt` 及 [MultiPlatformParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/MultiPlatformParserTest.kt) 对应单测。
+  - 从 [ImportPlaylistDialog.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/ImportPlaylistDialog.kt)、[ExternalPlaylistLinkParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ExternalPlaylistLinkParser.kt) 与 [docs/ui-prototype/index.html](ui-prototype/index.html) 移除汽水歌单导入入口，保留 `MusicPlatform.QS` 枚举以兼容历史备份反序列化。
+- **打包裁剪**：在 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts) `packaging.resources.excludes` 安全排除 `DebugProbesKt.bin`、`kotlin-tooling-metadata.json`、`/META-INF/*.version`、`/META-INF/proguard/**`（保留 `publicsuffixes.gz` 与全部开源许可/NOTICE 文件）。
+- **验证与状态**：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug`、`:composeApp:lintVitalRelease` 全部通过（870 tasks）。未提交、未安装真机。
+
 ### 2026-12-23 准备 v1.2.0 发版、补齐白话发版说明与技术日志规范
 
 - **合并右上唱臂改版**：将工作区已验证的全屏播放页右上唱臂 Compose 同步改动提交至 `main`（`fd488e0`），纳入 `v1.2.0`。
