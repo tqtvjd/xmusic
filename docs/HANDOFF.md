@@ -28,6 +28,16 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 升级弹窗更新日志悬挂缩进排版优化（H5 原型与 Android Compose 已同步）
+
+- **H5 原型**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：
+  - `.update-notes` 改为无默认 marker 的纵向 Flex 列表（`gap: 10px`，`max-height: 236px` 独立可滚动，`font-size: 14px`、`line-height: 1.6`），左侧 `5px` 主题色圆点与首行文字垂直居中且左边缘对齐弹窗标题与验签图标，右侧正文整体悬挂缩进左对齐。
+  - 将演示版本更新为 `v1.1.5`（当前 `v1.1.4`、`4.9 MB`），填入 5 条多行真实风格更新日志。
+- **Android Compose 同步**：
+  - 新增 [UpdateChangelogParser.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/UpdateChangelogParser.kt)：`parseUpdateChangelogLines` 剥离常见 `•` / `·` / `- ` / `* ` / `– ` / `— ` 列表前缀，过滤空行与纯符号行，保留普通段落与 `-10dB` 等非列表行，空文本回退「暂无更新说明」。
+  - 更新 [UpdateDialog.kt](../feature/settings/src/androidMain/kotlin/com/xmusic/feature/settings/UpdateDialog.kt)：新增 `UpdateChangelogContent`，以 `remember(changelog)` 解析条目，使用 `14.sp / 22.4.sp`、`10.dp` 条目间距、`max = 236.dp` 独立纵向滚动、`Row` + `5.dp` 主题色圆点（随 `LocalDensity.current.fontScale` 自动对齐首行垂直中心）+ `9.dp` 间距 + `Modifier.weight(1f)` 严格对齐 H5 悬挂缩进效果。
+- **验证**：新增 [UpdateChangelogParserTest.kt](../feature/settings/src/commonTest/kotlin/com/xmusic/feature/settings/UpdateChangelogParserTest.kt) 2 项单测；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。已提交、未安装真机。
+
 ### 2026-12-23 自动换源与多源竞速流水线重构（含流水线文档化与独立对抗式审查闭环修复）
 
 - **流水线架构文档化**：新增 [docs/AUTO_SWITCH_SOURCE_PIPELINE.md](AUTO_SWITCH_SOURCE_PIPELINE.md)，完整记录 5 阶段换源流水线 Mermaid 图、关键参数表及线上排障日志速查清单。

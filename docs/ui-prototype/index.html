@@ -1864,8 +1864,40 @@
     }
     .update-prompt { max-height: min(76vh, 660px); overflow-y:auto; }
     .update-prompt h3 { outline:none; margin-bottom:4px; }
-    .update-notes, .update-explanation { font-size:14px; line-height:1.8; margin:14px 0 10px; }
-    .update-notes { padding-left:20px; }
+    .update-explanation { font-size:14px; line-height:1.65; margin:14px 0 10px; }
+    .update-notes {
+      list-style:none;
+      margin:14px 0 12px;
+      padding:2px 6px 2px 0;
+      max-height:236px;
+      overflow-y:auto;
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      font-size:14px;
+      line-height:1.6;
+      color:var(--color-on-surface);
+      scrollbar-width:thin;
+    }
+    .update-notes li {
+      display:flex;
+      align-items:flex-start;
+      gap:9px;
+    }
+    .update-notes li::before {
+      content:'';
+      flex:0 0 5px;
+      width:5px;
+      height:5px;
+      border-radius:50%;
+      background:var(--color-primary);
+      margin-top:9px;
+    }
+    .update-note-text {
+      flex:1;
+      min-width:0;
+      word-break:break-word;
+    }
     .update-verified { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-on-surface-variant); }
     .update-verified svg, .update-route svg { color:var(--color-primary); }
     .update-label { font-size:13px; font-weight:600; margin:18px 0 7px; }
@@ -4993,8 +5025,8 @@
     const state = {
       tab: 'playlist',
       autoUpdate: true,
-      updateStatus: '当前版本 v1.0.1',
-      appVersionName: '1.0.1', // 原型示例值，Android 端读取已安装 APK 的版本名。
+      updateStatus: '当前版本 v1.1.4',
+      appVersionName: '1.1.4', // 原型示例值，Android 端读取已安装 APK 的版本名。
       themeMode: 'light',
       appearanceMode: 'light', // system | light | dark | amoled
       themePreset: 'coral',
@@ -9905,9 +9937,9 @@
       document.getElementById('check-update').disabled = true;
       updateTimer = setTimeout(() => {
         document.getElementById('check-update').disabled = false;
-        if (result === 'latest') return updateStatus('已是最新版本 · v1.0.1');
+        if (result === 'latest') return updateStatus('已是最新版本 · v1.1.4');
         if (result === 'error') return updateStatus('检查失败，请检查网络后点击重试');
-        if (!state.showSettingsOverlay) return updateStatus('当前版本 v1.0.1');
+        if (!state.showSettingsOverlay) return updateStatus('当前版本 v1.1.4');
         if (result === 'invalid') {
           updateStatus('版本清单验签失败，点击重试');
           return showUpdatePrompt(`
@@ -9918,14 +9950,16 @@
               <button class="settings-dialog-action update-primary" onclick="closeDialog();checkUpdate()">重新检查</button>
             </div>`);
         }
-        updateStatus('发现新版本 v1.0.2');
+        updateStatus('发现新版本 v1.1.5');
         showUpdatePrompt(`
-          <h3 class="settings-dialog-title" id="update-title" tabindex="-1">发现新版本 v1.0.2</h3>
-          <p class="settings-caption">当前 v1.0.1 · 安装包 4.0 MB</p>
+          <h3 class="settings-dialog-title" id="update-title" tabindex="-1">发现新版本 v1.1.5</h3>
+          <p class="settings-caption">当前 v1.1.4 · 安装包 4.9 MB</p>
           <ul class="update-notes">
-            <li>新增两条加速线路，保留 GitHub 直连</li>
-            <li>自动记住上次选择的下载线路</li>
-            <li>检查更新时验证版本清单签名</li>
+            <li><span class="update-note-text">发现与全局搜索改版：底栏精简为「发现 / 排行榜 / 我的」，三页标题旁新增圆形搜索入口并支持双向展开收起过渡动画；统一分类、筛选与收藏标签高度，支持筛选条件名称收放与一键清除。</span></li>
+            <li><span class="update-note-text">自动换源策略与播放体验升级：新增「能播优先 / 音质优先 / 禁止换源」三选一策略与双向音质回退；重构换源匹配与兜底流程，支持同曲伴奏与异版本识别、原源 2.5s 宽限、分级放行与 30 秒试听自愈清理。</span></li>
+            <li><span class="update-note-text">随机模式与队列回退修复：随机模式改为完整洗牌序列并保留已听历史至洗牌前半段；引入播放历史游标，修复跨模式切换后的上一首回退异常、乒乓循环及桌面小组件状态漏传问题。</span></li>
+            <li><span class="update-note-text">播放器架构与缓存治理：桌面小组件、通知栏、封面补全与音源脚本自举全面解耦，后台切歌改为前台按需拉词；设置页升级为「本地缓存」，清晰拆分展示音频缓存与图片/数据占用明细并支持一键全清。</span></li>
+            <li><span class="update-note-text">新增两条加速线路并保留 GitHub 直连，自动记住上次选择的下载线路，并在检查更新时强制校验版本清单签名。</span></li>
           </ul>
           <div class="update-verified">
             <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
@@ -9936,7 +9970,7 @@
           <div id="update-routes" role="group" aria-labelledby="route-label"></div>
           <p class="settings-caption" id="route-hint" aria-live="polite"></p>
           <div class="settings-dialog-actions update-actions">
-            <button class="settings-dialog-action" onclick="updateStatus('已跳过 v1.0.2，点击可重新查看');closeDialog()">跳过此版本</button>
+            <button class="settings-dialog-action" onclick="updateStatus('已跳过 v1.1.5，点击可重新查看');closeDialog()">跳过此版本</button>
             <button class="settings-dialog-action" onclick="closeDialog()">稍后提醒</button>
             <button class="settings-dialog-action update-primary" onclick="updateStatus('模拟下载 · '+selectedRoute.host);closeDialog()">立即更新</button>
           </div>`);

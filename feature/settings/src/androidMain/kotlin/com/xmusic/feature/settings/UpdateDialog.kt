@@ -7,19 +7,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xmusic.feature.settings.UpdateUiState
@@ -65,12 +69,7 @@ fun UpdateDialog(
                 Text("发现新版本 v${release.versionName}", style = type.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text("当前 v$current · 安装包 $size MB", style = type.bodySmall, color = colors.onSurfaceVariant)
-                Text(
-                    release.changelog.ifBlank { "暂无更新说明" },
-                    modifier = Modifier.padding(vertical = 16.dp).heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                    style = type.bodyMedium
-                )
+                UpdateChangelogContent(changelog = release.changelog)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(XMusicIcons.VerifiedManifest, null, Modifier.size(17.dp), tint = colors.primary)
                     Text("版本清单签名已验证", Modifier.padding(start = 6.dp),
@@ -90,6 +89,58 @@ fun UpdateDialog(
                     Button(onClick = { onDownload(state.route.url(release.apk.url)) }, contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier.align(Alignment.CenterVertically)) { Text("立即更新") }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateChangelogContent(changelog: String) {
+    val colors = MaterialTheme.colorScheme
+    val entries = remember(changelog) { parseUpdateChangelogLines(changelog) }
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = 14.sp,
+        lineHeight = 22.4.sp
+    )
+    val fontScale = LocalDensity.current.fontScale
+    val dotTopPadding = ((22.4f * fontScale - 5f) / 2f).coerceAtLeast(4f).dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 12.dp)
+            .heightIn(max = 236.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        for (entry in entries) {
+            if (entry.isBullet) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = dotTopPadding)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        text = entry.text,
+                        modifier = Modifier.weight(1f),
+                        style = bodyStyle,
+                        color = colors.onSurface
+                    )
+                }
+            } else {
+                Text(
+                    text = entry.text,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = bodyStyle,
+                    color = colors.onSurface
+                )
             }
         }
     }
