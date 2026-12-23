@@ -110,6 +110,7 @@ fun SettingsScreen(
     onToggleBluetoothLyric: (Boolean) -> Unit = {},
     backgroundProtectionStatus: BackgroundProtectionStatus = BackgroundProtectionStatus(),
     onOpenBackgroundProtection: () -> Unit = {},
+    onOpenAudioEffects: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
@@ -208,6 +209,16 @@ fun SettingsScreen(
                         title = "偏好音质",
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
+                    )
+                    SettingsDivider()
+                    val audioEffectsActive = playbackPreferences.audioEffects.isAnyEnabled
+                    SettingsRow(
+                        icon = XMusicIcons.AudioEffects,
+                        title = "播放音效",
+                        subtitle = playbackPreferences.audioEffects.summaryText(),
+                        statusText = if (audioEffectsActive) "已开启" else "未开启",
+                        statusHighlighted = audioEffectsActive,
+                        onClick = onOpenAudioEffects
                     )
                     SettingsDivider()
                     SettingsSwitchRow(

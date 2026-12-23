@@ -84,6 +84,7 @@ import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.app.sync.LocalBackupViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
+import com.xmusic.feature.settings.AudioEffectsScreen
 import com.xmusic.feature.settings.BackgroundProtectionScreen
 import com.xmusic.feature.settings.BackgroundProtectionStatus
 import com.xmusic.feature.settings.DisplaySettingsScreen
@@ -179,6 +180,9 @@ fun App(
     onShowDisplaySettingsChange: (Boolean) -> Unit = {},
     showBackgroundProtection: Boolean = false,
     onShowBackgroundProtectionChange: (Boolean) -> Unit = {},
+    showAudioEffects: Boolean = false,
+    audioEffectsFromPlayer: Boolean = false,
+    onShowAudioEffectsChange: (Boolean, Boolean) -> Unit = { _, _ -> },
     showSourceManager: Boolean = false,
     onShowSourceManagerChange: (Boolean) -> Unit = {},
     showWebDavSettings: Boolean = false,
@@ -380,6 +384,7 @@ fun App(
         showSettings ||
         showDisplaySettings ||
         showBackgroundProtection ||
+        showAudioEffects ||
         showSourceManager ||
         showWebDavSettings ||
         showLocalBackup ||
@@ -414,6 +419,7 @@ fun App(
         !showSettings &&
         !showDisplaySettings &&
         !showBackgroundProtection &&
+        !showAudioEffects &&
         !showSourceManager &&
         !showWebDavSettings &&
         !showLocalBackup &&
@@ -851,6 +857,7 @@ fun App(
                                     onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
                                     backgroundProtectionStatus = backgroundProtectionStatus,
                                     onOpenBackgroundProtection = { onShowBackgroundProtectionChange(true) },
+                                    onOpenAudioEffects = { onShowAudioEffectsChange(true, false) },
                                     appVersionName = appVersionName,
                                     updateState = updateState,
                                     onCheckUpdate = { updates.check(manual = true) },
@@ -1100,6 +1107,8 @@ fun App(
                             showLyricRomaji = displayPrefs.showLyricRomaji,
                             desktopLyricEnabled = displayPrefs.desktopLyric.enabled,
                             desktopLyricLocked = displayPrefs.desktopLyric.locked,
+                            bluetoothLyricEnabled = displayPrefs.bluetoothLyricEnabled,
+                            audioEffectsEnabled = playbackPrefs.audioEffects.isAnyEnabled,
                             showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
                             coverEffects = displayPrefs.coverEffects,
                             onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
@@ -1108,6 +1117,8 @@ fun App(
                             onToggleLyricTranslation = userPrefsViewModel::setShowLyricTranslation,
                             onToggleLyricRomaji = userPrefsViewModel::setShowLyricRomaji,
                             onToggleDesktopLyric = onRequestDesktopLyricToggle,
+                            onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
+                            onOpenAudioEffects = { onShowAudioEffectsChange(true, true) },
                             estimatedPositionProvider = audioPlayerEngine::currentEstimatedPositionMs,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
@@ -1121,6 +1132,22 @@ fun App(
                         )
                     }
                 )
+
+                AnimatedVisibility(
+                    visible = showAudioEffects,
+                    enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                        fadeIn(tween(240)),
+                    exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                        fadeOut(tween(200))
+                ) {
+                    AudioEffectsScreen(
+                        preferences = playbackPrefs.audioEffects,
+                        audioOffloadEnabled = playbackPrefs.audioOffload,
+                        returnLabel = if (audioEffectsFromPlayer) "返回播放" else "返回设置",
+                        onUpdate = userPrefsViewModel::updateAudioEffects,
+                        onBack = { onShowAudioEffectsChange(false, audioEffectsFromPlayer) }
+                    )
+                }
 
                 if (showQueueSheet) {
                     PlayQueueSheet(

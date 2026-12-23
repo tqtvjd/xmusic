@@ -2,6 +2,7 @@ package com.xmusic.feature.player
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,12 +27,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,11 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +98,8 @@ fun FullPlayerScreen(
     showLyricRomaji: Boolean = false,
     desktopLyricEnabled: Boolean = false,
     desktopLyricLocked: Boolean = false,
+    bluetoothLyricEnabled: Boolean = false,
+    audioEffectsEnabled: Boolean = false,
     showOriginalPlatformName: Boolean = false,
     coverEffects: CoverEffects,
     onCoverEffectsChange: (CoverEffects) -> Unit,
@@ -102,6 +108,8 @@ fun FullPlayerScreen(
     onToggleLyricTranslation: (Boolean) -> Unit = {},
     onToggleLyricRomaji: (Boolean) -> Unit = {},
     onToggleDesktopLyric: (Boolean) -> Unit = {},
+    onToggleBluetoothLyric: (Boolean) -> Unit = {},
+    onOpenAudioEffects: () -> Unit = {},
     estimatedPositionProvider: () -> Long = { state.playback.positionMs },
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
@@ -119,6 +127,7 @@ fun FullPlayerScreen(
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     val sleepTimerStatus = sleepTimerState.displayStatus()
 
     Box(
@@ -216,21 +225,18 @@ fun FullPlayerScreen(
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlayerTopBarIconButton(
-                        icon = XMusicIcons.Alarm,
-                        contentDescription = "睡眠定时，$sleepTimerStatus",
-                        active = sleepTimerState.isActive,
-                        onClick = { showSleepTimerDialog = true }
-                    )
-                    SpeedPill(
-                        speed = playback.playbackSpeed,
-                        onClick = { showSpeedDialog = true }
-                    )
-                    QualityPill(
-                        label = playback.currentQuality.shortLabel(),
-                        onClick = { showQualityDialog = true }
-                    )
+                Box(
+                    modifier = Modifier.size(44.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state.showLyrics) {
+                        AnimatedFavoriteHeartButton(
+                            isFavorite = isFavorite,
+                            enableGhostFloat = false,
+                            onClick = { onToggleFavorite(track) },
+                            onLongClick = { onOpenFavoriteCategories(track) }
+                        )
+                    }
                 }
             }
 
@@ -313,21 +319,86 @@ fun FullPlayerScreen(
                 )
             }
 
-            // 底部 5 键主控栏
+            // 底部：封面态 5 槽位辅助栏（紧贴进度条正上方） + 进度条 + 5 键主控栏
             Box(modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)) {
-                PlayerControlsSection(
-                    playback = playback,
-                    transition = transition,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipToNext = onSkipToNext,
-                    onSkipToPrevious = onSkipToPrevious,
-                    onSeekTo = onSeekTo,
-                    onCyclePlaybackMode = onCyclePlaybackMode,
-                    onOpenQueue = onOpenQueue
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (!state.showLyrics) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .padding(bottom = 10.dp)
+                                .then(transition.fade(PlayerFade.Favorite)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            AudioEffectsToolbarButton(
+                                active = audioEffectsEnabled,
+                                onClick = onOpenAudioEffects
+                            )
+                            CoverEffectsButton(
+                                effects = coverEffects,
+                                onChange = onCoverEffectsChange,
+                                modifier = Modifier
+                            )
+                            BorderedQualityBadgeButton(
+                                label = playback.currentQuality.shortLabel(),
+                                onClick = { showQualityDialog = true }
+                            )
+                            PlayerTopBarIconButton(
+                                icon = XMusicIcons.Alarm,
+                                contentDescription = "睡眠定时，$sleepTimerStatus",
+                                active = sleepTimerState.isActive,
+                                onClick = { showSleepTimerDialog = true }
+                            )
+                            PlayerTopBarIconButton(
+                                icon = XMusicIcons.MoreVert,
+                                contentDescription = "更多操作",
+                                active = false,
+                                onClick = { showMoreSheet = true }
+                            )
+                        }
+                    }
+                    PlayerControlsSection(
+                        playback = playback,
+                        transition = transition,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipToNext = onSkipToNext,
+                        onSkipToPrevious = onSkipToPrevious,
+                        onSeekTo = onSeekTo,
+                        onCyclePlaybackMode = onCyclePlaybackMode,
+                        onOpenQueue = onOpenQueue
+                    )
+                }
                 PlaybackErrorBar(state.playbackNotice)
             }
         }
+    }
+
+    if (showMoreSheet) {
+        PlayerMoreBottomSheet(
+            trackName = track.name,
+            playbackSpeed = playback.playbackSpeed,
+            desktopLyricEnabled = desktopLyricEnabled,
+            bluetoothLyricEnabled = bluetoothLyricEnabled,
+            onDismiss = { showMoreSheet = false },
+            onAddToPlaylist = {
+                showMoreSheet = false
+                onOpenFavoriteCategories(track)
+            },
+            onOpenSpeed = {
+                showMoreSheet = false
+                showSpeedDialog = true
+            },
+            onToggleDesktopLyric = {
+                showMoreSheet = false
+                onToggleDesktopLyric(!desktopLyricEnabled)
+            },
+            onToggleBluetoothLyric = {
+                showMoreSheet = false
+                onToggleBluetoothLyric(!bluetoothLyricEnabled)
+            }
+        )
     }
 
     if (showQualityDialog) {
@@ -480,32 +551,282 @@ private fun PlayerTopBarIconButton(
 }
 
 /**
- * 非默认倍速仅以主题色高亮。
+ * 进度条上方槽位 1：播放音效入口（全圆头 3 竖线滑竿 + 左侧圆环滑块 + 右下角 ON/OFF 微标）。
  */
 @Composable
-private fun SpeedPill(speed: Float, onClick: () -> Unit) {
-    val active = kotlin.math.abs(speed - 1.0f) >= 0.01f
-    val label = formatPlaybackSpeed(speed)
+private fun AudioEffectsToolbarButton(
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
+            .size(44.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "播放倍速，当前 $label" },
+            .semantics {
+                contentDescription = if (active) "播放音效，已开启" else "播放音效，未开启"
+            },
         contentAlignment = Alignment.Center
     ) {
+        Box(modifier = Modifier.size(24.dp)) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val scale = size.width / 24f
+                val stroke = 2.0f * scale
+                // 左侧带圆环滑块的竖线
+                drawLine(
+                    color = tint,
+                    start = Offset(6.2f * scale, 5.5f * scale),
+                    end = Offset(6.2f * scale, 10.1f * scale),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = tint,
+                    radius = 2.2f * scale,
+                    center = Offset(6.2f * scale, 12.6f * scale),
+                    style = Stroke(width = stroke)
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(6.2f * scale, 15.1f * scale),
+                    end = Offset(6.2f * scale, 18.5f * scale),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                // 中、右两根圆头竖线（下方留空给 ON/OFF 微标）
+                drawLine(
+                    color = tint,
+                    start = Offset(12f * scale, 5.5f * scale),
+                    end = Offset(12f * scale, 11.1f * scale),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(17.8f * scale, 5.5f * scale),
+                    end = Offset(17.8f * scale, 11.1f * scale),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+            Text(
+                text = if (active) "ON" else "OFF",
+                fontSize = 6.5.sp,
+                lineHeight = 7.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp,
+                color = tint,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 1.dp, y = (-1.5).dp)
+            )
+        }
+    }
+}
+
+/**
+ * 进度条上方槽位 3：无下箭头、带紧贴圆角细边框的音质徽章（保留 44dp 点击热区）。
+ */
+@Composable
+private fun BorderedQualityBadgeButton(label: String, onClick: () -> Unit) {
+    val tint = MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "音质，当前 $label" },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .border(1.6.dp, tint, RoundedCornerShape(5.dp))
+                .padding(horizontal = 4.5.dp, vertical = 1.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                lineHeight = 12.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp,
+                color = tint,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * 全屏播放页「更多操作」4 列圆角方砖网格底部弹窗（仅保留外部无直接按钮的功能）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerMoreBottomSheet(
+    trackName: String,
+    playbackSpeed: Float,
+    desktopLyricEnabled: Boolean,
+    bluetoothLyricEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onToggleDesktopLyric: () -> Unit,
+    onToggleBluetoothLyric: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val speedLabel = formatPlaybackSpeed(playbackSpeed)
+    val speedActive = kotlin.math.abs(playbackSpeed - 1.0f) >= 0.01f
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "歌曲：$trackName",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(
+                        imageVector = XMusicIcons.Close,
+                        contentDescription = "关闭更多操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PlayerMoreGridTile(
+                    label = "加入歌单",
+                    active = false,
+                    onClick = onAddToPlaylist,
+                    modifier = Modifier.weight(1f)
+                ) { tint ->
+                    Icon(
+                        imageVector = XMusicIcons.PlaylistAdd,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                PlayerMoreGridTile(
+                    label = if (speedActive) "倍速 $speedLabel" else "播放倍速",
+                    active = speedActive,
+                    onClick = onOpenSpeed,
+                    modifier = Modifier.weight(1f)
+                ) { tint ->
+                    Text(
+                        text = speedLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.3).sp,
+                        color = tint,
+                        maxLines = 1
+                    )
+                }
+                PlayerMoreGridTile(
+                    label = "桌面歌词",
+                    active = desktopLyricEnabled,
+                    onClick = onToggleDesktopLyric,
+                    modifier = Modifier.weight(1f)
+                ) { tint ->
+                    Icon(
+                        imageVector = XMusicIcons.DesktopLyric,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                PlayerMoreGridTile(
+                    label = "蓝牙歌词",
+                    active = bluetoothLyricEnabled,
+                    onClick = onToggleBluetoothLyric,
+                    modifier = Modifier.weight(1f)
+                ) { tint ->
+                    Icon(
+                        imageVector = XMusicIcons.BluetoothLyric,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerMoreGridTile(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconContent: @Composable (Color) -> Unit
+) {
+    val containerColor = if (active) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentTint = if (active) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = containerColor,
+            modifier = Modifier.size(52.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                iconContent(contentTint)
+            }
+        }
         Text(
             text = label,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.14).sp,
-            color = if (active) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            maxLines = 1
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -519,63 +840,6 @@ private fun formatPlaybackSpeed(speed: Float): String {
         kotlin.math.abs(speed - 1.5f) < 0.01f -> "1.5x"
         kotlin.math.abs(speed - 2.0f) < 0.01f -> "2.0x"
         else -> "${((speed * 100).toInt() / 100.0)}x"
-    }
-}
-
-/**
- * 音质入口：无底无描边的文字按钮，尾部是 5dp 绘制的下箭头。
- */
-@Composable
-private fun QualityPill(label: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "音质，当前 $label" },
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            modifier = Modifier
-                .height(40.dp)
-                .widthIn(min = 44.dp)
-                .padding(horizontal = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.14).sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
-            )
-            QualityCaret(color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-/** 音质胶囊的下箭头：5.5dp 方框只留右下两条边，旋转 45° 后上移 2dp。 */
-@Composable
-private fun QualityCaret(color: Color) {
-    Canvas(modifier = Modifier.size(5.5.dp).offset(y = (-2).dp).rotate(45f)) {
-        val stroke = 1.9.dp.toPx()
-        drawLine(
-            color = color,
-            start = Offset(size.width - stroke / 2, 0f),
-            end = Offset(size.width - stroke / 2, size.height),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = color,
-            start = Offset(size.width - stroke / 2, size.height - stroke / 2),
-            end = Offset(0f, size.height - stroke / 2),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round
-        )
     }
 }
 

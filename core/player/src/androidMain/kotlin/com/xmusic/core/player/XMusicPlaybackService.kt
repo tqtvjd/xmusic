@@ -73,6 +73,9 @@ class XMusicPlaybackService : MediaLibraryService() {
     private val widgetCommandStarts = WidgetCommandStarts()
     private var currentFavorite: Boolean = false
     private var artworkBitmapLoader: NotificationArtworkBitmapLoader? = null
+    private val audioEffectsController = AndroidAudioEffectsController()
+    private var crossfadeController: AudioCrossfadeController? = null
+    private var latestAudioEffects = com.xmusic.core.model.AudioEffectPreferences()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -130,7 +133,12 @@ class XMusicPlaybackService : MediaLibraryService() {
         }
         val offload = AudioOffloadSession(Build.VERSION.SDK_INT)
         val selector = DefaultTrackSelector(this)
-        offload.setRequested(selector, preferences?.value?.audioOffload == true)
+        val initialPrefs = preferences?.value
+        latestAudioEffects = initialPrefs?.audioEffects ?: com.xmusic.core.model.AudioEffectPreferences()
+        offload.setRequested(
+            selector,
+            initialPrefs?.audioOffload == true && !latestAudioEffects.requiresSoftwareAudioPath
+        )
         val exoPlayer = ExoPlayer.Builder(this)
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
@@ -140,11 +148,23 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setWakeMode(wakeMode)
             .build()
 
+        val crossfade = AudioCrossfadeController(exoPlayer, serviceScope).also {
+            it.updateDurationSeconds(latestAudioEffects.normalizedCrossfadeSeconds)
+            crossfadeController = it
+        }
+        audioEffectsController.apply(exoPlayer.audioSessionId, latestAudioEffects)
+
         // 在 MediaSession 注册监听前处理卸载错误，避免控制器先触发自动跳歌。
         offload.attach(this, exoPlayer, selector)
         if (preferences != null) {
             serviceScope.launch {
-                preferences.collect { offload.setRequested(selector, it.audioOffload) }
+                preferences.collect { pref ->
+                    latestAudioEffects = pref.audioEffects
+                    // 开启均衡器或响度均衡期间自动暂停省电硬解以确保软件音效管线生效，关闭音效后自动恢复。
+                    offload.setRequested(selector, pref.audioOffload && !pref.audioEffects.requiresSoftwareAudioPath)
+                    audioEffectsController.apply(exoPlayer.audioSessionId, pref.audioEffects)
+                    crossfade.updateDurationSeconds(pref.audioEffects.normalizedCrossfadeSeconds)
+                }
             }
         }
 
@@ -376,12 +396,41 @@ class XMusicPlaybackService : MediaLibraryService() {
         activeInstance = this
         // 控制器可能先于播放器发出暂停，必须再按播放器最终结果重绘。
         exoPlayer.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioEffectsController.apply(audioSessionId, latestAudioEffects)
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                crossfadeController?.onIsPlayingChanged(isPlaying)
                 host.widgetPlaybackChanged?.invoke()
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && latestAudioEffects.requiresSoftwareAudioPath) {
+                    audioEffectsController.ensureAttached(exoPlayer.audioSessionId, latestAudioEffects)
+                }
+                crossfadeController?.onPlaybackStateChanged(playbackState)
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                crossfadeController?.onPlaybackSpeedChanged()
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                crossfadeController?.onMediaItemTransition()
                 host.isFavoriteProvider?.invoke()?.let(::updateFavoriteButton)
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                ) {
+                    crossfadeController?.onSeekDiscontinuity()
+                }
             }
         })
         host.widgetServiceCreated?.invoke { exoPlayer.isPlaying }
@@ -608,6 +657,9 @@ class XMusicPlaybackService : MediaLibraryService() {
         }
         artworkBitmapLoader?.clearCache()
         artworkBitmapLoader = null
+        crossfadeController?.release()
+        crossfadeController = null
+        audioEffectsController.release()
         finishResumeForeground()
         serviceScope.cancel()
         mediaSession?.run {

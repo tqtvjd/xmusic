@@ -1,5 +1,9 @@
 package com.xmusic.feature.player
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -21,16 +25,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
@@ -96,7 +106,7 @@ fun PlayerVinylSection(
             }
         }
 
-        // 歌曲标题 / 歌手 + 收藏爱心按钮
+        // 歌曲标题 / 歌手 + 收藏爱心按钮（实心红心 + 弹性放大还原 + 向黑胶方向飘飞虚影）
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -104,33 +114,13 @@ fun PlayerVinylSection(
             Spacer(Modifier.weight(1f).height(50.dp).then(
                 transition.anchor(PlayerSlot.CoverText, "${track.name} · ${track.artist} · ${track.album.orEmpty()}")
             ))
-            if (selected) {
-                CoverEffectsButton(effects, onEffectsChange, transition.fade(PlayerFade.Favorite))
-            } else {
-                Spacer(Modifier.size(44.dp))
-            }
-            @OptIn(ExperimentalFoundationApi::class)
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .then(transition.fade(PlayerFade.Favorite))
-                    .clip(CircleShape)
-                    .combinedClickable(
-                        onClick = onToggleFavorite,
-                        onLongClick = onLongClickFavorite
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
-                    contentDescription = if (isFavorite) "取消收藏（长按选择分组）" else "收藏（长按选择分组）",
-                    tint = if (isFavorite) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+            AnimatedFavoriteHeartButton(
+                isFavorite = isFavorite,
+                enableGhostFloat = true,
+                onClick = onToggleFavorite,
+                onLongClick = onLongClickFavorite,
+                modifier = transition.fade(PlayerFade.Favorite)
+            )
         }
 
         // 双行歌词预览（点击切入歌词视图）
@@ -172,6 +162,114 @@ fun PlayerVinylSection(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+/**
+ * 带弹性回弹与向左上唱片方向飘飞渐隐虚影的收藏爱心按钮（全部动画在 graphicsLayer 绘制阶段执行，零重组）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun AnimatedFavoriteHeartButton(
+    isFavorite: Boolean,
+    enableGhostFloat: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    var pulseToken by remember { mutableIntStateOf(0) }
+    val heartScale = remember { Animatable(1f) }
+    val ghostProgress = remember { Animatable(1f) }
+    val density = LocalDensity.current
+    val ghostTargetX = remember(density) { with(density) { -46.dp.toPx() } }
+    val ghostTargetY = remember(density) { with(density) { -54.dp.toPx() } }
+
+    LaunchedEffect(pulseToken) {
+        if (pulseToken <= 0) return@LaunchedEffect
+        launch {
+            heartScale.snapTo(1f)
+            heartScale.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 380
+                    1.34f at 144
+                    0.90f at 258
+                    1.06f at 334
+                    1.00f at 380
+                }
+            )
+        }
+        if (enableGhostFloat) {
+            launch {
+                ghostProgress.snapTo(0f)
+                ghostProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 560,
+                        easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                    )
+                )
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier.size(44.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (enableGhostFloat && pulseToken > 0) {
+            Icon(
+                imageVector = XMusicIcons.Favorite,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(23.dp)
+                    .graphicsLayer {
+                        val p = ghostProgress.value
+                        if (p >= 0.999f) {
+                            alpha = 0f
+                        } else {
+                            // 保持原大小不放大，沿轻盈弧线向左上唱片方向飘移约 71dp 并渐隐
+                            val arcLift = kotlin.math.sin(p * kotlin.math.PI).toFloat() * (-8f)
+                            translationX = ghostTargetX * p
+                            translationY = ghostTargetY * p + arcLift
+                            alpha = (1f - p) * 0.85f
+                        }
+                    }
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = {
+                        if (!isFavorite) {
+                            pulseToken += 1
+                        }
+                        onClick()
+                    },
+                    onLongClick = onLongClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isFavorite) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
+                contentDescription = if (isFavorite) "取消收藏（长按选择分组）" else "收藏（长按选择分组）",
+                tint = if (isFavorite) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .size(23.dp)
+                    .graphicsLayer {
+                        val s = heartScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
             )
         }
     }

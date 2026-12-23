@@ -213,6 +213,27 @@ object XMusicIcons {
         )
     }
 
+    val AudioEffects: ImageVector by lazy {
+        icon(
+            "AudioEffects",
+            Shape("M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z", fillAlpha = 0.14f, strokeWidth = 1.9f),
+            Shape("M8 16.5v-3.2M8 9.7V7.5M12 16.5V12.5M12 8.9V7.5M16 16.5v-1.8M16 11.1V7.5", fillAlpha = 0f, strokeWidth = 1.85f),
+            Shape("M6.5 11.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z"),
+            Shape("M10.5 10.7a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z"),
+            Shape("M14.5 12.9a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0Z")
+        )
+    }
+
+    val PlaylistAdd: ImageVector by lazy {
+        icon(
+            "PlaylistAdd",
+            Shape("M6.5 4h9A2.5 2.5 0 0 1 18 6.5v6.5M11.5 20H6.5A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M8 9h6M8 13h4", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M14 17.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0Z", fillAlpha = 0f, strokeWidth = 1.8f),
+            Shape("M17.5 16v3M16 17.5h3", fillAlpha = 0f, strokeWidth = 1.8f)
+        )
+    }
+
     val SmartSkip: ImageVector by lazy {
         icon(
             "SmartSkip",

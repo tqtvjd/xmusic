@@ -229,6 +229,8 @@ class MainActivity : ComponentActivity() {
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showDisplaySettings by rememberSaveable { mutableStateOf(false) }
             var showBackgroundProtection by rememberSaveable { mutableStateOf(false) }
+            var showAudioEffects by rememberSaveable { mutableStateOf(false) }
+            var audioEffectsFromPlayer by rememberSaveable { mutableStateOf(false) }
             var showSourceManager by rememberSaveable { mutableStateOf(false) }
             var showWebDavSettings by rememberSaveable { mutableStateOf(false) }
             var showLocalBackup by rememberSaveable { mutableStateOf(false) }
@@ -349,7 +351,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val hasOverlay = showFullPlayer ||
+            val hasOverlay = showAudioEffects ||
+                showFullPlayer ||
                 showSearch ||
                 showDisplaySettings ||
                 showBackgroundProtection ||
@@ -364,6 +367,7 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = hasOverlay) {
                 when {
+                    showAudioEffects -> showAudioEffects = false
                     showFullPlayer -> showFullPlayer = false
                     showDisplaySettings -> showDisplaySettings = false
                     showBackgroundProtection -> showBackgroundProtection = false
@@ -456,6 +460,12 @@ class MainActivity : ComponentActivity() {
                 onShowDisplaySettingsChange = { showDisplaySettings = it },
                 showBackgroundProtection = showBackgroundProtection,
                 onShowBackgroundProtectionChange = { showBackgroundProtection = it },
+                showAudioEffects = showAudioEffects,
+                audioEffectsFromPlayer = audioEffectsFromPlayer,
+                onShowAudioEffectsChange = { visible, fromPlayer ->
+                    showAudioEffects = visible
+                    if (visible) audioEffectsFromPlayer = fromPlayer
+                },
                 showSourceManager = showSourceManager,
                 onShowSourceManagerChange = { showSourceManager = it },
                 showWebDavSettings = showWebDavSettings,

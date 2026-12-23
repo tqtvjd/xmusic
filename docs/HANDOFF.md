@@ -28,6 +28,22 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 M1 播放音效与听感增强 + 全屏播放页 5 槽位重构（H5 确认并同步 Android/Compose）
+
+- **H5 原型确认与动效合并**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：
+  - 完成「播放音效」三级全屏页（均衡器 8 预设 + 5 段竖向推子柱 + 响度均衡 3 档 + 切歌渐入渐出 4 档 + 省电播放联动提示条），补齐状态栏避让与默认首屏修正；
+  - 合并 `wave-motion.html` 实时双线交织环与氛围背景音波至全屏播放页（与黑胶同心、切歌词态与暂停态自动隐匿）；
+  - 全屏播放页顶栏减负（歌词态右上角靠右新增收藏按钮）、歌名行回归「歌名/歌手 + 实心红心收藏（点击弹性回弹 + 原大小虚影向左上唱片方向飘飞约 71dp 渐隐）」、进度条正上方新增 5 槽位辅助栏（圆润无直角音效滑竿 `ON`/`OFF`、原装星芒动效向上弹出浮层、去箭头紧贴细边框音质徽章、睡眠定时、更多 `⋮`）及 4 列圆角方砖网格底部弹窗（加入歌单 / 播放倍速 / 桌面歌词 / 蓝牙歌词）。
+- **领域模型与持久化**（[PlaybackPreferences.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/PlaybackPreferences.kt)、[UserPreferencesStorage.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/storage/UserPreferencesStorage.kt)）：
+  - 新增 `EqualizerPreset`、`LoudnessLevel`、`AudioEffectPreferences`，向后兼容挂入 `PlaybackPreferences.audioEffects`（自动纳入持久化与 WebDAV/本地备份）；新增 [AudioEffectPreferencesTest.kt](../core/model/src/commonTest/kotlin/com/xmusic/core/model/AudioEffectPreferencesTest.kt)。
+- **Android 音频引擎**（[AndroidAudioEffectsController.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AndroidAudioEffectsController.kt)、[AudioCrossfadeController.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AudioCrossfadeController.kt)、[XMusicPlaybackService.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt)）：
+  - 按需挂载系统 `Equalizer`（对数频率轴插值适配任意硬件频段）与 `LoudnessEnhancer`，关闭即释放原生资源；开启均衡器或响度均衡时自动暂停 `AudioOffload` 保证软件音效管线生效，关闭后自动恢复；
+  - 实现单播放器音量包络切歌渐入渐出（按当前倍速换算曲尾触发点、暂停/拖动/关闭无条件恢复 `volume = 1f` 杜绝静音卡死）；新增 [AudioEffectsCurveTest.kt](../core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/AudioEffectsCurveTest.kt)。
+- **Compose 界面同步与对抗式审查闭环**：
+  - 新增 [AudioEffectsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/AudioEffectsScreen.kt)、更新 [SettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/SettingsScreen.kt)、[FullPlayerScreen.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/FullPlayerScreen.kt)、[PlayerVinylSection.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerVinylSection.kt)、[AnchoredPopover.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/AnchoredPopover.kt)（新增 `preferAbove` 向上锚定与底边尖角）、[CoverEffectsButton.android.kt](../feature/player/src/androidMain/kotlin/com/xmusic/feature/player/CoverEffectsButton.android.kt)、[XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt)、[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 与 [MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt)；
+  - 对抗式审查闭环修复：倍速播放下曲尾淡出墙钟换算与 `onPlaybackParametersChanged` 重调度、EQ 滑块本地拖动状态 + 0.5 dB 离散去重防抖避免高频 JSON 写盘、`STATE_READY` 音频通路补挂守卫。
+- **验证与状态**：`checkCodeGuardrails`（8 类红线全绿）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）；已覆盖安装至 PLW110（`3B65BF01YNJ00000`，`versionName=1.2.0`，`lastUpdateTime=2026-12-23 23:51:10`）。未提交。
+
 ### 2026-12-23 设置页新增「后台播放保护」三级页（H5 原型 + Android Compose 同步 + 对抗式审查闭环）
 
 - **H5 原型**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：

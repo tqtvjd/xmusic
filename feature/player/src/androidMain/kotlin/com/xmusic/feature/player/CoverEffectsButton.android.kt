@@ -62,7 +62,8 @@ internal actual fun CoverEffectsButton(
                 anchorBounds = bounds,
                 windowWidthPx = LocalView.current.rootView.width,
                 visibleState = visible,
-                anchorBias = 67.dp,
+                anchorBias = 176.dp,
+                preferAbove = true,
                 cardWidth = 232.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.16f),
                 onDismiss = dismiss
             ) {

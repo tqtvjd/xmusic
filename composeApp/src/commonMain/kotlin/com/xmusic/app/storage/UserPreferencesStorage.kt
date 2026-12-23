@@ -190,6 +190,20 @@ class UserPreferencesViewModel(
         updatePlaybackPrefs { it.copy(audioOffload = enabled) }
     }
 
+    fun updateAudioEffects(
+        transform: (com.xmusic.core.model.AudioEffectPreferences) -> com.xmusic.core.model.AudioEffectPreferences
+    ) {
+        updatePlaybackPrefs { current ->
+            val updated = transform(current.audioEffects)
+            current.copy(
+                audioEffects = updated.copy(
+                    bandLevelsDb = updated.normalizedBandLevelsDb(),
+                    crossfadeSeconds = updated.normalizedCrossfadeSeconds
+                )
+            )
+        }
+    }
+
     fun setAutoPlayOnLaunch(enabled: Boolean) {
         updatePlaybackPrefs { it.copy(autoPlayOnLaunch = enabled) }
     }

@@ -262,7 +262,7 @@
       font-size: 12px;
       font-weight: 600;
       flex-shrink: 0;
-      z-index: 20;
+      z-index: 39;
       user-select: none;
       pointer-events: none;
       transition: color 0.2s ease, text-shadow 0.2s ease;
@@ -1976,6 +1976,476 @@
     }
 
     /* 后台播放保护页 */
+    /* ============================================================
+       播放音效页 AudioEffectsScreen（均衡器 / 响度均衡 / 切歌渐入渐出）
+       ============================================================ */
+    .overlay-screen.audio-effects-level {
+      z-index: 38;
+      padding-top: 36px;
+    }
+    .fp-top-spacer {
+      width: 44px;
+      height: 44px;
+      margin-left: auto;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fp-lyrics-fav-btn {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease;
+    }
+    .full-player.lyrics-mode .fp-lyrics-fav-btn {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .fp-lyrics-fav-btn.fav-pop svg {
+      animation: favHeartPop 380ms cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    .fp-quick-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      margin-bottom: 12px;
+    }
+    .full-player.lyrics-mode .fp-quick-actions { display: none; }
+    .fp-quick-actions .icon-btn {
+      width: 44px;
+      height: 44px;
+      color: var(--color-on-surface);
+    }
+    .fp-quick-actions .icon-btn.active,
+    .fp-quick-actions .icon-btn[aria-pressed="true"] {
+      color: var(--color-primary);
+    }
+    .fp-effects-anchor {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fp-effects-popover {
+      position: absolute;
+      width: 232px;
+      padding: 12px;
+      background: var(--color-surface);
+      border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+      border-radius: 18px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, .08), 0 12px 26px rgba(0, 0, 0, .18);
+      transform-origin: var(--ep-arrow-x, 56px) calc(100% + 8px);
+      opacity: 0;
+      transform: scale(.82);
+      visibility: hidden;
+      pointer-events: none;
+      z-index: 45;
+      transition: opacity .15s ease, transform .22s cubic-bezier(.18, 1.14, .32, 1), visibility .16s;
+    }
+    .fp-effects-popover.open {
+      opacity: 1;
+      transform: scale(1);
+      visibility: visible;
+      pointer-events: auto;
+    }
+    .fp-effects-popover::after {
+      content: "";
+      position: absolute;
+      bottom: -6px;
+      left: calc(var(--ep-arrow-x, 56px) - 5px);
+      width: 10px;
+      height: 10px;
+      background: var(--color-surface);
+      border-right: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+      transform: rotate(45deg);
+    }
+    .fp-ep-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 4px 6px;
+      color: var(--color-on-surface);
+    }
+    .fp-ep-title { font-size: 13px; font-weight: 700; }
+    .fp-ep-sub { font-size: 11px; color: var(--color-on-surface-variant); }
+    .fp-ep-close {
+      margin-left: auto;
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--color-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .fp-ep-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 6px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      color: var(--color-on-surface);
+    }
+    .fp-ep-row:hover { background: color-mix(in srgb, var(--color-primary) 8%, transparent); }
+    .fp-ep-row.palette { font-size: 12px; color: var(--color-on-surface-variant); }
+    .fp-ep-row.disabled { opacity: 0.45; cursor: default; }
+    .fp-ep-row svg { width: 19px; height: 19px; color: var(--color-primary); flex-shrink: 0; }
+    .fp-ep-row input[type="checkbox"] {
+      margin-left: auto;
+      width: 17px;
+      height: 17px;
+      accent-color: var(--color-primary);
+      cursor: inherit;
+    }
+    .fp-ep-divider {
+      height: 1px;
+      background: color-mix(in srgb, var(--color-outline-variant) 75%, transparent);
+      margin: 4px 0;
+    }
+    .fp-ep-palette-dot {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: conic-gradient(#496cff, #b04cff, #ff488a, #ff923e, #0cb9a3, #496cff);
+    }
+    .fp-wave-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .full-player.lyrics-mode .fp-wave-bg,
+    .full-player.lyrics-mode .fp-wave-ring { display: none; }
+    .full-player > :not(.fp-wave-bg) { position: relative; z-index: 1; }
+    .fp-vinyl-halo-wrap {
+      position: relative;
+      width: 272px;
+      height: 272px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fp-wave-ring {
+      position: absolute;
+      width: 326px;
+      height: 326px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    #fp-fav-btn { position: relative; overflow: visible; }
+    #fp-fav-btn.fav-pop svg {
+      animation: favHeartPop 380ms cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+    @keyframes favHeartPop {
+      0% { transform: scale(1); }
+      38% { transform: scale(1.34); }
+      68% { transform: scale(0.9); }
+      88% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    .fav-ghost-heart {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      color: var(--color-primary);
+      animation: favGhostFloat 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes favGhostFloat {
+      0% { opacity: 0.85; transform: translate(0, 0) scale(1); }
+      45% { opacity: 0.62; transform: translate(-20px, -28px) scale(1); }
+      100% { opacity: 0; transform: translate(-46px, -54px) scale(1); }
+    }
+    .fp-quality-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.7px solid currentColor;
+      border-radius: 5px;
+      padding: 1.5px 4.5px;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.2px;
+    }
+    .fp-eq-btn { color: var(--color-on-surface); }
+    .fp-eq-btn.active { color: var(--color-primary); }
+    .fp-more-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 2px 14px;
+    }
+    .fp-more-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--color-on-surface);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .fp-more-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px 8px;
+      padding: 4px 0 14px;
+    }
+    .fp-more-tile {
+      border: none;
+      background: transparent;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--color-on-surface);
+    }
+    .fp-more-tile:active .fp-more-tile-box { transform: scale(0.94); }
+    .fp-more-tile-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      background: var(--color-surface-variant);
+      color: var(--color-on-surface);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform .12s ease, background .16s ease, color .16s ease;
+    }
+    .fp-more-tile.active .fp-more-tile-box {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+    }
+    .fp-more-tile-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--color-on-surface);
+      line-height: 1.25;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .fp-more-tile.active .fp-more-tile-label {
+      color: var(--color-primary);
+      font-weight: 600;
+    }
+    .ae-section-card {
+      background: var(--color-surface);
+      border-radius: 20px;
+      padding: 16px;
+      margin-bottom: 12px;
+      border: 1px solid color-mix(in srgb, var(--color-outline-variant) 55%, transparent);
+    }
+    .ae-switch-btn {
+      padding: 0;
+      display: inline-block;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    .ae-head-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .ae-head-copy { min-width: 0; flex: 1; }
+    .ae-head-title { font-size: 15px; font-weight: 700; color: var(--color-on-surface); }
+    .ae-head-sub { font-size: 12px; line-height: 1.45; color: var(--color-on-surface-variant); margin-top: 2px; }
+    .ae-disabled-body { opacity: 0.48; transition: opacity .18s ease; }
+    .ae-preset-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .ae-preset-chip {
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+      background: var(--color-surface-variant);
+      color: var(--color-on-surface-variant);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .16s ease, color .16s ease, border-color .16s ease;
+    }
+    .ae-preset-chip.active {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      border-color: color-mix(in srgb, var(--color-primary) 38%, transparent);
+    }
+    .ae-eq-panel {
+      margin-top: 16px;
+      padding: 14px 10px 12px;
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--color-surface-variant) 62%, transparent);
+    }
+    .ae-eq-bands {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      align-items: center;
+    }
+    .ae-eq-zero-line {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 90px;
+      height: 1px;
+      border-top: 1px dashed color-mix(in srgb, var(--color-outline) 45%, transparent);
+      pointer-events: none;
+    }
+    .ae-eq-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      position: relative;
+      z-index: 1;
+    }
+    .ae-eq-db {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-primary);
+      height: 16px;
+      line-height: 16px;
+    }
+    .ae-eq-col.neutral .ae-eq-db { color: var(--color-on-surface-variant); }
+    .ae-eq-slider-box {
+      position: relative;
+      width: 36px;
+      height: 132px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ae-eq-track {
+      position: absolute;
+      width: 6px;
+      height: 120px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--color-outline-variant) 75%, transparent);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .ae-eq-fill {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-radius: 999px;
+      background: var(--color-primary);
+    }
+    .ae-eq-range {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 120px;
+      height: 36px;
+      margin: 0;
+      background: transparent;
+      transform: rotate(-90deg);
+      cursor: pointer;
+    }
+    .ae-eq-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--color-primary);
+      border: 2.5px solid var(--color-surface);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, .24);
+    }
+    .ae-eq-freq {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+    }
+    .ae-eq-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 45%, transparent);
+    }
+    .ae-eq-scale-hint {
+      font-size: 11px;
+      color: var(--color-on-surface-variant);
+    }
+    .ae-reset-btn {
+      border: none;
+      background: transparent;
+      color: var(--color-primary);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ae-reset-btn:active { background: color-mix(in srgb, var(--color-primary) 12%, transparent); }
+    .ae-seg-row {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .ae-seg-row.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .ae-seg-row.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .ae-seg-btn {
+      min-height: 44px;
+      padding: 6px 8px;
+      border-radius: 14px;
+      border: 1px solid color-mix(in srgb, var(--color-outline-variant) 85%, transparent);
+      background: var(--color-surface-variant);
+      color: var(--color-on-surface);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      cursor: pointer;
+      transition: background .16s ease, border-color .16s ease, color .16s ease;
+    }
+    .ae-seg-btn.active {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
+    }
+    .ae-seg-main { font-size: 13px; font-weight: 700; }
+    .ae-seg-sub { font-size: 10.5px; opacity: 0.78; }
+    .ae-offload-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: color-mix(in srgb, var(--color-primary-container) 55%, var(--color-surface));
+      color: var(--color-on-surface-variant);
+      font-size: 12px;
+      line-height: 1.5;
+      margin-top: 4px;
+    }
+    .ae-offload-banner strong { color: var(--color-on-surface); }
+
     .bg-protect-summary {
       display: flex;
       align-items: center;
@@ -2556,14 +3026,7 @@
       font-size: 13px;
       font-weight: 600;
     }
-    .fp-quality-btn::after {
-      content: "";
-      width: 5.5px;
-      height: 5.5px;
-      border: solid currentColor;
-      border-width: 0 1.9px 1.9px 0;
-      transform: translateY(-2px) rotate(45deg);
-    }
+    .fp-quality-btn::after { display: none; content: none; }
     .fp-lyric-actions .icon-btn[aria-expanded="true"], #fp-sleep-timer[aria-pressed="true"], #fp-speed-btn.active {
       background: var(--color-primary-container);
       color: var(--color-on-primary-container);
@@ -4289,6 +4752,7 @@
 
       <!-- 全屏播放页 -->
       <section id="full-player" class="full-player">
+        <canvas id="fp-wave-bg" class="fp-wave-bg" aria-hidden="true"></canvas>
         <div class="fp-topbar">
           <button class="icon-btn" onclick="closeFullPlayer()" aria-label="收起">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></svg>
@@ -4296,17 +4760,20 @@
           <button id="fp-source-label" type="button" class="fp-source-btn" onclick="openSwitchSourceDialog()" title="点击手动换源播放">
             <span>网易云音乐 · 无损 FLAC</span>
           </button>
-          <div class="fp-top-actions">
-            <button id="fp-sleep-timer" class="icon-btn" onclick="openSleepTimerDialog()" aria-label="睡眠定时" aria-pressed="false"></button>
-            <button id="fp-speed-btn" class="icon-btn fp-label" title="播放倍速" onclick="openSpeedDialog()">1.0x</button>
-            <button id="fp-quality-btn" class="icon-btn fp-label fp-quality-btn" title="音质" onclick="openQualityDialog()">SQ</button>
+          <div class="fp-top-spacer">
+            <button id="fp-lyrics-fav-btn" type="button" class="icon-btn fp-lyrics-fav-btn" onclick="toggleFav()" aria-label="收藏" aria-pressed="false">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>
+            </button>
           </div>
         </div>
 
         <div class="fp-pages">
         <div id="fp-cover-stage" class="fp-cover-stage">
           <div class="fp-vinyl-stage" onclick="toggleLyricsView(true)">
-            <div class="fp-vinyl-halo"></div>
+            <div class="fp-vinyl-halo-wrap">
+              <div class="fp-vinyl-halo"></div>
+              <canvas id="fp-wave-ring" class="fp-wave-ring" aria-hidden="true"></canvas>
+            </div>
           </div>
           <div>
             <div class="fp-meta-row">
@@ -4347,6 +4814,25 @@
 
         <div class="fp-controls">
           <div id="full-playback-notice" class="playback-notice" role="status" hidden></div>
+          <div class="fp-quick-actions" aria-label="播放快捷工具栏">
+            <button id="fp-eq-btn" type="button" class="icon-btn fp-eq-btn" onclick="openAudioEffectsOverlay(true)" aria-label="播放音效" title="播放音效"></button>
+            <div class="fp-effects-anchor">
+              <button id="fp-effects-btn" type="button" class="icon-btn" onclick="toggleCoverEffectsPopover(event)" aria-label="封面动效" title="封面动效" aria-haspopup="dialog" aria-expanded="false" aria-pressed="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 5 C11.2 10.7 12.3 11.8 18 13 C12.3 14.2 11.2 15.3 10 21 C8.8 15.3 7.7 14.2 2 13 C7.7 11.8 8.8 10.7 10 5 Z M18.5 2 L18.5 8 M15.5 5 L21.5 5 M19.5 17 L19.5 21 M17.5 19 L21.5 19"/>
+                </svg>
+              </button>
+            </div>
+            <button id="fp-quality-btn" type="button" class="icon-btn fp-label fp-quality-btn" title="音质" onclick="openQualityDialog()"><span class="fp-quality-badge">SQ</span></button>
+            <button id="fp-sleep-timer" type="button" class="icon-btn" onclick="openSleepTimerDialog()" aria-label="睡眠定时" aria-pressed="false"></button>
+            <button id="fp-more-btn" type="button" class="icon-btn" onclick="openPlayerMoreSheet()" aria-label="更多操作" title="更多操作">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5.5" r="1.85"/>
+                <circle cx="12" cy="12" r="1.85"/>
+                <circle cx="12" cy="18.5" r="1.85"/>
+              </svg>
+            </button>
+          </div>
           <div class="slider-bar"><div id="fp-progress-fill" class="slider-fill"><div class="slider-thumb"></div></div></div>
           <div class="time-row"><span id="fp-time-current">01:48</span><span id="fp-time-total">04:29</span></div>
           <div class="transport-row">
@@ -4371,6 +4857,12 @@
           </div>
         </div>
       </section>
+
+      <!-- 播放音效页（支持从设置页或全屏播放页进入，层级高于全屏播放页） -->
+      <section id="overlay-audio-effects" class="overlay-screen sub-level audio-effects-level"></section>
+
+      <!-- 封面动效贴边浮层（位于 #player-art 之上，避免被共享歌手标签遮挡） -->
+      <div id="fp-effects-popover" class="fp-effects-popover" role="dialog" aria-label="封面动效"></div>
 
       <!-- 三个页面共用这一组可见元素，实际交互与读屏由各自的布局节点负责。 -->
       <div id="player-art" class="player-art docked" aria-hidden="true">
@@ -4417,6 +4909,11 @@
       <!-- 播放队列弹窗 -->
       <div id="queue-scrim" class="scrim" onclick="if(event.target===this) closeQueueSheet()">
         <div id="queue-sheet" class="sheet"></div>
+      </div>
+
+      <!-- 全屏播放页「更多操作」底部弹窗 -->
+      <div id="player-more-scrim" class="scrim" onclick="if(event.target===this) closePlayerMoreSheet()">
+        <div id="player-more-sheet" class="sheet"></div>
       </div>
 
       <!-- 歌单标签筛选抽屉 -->
@@ -4719,6 +5216,7 @@
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置页</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
           <button class="ctrl-btn" onclick="jumpTo('bg-protection')">后台播放保护</button>
+          <button class="ctrl-btn" onclick="jumpTo('audio-effects')">播放音效</button>
           <button class="ctrl-btn" onclick="jumpTo('backup')">本地导入与导出</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
           <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
@@ -5264,14 +5762,30 @@
       showSettingsOverlay: false,
       showDisplayOverlay: false,
       showBgProtectionOverlay: false,
+      showAudioEffectsOverlay: false,
+      audioEffectsFromPlayer: false,
+      audioEffects: {
+        equalizerEnabled: false,
+        presetId: 'pop',
+        bandLevelsDb: [2.0, 1.0, 0.0, 1.5, 2.5],
+        loudnessEnabled: false,
+        loudnessLevel: 'standard',
+        crossfadeSeconds: 0
+      },
+      coverEffects: {
+        ambient: true,
+        ring: false,
+        colorful: true
+      },
+      coverEffectsPopoverOpen: false,
       showSourceOverlay: false,
       showWebDavOverlay: false,
       showLocalBackupOverlay: false,
       localBackup: { exportFormat: 'xmusic', includeScripts: false, lxIncludeHistory: false, notice: '', error: false },
       showAgreementOverlay: false,
-      firstLaunchVisible: true,
+      firstLaunchVisible: false,
       agreementRejected: false,
-      agreementAccepted: false,
+      agreementAccepted: true,
       isFullPlayerOpen: false
     };
 
@@ -5397,6 +5911,13 @@
       backgroundProtection: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.2l6.8 2.8v5.5c0 4.6-2.9 7.8-6.8 9.3-3.9-1.5-6.8-4.7-6.8-9.3V6L12 3.2z" fill="currentColor" fill-opacity="0.14"/>
         <path d="M9.1 12.1l2 2.1 4-4.2" stroke-width="1.85"/>
+      </svg>`,
+      audioEffects: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M8 16.5v-3.2M8 9.7V7.5M12 16.5V12.5M12 8.9V7.5M16 16.5v-1.8M16 11.1V7.5" stroke-width="1.85"/>
+        <circle cx="8" cy="11.5" r="1.5" fill="currentColor"/>
+        <circle cx="12" cy="10.7" r="1.5" fill="currentColor"/>
+        <circle cx="16" cy="12.9" r="1.5" fill="currentColor"/>
       </svg>`,
       backupTransfer: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="4.2" width="17" height="15.6" rx="2" fill="currentColor" fill-opacity="0.14"/>
@@ -7562,6 +8083,16 @@
             ${ICONS.chevronRight}
           </div>
           <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openAudioEffectsOverlay(false)">
+            <span class="settings-icon-box">${ICONS.audioEffects}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">播放音效</span>
+              <span class="track-sub">${getAudioEffectsSummary()}</span>
+            </span>
+            <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${isAnyAudioEffectEnabled() ? 'primary' : 'on-surface-variant'})">${isAnyAudioEffectEnabled() ? '已开启' : '未开启'}</span>
+            ${ICONS.chevronRight}
+          </button>
+          <div class="settings-divider"></div>
           <button type="button" class="settings-row settings-switch-row" role="switch" aria-labelledby="offload-label" aria-describedby="offload-description" aria-checked="${state.audioOffload}" onclick="toggleSettingsSwitch(this, state, 'audioOffload')">
             <span class="settings-icon-box">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -7943,6 +8474,7 @@
     function toggleBgBatteryOptimization() {
       state.bgBatteryOptimizationIgnored = !state.bgBatteryOptimizationIgnored;
       renderBackgroundProtectionOverlay();
+      renderAudioEffectsOverlay();
       renderSettings();
       showProtoToast(
         state.bgBatteryOptimizationIgnored
@@ -7954,6 +8486,7 @@
     function toggleBgNotificationPermission() {
       state.bgNotificationEnabled = !state.bgNotificationEnabled;
       renderBackgroundProtectionOverlay();
+      renderAudioEffectsOverlay();
       renderSettings();
       showProtoToast(
         state.bgNotificationEnabled
@@ -8379,11 +8912,28 @@
       const album = document.createElement('span');
       album.textContent = ` · ${t.album}`;
       document.getElementById('fp-artist').replaceChildren(t.artist, album);
-      document.getElementById('fp-fav-btn').style.color = state.favoriteIds.includes(t.id) ? 'var(--color-primary)' : 'var(--color-on-surface-variant)';
+      const favBtn = document.getElementById('fp-fav-btn');
+      const isFav = state.favoriteIds.includes(t.id);
+      favBtn.style.color = isFav ? 'var(--color-primary)' : 'var(--color-on-surface-variant)';
+      favBtn.setAttribute('aria-pressed', String(isFav));
+      const favSvg = favBtn.querySelector('svg');
+      if (favSvg) {
+        favSvg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+      }
+      const lyricsFavBtn = document.getElementById('fp-lyrics-fav-btn');
+      if (lyricsFavBtn) {
+        lyricsFavBtn.style.color = isFav ? 'var(--color-primary)' : 'var(--color-on-surface-variant)';
+        lyricsFavBtn.setAttribute('aria-pressed', String(isFav));
+        const lyricsFavSvg = lyricsFavBtn.querySelector('svg');
+        if (lyricsFavSvg) {
+          lyricsFavSvg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+        }
+      }
+      ensureWaveMotionLoop();
       document.getElementById('fp-mini-title').textContent = maybeLong(t.name);
       document.getElementById('fp-mini-artist').textContent = t.artist;
       const quality = qualities.find(q => q.k === state.quality);
-      document.getElementById('fp-quality-btn').textContent = quality.badge;
+      document.getElementById('fp-quality-btn').innerHTML = `<span class="fp-quality-badge">${quality.badge}</span>`;
       const speedBtn = document.getElementById('fp-speed-btn');
       if (speedBtn) {
         const speedLabel = `${state.playbackSpeed.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')}x`;
@@ -8691,13 +9241,19 @@
       if (target !== 'mini') {
         const lyrics = target === 'lyrics';
         const entering = lyrics && !lyricStage.classList.contains('active');
+        fullPlayer.classList.toggle('lyrics-mode', lyrics);
+        if (lyrics) closeCoverEffectsPopover();
         coverStage.classList.toggle('hidden', lyrics);
         lyricStage.classList.toggle('active', lyrics);
         if (entering) {
           lastHighlightedLyricIndex = null;
           updatePlaybackUi();
         }
+      } else {
+        closeCoverEffectsPopover();
+        closePlayerMoreSheet();
       }
+      ensureWaveMotionLoop();
     }
 
     function settlePlayer() {
@@ -8989,6 +9545,7 @@
       state.showSettingsOverlay = false;
       state.showDisplayOverlay = false;
       state.showBgProtectionOverlay = false;
+      state.showAudioEffectsOverlay = false;
       state.showSourceOverlay = false;
       state.showLocalBackupOverlay = false;
       closeSwitchSourceDialog();
@@ -9274,6 +9831,570 @@
 
     function openDisplayOverlay() { state.showDisplayOverlay = true; syncChromeVisibility(); renderDisplayOverlay(); }
     function closeDisplayOverlay() { state.showDisplayOverlay = false; syncChromeVisibility(); renderDisplayOverlay(); }
+
+    const EQ_BAND_FREQS = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
+    const EQ_PRESETS = [
+      { id: 'pop', label: '流行', bands: [2.0, 1.0, 0.0, 1.5, 2.5] },
+      { id: 'rock', label: '摇滚', bands: [4.5, 2.0, -1.0, 2.5, 4.0] },
+      { id: 'classical', label: '古典', bands: [3.0, 1.5, 0.0, 2.0, 3.5] },
+      { id: 'jazz', label: '爵士', bands: [2.5, 1.0, 1.5, 1.0, 2.0] },
+      { id: 'vocal', label: '人声', bands: [-1.5, 1.0, 4.0, 2.5, 0.5] },
+      { id: 'bass', label: '重低音', bands: [6.0, 4.0, 0.0, 0.0, 0.5] },
+      { id: 'electronic', label: '电子', bands: [5.0, 2.5, -1.5, 2.0, 4.5] },
+      { id: 'custom', label: '自定义', bands: null }
+    ];
+    const LOUDNESS_OPTIONS = [
+      { id: 'light', label: '轻度', sub: '+2 dB' },
+      { id: 'standard', label: '标准', sub: '+4 dB' },
+      { id: 'strong', label: '强力', sub: '+6 dB' }
+    ];
+    const CROSSFADE_OPTIONS = [
+      { sec: 0, label: '关闭', sub: '直接切换' },
+      { sec: 2, label: '2 秒', sub: '轻柔衔接' },
+      { sec: 4, label: '4 秒', sub: '平滑过渡' },
+      { sec: 6, label: '6 秒', sub: '舒缓渐变' }
+    ];
+
+    function isAnyAudioEffectEnabled() {
+      const ae = state.audioEffects;
+      return Boolean(ae.equalizerEnabled || ae.loudnessEnabled || ae.crossfadeSeconds > 0);
+    }
+
+    function getAudioEffectsSummary() {
+      const ae = state.audioEffects;
+      const parts = [];
+      if (ae.equalizerEnabled) {
+        const preset = EQ_PRESETS.find(p => p.id === ae.presetId);
+        parts.push(`均衡器 · ${preset ? preset.label : '自定义'}`);
+      }
+      if (ae.loudnessEnabled) {
+        const opt = LOUDNESS_OPTIONS.find(o => o.id === ae.loudnessLevel) || LOUDNESS_OPTIONS[1];
+        parts.push(`响度 ${opt.sub}`);
+      }
+      if (ae.crossfadeSeconds > 0) {
+        parts.push(`渐入渐出 ${ae.crossfadeSeconds}s`);
+      }
+      return parts.length ? parts.join(' · ') : '均衡器、响度均衡与切歌渐入渐出';
+    }
+
+    function buildEqButtonSvg(active) {
+      const badge = active ? 'ON' : 'OFF';
+      return `
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.2 5.5v4.6M6.2 15.1v3.4M12 5.5v5.6M17.8 5.5v5.6"/>
+          <circle cx="6.2" cy="12.6" r="2.2"/>
+          <text x="15.2" y="19.2" text-anchor="middle" fill="currentColor" stroke="none" font-size="6.4" font-weight="800" font-family="system-ui, -apple-system, sans-serif" letter-spacing="-0.2">${badge}</text>
+        </svg>
+      `;
+    }
+
+    function syncPlayerEqButton() {
+      const btn = document.getElementById('fp-eq-btn');
+      if (!btn) return;
+      const active = isAnyAudioEffectEnabled();
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.title = active ? `播放音效：${getAudioEffectsSummary()}` : '播放音效（未开启）';
+      btn.innerHTML = buildEqButtonSvg(active);
+      syncCoverEffectsButton();
+    }
+
+    function syncCoverEffectsButton() {
+      const btn = document.getElementById('fp-effects-btn');
+      if (!btn) return;
+      const ce = state.coverEffects;
+      const active = Boolean(ce.ambient || ce.ring);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.setAttribute('aria-expanded', String(Boolean(state.coverEffectsPopoverOpen)));
+      renderCoverEffectsPopover();
+      ensureWaveMotionLoop();
+    }
+
+    function renderCoverEffectsPopover() {
+      const pop = document.getElementById('fp-effects-popover');
+      if (!pop) return;
+      pop.classList.toggle('open', Boolean(state.coverEffectsPopoverOpen));
+      if (!state.coverEffectsPopoverOpen) return;
+      const ce = state.coverEffects;
+      const phone = document.getElementById('phone');
+      const btn = document.getElementById('fp-effects-btn');
+      if (phone && btn) {
+        const phoneRect = phone.getBoundingClientRect();
+        const btnRect = btn.getBoundingClientRect();
+        const popW = 232;
+        const btnCenterX = btnRect.left - phoneRect.left + btnRect.width / 2;
+        const left = Math.max(12, Math.min(phoneRect.width - popW - 12, btnCenterX - 56));
+        const bottom = Math.max(12, phoneRect.bottom - btnRect.top + 10);
+        pop.style.left = `${left}px`;
+        pop.style.bottom = `${bottom}px`;
+        pop.style.setProperty('--ep-arrow-x', `${Math.max(20, Math.min(popW - 20, btnCenterX - left))}px`);
+      }
+      pop.innerHTML = `
+        <div class="fp-ep-head">
+          <span class="fp-ep-title">封面动效</span>
+          <span class="fp-ep-sub">可多选</span>
+          <button type="button" class="fp-ep-close" aria-label="关闭动效选择" onclick="closeCoverEffectsPopover()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <label class="fp-ep-row">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="7"/>
+            <path d="M12 2Q16 5 19 5Q19 9 22 12Q19 15 19 19Q15 19 12 22Q9 19 5 19Q5 15 2 12Q5 9 5 5Q9 5 12 2Z"/>
+          </svg>
+          <span>双线交织</span>
+          <input type="checkbox" ${ce.ring ? 'checked' : ''} onchange="toggleCoverEffect('ring')" />
+        </label>
+        <label class="fp-ep-row">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M2 10q5-8 10 0t10 0M2 16q5-8 10 0t10 0"/>
+          </svg>
+          <span>氛围背景音波</span>
+          <input type="checkbox" ${ce.ambient ? 'checked' : ''} onchange="toggleCoverEffect('ambient')" />
+        </label>
+        <div class="fp-ep-divider"></div>
+        <label class="fp-ep-row palette ${ce.ring ? '' : 'disabled'}">
+          <span class="fp-ep-palette-dot" aria-hidden="true"></span>
+          <span>双线彩色渐变</span>
+          <input type="checkbox" ${ce.colorful ? 'checked' : ''} ${ce.ring ? '' : 'disabled'} onchange="toggleCoverEffect('colorful')" />
+        </label>
+      `;
+    }
+
+    function toggleCoverEffectsPopover(event) {
+      if (event) event.stopPropagation();
+      state.coverEffectsPopoverOpen = !state.coverEffectsPopoverOpen;
+      syncCoverEffectsButton();
+    }
+
+    function closeCoverEffectsPopover() {
+      if (!state.coverEffectsPopoverOpen) return;
+      state.coverEffectsPopoverOpen = false;
+      syncCoverEffectsButton();
+    }
+
+    function toggleCoverEffect(key) {
+      if (key === 'colorful' && !state.coverEffects.ring) return;
+      state.coverEffects[key] = !state.coverEffects[key];
+      syncCoverEffectsButton();
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!state.coverEffectsPopoverOpen) return;
+      const anchor = document.querySelector('.fp-effects-anchor');
+      const pop = document.getElementById('fp-effects-popover');
+      if ((!anchor || !anchor.contains(e.target)) && (!pop || !pop.contains(e.target))) {
+        closeCoverEffectsPopover();
+      }
+    });
+
+    // 合并自 wave-motion.html：全屏播放页氛围背景音波与双线交织环实时绘制（暂停态丝滑消隐不显示）
+    let waveMotionRaf = null;
+    let wavePhase = 0;
+    let waveGain = 0;
+    let waveLastTs = 0;
+    function drawWaveRingCanvas(canvas, t, gain) {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+        canvas.width = Math.round(w * ratio);
+        canvas.height = Math.round(h * ratio);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (!state.coverEffects.ring || gain <= 0.005) return;
+      const style = getComputedStyle(document.documentElement);
+      const primary = style.getPropertyValue('--color-primary').trim() || '#D9434F';
+      const isDark = state.themeMode === 'dark';
+      const palette = isDark
+        ? ['#5ee8ff', '#818dff', '#c08bff', '#ff77ba', '#ffad6b', '#49e5bc']
+        : ['#008fc7', '#3658fa', '#9342ec', '#e42a86', '#ef7727', '#009e82'];
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      const samples = 240;
+      for (let j = 0; j < 2; j++) {
+        ctx.beginPath();
+        for (let i = 0; i <= samples; i++) {
+          const a = (2 * Math.PI * i) / samples;
+          const wave = 0.56 * Math.sin(10 * a - 3 * t + j * 2.8)
+            + 0.29 * Math.sin(15 * a + 4 * t - j * 2)
+            + 0.15 * Math.cos(23 * a - 5 * t + j);
+          const radius = w * (0.402 + 0.083 * ((1 + wave) / 2) ** 2);
+          const x = radius * Math.cos(a);
+          const y = radius * Math.sin(a);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        const useGrad = state.coverEffects.colorful && typeof ctx.createConicGradient === 'function';
+        if (useGrad) {
+          const grad = ctx.createConicGradient(-Math.PI / 2 + j * Math.PI / 3, 0, 0);
+          palette.forEach((shade, idx) => grad.addColorStop(idx / palette.length, shade));
+          grad.addColorStop(1, palette[0]);
+          ctx.strokeStyle = grad;
+        } else {
+          ctx.strokeStyle = primary;
+        }
+        ctx.globalAlpha = gain * (j === 0 ? 0.9 : (useGrad ? 0.7 : 0.46));
+        ctx.lineWidth = Math.max(1.5, w * 0.0052);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawWaveBgCanvas(canvas, t, gain) {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+        canvas.width = Math.round(w * ratio);
+        canvas.height = Math.round(h * ratio);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (!state.coverEffects.ambient || gain <= 0.005) return;
+      const style = getComputedStyle(document.documentElement);
+      ctx.strokeStyle = style.getPropertyValue('--color-primary').trim() || '#D9434F';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.3;
+      ctx.globalAlpha = 0.14 * gain;
+      for (let j = 0; j < 19; j++) {
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 4) {
+          const u = x / w;
+          const y = h * (0.31 + 0.006 * j + 0.062 * Math.sin(u * 6 + t * 1.5 + j * 0.17) + 0.024 * Math.cos(u * 12 - t - j * 0.12));
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function ensureWaveMotionLoop() {
+      const bg = document.getElementById('fp-wave-bg');
+      const ring = document.getElementById('fp-wave-ring');
+      const shouldShow = state.isFullPlayerOpen &&
+        playerPage === 'cover' &&
+        state.isPlaying &&
+        (state.coverEffects.ambient || state.coverEffects.ring);
+      if (!shouldShow && waveGain <= 0.005) {
+        waveGain = 0;
+        if (waveMotionRaf) {
+          cancelAnimationFrame(waveMotionRaf);
+          waveMotionRaf = null;
+        }
+        if (bg) drawWaveBgCanvas(bg, wavePhase, 0);
+        if (ring) drawWaveRingCanvas(ring, wavePhase, 0);
+        return;
+      }
+      if (waveMotionRaf) return;
+      waveLastTs = performance.now();
+      const tick = (now) => {
+        const dt = Math.min(0.05, (now - waveLastTs) / 1000);
+        waveLastTs = now;
+        const activeNow = state.isFullPlayerOpen &&
+          playerPage === 'cover' &&
+          state.isPlaying &&
+          (state.coverEffects.ambient || state.coverEffects.ring);
+        const targetGain = activeNow ? 1 : 0;
+        const step = dt * (activeNow ? 4.5 : 6.0);
+        waveGain = targetGain > waveGain
+          ? Math.min(1, waveGain + step)
+          : Math.max(0, waveGain - step);
+        if (waveGain > 0) wavePhase += dt * 1.1;
+        if (bg) drawWaveBgCanvas(bg, wavePhase, waveGain);
+        if (ring) drawWaveRingCanvas(ring, wavePhase, waveGain);
+        if (activeNow || waveGain > 0.005) {
+          waveMotionRaf = requestAnimationFrame(tick);
+        } else {
+          waveGain = 0;
+          waveMotionRaf = null;
+        }
+      };
+      waveMotionRaf = requestAnimationFrame(tick);
+    }
+
+    function openPlayerMoreSheet() {
+      closeCoverEffectsPopover();
+      const scrim = document.getElementById('player-more-scrim');
+      const sheet = document.getElementById('player-more-sheet');
+      if (!scrim || !sheet) return;
+      const speedLabel = `${state.playbackSpeed.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')}x`;
+      const t = currentTrack();
+      const speedActive = state.playbackSpeed !== 1.0;
+
+      const tiles = [
+        {
+          label: '加入歌单',
+          active: false,
+          onclick: "closePlayerMoreSheet();showProtoToast('已打开收藏分组选择')",
+          icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="14" height="16" rx="2.5"/><path d="M8 9h6M8 13h4"/><circle cx="17.5" cy="17.5" r="3.5" fill="var(--color-surface)" stroke="currentColor" stroke-width="1.8"/><path d="M17.5 16v3M16 17.5h3" stroke-width="1.8"/></svg>`
+        },
+        {
+          label: speedActive ? `倍速 ${speedLabel}` : '播放倍速',
+          active: speedActive,
+          onclick: "closePlayerMoreSheet();openSpeedDialog()",
+          icon: `<span style="font-size:13px;font-weight:800;letter-spacing:-0.3px;">${speedLabel}</span>`
+        },
+        {
+          label: '桌面歌词',
+          active: Boolean(state.desktopLyricEnabled),
+          onclick: "closePlayerMoreSheet();state.desktopLyricEnabled=!state.desktopLyricEnabled;renderSettings();showProtoToast(state.desktopLyricEnabled ? '已开启桌面歌词' : '已关闭桌面歌词')",
+          icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 9.5h5.5M7.5 13.5h3"/><circle cx="14.2" cy="15.5" r="1.7"/><path d="M15.9 15.5v-4.5h1.6"/></svg>`
+        },
+        {
+          label: '蓝牙歌词',
+          active: Boolean(state.bluetoothLyricEnabled),
+          onclick: "closePlayerMoreSheet();state.bluetoothLyricEnabled=!state.bluetoothLyricEnabled;renderSettings();showProtoToast(state.bluetoothLyricEnabled ? '已开启蓝牙车载歌词' : '已关闭蓝牙车载歌词')",
+          icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.8l9 8.2-4.5 4V4l4.5 4-9 8.2"/></svg>`
+        }
+      ];
+
+      sheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div class="fp-more-head">
+          <div class="fp-more-title">歌曲：${escapeHtml(t.name)}</div>
+          <button type="button" class="icon-btn" onclick="closePlayerMoreSheet()" aria-label="关闭更多操作">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        <div class="fp-more-grid">
+          ${tiles.map(tile => `
+            <button type="button" class="fp-more-tile ${tile.active ? 'active' : ''}" onclick="${tile.onclick}">
+              <span class="fp-more-tile-box">${tile.icon}</span>
+              <span class="fp-more-tile-label">${tile.label}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+      scrim.classList.add('active');
+    }
+
+    function closePlayerMoreSheet() {
+      const scrim = document.getElementById('player-more-scrim');
+      if (scrim) scrim.classList.remove('active');
+    }
+
+    function toggleEqualizerEnabled() {
+      state.audioEffects.equalizerEnabled = !state.audioEffects.equalizerEnabled;
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function selectEqPreset(presetId) {
+      const preset = EQ_PRESETS.find(p => p.id === presetId);
+      if (!preset) return;
+      state.audioEffects.equalizerEnabled = true;
+      state.audioEffects.presetId = presetId;
+      if (preset.bands) {
+        state.audioEffects.bandLevelsDb = [...preset.bands];
+      }
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function updateEqBand(index, rawValue) {
+      const val = Math.max(-12, Math.min(12, Number(rawValue)));
+      const wasDisabled = !state.audioEffects.equalizerEnabled;
+      const wasPreset = state.audioEffects.presetId;
+      state.audioEffects.equalizerEnabled = true;
+      state.audioEffects.presetId = 'custom';
+      state.audioEffects.bandLevelsDb[index] = val;
+      if (wasDisabled) {
+        renderAudioEffectsOverlay();
+      } else {
+        const col = document.querySelector(`#overlay-audio-effects .ae-eq-col[data-band="${index}"]`);
+        if (col) {
+          const dbText = val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
+          const pct = ((val + 12) / 24) * 100;
+          const fillTop = val >= 0 ? (100 - pct) : 50;
+          const fillHeight = Math.abs(pct - 50);
+          col.classList.toggle('neutral', val === 0);
+          const dbEl = col.querySelector('.ae-eq-db');
+          if (dbEl) dbEl.textContent = dbText;
+          const fillEl = col.querySelector('.ae-eq-fill');
+          if (fillEl) {
+            fillEl.style.top = `${fillTop}%`;
+            fillEl.style.height = `${fillHeight}%`;
+          }
+          const rangeEl = col.querySelector('.ae-eq-range');
+          if (rangeEl) rangeEl.setAttribute('aria-label', `${EQ_BAND_FREQS[index]} 增益 ${dbText} dB`);
+        }
+        if (wasPreset !== 'custom') {
+          document.querySelectorAll('#overlay-audio-effects .ae-preset-chip').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.preset === 'custom');
+          });
+        }
+      }
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function resetEqBands() {
+      state.audioEffects.presetId = 'custom';
+      state.audioEffects.bandLevelsDb = [0, 0, 0, 0, 0];
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+      showProtoToast('均衡器已归零');
+    }
+
+    function toggleLoudnessEnabled() {
+      state.audioEffects.loudnessEnabled = !state.audioEffects.loudnessEnabled;
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function selectLoudnessLevel(levelId) {
+      state.audioEffects.loudnessEnabled = true;
+      state.audioEffects.loudnessLevel = levelId;
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function selectCrossfadeSeconds(seconds) {
+      state.audioEffects.crossfadeSeconds = seconds;
+      renderAudioEffectsOverlay();
+      renderSettings();
+      syncPlayerEqButton();
+    }
+
+    function renderAudioEffectsOverlay() {
+      const el = document.getElementById('overlay-audio-effects');
+      el.classList.toggle('active', state.showAudioEffectsOverlay);
+      syncPlayerEqButton();
+      if (!state.showAudioEffectsOverlay) return;
+
+      const ae = state.audioEffects;
+      const backLabel = state.audioEffectsFromPlayer ? '返回播放' : '返回设置';
+      const showOffloadNotice = state.audioOffload && (ae.equalizerEnabled || ae.loudnessEnabled);
+
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="closeAudioEffectsOverlay()" aria-label="${backLabel}">${ICONS.backRounded}</button>
+          <span style="font-size:16px;font-weight:600;">${backLabel}</span>
+        </div>
+        <div class="overlay-scroll">
+          <h2 class="page-title" style="margin-top:4px;">播放音效</h2>
+          <p style="font-size:13px;line-height:1.55;color:var(--color-on-surface-variant);margin:4px 0 14px;">实时微调听感曲线、平衡多平台音量落差，并让切歌过渡更顺滑。</p>
+
+          <div class="ae-section-card">
+            <div class="ae-head-row">
+              <div class="ae-head-copy">
+                <div class="ae-head-title">均衡器（EQ）</div>
+                <div class="ae-head-sub">5 段频率微调（-12 dB ~ +12 dB），切换预设即时生效</div>
+              </div>
+              <button type="button" class="m3-switch ae-switch-btn ${ae.equalizerEnabled ? 'on' : ''}" role="switch" aria-label="开启均衡器" aria-checked="${ae.equalizerEnabled}" onclick="toggleEqualizerEnabled()">
+                <span class="m3-switch-thumb"></span>
+              </button>
+            </div>
+            <div class="${ae.equalizerEnabled ? '' : 'ae-disabled-body'}">
+              <div class="ae-preset-grid" role="radiogroup" aria-label="均衡器预设">
+                ${EQ_PRESETS.map(p => `
+                  <button type="button" class="ae-preset-chip ${ae.presetId === p.id ? 'active' : ''}" data-preset="${p.id}" onclick="selectEqPreset('${p.id}')">${p.label}</button>
+                `).join('')}
+              </div>
+              <div class="ae-eq-panel">
+                <div class="ae-eq-bands">
+                  <div class="ae-eq-zero-line"></div>
+                  ${EQ_BAND_FREQS.map((freq, idx) => {
+                    const db = ae.bandLevelsDb[idx] || 0;
+                    const dbText = db > 0 ? `+${db.toFixed(1)}` : db.toFixed(1);
+                    const pct = ((db + 12) / 24) * 100;
+                    const fillTop = db >= 0 ? (100 - pct) : 50;
+                    const fillHeight = Math.abs(pct - 50);
+                    return `
+                      <div class="ae-eq-col ${db === 0 ? 'neutral' : ''}" data-band="${idx}">
+                        <span class="ae-eq-db">${dbText}</span>
+                        <div class="ae-eq-slider-box">
+                          <div class="ae-eq-track">
+                            <div class="ae-eq-fill" style="top:${fillTop}%;height:${fillHeight}%;"></div>
+                          </div>
+                          <input type="range" class="ae-eq-range" min="-12" max="12" step="0.5" value="${db}" aria-label="${freq} 增益 ${dbText} dB" oninput="updateEqBand(${idx}, this.value)" />
+                        </div>
+                        <span class="ae-eq-freq">${freq}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="ae-eq-footer">
+                  <span class="ae-eq-scale-hint">单位：dB · 虚线为 0 dB 基准</span>
+                  <button type="button" class="ae-reset-btn" onclick="resetEqBands()">归零</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ae-section-card">
+            <div class="ae-head-row">
+              <div class="ae-head-copy">
+                <div class="ae-head-title">响度均衡</div>
+                <div class="ae-head-sub">温和提升偏小声轨的听感响度，减少多平台混播的音量落差</div>
+              </div>
+              <button type="button" class="m3-switch ae-switch-btn ${ae.loudnessEnabled ? 'on' : ''}" role="switch" aria-label="开启响度均衡" aria-checked="${ae.loudnessEnabled}" onclick="toggleLoudnessEnabled()">
+                <span class="m3-switch-thumb"></span>
+              </button>
+            </div>
+            <div class="ae-seg-row cols-3 ${ae.loudnessEnabled ? '' : 'ae-disabled-body'}">
+              ${LOUDNESS_OPTIONS.map(opt => `
+                <button type="button" class="ae-seg-btn ${ae.loudnessLevel === opt.id ? 'active' : ''}" onclick="selectLoudnessLevel('${opt.id}')">
+                  <span class="ae-seg-main">${opt.label}</span>
+                  <span class="ae-seg-sub">${opt.sub}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="ae-section-card">
+            <div class="ae-head-row">
+              <div class="ae-head-copy">
+                <div class="ae-head-title">切歌渐入渐出</div>
+                <div class="ae-head-sub">曲目切换与起播时执行平滑音量过渡，避免生硬中断</div>
+              </div>
+            </div>
+            <div class="ae-seg-row cols-4">
+              ${CROSSFADE_OPTIONS.map(opt => `
+                <button type="button" class="ae-seg-btn ${ae.crossfadeSeconds === opt.sec ? 'active' : ''}" onclick="selectCrossfadeSeconds(${opt.sec})">
+                  <span class="ae-seg-main">${opt.label}</span>
+                  <span class="ae-seg-sub">${opt.sub}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${showOffloadNotice ? `
+            <div class="ae-offload-banner" role="status">
+              <span style="flex-shrink:0;color:var(--color-primary);font-weight:700;">提示</span>
+              <span>当前已开启<strong>省电播放</strong>，启用均衡器或响度均衡期间将自动切回常规音频通路以确保音效生效，关闭音效后自动恢复。</span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function openAudioEffectsOverlay(fromPlayer = false) {
+      state.audioEffectsFromPlayer = Boolean(fromPlayer);
+      state.showAudioEffectsOverlay = true;
+      syncChromeVisibility();
+      renderAudioEffectsOverlay();
+    }
+
+    function closeAudioEffectsOverlay() {
+      state.showAudioEffectsOverlay = false;
+      syncChromeVisibility();
+      renderAudioEffectsOverlay();
+      renderSettings();
+    }
 
     function openBgProtectionOverlay() { state.showBgProtectionOverlay = true; syncChromeVisibility(); renderBackgroundProtectionOverlay(); }
     function closeBgProtectionOverlay() { state.showBgProtectionOverlay = false; syncChromeVisibility(); renderBackgroundProtectionOverlay(); renderSettings(); }
@@ -11404,14 +12525,37 @@
     }
     function nextTrack() { stepTrack(1); }
     function prevTrack() { stepTrack(-1); }
+    function triggerFavHeartAnimation() {
+      const btn = document.getElementById('fp-fav-btn');
+      if (btn && playerPage === 'cover') {
+        btn.classList.remove('fav-pop');
+        void btn.offsetWidth;
+        btn.classList.add('fav-pop');
+        const ghost = document.createElement('span');
+        ghost.className = 'fav-ghost-heart';
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>';
+        btn.appendChild(ghost);
+        setTimeout(() => { ghost.remove(); }, 580);
+      }
+      const lyricsBtn = document.getElementById('fp-lyrics-fav-btn');
+      if (lyricsBtn && playerPage === 'lyrics') {
+        lyricsBtn.classList.remove('fav-pop');
+        void lyricsBtn.offsetWidth;
+        lyricsBtn.classList.add('fav-pop');
+      }
+    }
+
     function toggleFav() {
       const def = state.favoriteCategories.find(c => c.isDefault) || state.favoriteCategories[0];
       if (!def) return;
       const idx = def.trackIds.indexOf(state.currentTrackId);
+      const adding = idx < 0;
       if (idx >= 0) def.trackIds.splice(idx, 1);
       else def.trackIds.push(state.currentTrackId);
       syncFavoriteIdsFromCategories();
       renderAll();
+      if (adding) triggerFavHeartAnimation();
     }
     function cyclePlayMode() { alert('原型提示：切换顺序播放 / 列表循环 / 单曲循环 / 随机播放'); }
     function addToQueue(id) {
@@ -11481,6 +12625,7 @@
         state.showSettingsOverlay ||
         state.showDisplayOverlay ||
         state.showBgProtectionOverlay ||
+        state.showAudioEffectsOverlay ||
         state.showSourceOverlay ||
         state.showWebDavOverlay ||
         state.showAgreementOverlay ||
@@ -11492,6 +12637,7 @@
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
         !state.showBgProtectionOverlay &&
+        !state.showAudioEffectsOverlay &&
         !state.showSourceOverlay &&
         !state.showWebDavOverlay &&
         !state.showAgreementOverlay &&
@@ -11584,6 +12730,10 @@
         switchTab('mine');
         openSettingsOverlay();
         openBgProtectionOverlay();
+      } else if (target === 'audio-effects') {
+        switchTab('mine');
+        openSettingsOverlay();
+        openAudioEffectsOverlay(false);
       } else if (target === 'source') {
         switchTab('mine');
         openSettingsOverlay();
@@ -11724,6 +12874,7 @@
       renderDetail();
       renderDisplayOverlay();
       renderBackgroundProtectionOverlay();
+      renderAudioEffectsOverlay();
       renderSourceOverlay();
       renderWebDavOverlay();
       renderLocalBackupOverlay();

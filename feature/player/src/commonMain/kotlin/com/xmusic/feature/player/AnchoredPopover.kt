@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -25,8 +26,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.xmusic.core.designsystem.component.XMusicPopupCaret
 import com.xmusic.core.designsystem.component.popupDismissArea
@@ -75,6 +80,7 @@ internal fun AnchoredPopover(
     cardWidth: Dp,
     onDismiss: () -> Unit,
     anchorBias: Dp = POPUP_ANCHOR_BIAS,
+    preferAbove: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -98,14 +104,30 @@ internal fun AnchoredPopover(
     } else {
         (arrowCenterPx.toFloat() / cardWidthPx).coerceIn(0f, 1f)
     }
+    val transformOriginY = if (preferAbove) 1f else 0f
+
+    val positionProvider = remember(anchorBounds, cardLeftPx, gapPx, arrowRoomPx, shadowRoomPx, preferAbove) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val x = cardLeftPx - shadowRoomPx
+                val y = if (preferAbove) {
+                    (anchorBounds.top - popupContentSize.height - gapPx + arrowRoomPx + shadowRoomPx)
+                        .coerceAtLeast(marginPx)
+                } else {
+                    anchorBounds.bottom + gapPx - arrowRoomPx - shadowRoomPx
+                }
+                return IntOffset(x, y)
+            }
+        }
+    }
 
     Popup(
-        // 注意：此处 alignment/offset 以「入口组件左上角」为原点（非窗口原点），故要减去锚点坐标
-        alignment = Alignment.TopStart,
-        offset = IntOffset(
-            x = cardLeftPx - anchorBounds.left.roundToInt() - shadowRoomPx,
-            y = (anchorBounds.height + gapPx - arrowRoomPx - shadowRoomPx).roundToInt()
-        ),
+        popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true)
     ) {
@@ -115,17 +137,23 @@ internal fun AnchoredPopover(
                 enter = fadeIn(tween(POPUP_FADE_ANIM_MS)) +
                     scaleIn(
                         initialScale = POPUP_SCALE,
-                        transformOrigin = TransformOrigin(transformOriginX, 0f),
+                        transformOrigin = TransformOrigin(transformOriginX, transformOriginY),
                         animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f)
                     ),
                 exit = fadeOut(tween(POPUP_FADE_ANIM_MS)) +
                     scaleOut(
                         targetScale = POPUP_SCALE,
-                        transformOrigin = TransformOrigin(transformOriginX, 0f),
+                        transformOrigin = TransformOrigin(transformOriginX, transformOriginY),
                         animationSpec = tween(POPUP_EXIT_ANIM_MS, easing = FastOutLinearInEasing)
                     )
             ) {
-                Box(modifier = Modifier.padding(top = POPUP_ARROW_ROOM)) {
+                Box(
+                    modifier = if (preferAbove) {
+                        Modifier.padding(bottom = POPUP_ARROW_ROOM)
+                    } else {
+                        Modifier.padding(top = POPUP_ARROW_ROOM)
+                    }
+                ) {
                     val cardShape = RoundedCornerShape(18.dp)
                     Surface(
                         shape = cardShape,
@@ -140,12 +168,12 @@ internal fun AnchoredPopover(
                     XMusicPopupCaret(
                         side = POPUP_ARROW_SIZE,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
+                            .align(if (preferAbove) Alignment.BottomEnd else Alignment.TopEnd)
                             .offset {
                                 // 从卡片右沿往左推，使方块中心落在入口中心（arrowCenterPx）上
                                 IntOffset(
                                     x = arrowCenterPx + arrowHalfPx - cardWidthPx,
-                                    y = -arrowHalfPx
+                                    y = if (preferAbove) arrowHalfPx else -arrowHalfPx
                                 )
                             }
                     )

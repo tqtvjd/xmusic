@@ -38,6 +38,102 @@ enum class AutoSwitchSourceMode(
 }
 
 /**
+ * 均衡器预设方案（5 段中心频率：60Hz / 230Hz / 910Hz / 3.6kHz / 14kHz）。
+ */
+@Serializable
+enum class EqualizerPreset(
+    val displayName: String,
+    val defaultBandsDb: List<Float>
+) {
+    POP("流行", listOf(2.0f, 1.0f, 0.0f, 1.5f, 2.5f)),
+    ROCK("摇滚", listOf(4.5f, 2.0f, -1.0f, 2.5f, 4.0f)),
+    CLASSICAL("古典", listOf(3.0f, 1.5f, 0.0f, 2.0f, 3.5f)),
+    JAZZ("爵士", listOf(2.5f, 1.0f, 1.5f, 1.0f, 2.0f)),
+    VOCAL("人声", listOf(-1.5f, 1.0f, 4.0f, 2.5f, 0.5f)),
+    BASS("重低音", listOf(6.0f, 4.0f, 0.0f, 0.0f, 0.5f)),
+    ELECTRONIC("电子", listOf(5.0f, 2.5f, -1.5f, 2.0f, 4.5f)),
+    CUSTOM("自定义", listOf(0.0f, 0.0f, 0.0f, 0.0f, 0.0f))
+}
+
+/**
+ * 响度均衡强度档位（单位：毫贝 mB，100 mB = 1 dB）。
+ */
+@Serializable
+enum class LoudnessLevel(
+    val displayName: String,
+    val badge: String,
+    val gainMillibels: Int
+) {
+    LIGHT("轻度", "+2 dB", 200),
+    STANDARD("标准", "+4 dB", 400),
+    STRONG("强力", "+6 dB", 600)
+}
+
+/**
+ * 播放音效与听感增强偏好（均衡器 / 响度均衡 / 切歌渐入渐出）。
+ */
+@Serializable
+data class AudioEffectPreferences(
+    val equalizerEnabled: Boolean = false,
+    val preset: EqualizerPreset = EqualizerPreset.POP,
+    val bandLevelsDb: List<Float> = EqualizerPreset.POP.defaultBandsDb,
+    val loudnessEnabled: Boolean = false,
+    val loudnessLevel: LoudnessLevel = LoudnessLevel.STANDARD,
+    val crossfadeSeconds: Int = 0
+) {
+    /** 任一音效或切歌过渡已开启。 */
+    val isAnyEnabled: Boolean
+        get() = equalizerEnabled || loudnessEnabled || normalizedCrossfadeSeconds > 0
+
+    /** 开启均衡器或响度均衡时需要走常规软件音频通路（暂停硬件 Audio Offload）。 */
+    val requiresSoftwareAudioPath: Boolean
+        get() = equalizerEnabled || loudnessEnabled
+
+    /** 归整后的切歌渐入渐出秒数（仅允许 0 / 2 / 4 / 6）。 */
+    val normalizedCrossfadeSeconds: Int
+        get() = when {
+            crossfadeSeconds <= 0 -> 0
+            crossfadeSeconds <= 2 -> 2
+            crossfadeSeconds <= 4 -> 4
+            else -> 6
+        }
+
+    /** 始终返回长度为 5 且各频段钳制在 [-12, +12] dB 的有效增益列表。 */
+    fun normalizedBandLevelsDb(): List<Float> {
+        val fallback = preset.defaultBandsDb
+        return List(BAND_COUNT) { index ->
+            val raw = bandLevelsDb.getOrElse(index) { fallback.getOrElse(index) { 0f } }
+            val safe = if (raw.isFinite()) raw else 0f
+            safe.coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
+        }
+    }
+
+    /** 设置页副标题摘要文案。 */
+    fun summaryText(): String {
+        val parts = buildList {
+            if (equalizerEnabled) add("均衡器 · ${preset.displayName}")
+            if (loudnessEnabled) add("响度 ${loudnessLevel.badge}")
+            if (normalizedCrossfadeSeconds > 0) add("渐入渐出 ${normalizedCrossfadeSeconds}s")
+        }
+        return if (parts.isEmpty()) "均衡器、响度均衡与切歌渐入渐出" else parts.joinToString(" · ")
+    }
+
+    companion object {
+        const val BAND_COUNT: Int = 5
+        const val MIN_GAIN_DB: Float = -12f
+        const val MAX_GAIN_DB: Float = 12f
+        val BAND_LABELS: List<String> = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
+        val BAND_CENTER_FREQUENCIES_HZ: List<Int> = listOf(60, 230, 910, 3600, 14000)
+        val CROSSFADE_OPTIONS: List<Pair<Int, String>> = listOf(
+            0 to "直接切换",
+            2 to "轻柔衔接",
+            4 to "平滑过渡",
+            6 to "舒缓渐变"
+        )
+    }
+}
+
+/**
  * 播放与缓存偏好设置。
  */
 @Serializable
@@ -53,7 +149,9 @@ data class PlaybackPreferences(
     /** 智能跳过：实际音频时长与标称时长相差超过 30 秒且换源失败时自动跳过 */
     val smartSkipDurationMismatch: Boolean = false,
     /** 允许在设备与音频格式兼容时优先使用省电播放。 */
-    val audioOffload: Boolean = false
+    val audioOffload: Boolean = false,
+    /** 播放音效与听感增强偏好（均衡器 / 响度均衡 / 切歌渐入渐出）。 */
+    val audioEffects: AudioEffectPreferences = AudioEffectPreferences()
 ) {
     /** 当前生效的自动换源策略（兼容未写入新字段的旧配置）。 */
     val effectiveAutoSwitchSourceMode: AutoSwitchSourceMode
