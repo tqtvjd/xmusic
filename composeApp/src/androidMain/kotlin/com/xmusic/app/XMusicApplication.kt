@@ -20,6 +20,7 @@ import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AndroidWebDavRestoreStore
+import com.xmusic.app.overlay.DesktopLyricManager
 import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.CrashReporter
@@ -67,6 +68,52 @@ class XMusicApplication : Application(), KoinComponent {
 
     internal val playbackWidget by lazy {
         PlaybackWidget(this, get(), get(), playerEntry, get())
+    }
+    internal val desktopLyricManager by lazy {
+        DesktopLyricManager(
+            context = this,
+            scope = get(),
+            playerController = get(),
+            playerEngine = get(),
+            playbackControls = get(),
+            lyricController = get(),
+            prefsViewModel = get(),
+            openPlayerIntent = playerEntry,
+            hasAcceptedAgreement = {
+                get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION
+            },
+            logger = get()
+        )
+    }
+
+    @Volatile
+    private var desktopLyricInitialized: Boolean = false
+
+    @Volatile
+    private var appInForegroundForOverlay: Boolean = false
+
+    /** 仅在用户已同意许可协议后才惰性启动桌面歌词管理器，严守冷启动合规门禁。 */
+    internal fun ensureDesktopLyricStartedIfConsented() {
+        val prefs = get<UserPreferencesStorage>()
+        if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return
+        desktopLyricInitialized = true
+        desktopLyricManager.start(initialAppForeground = appInForegroundForOverlay)
+    }
+
+    /** 轻量转发前后台态，未初始化桌面歌词时不触发 Koin/Media3 提前实例化。 */
+    internal fun setAppForegroundForDesktopLyric(foreground: Boolean) {
+        appInForegroundForOverlay = foreground
+        if (desktopLyricInitialized) {
+            desktopLyricManager.setAppForeground(foreground)
+        } else if (!foreground) {
+            // 退至后台时若用户已同意协议且已开启桌面歌词，则按需启动
+            val prefs = get<UserPreferencesStorage>()
+            if (prefs.loadAcceptedAgreementVersion() >= AgreementDocument.VERSION &&
+                prefs.loadDisplayPreferences().desktopLyric.enabled
+            ) {
+                ensureDesktopLyricStartedIfConsented()
+            }
+        }
     }
     private var notificationFavoriteJob: Job? = null
 
@@ -128,12 +175,22 @@ class XMusicApplication : Application(), KoinComponent {
             widgetServiceCreated = { isPlaying ->
                 playbackWidget.onServiceCreated(isPlaying)
                 startNotificationFavoriteSync()
+                if (desktopLyricInitialized) {
+                    desktopLyricManager.onServiceCreated()
+                } else if (get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION &&
+                    get<UserPreferencesStorage>().loadDisplayPreferences().desktopLyric.enabled
+                ) {
+                    ensureDesktopLyricStartedIfConsented()
+                }
             },
             widgetPlaybackChanged = { playbackWidget.reconcile() },
             widgetTaskRemoved = { playbackWidget.onTaskRemoved() },
             widgetServiceDestroyed = {
                 stopNotificationFavoriteSync()
                 playbackWidget.onServiceDestroyed()
+                if (desktopLyricInitialized) {
+                    desktopLyricManager.onServiceDestroyed()
+                }
             },
             widgetCommandHandler = ::handleWidgetCommand,
             widgetStartupFailure = { playbackWidget.reportStartupFailure() },
@@ -148,6 +205,13 @@ class XMusicApplication : Application(), KoinComponent {
         BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
+        // 合规门禁：仅当已同意许可协议且用户开启了桌面歌词时才在冷启动装配悬浮窗管理器。
+        val startupPrefs = get<UserPreferencesStorage>()
+        if (startupPrefs.loadAcceptedAgreementVersion() >= AgreementDocument.VERSION &&
+            startupPrefs.loadDisplayPreferences().desktopLyric.enabled
+        ) {
+            ensureDesktopLyricStartedIfConsented()
+        }
     }
 
     /** 统一配置 Coil 全局磁盘缓存目录与上限，供 UI、桌面小组件与系统通知栏共享。 */

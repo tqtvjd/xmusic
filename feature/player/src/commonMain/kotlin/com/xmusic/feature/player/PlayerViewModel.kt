@@ -5,6 +5,11 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.LyricController
+import com.xmusic.core.player.LyricDemandSource
+import com.xmusic.core.player.LyricOffsetStore
+import com.xmusic.core.player.LyricProvider
+import com.xmusic.core.player.NoOpLyricOffsetStorage
 import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.metadataCacheKey
 import kotlinx.coroutines.CoroutineScope
@@ -18,16 +23,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * 播放器 ViewModel，负责聚合播控状态、错误提示定时、手动换源弹窗，并将歌词管理委托给 [LyricController]。
+ * 播放器 ViewModel，负责聚合播控状态、错误提示定时、手动换源弹窗，并将歌词管理委托给全局 [LyricController]。
  */
 class PlayerViewModel(
     private val playerController: AudioPlayerController,
     private val sourceRepository: MusicSourceRepository,
     private val scope: CoroutineScope,
-    lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage)
+    lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage),
+    sharedLyricController: LyricController? = null
 ) {
-    private val lyricController = LyricController(
-        sourceRepository = sourceRepository,
+    private val ownsLyricController: Boolean = sharedLyricController == null
+    private val lyricController: LyricController = sharedLyricController ?: LyricController(
+        lyricProvider = LyricProvider { track, onStale ->
+            sourceRepository.getLyricWithCache(track, onStale)
+        },
         scope = scope,
         lyricOffsetStore = lyricOffsetStore
     )
@@ -59,7 +68,9 @@ class PlayerViewModel(
                 } else if (playback.status == PlaybackStatus.PLAYING || playback.currentTrack == null) {
                     clearPlaybackNotice()
                 }
-                lyricController.onPlaybackChanged(playback.currentTrack, playback.positionMs)
+                if (ownsLyricController) {
+                    lyricController.onPlaybackChanged(playback.currentTrack, playback.positionMs)
+                }
                 val lyric = lyricController.state.value
                 _state.update { current ->
                     current.copy(
@@ -88,9 +99,9 @@ class PlayerViewModel(
         }
     }
 
-    /** 控制歌词是否处于按需拉取态（如退后台暂停主动拉词，回前台立即按需补拉）。 */
+    /** 控制应用前台对歌词的按需拉取态（如退后台暂停主动拉词，回前台立即按需补拉；若桌面歌词活跃则保持拉取）。 */
     fun setLyricDemandActive(active: Boolean) {
-        lyricController.setDemandActive(active)
+        lyricController.setDemandActive(LyricDemandSource.APP_FOREGROUND, active)
         syncLyricState()
     }
 

@@ -3,6 +3,16 @@ package com.xmusic.feature.player
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
+import com.xmusic.core.player.LYRIC_OFFSET_STEP_MS
+import com.xmusic.core.player.LyricOffsetStorage
+import com.xmusic.core.player.LyricOffsetStore
+import com.xmusic.core.player.LyricTimeline
+import com.xmusic.core.player.findActiveLyricIndex
+import com.xmusic.core.player.formatLyricOffset
+import com.xmusic.core.player.lyricHighlightPin
+import com.xmusic.core.player.lyricOffsetKey
+import com.xmusic.core.player.normalizeLyricOffset
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.metadataCacheKey
 import kotlinx.coroutines.ExperimentalCoroutinesApi

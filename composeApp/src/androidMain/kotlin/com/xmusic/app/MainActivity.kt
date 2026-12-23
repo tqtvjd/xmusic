@@ -5,8 +5,10 @@ import com.xmusic.feature.settings.UpdateDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -48,21 +50,81 @@ class MainActivity : ComponentActivity() {
     private var playerOpenRequests by mutableStateOf(0)
     private var isInForeground by mutableStateOf(true)
 
+    private val overlayPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (Settings.canDrawOverlays(this)) {
+            (application as XMusicApplication).ensureDesktopLyricStartedIfConsented()
+            get<UserPreferencesViewModel>().updateDesktopLyric { it.copy(enabled = true, locked = false) }
+            android.widget.Toast.makeText(
+                this,
+                "已开启桌面歌词，退至后台自动显示",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            android.widget.Toast.makeText(
+                this,
+                "未授予悬浮窗权限，桌面歌词未开启",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         isInForeground = true
         runCatching { get<AudioPlayerEngine>().setUiForeground(true) }
+        (application as XMusicApplication).setAppForegroundForDesktopLyric(true)
     }
 
     override fun onStop() {
         isInForeground = false
         runCatching { get<AudioPlayerEngine>().setUiForeground(false) }
+        (application as XMusicApplication).setAppForegroundForDesktopLyric(false)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
         (application as XMusicApplication).playbackWidget.checkAdded()
+    }
+
+    private fun handleDesktopLyricToggle(enable: Boolean) {
+        val prefsVm = get<UserPreferencesViewModel>()
+        if (!enable) {
+            prefsVm.updateDesktopLyric { it.copy(enabled = false, locked = false) }
+            android.widget.Toast.makeText(this, "已关闭桌面歌词", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Settings.canDrawOverlays(this)) {
+            (application as XMusicApplication).ensureDesktopLyricStartedIfConsented()
+            prefsVm.updateDesktopLyric { it.copy(enabled = true) }
+            android.widget.Toast.makeText(
+                this,
+                "已开启桌面歌词，退至后台自动显示",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        android.widget.Toast.makeText(
+            this,
+            "请授予悬浮窗权限以显示桌面歌词",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            overlayPermissionLauncher.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }.onFailure {
+            android.widget.Toast.makeText(
+                this,
+                "无法打开系统悬浮窗设置，请在系统设置中手动授权",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     override fun onDestroy() {
@@ -280,6 +342,7 @@ class MainActivity : ComponentActivity() {
                 isAppForeground = isInForeground,
                 widgetAdded = widgetAdded,
                 onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
+                onRequestDesktopLyricToggle = ::handleDesktopLyricToggle,
                 onOpenAutoStart = {
                     // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
                     BackgroundAutoStart.allow(this@MainActivity)

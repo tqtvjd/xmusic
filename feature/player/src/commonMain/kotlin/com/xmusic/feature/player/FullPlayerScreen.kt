@@ -91,12 +91,15 @@ fun FullPlayerScreen(
     lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
     showLyricTranslation: Boolean = true,
+    desktopLyricEnabled: Boolean = false,
+    desktopLyricLocked: Boolean = false,
     showOriginalPlatformName: Boolean = false,
     coverEffects: CoverEffects,
     onCoverEffectsChange: (CoverEffects) -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
     onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
     onToggleLyricTranslation: (Boolean) -> Unit = {},
+    onToggleDesktopLyric: (Boolean) -> Unit = {},
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
     onSelectPlaybackSpeed: (Float) -> Unit = {},
@@ -248,11 +251,19 @@ fun FullPlayerScreen(
                     onLongClickFavorite = { onOpenFavoriteCategories(track) },
                     onSwitchToLyrics = onToggleLyricsView
                 )
-                val lyricDisplayStyle = remember(lyricTextAlign, lyricFontSize, showLyricTranslation) {
+                val lyricDisplayStyle = remember(
+                    lyricTextAlign,
+                    lyricFontSize,
+                    showLyricTranslation,
+                    desktopLyricEnabled,
+                    desktopLyricLocked
+                ) {
                     LyricDisplayStyle(
                         textAlign = lyricTextAlign,
                         fontSize = lyricFontSize,
-                        showTranslation = showLyricTranslation
+                        showTranslation = showLyricTranslation,
+                        desktopLyricEnabled = desktopLyricEnabled,
+                        desktopLyricLocked = desktopLyricLocked
                     )
                 }
                 val lyricCallbacks = remember(
@@ -262,6 +273,7 @@ fun FullPlayerScreen(
                     onSelectLyricTextAlign,
                     onSelectLyricFontSize,
                     onToggleLyricTranslation,
+                    onToggleDesktopLyric,
                     onRetryLyric,
                     onToggleLyricsView
                 ) {
@@ -272,6 +284,7 @@ fun FullPlayerScreen(
                         onSelectLyricTextAlign = onSelectLyricTextAlign,
                         onSelectLyricFontSize = onSelectLyricFontSize,
                         onToggleLyricTranslation = onToggleLyricTranslation,
+                        onToggleDesktopLyric = onToggleDesktopLyric,
                         onRetryLyric = onRetryLyric,
                         onSwitchToVinyl = onToggleLyricsView
                     )

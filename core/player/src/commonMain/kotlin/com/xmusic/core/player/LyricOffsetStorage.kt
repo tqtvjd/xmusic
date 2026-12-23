@@ -1,4 +1,4 @@
-package com.xmusic.feature.player
+package com.xmusic.core.player
 
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.CoroutineScope

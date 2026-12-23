@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".XMusicApplication"
@@ -84,6 +85,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 桌面歌词通知栏快捷动作（解锁 / 关闭），仅限应用内部 PendingIntent 触发。 -->
+        <receiver
+            android:name=".overlay.DesktopLyricActionReceiver"
+            android:exported="false" />
 
     </application>
 

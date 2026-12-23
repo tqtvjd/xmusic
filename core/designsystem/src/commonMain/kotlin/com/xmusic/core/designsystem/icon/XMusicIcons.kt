@@ -179,6 +179,20 @@ object XMusicIcons {
         )
     }
 
+    val DesktopLyric: ImageVector by lazy {
+        icon(
+            "DesktopLyric",
+            Shape(
+                "M6.3 3.5h11.4a2.8 2.8 0 0 1 2.8 2.8v11.4a2.8 2.8 0 0 1-2.8 2.8H6.3a2.8 2.8 0 0 1-2.8-2.8V6.3a2.8 2.8 0 0 1 2.8-2.8Z",
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape("M7.2 8.8h5.8M7.2 12.6h3.2", fillAlpha = 0f, strokeWidth = 1.7f),
+            Shape("M15.8 15.6a2 2 0 1 1-4 0a2 2 0 1 1 4 0Z", fillAlpha = 0f, strokeWidth = 1.7f),
+            Shape("M15.8 15.6V10.6h1.8", fillAlpha = 0f, strokeWidth = 1.7f)
+        )
+    }
+
     val SmartSkip: ImageVector by lazy {
         icon(
             "SmartSkip",

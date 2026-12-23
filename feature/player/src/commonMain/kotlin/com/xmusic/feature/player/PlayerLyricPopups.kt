@@ -38,6 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.floatingSurface
+import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
+import com.xmusic.core.player.LYRIC_OFFSET_STEP_MS
+import com.xmusic.core.player.formatLyricOffset
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
@@ -50,12 +53,15 @@ internal fun LyricDisplayPopup(
     currentAlign: LyricTextAlign,
     currentFontSize: LyricFontSize,
     showTranslation: Boolean,
+    desktopLyricEnabled: Boolean = false,
+    desktopLyricLocked: Boolean = false,
     anchorBounds: Rect,
     windowWidthPx: Int,
     visibleState: MutableTransitionState<Boolean>,
     onSelectAlign: (LyricTextAlign) -> Unit,
     onSelectFontSize: (LyricFontSize) -> Unit,
     onToggleTranslation: (Boolean) -> Unit,
+    onToggleDesktopLyric: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     // 字号放大时卡片按比例加宽（上限约 269dp），保证三列选项与译文开关不被挤压
@@ -190,6 +196,39 @@ internal fun LyricDisplayPopup(
                 Switch(
                     checked = showTranslation,
                     onCheckedChange = onToggleTranslation
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "桌面歌词",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = when {
+                            desktopLyricEnabled && desktopLyricLocked -> "已锁定 · 通知栏或设置页可解锁"
+                            desktopLyricEnabled -> "已开启 · 退至后台自动显示"
+                            else -> "退至后台时悬浮显示歌词"
+                        },
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = desktopLyricEnabled,
+                    onCheckedChange = onToggleDesktopLyric
                 )
             }
         }

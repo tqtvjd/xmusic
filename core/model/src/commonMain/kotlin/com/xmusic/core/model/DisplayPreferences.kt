@@ -54,6 +54,44 @@ data class CoverEffects(
     val colorful: Boolean = true
 )
 
+/**
+ * 桌面悬浮歌词显示与交互偏好设置。
+ */
+@Serializable
+data class DesktopLyricPreferences(
+    val enabled: Boolean = false,
+    val locked: Boolean = false,
+    val yFraction: Float = DEFAULT_Y_FRACTION,
+    val fontSizeSp: Int = DEFAULT_FONT_SIZE_SP,
+    val highlightColorArgb: Long = DEFAULT_HIGHLIGHT_COLOR_ARGB,
+    val doubleLine: Boolean = true,
+    val showTranslation: Boolean = true
+) {
+    fun normalized(): DesktopLyricPreferences = copy(
+        yFraction = yFraction.coerceIn(MIN_Y_FRACTION, MAX_Y_FRACTION),
+        fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
+    )
+
+    companion object {
+        const val DEFAULT_Y_FRACTION: Float = 0.56f
+        const val MIN_Y_FRACTION: Float = 0.05f
+        const val MAX_Y_FRACTION: Float = 0.92f
+        const val DEFAULT_FONT_SIZE_SP: Int = 18
+        const val MIN_FONT_SIZE_SP: Int = 14
+        const val MAX_FONT_SIZE_SP: Int = 28
+        const val FONT_SIZE_STEP_SP: Int = 2
+
+        /** 预设 5 色（红 / 蓝 / 绿 / 琥珀金 / 紫），均带深色描边保障浅深壁纸可读性。 */
+        const val COLOR_CORAL_ARGB: Long = 0xFFFF5A5FL
+        const val COLOR_SKY_ARGB: Long = 0xFF4FC3F7L
+        const val COLOR_MINT_ARGB: Long = 0xFF5CE08AL
+        const val COLOR_AMBER_ARGB: Long = 0xFFF5B73BL
+        const val COLOR_VIOLET_ARGB: Long = 0xFFBA68C8L
+
+        const val DEFAULT_HIGHLIGHT_COLOR_ARGB: Long = COLOR_AMBER_ARGB
+    }
+}
+
 /** 用户外观与显示偏好设置。 */
 @Serializable
 data class DisplayPreferences(
@@ -69,12 +107,16 @@ data class DisplayPreferences(
     val lyricTextAlign: LyricTextAlign = LyricTextAlign.LEFT,
     val lyricFontSize: LyricFontSize = LyricFontSize.NORMAL,
     val showLyricTranslation: Boolean = true,
-    val coverEffects: CoverEffects = CoverEffects()
+    val coverEffects: CoverEffects = CoverEffects(),
+    val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences()
 ) {
     /**
-     * 规范化字段边界，确保歌单列数始终在 2..4 之间。
+     * 规范化字段边界，确保歌单列数与桌面歌词参数始终在合法区间内。
      */
     fun normalized(): DisplayPreferences {
-        return copy(playlistColumns = playlistColumns.coerceIn(2, 4))
+        return copy(
+            playlistColumns = playlistColumns.coerceIn(2, 4),
+            desktopLyric = desktopLyric.normalized()
+        )
     }
 }

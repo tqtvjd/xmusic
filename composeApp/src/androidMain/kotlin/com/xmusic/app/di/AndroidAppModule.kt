@@ -38,7 +38,7 @@ import com.xmusic.core.player.Media3AudioPlayerEngine
 import com.xmusic.core.source.TrackMetadataCacheStorage
 import com.xmusic.feature.discover.LeaderboardCacheStorage
 import com.xmusic.feature.discover.SongListCacheStorage
-import com.xmusic.feature.player.LyricOffsetStorage
+import com.xmusic.core.player.LyricOffsetStorage
 import com.xmusic.feature.search.SearchHistoryStorage
 import com.xmusic.feature.source.ScriptStorage
 import kotlinx.coroutines.CoroutineExceptionHandler

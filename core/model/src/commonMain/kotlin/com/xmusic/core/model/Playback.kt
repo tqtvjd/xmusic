@@ -49,3 +49,25 @@ data class PlaybackState(
     /** 当前队列是否存在可回退的上一首（兼容旧调用方字段）。 */
     val hasPlayedPrevious: Boolean = false
 )
+
+/**
+ * 播放进度时钟锚点，供桌面歌词与逐字卡拉 OK 歌词在本地渲染帧平滑插值，
+ * 避免高频广播全量 [PlaybackState] 引起整树重组与耗电。
+ */
+data class PlaybackClockAnchor(
+    val positionMs: Long = 0L,
+    val anchoredRealtimeMs: Long = 0L,
+    val speed: Float = 1.0f,
+    val isPlaying: Boolean = false
+) {
+    /**
+     * 基于单调时钟 [nowRealtimeMs] 推算当前精确播放位置（毫秒）。
+     */
+    fun estimatedPositionMs(nowRealtimeMs: Long): Long {
+        val base = positionMs.coerceAtLeast(0L)
+        if (!isPlaying || anchoredRealtimeMs <= 0L) return base
+        val elapsedMs = (nowRealtimeMs - anchoredRealtimeMs).coerceAtLeast(0L)
+        val safeSpeed = speed.coerceIn(0.5f, 2.0f)
+        return (base + (elapsedMs * safeSpeed).toLong()).coerceAtLeast(0L)
+    }
+}

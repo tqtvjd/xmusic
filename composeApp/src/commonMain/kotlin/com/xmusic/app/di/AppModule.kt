@@ -37,7 +37,9 @@ import com.xmusic.core.source.tx.TxMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListViewModel
-import com.xmusic.feature.player.LyricOffsetStore
+import com.xmusic.core.player.LyricController
+import com.xmusic.core.player.LyricOffsetStore
+import com.xmusic.core.player.LyricProvider
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
@@ -208,11 +210,24 @@ val commonAppModule = module {
         )
     }
     single {
+        LyricController(
+            lyricProvider = LyricProvider { track, onStale ->
+                get<MusicSourceRepository>().getLyricWithCache(track, onStale)
+            },
+            scope = get(),
+            lyricOffsetStore = get(),
+            initialDemandActive = false
+        ).also { lyricController ->
+            lyricController.attach(get<AudioPlayerController>())
+        }
+    }
+    single {
         PlayerViewModel(
             playerController = get(),
             sourceRepository = get(),
             scope = get(),
-            lyricOffsetStore = get()
+            lyricOffsetStore = get(),
+            sharedLyricController = get()
         )
     }
     single {

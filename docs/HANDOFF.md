@@ -28,16 +28,22 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
-### 2026-12-23 桌面歌词阶段 1（歌词独立下沉与逐字预留）+ 阶段 2（H5 原型，待确认）
+### 2026-12-23 桌面悬浮歌词全链路落地（阶段 1~3）与独立对抗式审查闭环修复
 
 - **阶段 1 · 核心层解耦与卡拉 OK 逐字预留**：
   - [Lyric.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/Lyric.kt)：新增 `LyricWord`，为 `LyricLine` 末尾追加可选默认字段 `endTimeMs`、`romaji`、`words` 及 `hasWordTimings` / `LyricData.isWordByWord`，100% 兼容历史缓存 JSON 与位置参数调用。
   - [Playback.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/Playback.kt) 与 [DisplayPreferences.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/DisplayPreferences.kt)：新增跨平台时钟锚点 `PlaybackClockAnchor`（供本地 60fps 渲染帧插值）与桌面歌词配置 `DesktopLyricPreferences`（挂入 `DisplayPreferences` 自动持久化与 WebDAV 兼容）。
-  - 下沉独立歌词核心至 `core:player`：[LyricProvider.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricProvider.kt)、[LyricController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricController.kt)、[LyricOffset.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffset.kt)、[LyricOffsetStorage.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffsetStorage.kt)，删除 `feature:player` 重复副本；`LyricTimeline.resolveLineProgress` 统一支持普通 LRC 与逐字卡拉 OK 字符级进度推导；`LyricController` 升级为 Koin 全局单例并在 [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) 绑定 `AudioPlayerController`，支持 `LyricDemandSource` 多消费者按需门控。
-  - [AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt)：进度校准门控升级为多消费者 `ProgressDemandSource`，并维护 `@Volatile clockAnchor` 供桌面歌词无锁读取。
-- **阶段 2 · H5 原型预览（待用户确认后同步阶段 3 Android 悬浮窗与 Compose 入口）**：
-  - [docs/ui-prototype/index.html](ui-prototype/index.html)：在「歌词显示」浮层增加「桌面歌词」快捷开关，在设置页「桌面播放挂件」下方增加「桌面歌词」设置项与弹窗，并新增右侧控制台「桌面歌词(悬浮)」按钮与手机屏四态悬浮窗交互预览（静默透明双行描边 / 一级播控背板 / 二级 5 色+字号条 / 锁定穿透与通知栏解锁条）。
-- **验证**：新增 [LyricControllerAndKaraokeTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/LyricControllerAndKaraokeTest.kt) 5 项单测；`checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），H5 JS 语法检查通过。未提交、未安装真机。
+  - 下沉独立歌词核心至 `core:player`：[LyricProvider.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricProvider.kt)、[LyricController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricController.kt)、[LyricOffset.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffset.kt)、[LyricOffsetStorage.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffsetStorage.kt)，删除 `feature:player` 重复副本；`LyricTimeline.resolveLineProgress` 统一支持普通 LRC 与逐字卡拉 OK 字符级进度推导；`LyricController` 升格为 Koin 全局单例并在 [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) 绑定 `AudioPlayerController`，以无锁 `MutableStateFlow<Set<LyricDemandSource>>` 支持多消费者按需门控。
+  - [AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt)：升级为多消费者 `ProgressDemandSource`（主线程幂等启停轮询），并维护 `@Volatile clockAnchor`（切歌与断线时同步重置）。
+- **阶段 2 & 3 · H5 原型确认 + Android 原生悬浮窗与 Compose 入口同步**：
+  - [docs/ui-prototype/index.html](ui-prototype/index.html)：完成桌面歌词入口与四态悬浮窗原型（顶部锚定、向下平滑抽屉展开、单指上下拖拽定位、重置位置）。
+  - Android 原生悬浮窗（`composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/`）：[KaraokeLyricLineView.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/KaraokeLyricLineView.kt)（双层描边 + 代理对安全逐字 `clipRect` 染色 + 长句横向跟随）、[DesktopLyricOverlayView.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/DesktopLyricOverlayView.kt)（顶部锚定零跳动 + 顶栏固定占位淡入淡出 + `ValueAnimator` 向下抽屉展开 + 单指拖拽 + 4 秒自动收起）、[DesktopLyricManager.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/DesktopLyricManager.kt)（前后台智能避让、熄屏停帧、锁定穿透 + 静默通知栏解锁）、[DesktopLyricActionReceiver.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/overlay/DesktopLyricActionReceiver.kt)。
+  - Compose 入口与权限引导：[PlayerLyricPopups.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerLyricPopups.kt)（「歌词显示」浮层快捷开关）、[SettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/SettingsScreen.kt)（「桌面歌词」设置项与 `DesktopLyricDialog`）、[MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt)（`ActivityResultContracts` 跨配置变更持久化悬浮窗权限申请）与 [XMusicApplication.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/XMusicApplication.kt)（许可协议门禁惰性装配）。
+- **独立对抗式审查闭环（2 P0 + 9 P1 + 4 P2 共 15 项全部修复）**：
+  - **[P0]** `DesktopLyricManager` 订阅增加 `distinctUntilChanged` + `isUserDragging` 锁与 `lockNotificationShown` 去重，彻底解决播放中拖动每 500ms 回弹及高频刷通知；`XMusicApplication` 补齐许可协议同意前绝不提前实例化 `DesktopLyricManager`/Media3 的合规门禁。
+  - **[P1]** 修复 `onServiceDestroyed` 后因断线 `IDLE` 导致悬浮窗复活、首次静默态顶角按钮吞触摸、暂停态首帧按钮显示为暂停图标、底部展开/横竖屏旋转掉出屏幕（移除 `FLAG_LAYOUT_NO_LIMITS` + `onSizeChanged`/`onConfigurationChanged` 自动钳制）、Android 13+ 通知关闭时锁定提示误导、`pendingEnableDesktopLyric` 跨配置变更丢失、Emoji 代理对测宽劈裂、`LyricController`/`Media3AudioPlayerEngine` 多线程竞态与切歌/断线未重置 `clockAnchor`。
+  - **[P2]** 修复同文本切换逐字未解除省略截断、动画取消漏掉 `ViewPropertyAnimator` 与 `cancelled` 守卫、分屏抽屉宽度测量失真、颜色圆点/按钮 44~48dp 触控热区与 TalkBack 无障碍语义、移除冗余进度调用。
+- **验证**：新增 [LyricControllerAndKaraokeTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/LyricControllerAndKaraokeTest.kt) 5 项单测；`checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
 
 ### 2026-12-23 歌单详情页顶栏自上而下与文案区自下而上轻盈进场已同步 Compose（含对抗式审查修复）
 

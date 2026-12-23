@@ -2,6 +2,7 @@ package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.PlaybackClockAnchor
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -60,8 +61,20 @@ interface AudioPlayerEngine {
     fun seekTo(positionMs: Long)
     /** 设置播放倍速（默认 1.0f，支持 0.5f..2.0f）。 */
     fun setPlaybackSpeed(speed: Float) {}
-    /** 通知引擎宿主界面前后台状态：退后台停止高频进度轮询，回前台立即同步一次状态并恢复轮询。 */
-    fun setUiForeground(foreground: Boolean) {}
+    /** 通知引擎宿主界面前后台状态：等价于更新 [ProgressDemandSource.APP_FOREGROUND] 消费者。 */
+    fun setUiForeground(foreground: Boolean) {
+        setProgressDemandActive(ProgressDemandSource.APP_FOREGROUND, foreground)
+    }
+    /**
+     * 按消费者来源更新定时进度锚点校准门控（如应用前台、桌面悬浮歌词）。
+     * 只要至少有一个消费者活跃且播放中，就会保持定时进度锚点刷新。
+     */
+    fun setProgressDemandActive(source: ProgressDemandSource, active: Boolean) {}
+    /** 读取最新播放进度时钟锚点，供桌面歌词或逐字卡拉 OK 在渲染帧内本地平滑插值。 */
+    fun currentClockAnchor(): PlaybackClockAnchor = PlaybackClockAnchor(
+        positionMs = engineState.value.positionMs,
+        isPlaying = engineState.value.status == PlaybackStatus.PLAYING
+    )
     /** 清除预置的后续媒体项，保留当前曲目和进度。 */
     fun clearUpcoming() {}
     fun stop()

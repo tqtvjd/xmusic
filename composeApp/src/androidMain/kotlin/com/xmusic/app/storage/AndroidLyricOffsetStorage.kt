@@ -2,7 +2,7 @@ package com.xmusic.app.storage
 
 import android.content.Context
 import com.xmusic.core.model.AppLogger
-import com.xmusic.feature.player.LyricOffsetStorage
+import com.xmusic.core.player.LyricOffsetStorage
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 

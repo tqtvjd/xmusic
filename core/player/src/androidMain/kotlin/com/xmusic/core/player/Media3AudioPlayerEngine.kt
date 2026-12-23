@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -16,6 +17,7 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.NoOpAppLogger
+import com.xmusic.core.model.PlaybackClockAnchor
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -103,9 +106,11 @@ class Media3AudioPlayerEngine(
     private val isReleased = java.util.concurrent.atomic.AtomicBoolean(false)
     private var progressPollingJob: Job? = null
     private var prepareStartMark: TimeMark? = null
-    /** 宿主界面是否在前台：退后台暂停 500ms 进度轮询，回前台同步一次最新状态后再恢复。 */
+    /** 活跃进度校准消费者集合（应用前台、桌面歌词等）；非空且播放中时保持 500ms 锚点刷新。 */
+    private val activeProgressDemands = CopyOnWriteArraySet<ProgressDemandSource>()
+    /** 最新播放进度时钟锚点，供桌面歌词与逐字卡拉 OK 无锁读取并做 60fps 本地插值。 */
     @Volatile
-    private var uiForeground: Boolean = false
+    private var clockAnchor: PlaybackClockAnchor = PlaybackClockAnchor()
     /** 当前会话期望播放的唯一曲目 ID，在 MediaController 尚未完成切换前丢弃旧曲目轮询与回调。 */
     @Volatile
     private var expectedMediaId: String? = null
@@ -196,6 +201,7 @@ class Media3AudioPlayerEngine(
             logger.w(TAG, "MediaSessionService 连接断开，准备重连")
             mediaController = null
             stopProgressPolling()
+            clockAnchor = PlaybackClockAnchor()
             _engineState.update {
                 it.copy(status = PlaybackStatus.IDLE, error = null)
             }
@@ -350,6 +356,7 @@ class Media3AudioPlayerEngine(
         val window = newWindow(track)
         expectedMediaId = window
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
+        clockAnchor = PlaybackClockAnchor(positionMs = safeStartMs, speed = desiredPlaybackSpeed, isPlaying = false)
         _engineState.update {
             it.copy(
                 status = PlaybackStatus.BUFFERING,
@@ -486,24 +493,34 @@ class Media3AudioPlayerEngine(
     override fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         desiredPlaybackSpeed = clamped
-        withControllerOnMain { it.setPlaybackSpeed(clamped) }
+        withControllerOnMain {
+            it.setPlaybackSpeed(clamped)
+            syncPlayerState()
+        }
     }
 
     override fun setUiForeground(foreground: Boolean) {
-        if (uiForeground == foreground) return
-        uiForeground = foreground
-        if (!foreground) {
-            stopProgressPolling()
-            return
-        }
+        setProgressDemandActive(ProgressDemandSource.APP_FOREGROUND, foreground)
+    }
+
+    override fun setProgressDemandActive(source: ProgressDemandSource, active: Boolean) {
+        val changed = if (active) activeProgressDemands.add(source) else activeProgressDemands.remove(source)
+        if (!changed) return
+        // 统一派发到主线程幂等启停进度轮询，彻底消除多线程并发启停竞态
         mainExecutor.execute {
-            if (isReleased.get() || !uiForeground) return@execute
-            syncPlayerState()
-            if (mediaController?.isPlaying == true) {
-                startProgressPolling()
+            if (isReleased.get()) return@execute
+            if (activeProgressDemands.isEmpty()) {
+                stopProgressPolling()
+            } else {
+                syncPlayerState()
+                if (mediaController?.isPlaying == true) {
+                    startProgressPolling()
+                }
             }
         }
     }
+
+    override fun currentClockAnchor(): PlaybackClockAnchor = clockAnchor
 
     override fun clearUpcoming() {
         withControllerOnMain { controller ->
@@ -529,8 +546,10 @@ class Media3AudioPlayerEngine(
                 controller.stop()
                 controller.clearMediaItems()
                 _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+                clockAnchor = PlaybackClockAnchor()
             } else {
                 _engineState.value = PlayerEngineState(status = PlaybackStatus.IDLE)
+                clockAnchor = PlaybackClockAnchor()
             }
         }
     }
@@ -651,19 +670,27 @@ class Media3AudioPlayerEngine(
             expectedMediaId = currentMediaId
         }
         val businessId = currentMediaId?.playbackTrackId()
+        var resolvedPos = position
         _engineState.update { current ->
+            resolvedPos = current.resolvePosition(status, businessId, position, allowBufferingReset)
             current.copy(
                 status = status,
-                positionMs = current.resolvePosition(status, businessId, position, allowBufferingReset),
+                positionMs = resolvedPos,
                 durationMs = duration,
                 error = if (status == PlaybackStatus.ERROR) current.error else null,
                 mediaId = businessId, instance = currentMediaId.instanceNumber(), seekRevision = seekRevision
             )
         }
+        clockAnchor = PlaybackClockAnchor(
+            positionMs = resolvedPos,
+            anchoredRealtimeMs = SystemClock.elapsedRealtime(),
+            speed = desiredPlaybackSpeed,
+            isPlaying = status == PlaybackStatus.PLAYING
+        )
     }
 
     private fun startProgressPolling() {
-        if (!uiForeground || progressPollingJob?.isActive == true) return
+        if (activeProgressDemands.isEmpty() || progressPollingJob?.isActive == true) return
         progressPollingJob = scope.launch(Dispatchers.Main.immediate) {
             while (isActive) {
                 syncPlayerState()

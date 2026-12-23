@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.xmusic.core.player.formatLyricOffset
+import com.xmusic.core.player.lyricOffsetKey
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
@@ -62,7 +64,9 @@ import kotlin.math.roundToInt
 data class LyricDisplayStyle(
     val textAlign: LyricTextAlign = LyricTextAlign.LEFT,
     val fontSize: LyricFontSize = LyricFontSize.NORMAL,
-    val showTranslation: Boolean = true
+    val showTranslation: Boolean = true,
+    val desktopLyricEnabled: Boolean = false,
+    val desktopLyricLocked: Boolean = false
 )
 
 /**
@@ -76,6 +80,7 @@ data class LyricInteractionCallbacks(
     val onSelectLyricTextAlign: (LyricTextAlign) -> Unit,
     val onSelectLyricFontSize: (LyricFontSize) -> Unit = {},
     val onToggleLyricTranslation: (Boolean) -> Unit = {},
+    val onToggleDesktopLyric: (Boolean) -> Unit = {},
     val onRetryLyric: () -> Unit = {},
     val onSwitchToVinyl: () -> Unit
 )
@@ -181,12 +186,15 @@ fun PlayerLyricsSection(
                         currentAlign = lyricTextAlign,
                         currentFontSize = lyricFontSize,
                         showTranslation = showLyricTranslation,
+                        desktopLyricEnabled = displayStyle.desktopLyricEnabled,
+                        desktopLyricLocked = displayStyle.desktopLyricLocked,
                         anchorBounds = alignEntryBounds,
                         windowWidthPx = windowWidthPx,
                         visibleState = alignPopupTransition,
                         onSelectAlign = onSelectLyricTextAlign,
                         onSelectFontSize = onSelectLyricFontSize,
                         onToggleTranslation = onToggleLyricTranslation,
+                        onToggleDesktopLyric = callbacks.onToggleDesktopLyric,
                         onDismiss = { showAlignPopup = false }
                     )
                 }

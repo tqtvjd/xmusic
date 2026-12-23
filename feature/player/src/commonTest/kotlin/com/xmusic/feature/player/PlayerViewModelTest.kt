@@ -11,6 +11,11 @@ import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
+import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
+import com.xmusic.core.player.LYRIC_OFFSET_STEP_MS
+import com.xmusic.core.player.LyricOffsetStorage
+import com.xmusic.core.player.LyricOffsetStore
+import com.xmusic.core.player.findActiveLyricIndex
 import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.SearchResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi

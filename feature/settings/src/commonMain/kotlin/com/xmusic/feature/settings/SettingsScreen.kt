@@ -2,6 +2,7 @@ package com.xmusic.feature.settings
 
 import com.xmusic.feature.settings.UpdateUiState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +43,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +65,7 @@ import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AppInfo
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
+import com.xmusic.core.model.DesktopLyricPreferences
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.PlaybackPreferences
 
@@ -98,11 +105,14 @@ fun SettingsScreen(
     onOpenWebDavSettings: () -> Unit,
     onOpenLocalBackup: () -> Unit,
     onOpenAgreement: () -> Unit,
+    onToggleDesktopLyric: (Boolean) -> Unit = {},
+    onUpdateDesktopLyric: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
     var showAutoSwitchSourceDialog by remember { mutableStateOf(false) }
     var showWidgetDialog by rememberSaveable { mutableStateOf(false) }
+    var showDesktopLyricDialog by rememberSaveable { mutableStateOf(false) }
     var showCacheDialog by remember { mutableStateOf(false) }
 
     val appTitle = if (appVersionName.isNullOrBlank()) AppInfo.NAME else "${AppInfo.NAME} v$appVersionName"
@@ -242,6 +252,24 @@ fun SettingsScreen(
                         widgetAdded = widgetAdded,
                         onClick = { showWidgetDialog = true }
                     )
+                    SettingsDivider()
+                    val desktopLyric = displayPreferences.desktopLyric
+                    SettingsRow(
+                        icon = XMusicIcons.DesktopLyric,
+                        title = "桌面歌词",
+                        subtitle = when {
+                            desktopLyric.enabled && desktopLyric.locked -> "已锁定 · 触摸穿透底层应用"
+                            desktopLyric.enabled -> "${if (desktopLyric.doubleLine) "双行" else "单行"} · ${desktopLyric.fontSizeSp}sp · 回到前台自动暂隐"
+                            else -> "退至后台时悬浮于其他应用上层"
+                        },
+                        statusText = when {
+                            desktopLyric.enabled && desktopLyric.locked -> "已锁定"
+                            desktopLyric.enabled -> "已开启"
+                            else -> "已关闭"
+                        },
+                        statusHighlighted = desktopLyric.enabled,
+                        onClick = { showDesktopLyricDialog = true }
+                    )
                 }
 
                 SettingsGroupLabel("数据与同步")
@@ -330,6 +358,14 @@ fun SettingsScreen(
                 showWidgetDialog = false
                 onPinWidget(expanded)
             }
+        )
+    }
+    if (showDesktopLyricDialog) {
+        DesktopLyricDialog(
+            preferences = displayPreferences.desktopLyric,
+            onToggleEnabled = onToggleDesktopLyric,
+            onUpdate = onUpdateDesktopLyric,
+            onDismiss = { showDesktopLyricDialog = false }
         )
     }
     if (showCacheDialog) {
@@ -448,6 +484,218 @@ private fun AutoSwitchSourceDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopLyricDialog(
+    preferences: DesktopLyricPreferences,
+    onToggleEnabled: (Boolean) -> Unit,
+    onUpdate: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val presetColors = remember {
+        listOf(
+            DesktopLyricPreferences.COLOR_CORAL_ARGB to "珊瑚红",
+            DesktopLyricPreferences.COLOR_SKY_ARGB to "天空蓝",
+            DesktopLyricPreferences.COLOR_MINT_ARGB to "翡翠绿",
+            DesktopLyricPreferences.COLOR_AMBER_ARGB to "琥珀金",
+            DesktopLyricPreferences.COLOR_VIOLET_ARGB to "星云紫"
+        )
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Text("桌面歌词", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+
+                DesktopLyricSwitchRow(
+                    title = "开启桌面歌词",
+                    subtitle = "回到应用前台自动暂隐，切出桌面自动显示",
+                    checked = preferences.enabled,
+                    enabled = true,
+                    onCheckedChange = onToggleEnabled
+                )
+                Spacer(Modifier.height(10.dp))
+                DesktopLyricSwitchRow(
+                    title = "锁定桌面歌词",
+                    subtitle = "锁定后触摸完全穿透，可在通知栏或此处解锁",
+                    checked = preferences.locked,
+                    enabled = preferences.enabled,
+                    onCheckedChange = { locked -> onUpdate { it.copy(locked = locked) } }
+                )
+                Spacer(Modifier.height(10.dp))
+                DesktopLyricSwitchRow(
+                    title = "双行显示",
+                    subtitle = "关闭后仅展示当前演唱行",
+                    checked = preferences.doubleLine,
+                    enabled = true,
+                    onCheckedChange = { doubleLine -> onUpdate { it.copy(doubleLine = doubleLine) } }
+                )
+                Spacer(Modifier.height(10.dp))
+                DesktopLyricSwitchRow(
+                    title = "优先显示译文",
+                    subtitle = "双行模式下第二行优先展示当前句译文",
+                    checked = preferences.showTranslation,
+                    enabled = preferences.doubleLine,
+                    onCheckedChange = { showTrans -> onUpdate { it.copy(showTranslation = showTrans) } }
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "高亮配色",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        presetColors.forEach { (argb, label) ->
+                            val isSelected = preferences.highlightColorArgb == argb
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .semantics {
+                                        contentDescription = "高亮配色$label"
+                                        selected = isSelected
+                                    }
+                                    .clickable(role = Role.RadioButton) {
+                                        onUpdate { it.copy(highlightColorArgb = argb) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(argb))
+                                        .then(
+                                            if (isSelected) {
+                                                Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = XMusicIcons.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "字号大小 (${preferences.fontSizeSp}sp)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                onUpdate { it.copy(fontSizeSp = it.fontSizeSp - DesktopLyricPreferences.FONT_SIZE_STEP_SP) }
+                            },
+                            enabled = preferences.fontSizeSp > DesktopLyricPreferences.MIN_FONT_SIZE_SP
+                        ) {
+                            Text("T−", fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(
+                            onClick = {
+                                onUpdate { it.copy(fontSizeSp = it.fontSizeSp + DesktopLyricPreferences.FONT_SIZE_STEP_SP) }
+                            },
+                            enabled = preferences.fontSizeSp < DesktopLyricPreferences.MAX_FONT_SIZE_SP
+                        ) {
+                            Text("T+", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            onUpdate { it.copy(yFraction = DesktopLyricPreferences.DEFAULT_Y_FRACTION) }
+                        }
+                    ) {
+                        Text("重置位置")
+                    }
+                    Button(onClick = onDismiss) {
+                        Text("完成")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopLyricSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = null
+        )
     }
 }
 
@@ -703,6 +951,8 @@ private fun SettingsRow(
     subtitle: String,
     showArrow: Boolean = true,
     widgetAdded: Boolean? = null,
+    statusText: String? = null,
+    statusHighlighted: Boolean = false,
     onClick: (() -> Unit)?
 ) {
     val rowModifier = if (onClick != null) {
@@ -743,11 +993,13 @@ private fun SettingsRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (widgetAdded != null) {
+        val resolvedStatusText = statusText ?: widgetAdded?.let { if (it) "已添加" else "未添加" }
+        val resolvedStatusHighlight = if (statusText != null) statusHighlighted else (widgetAdded == true)
+        if (resolvedStatusText != null) {
             Text(
-                if (widgetAdded) "已添加" else "未添加",
+                resolvedStatusText,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (widgetAdded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (resolvedStatusHighlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
         }

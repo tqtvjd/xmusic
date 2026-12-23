@@ -1,12 +1,10 @@
-package com.xmusic.feature.player
+package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
-import com.xmusic.core.source.MusicSourceRepository
-import com.xmusic.core.source.metadataCacheKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -18,22 +16,25 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * 独立歌词会话状态快照，可供播放页、桌面歌词或锁屏歌词复用。
+ * 独立歌词会话状态快照，供全屏播放页、桌面悬浮歌词、锁屏与蓝牙歌词共同消费。
  */
 data class LyricSessionState(
+    val trackKey: String? = null,
     val lyricLines: List<LyricLine> = emptyList(),
     val activeLyricIndex: Int = -1,
     val isLyricLoading: Boolean = false,
     val lyricError: String? = null,
-    val lyricOffsetMs: Long = 0L
+    val lyricOffsetMs: Long = 0L,
+    /** 当前歌词是否包含逐字卡拉 OK 时间轴。 */
+    val isWordByWord: Boolean = false
 )
 
 /**
- * 独立歌词管理控制器：负责切歌拉词（SWR 缓存优先）、按需加载门控、
+ * 独立歌词管理控制器：负责切歌拉词（SWR 缓存优先）、多消费者按需加载门控、
  * 曲目级时间偏移管理以及点击歌词的高亮接管推导。
  */
 class LyricController(
-    private val sourceRepository: MusicSourceRepository,
+    private val lyricProvider: LyricProvider,
     private val scope: CoroutineScope,
     private val lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage),
     initialDemandActive: Boolean = true
@@ -41,7 +42,12 @@ class LyricController(
     private val _state = MutableStateFlow(LyricSessionState())
     val state: StateFlow<LyricSessionState> = _state.asStateFlow()
 
-    private var demandActive: Boolean = initialDemandActive
+    private val activeDemands = MutableStateFlow(
+        if (initialDemandActive) setOf(LyricDemandSource.APP_FOREGROUND) else emptySet()
+    )
+
+    private val demandActive: Boolean get() = activeDemands.value.isNotEmpty()
+
     private var currentTrack: Track? = null
     private var lastPositionMs: Long = 0L
     private var loadedLyricTrackKey: String? = null
@@ -50,16 +56,50 @@ class LyricController(
     /** 用户点击歌词后的高亮接管区间；为空时高亮完全由播放位置推导。 */
     private var lyricPin: LyricHighlightPin? = null
     private var lyricJob: Job? = null
+    private var playbackCollectJob: Job? = null
 
     /**
-     * 控制是否允许主动拉取歌词（例如应用退至后台时暂停无谓的跨平台搜词，回前台立即按需补拉）。
+     * 绑定到全局 [AudioPlayerController]，在应用级自动响应切歌与进度变化，
+     * 使后台冷启动桌面歌词（无 [PlayerViewModel] 场景）也能独立运行。
+     */
+    fun attach(playerController: AudioPlayerController) {
+        if (playbackCollectJob?.isActive == true) return
+        val initial = playerController.state.value
+        onPlaybackChanged(initial.currentTrack, initial.positionMs)
+        playbackCollectJob = scope.launch {
+            playerController.state.collect { playback ->
+                onPlaybackChanged(playback.currentTrack, playback.positionMs)
+            }
+        }
+    }
+
+    /**
+     * 兼容单消费者门控入口：默认映射到 [LyricDemandSource.APP_FOREGROUND]。
      */
     fun setDemandActive(active: Boolean) {
-        if (demandActive == active) return
-        demandActive = active
-        if (!active) {
-            // 退后台时若仍在拉词，立即取消在途跨平台搜词并复位已加载键，回前台后重新拉取；
-            // 若歌词已加载完成，则保留当前歌词，切多任务返回时不闪白。
+        setDemandActive(LyricDemandSource.APP_FOREGROUND, active)
+    }
+
+    /**
+     * 按消费者来源更新歌词按需门控（如应用前台、桌面悬浮歌词、蓝牙歌词）。
+     *
+     * 只要仍有任一消费者活跃，后台切歌就会继续拉词与更新活跃行；
+     * 所有消费者都失活时，取消在途搜词，但保留已加载完成的歌词防止切回闪白。
+     */
+    fun setDemandActive(source: LyricDemandSource, active: Boolean) {
+        var wasActive = false
+        var nowActive = false
+        var changed = false
+        activeDemands.update { current ->
+            wasActive = current.isNotEmpty()
+            val updated = if (active) current + source else current - source
+            changed = updated != current
+            nowActive = updated.isNotEmpty()
+            updated
+        }
+        if (!changed || wasActive == nowActive) return
+
+        if (!nowActive) {
             if (lyricJob?.isActive == true) {
                 lyricJob?.cancel()
                 lyricJob = null
@@ -75,26 +115,31 @@ class LyricController(
             return
         }
         val track = currentTrack ?: return
-        val key = track.metadataCacheKey()
+        val key = track.lyricOffsetKey()
         if (loadedLyricTrackKey != key) {
             loadedLyricTrackKey = key
             loadLyricForTrack(track)
         }
     }
 
+    /** 当前是否至少有一个消费者处于活跃状态。 */
+    fun hasActiveDemand(): Boolean = demandActive
+
     /** 响应播控曲目或进度变化。 */
     fun onPlaybackChanged(track: Track?, positionMs: Long) {
         currentTrack = track
         lastPositionMs = positionMs
-        val trackKey = track?.metadataCacheKey()
+        val trackKey = track?.lyricOffsetKey()
 
         // 切歌时按「平台 + 曲目标识」恢复用户偏移；无曲目时归零
-        val offsetKey = track?.lyricOffsetKey()
-        if (offsetKey != loadedOffsetTrackKey) {
-            loadedOffsetTrackKey = offsetKey
+        if (trackKey != loadedOffsetTrackKey) {
+            loadedOffsetTrackKey = trackKey
             lyricPin = null
             _state.update {
-                it.copy(lyricOffsetMs = track?.let(lyricOffsetStore::offsetFor) ?: 0L)
+                it.copy(
+                    trackKey = trackKey,
+                    lyricOffsetMs = track?.let(lyricOffsetStore::offsetFor) ?: 0L
+                )
             }
         }
 
@@ -104,10 +149,12 @@ class LyricController(
             lyricJob = null
             _state.update {
                 it.copy(
+                    trackKey = null,
                     lyricLines = emptyList(),
                     activeLyricIndex = -1,
                     isLyricLoading = false,
-                    lyricError = null
+                    lyricError = null,
+                    isWordByWord = false
                 )
             }
             return
@@ -118,7 +165,7 @@ class LyricController(
                 loadedLyricTrackKey = trackKey
                 loadLyricForTrack(track)
             } else {
-                // 后台切歌时清空上一首歌词、取消旧请求并复位 loadedLyricTrackKey，
+                // 后台无消费者且切歌时清空上一首歌词、取消旧请求并复位 loadedLyricTrackKey，
                 // 避免「A -> 后台切 B -> 后台切回 A -> 回前台」误判已加载导致永久空白。
                 val needClear = loadedLyricTrackKey != null ||
                     lyricJob != null ||
@@ -132,10 +179,12 @@ class LyricController(
                     lyricPin = null
                     _state.update {
                         it.copy(
+                            trackKey = trackKey,
                             lyricLines = emptyList(),
                             activeLyricIndex = -1,
                             isLyricLoading = false,
-                            lyricError = null
+                            lyricError = null,
+                            isWordByWord = false
                         )
                     }
                 }
@@ -158,7 +207,7 @@ class LyricController(
     /** 手动重试拉取当前曲目歌词。 */
     fun retryLoadLyric() {
         val track = currentTrack ?: return
-        loadedLyricTrackKey = track.metadataCacheKey()
+        loadedLyricTrackKey = track.lyricOffsetKey()
         loadLyricForTrack(track)
     }
 
@@ -217,17 +266,19 @@ class LyricController(
     private fun loadLyricForTrack(track: Track) {
         lyricJob?.cancel()
         lyricPin = null
+        val trackKey = track.lyricOffsetKey()
         _state.update {
             it.copy(
+                trackKey = trackKey,
                 lyricLines = emptyList(),
                 activeLyricIndex = -1,
                 isLyricLoading = true,
-                lyricError = null
+                lyricError = null,
+                isWordByWord = false
             )
         }
         lyricJob = scope.launch {
-            val trackKey = track.metadataCacheKey()
-            val result = sourceRepository.getLyricWithCache(track) { cached ->
+            val result = lyricProvider.resolveLyric(track) { cached ->
                 if (isActive && loadedLyricTrackKey == trackKey) {
                     applyLyrics(cached)
                 }
@@ -250,7 +301,8 @@ class LyricController(
                                 lyricLines = emptyList(),
                                 activeLyricIndex = -1,
                                 isLyricLoading = false,
-                                lyricError = friendlyError
+                                lyricError = friendlyError,
+                                isWordByWord = false
                             )
                         }
                     }
@@ -270,7 +322,8 @@ class LyricController(
                     state.lyricOffsetMs
                 ),
                 isLyricLoading = false,
-                lyricError = null
+                lyricError = null,
+                isWordByWord = lyric.isWordByWord
             )
         }
     }

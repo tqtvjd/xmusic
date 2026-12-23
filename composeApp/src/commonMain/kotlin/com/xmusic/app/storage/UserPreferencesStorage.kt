@@ -4,6 +4,7 @@ import com.xmusic.app.sync.RestorePlan
 import com.xmusic.app.sync.WebDavRestorePayload
 import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.CoverEffects
+import com.xmusic.core.model.DesktopLyricPreferences
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.LyricFontSize
@@ -156,6 +157,13 @@ class UserPreferencesViewModel(
 
     fun setLyricTextAlign(align: LyricTextAlign) {
         updateDisplay { it.copy(lyricTextAlign = align) }
+    }
+
+    /** 原子更新桌面悬浮歌词偏好设置（自动钳制位置与字号边界）。 */
+    fun updateDesktopLyric(transform: (DesktopLyricPreferences) -> DesktopLyricPreferences) {
+        updateDisplay { current ->
+            current.copy(desktopLyric = transform(current.desktopLyric).normalized())
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
