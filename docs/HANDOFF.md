@@ -28,6 +28,33 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-23 设置页新增「后台播放保护」三级页（H5 原型 + Android Compose 同步 + 对抗式审查闭环）
+
+- **H5 原型**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：
+  - 在设置页「音源与播放」分组末尾新增「后台播放保护」入口（盾牌对勾双层图标、动态摘要与 `已保护` / `待配置` 状态标签），控制台同步补充快捷跳转按钮。
+  - 新增三级侧滑页 `#overlay-bg-protection`，包含顶部状态摘要卡、系统权限与白名单（忽略电池优化、媒体播放通知、允许后台自启动）及防误杀小贴士卡（最近任务加锁、耗电无限制提示 + 「打开应用信息」快捷按钮）。
+- **Android Compose 与平台接入**：
+  - [XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt)：新增 `BackgroundProtection` 图标；[AndroidManifest.xml](../composeApp/src/androidMain/AndroidManifest.xml)：新增 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 权限声明。
+  - 新增 [BackgroundProtectionScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/BackgroundProtectionScreen.kt)（纯跨平台 `BackgroundProtectionStatus` 模型与三级页 UI）与单测 [BackgroundProtectionStatusTest.kt](../feature/settings/src/commonTest/kotlin/com/xmusic/feature/settings/BackgroundProtectionStatusTest.kt)（4 项）。
+  - 新增 [BackgroundProtectionSettings.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/BackgroundProtectionSettings.kt)：封装 `PowerManager.isIgnoringBatteryOptimizations` + `NotificationManager.areNotificationsEnabled()` 与媒体通知渠道检测、电池优化直达与回退、通知/渠道设置页直达、应用信息页跳转。
+  - [SettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/SettingsScreen.kt)、[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 与 [MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt)：接入入口行、三级侧滑转场、`BackHandler` 与实时状态刷新。
+- **独立对抗式审查闭环（0 P0 + 5 P1 + 4 P2 全部修复）**：
+  - **[P1]** 补齐媒体通知渠道（`default_channel_id` / `xmusic.playback.resumption`）关闭检测并支持直达 `ACTION_CHANNEL_NOTIFICATION_SETTINGS`；电池优化改用 `ActivityResultLauncher` 启动并在 `onWindowFocusChanged(true)` 补刷状态，Android 13+ 通知权限未永久拒绝时优先走运行时弹窗；`showSettings` / `showBackgroundProtection` 等页面栈状态改用 `rememberSaveable` 且 `onCreate` 首帧预读状态消除闪烁；`POST_NOTIFICATIONS` 首启自动弹窗补齐许可协议同意门禁；拆分 `onOpenBackgroundAutoStart` 与挂件 `onOpenAutoStart`，避免后台播放保护页静默开启挂件开机广播自愈。
+  - **[P2]** 补齐大字体/窄屏防挤压布局约束（`weight(1f)`、`maxLines = 1`）、对齐 H5 与 Compose 的图标尺寸/按钮高度/副标题字号、`openSourceManagerForImport()` 清理三级页开关、为「已开启」按钮补充无障碍语义。
+- **验证与状态**：`checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
+
+### 2026-12-23 歌单详情页底层主 Tab 常驻保活与掉帧优化（PLW110 真机实测通过）
+
+- **改动内容**（[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)）：
+  - 将原互斥 `AnimatedContent(targetState = detailState.songList != null)` 拆分为**底层主 Tab 树常驻保活 + 上层 `AnimatedVisibility` 歌单详情页叠加层**，消除进出歌单详情页时整棵主 Tab 树（`SongListScreen` 网格、`SearchScreen`、底部导航栏）被销毁并从零重建导致的长帧掉帧。
+  - 发现页歌单卡片改用 `Modifier.sharedElementWithCallerManagedVisibility`，仅将**当前点击匹配的 1 张封面**设为 `visible = !isMatchedDetailCover`（其余卡片保持常驻可见、零状态切换与 Lookahead 开销），并在 `searchMounted || hasMainSubOverlay` 时跳过共享锚点；详情页叠加层退场动画与 `230ms` 共享封面飞行同频，底层在详情页覆盖时补充 `clearAndSetSemantics` 隔离无障碍树。
+- **门禁与 PLW110 真机验证**：
+  - `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。
+  - 覆盖安装 `com.xmusic.app.debug`（`versionName=1.2.0`，`lastUpdateTime=2026-12-23 19:43:19`）至 PLW110（`3B65BF01YNJ00000`），同口径执行连续 3 次进出歌单详情页 `dumpsys gfxinfo` 实测（Debug 无 R8 包）：
+    - **改造前基线**：`Total frames = 199`，`50th = 14ms`，`90th = 89ms`，`95th = 150ms`，`99th = 250ms`
+    - **改造后实测**：`Total frames = 226`，`50th = 13ms`，`90th = 65ms`（**-27%**），`95th = 77ms`（**-49%**），`99th = 105ms`（**-58%**），GPU `50th/99th = 5ms/6ms`
+  - 截屏核对详情页沉浸式状态栏、封面拱形转场、返回发现页卡片完好无闪烁及底栏/迷你条衔接均正常，logcat 零崩溃 / 零 `AndroidRuntime` 异常。未提交。
+
 ### 2026-12-23 清理未使用资源与死代码、修复 MediaButtonReceiver 与汽水入口收口（方案 A）
 
 - **Manifest 修复**：将 [composeApp/src/androidMain/AndroidManifest.xml](../composeApp/src/androidMain/AndroidManifest.xml) 中不存在的 `androidx.media3.session.MediaButtonReceiver` 修正为 `androidx.media.session.MediaButtonReceiver`，消除 Release Lint `MissingClass` 错误并与 `XMusicPlaybackService` 前台恢复逻辑对齐。

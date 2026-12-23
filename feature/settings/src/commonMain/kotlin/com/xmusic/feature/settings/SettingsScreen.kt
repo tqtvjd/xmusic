@@ -108,6 +108,8 @@ fun SettingsScreen(
     onToggleDesktopLyric: (Boolean) -> Unit = {},
     onUpdateDesktopLyric: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit = {},
     onToggleBluetoothLyric: (Boolean) -> Unit = {},
+    backgroundProtectionStatus: BackgroundProtectionStatus = BackgroundProtectionStatus(),
+    onOpenBackgroundProtection: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
@@ -278,6 +280,15 @@ fun SettingsScreen(
                         subtitle = "连接蓝牙播放时通过 AVRCP 推送歌词（同步显示于通知栏）",
                         checked = displayPreferences.bluetoothLyricEnabled,
                         onCheckedChange = onToggleBluetoothLyric
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = XMusicIcons.BackgroundProtection,
+                        title = "后台播放保护",
+                        subtitle = backgroundProtectionStatus.summaryText,
+                        statusText = if (backgroundProtectionStatus.isReady) "已保护" else "待配置",
+                        statusHighlighted = backgroundProtectionStatus.isReady,
+                        onClick = onOpenBackgroundProtection
                     )
                 }
 

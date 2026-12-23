@@ -201,6 +201,18 @@ object XMusicIcons {
         )
     }
 
+    val BackgroundProtection: ImageVector by lazy {
+        icon(
+            "BackgroundProtection",
+            Shape(
+                "M12 3.2l6.8 2.8v5.5c0 4.6-2.9 7.8-6.8 9.3-3.9-1.5-6.8-4.7-6.8-9.3V6L12 3.2Z",
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape("M9.1 12.1l2 2.1 4-4.2", fillAlpha = 0f, strokeWidth = 1.85f)
+        )
+    }
+
     val SmartSkip: ImageVector by lazy {
         icon(
             "SmartSkip",

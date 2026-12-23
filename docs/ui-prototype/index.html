@@ -1974,6 +1974,151 @@
       border: 1px solid transparent;
       margin-bottom: 12px;
     }
+
+    /* 后台播放保护页 */
+    .bg-protect-summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      margin-bottom: 14px;
+    }
+    .bg-protect-summary.ready {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+    }
+    .bg-protect-summary-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--color-surface-container);
+      color: var(--color-primary);
+    }
+    .bg-protect-summary-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+    .bg-protect-summary.ready .bg-protect-summary-icon {
+      background: var(--color-surface);
+      color: var(--color-primary);
+    }
+    .bg-protect-summary-title {
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .bg-protect-summary-sub {
+      font-size: 12px;
+      line-height: 1.45;
+      margin-top: 2px;
+      color: var(--color-on-surface-variant);
+    }
+    .bg-protect-summary.ready .bg-protect-summary-sub {
+      color: var(--color-on-primary-container);
+      opacity: 0.85;
+    }
+    .bg-protect-item {
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bg-protect-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .bg-protect-item-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .bg-protect-item-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--color-on-surface);
+    }
+    .bg-protect-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      flex-shrink: 0;
+    }
+    .bg-protect-item-desc {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--color-on-surface-variant);
+      margin: 0;
+    }
+    .bg-protect-action-btn {
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .bg-protect-done-btn {
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 0;
+      background: var(--color-surface-container);
+      color: var(--color-primary);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .bg-protect-tip-card {
+      padding: 15px 16px;
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      margin-bottom: 24px;
+    }
+    .bg-protect-tip-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--color-on-surface);
+      margin-bottom: 8px;
+    }
+    .bg-protect-tip-list {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--color-on-surface-variant);
+    }
+    .bg-protect-tip-list strong {
+      color: var(--color-on-surface);
+      font-weight: 600;
+    }
+    .bg-protect-tip-footer {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--color-outline-variant);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
     .col-selector {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -4086,8 +4231,9 @@
         <section id="overlay-favorites" class="overlay-screen"></section>
         <section id="overlay-history" class="overlay-screen"></section>
         <section id="overlay-settings" class="overlay-screen"></section>
-        <!-- 三级页（侧滑转场）：显示设置 / 音源管理 / WebDAV 同步 -->
+        <!-- 三级页（侧滑转场）：显示设置 / 后台播放保护 / 音源管理 / WebDAV 同步 -->
         <section id="overlay-display" class="overlay-screen sub-level"></section>
+        <section id="overlay-bg-protection" class="overlay-screen sub-level"></section>
         <section id="overlay-source" class="overlay-screen sub-level"></section>
         <section id="overlay-webdav" class="overlay-screen sub-level"></section>
         <section id="overlay-local-backup" class="overlay-screen sub-level"></section>
@@ -4572,6 +4718,7 @@
           <button class="ctrl-btn" onclick="jumpTo('history')">试听记录</button>
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置页</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
+          <button class="ctrl-btn" onclick="jumpTo('bg-protection')">后台播放保护</button>
           <button class="ctrl-btn" onclick="jumpTo('backup')">本地导入与导出</button>
           <button class="ctrl-btn" onclick="jumpTo('source')">音源管理</button>
           <button class="ctrl-btn" onclick="jumpTo('webdav')">WebDAV 同步</button>
@@ -5038,6 +5185,8 @@
       showLyricTranslation: true,
       showLyricRomaji: false,
       bluetoothLyricEnabled: false,
+      bgBatteryOptimizationIgnored: false,
+      bgNotificationEnabled: true,
       desktopLyricEnabled: false,
       desktopLyricLocked: false,
       desktopLyricDoubleLine: true,
@@ -5114,6 +5263,7 @@
       widgetAdded: false,
       showSettingsOverlay: false,
       showDisplayOverlay: false,
+      showBgProtectionOverlay: false,
       showSourceOverlay: false,
       showWebDavOverlay: false,
       showLocalBackupOverlay: false,
@@ -5243,6 +5393,10 @@
       bluetoothLyric: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14"/>
         <path d="M8.8 9.2l6.2 5.6-3.2 2.8V6.4l3.2 2.8-6.2 5.6" stroke-width="1.7"/>
+      </svg>`,
+      backgroundProtection: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3.2l6.8 2.8v5.5c0 4.6-2.9 7.8-6.8 9.3-3.9-1.5-6.8-4.7-6.8-9.3V6L12 3.2z" fill="currentColor" fill-opacity="0.14"/>
+        <path d="M9.1 12.1l2 2.1 4-4.2" stroke-width="1.85"/>
       </svg>`,
       backupTransfer: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="4.2" width="17" height="15.6" rx="2" fill="currentColor" fill-opacity="0.14"/>
@@ -7486,6 +7640,16 @@
             </span>
             <span class="m3-switch ${state.bluetoothLyricEnabled ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
           </button>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openBgProtectionOverlay()">
+            <span class="settings-icon-box">${ICONS.backgroundProtection}</span>
+            <span class="settings-row-copy">
+              <span class="track-title">后台播放保护</span>
+              <span class="track-sub">${getBgProtectionSummary()}</span>
+            </span>
+            <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${isBgProtectionReady() ? 'primary' : 'on-surface-variant'})">${isBgProtectionReady() ? '已保护' : '待配置'}</span>
+            ${ICONS.chevronRight}
+          </button>
         </div>
 
         <div class="group-label">数据与同步</div>
@@ -7755,6 +7919,132 @@
             </div>
           </div>
           <div class="detail-scroll-spacer"></div>
+        </div>
+      `;
+    }
+
+    function isBgProtectionReady() {
+      return state.bgBatteryOptimizationIgnored && state.bgNotificationEnabled;
+    }
+
+    function getBgProtectionSummary() {
+      if (state.bgBatteryOptimizationIgnored && state.bgNotificationEnabled) {
+        return '电池优化与播放通知已就绪';
+      }
+      if (!state.bgBatteryOptimizationIgnored && !state.bgNotificationEnabled) {
+        return '息屏断播或切歌卡顿时可在此配置';
+      }
+      if (!state.bgBatteryOptimizationIgnored) {
+        return '建议忽略电池优化，减少息屏断播';
+      }
+      return '建议开启播放通知，防止后台被回收';
+    }
+
+    function toggleBgBatteryOptimization() {
+      state.bgBatteryOptimizationIgnored = !state.bgBatteryOptimizationIgnored;
+      renderBackgroundProtectionOverlay();
+      renderSettings();
+      showProtoToast(
+        state.bgBatteryOptimizationIgnored
+          ? '已忽略电池优化（原型模拟）'
+          : '已恢复系统默认电池优化（原型模拟）'
+      );
+    }
+
+    function toggleBgNotificationPermission() {
+      state.bgNotificationEnabled = !state.bgNotificationEnabled;
+      renderBackgroundProtectionOverlay();
+      renderSettings();
+      showProtoToast(
+        state.bgNotificationEnabled
+          ? '已开启媒体播放通知权限（原型模拟）'
+          : '已关闭媒体播放通知权限（原型模拟）'
+      );
+    }
+
+    function openBgAutoStartGuide() {
+      showProtoToast('正在跳转系统自启动管理（不支持直达时自动打开应用信息）');
+    }
+
+    function openBgAppInfoGuide() {
+      showProtoToast('正在打开系统应用信息（可在「耗电管理」中设为无限制）');
+    }
+
+    function renderBackgroundProtectionOverlay() {
+      const el = document.getElementById('overlay-bg-protection');
+      el.classList.toggle('active', state.showBgProtectionOverlay);
+      if (!state.showBgProtectionOverlay) return;
+
+      const missingCount = (state.bgBatteryOptimizationIgnored ? 0 : 1) + (state.bgNotificationEnabled ? 0 : 1);
+      const ready = missingCount === 0;
+
+      el.innerHTML = `
+        <div class="top-nav-bar">
+          <button class="icon-btn" onclick="closeBgProtectionOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
+          <span style="font-size:16px;font-weight:600;">返回设置</span>
+        </div>
+        <div class="overlay-scroll">
+          <h2 class="page-title" style="margin-top:4px;">后台播放保护</h2>
+          <p style="font-size:13px;line-height:1.55;color:var(--color-on-surface-variant);margin:4px 0 14px;">部分系统在息屏或后台时会限制网络与进程，导致切歌失败、卡顿或意外暂停。完成以下核心配置可显著提升稳定性。</p>
+
+          <div class="bg-protect-summary ${ready ? 'ready' : ''}">
+            <div class="bg-protect-summary-icon">${ICONS.backgroundProtection}</div>
+            <div style="flex:1;min-width:0;">
+              <div class="bg-protect-summary-title">${ready ? '核心保护已就绪' : `还有 ${missingCount} 项核心权限建议开启`}</div>
+              <div class="bg-protect-summary-sub">${ready ? '电池优化与媒体通知均已就绪，可按需补设自启动或任务加锁。' : '点击下方按钮直接前往系统设置，配置后返回自动刷新状态。'}</div>
+            </div>
+          </div>
+
+          <div class="group-label" style="margin-top:4px;">系统权限与白名单</div>
+          <div class="settings-card">
+            <div class="bg-protect-item">
+              <div class="bg-protect-item-head">
+                <div class="bg-protect-item-title-row">
+                  <span class="bg-protect-item-title">忽略电池优化</span>
+                  <span class="bg-protect-badge">推荐</span>
+                </div>
+                ${state.bgBatteryOptimizationIgnored
+                  ? `<button type="button" class="bg-protect-done-btn" onclick="toggleBgBatteryOptimization()">${ICONS.check}<span>已开启</span></button>`
+                  : `<button type="button" class="btn-primary-pill bg-protect-action-btn" onclick="toggleBgBatteryOptimization()">去开启</button>`}
+              </div>
+              <p class="bg-protect-item-desc">跳过系统省电与 Doze 网络限制，避免息屏后切歌、自动换源超时或播放中断。</p>
+            </div>
+            <div class="settings-divider"></div>
+            <div class="bg-protect-item">
+              <div class="bg-protect-item-head">
+                <div class="bg-protect-item-title-row">
+                  <span class="bg-protect-item-title">媒体播放通知</span>
+                </div>
+                ${state.bgNotificationEnabled
+                  ? `<button type="button" class="bg-protect-done-btn" onclick="toggleBgNotificationPermission()">${ICONS.check}<span>已开启</span></button>`
+                  : `<button type="button" class="btn-primary-pill bg-protect-action-btn" onclick="toggleBgNotificationPermission()">去开启</button>`}
+              </div>
+              <p class="bg-protect-item-desc">保持通知栏与锁屏媒体控制常驻，降低系统在后台回收播放服务的概率。</p>
+            </div>
+            <div class="settings-divider"></div>
+            <div class="bg-protect-item">
+              <div class="bg-protect-item-head">
+                <div class="bg-protect-item-title-row">
+                  <span class="bg-protect-item-title">允许后台自启动</span>
+                </div>
+                <button type="button" class="btn-tonal-pill bg-protect-action-btn" onclick="openBgAutoStartGuide()">去设置</button>
+              </div>
+              <p class="bg-protect-item-desc">将 XMusic 加入系统自启动白名单，保障息屏、蓝牙按键与桌面挂件随时恢复播放。</p>
+            </div>
+          </div>
+
+          <div class="group-label">防误杀小贴士</div>
+          <div class="bg-protect-tip-card">
+            <div class="bg-protect-tip-title">如仍偶发后台断播，可顺手检查两处</div>
+            <ul class="bg-protect-tip-list">
+              <li><strong>最近任务加锁</strong>：打开多任务界面，下拉或点击 XMusic 卡片菜单选择「锁定」，避免一键清理中断播放。</li>
+              <li><strong>耗电策略设为无限制</strong>：在系统应用信息的「耗电管理」中允许完全后台运行，或关闭睡眠待机优化。</li>
+            </ul>
+            <div class="bg-protect-tip-footer">
+              <span style="font-size:12px;color:var(--color-on-surface-variant);">找不到耗电管理入口？</span>
+              <button type="button" class="btn-tonal-pill" style="min-height:36px;padding:0 12px;font-size:12px;flex-shrink:0;" onclick="openBgAppInfoGuide()">打开应用信息</button>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -8698,6 +8988,7 @@
       state.showHistoryOverlay = false;
       state.showSettingsOverlay = false;
       state.showDisplayOverlay = false;
+      state.showBgProtectionOverlay = false;
       state.showSourceOverlay = false;
       state.showLocalBackupOverlay = false;
       closeSwitchSourceDialog();
@@ -8983,6 +9274,9 @@
 
     function openDisplayOverlay() { state.showDisplayOverlay = true; syncChromeVisibility(); renderDisplayOverlay(); }
     function closeDisplayOverlay() { state.showDisplayOverlay = false; syncChromeVisibility(); renderDisplayOverlay(); }
+
+    function openBgProtectionOverlay() { state.showBgProtectionOverlay = true; syncChromeVisibility(); renderBackgroundProtectionOverlay(); }
+    function closeBgProtectionOverlay() { state.showBgProtectionOverlay = false; syncChromeVisibility(); renderBackgroundProtectionOverlay(); renderSettings(); }
 
     function openSourceOverlay() { state.showSourceOverlay = true; syncChromeVisibility(); renderSourceOverlay(); }
     function closeSourceOverlay() { state.showSourceOverlay = false; syncChromeVisibility(); renderSourceOverlay(); }
@@ -11186,6 +11480,7 @@
         state.showHistoryOverlay ||
         state.showSettingsOverlay ||
         state.showDisplayOverlay ||
+        state.showBgProtectionOverlay ||
         state.showSourceOverlay ||
         state.showWebDavOverlay ||
         state.showAgreementOverlay ||
@@ -11196,6 +11491,7 @@
         !document.activeElement?.matches('#screen-search input') &&
         !state.showSettingsOverlay &&
         !state.showDisplayOverlay &&
+        !state.showBgProtectionOverlay &&
         !state.showSourceOverlay &&
         !state.showWebDavOverlay &&
         !state.showAgreementOverlay &&
@@ -11284,6 +11580,10 @@
         switchTab('mine');
         openSettingsOverlay();
         openDisplayOverlay();
+      } else if (target === 'bg-protection') {
+        switchTab('mine');
+        openSettingsOverlay();
+        openBgProtectionOverlay();
       } else if (target === 'source') {
         switchTab('mine');
         openSettingsOverlay();
@@ -11423,6 +11723,7 @@
       renderSettings();
       renderDetail();
       renderDisplayOverlay();
+      renderBackgroundProtectionOverlay();
       renderSourceOverlay();
       renderWebDavOverlay();
       renderLocalBackupOverlay();

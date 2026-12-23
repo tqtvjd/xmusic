@@ -81,6 +81,8 @@ import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.app.sync.LocalBackupViewModel
 import com.xmusic.app.sync.WebDavSyncViewModel
+import com.xmusic.feature.settings.BackgroundProtectionScreen
+import com.xmusic.feature.settings.BackgroundProtectionStatus
 import com.xmusic.feature.settings.DisplaySettingsScreen
 import com.xmusic.feature.settings.AgreementDocumentScreen
 import com.xmusic.feature.settings.AgreementGateScreen
@@ -148,6 +150,11 @@ fun App(
     onPinWidget: (Boolean) -> Unit = {},
     onRequestDesktopLyricToggle: (Boolean) -> Unit = {},
     onRequestBluetoothLyricToggle: (Boolean) -> Unit = {},
+    backgroundProtectionStatus: BackgroundProtectionStatus = BackgroundProtectionStatus(),
+    onOpenBatteryOptimization: () -> Unit = {},
+    onOpenNotificationSettings: () -> Unit = {},
+    onOpenBackgroundAutoStart: () -> Unit = {},
+    onOpenAppInfo: () -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
     onPickLocalScriptFile: ((String?) -> Unit) -> Unit = {},
@@ -167,6 +174,8 @@ fun App(
     onShowSettingsChange: (Boolean) -> Unit = {},
     showDisplaySettings: Boolean = false,
     onShowDisplaySettingsChange: (Boolean) -> Unit = {},
+    showBackgroundProtection: Boolean = false,
+    onShowBackgroundProtectionChange: (Boolean) -> Unit = {},
     showSourceManager: Boolean = false,
     onShowSourceManagerChange: (Boolean) -> Unit = {},
     showWebDavSettings: Boolean = false,
@@ -309,6 +318,11 @@ fun App(
         onShowFavoritesChange(false)
         onShowHistoryChange(false)
         onShowSearchChange(false)
+        onShowDisplaySettingsChange(false)
+        onShowBackgroundProtectionChange(false)
+        onShowWebDavSettingsChange(false)
+        onShowLocalBackupChange(false)
+        onShowAgreementDocumentChange(false)
         currentTab = MainTab.MINE
         onShowSettingsChange(true)
         onShowSourceManagerChange(true)
@@ -362,6 +376,7 @@ fun App(
         showHistory ||
         showSettings ||
         showDisplaySettings ||
+        showBackgroundProtection ||
         showSourceManager ||
         showWebDavSettings ||
         showLocalBackup ||
@@ -395,6 +410,7 @@ fun App(
     val showMiniBar = currentTrack != null && !searchKeyboardVisible &&
         !showSettings &&
         !showDisplaySettings &&
+        !showBackgroundProtection &&
         !showSourceManager &&
         !showWebDavSettings &&
         !showLocalBackup &&
@@ -451,269 +467,274 @@ fun App(
                     onExpandedChange = onShowFullPlayerChange,
                     home = { motion ->
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // 1. 主界面 <-> 歌单详情（仅保留核心封面共享元素 + 物理弹簧，降低 Lookahead 负担保证跟手）
-                            AnimatedContent(
-                                targetState = detailState.songList != null,
-                                transitionSpec = {
-                                    fadeIn(tween(180, easing = LinearOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(120, easing = LinearOutSlowInEasing))
-                                },
-                                label = "playlistDetailTransition"
-                            ) { isDetail ->
-                                val detailTransitionScope = this@AnimatedContent
-                                if (isDetail) {
-                                    val activeDetail = if (detailState.songList != null) detailState else cachedDetailState
-                                    val detailInfo = activeDetail.songList
-                                    val isFavList = favoriteSongLists.any {
-                                        detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
-                                    }
-                                    val isEnteringDetail = detailState.songList != null
-                                    SongListDetailScreen(
-                                        state = activeDetail,
-                                        rowPlayback = rowPlayback,
-                                        bottomContentPadding = overlayBottomPadding,
-                                        searchOpen = detailSearchOpen,
-                                        onSearchOpenChange = onDetailSearchOpenChange,
-                                        coverModifier = if (detailInfo != null) {
-                                            Modifier.sharedElement(
-                                                sharedContentState = rememberSharedContentState(
-                                                    key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
-                                                ),
-                                                animatedVisibilityScope = detailTransitionScope,
-                                                boundsTransform = { _, _ ->
-                                                    tween(
-                                                        durationMillis = 250,
-                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                            // 1. 主界面常驻保活：进出歌单详情页时不销毁重建主 Tab 树，消除返回时的长帧掉帧。
+                            val isDetailActive = detailState.songList != null
+                            val activeDetail = if (isDetailActive) detailState else cachedDetailState
+                            val activeDetailCoverKey = activeDetail.songList?.let { "${it.platform.id}_${it.id}" }
+
+                            // 主 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(if (isDetailActive) Modifier.clearAndSetSemantics { } else Modifier)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                ) {
+                                    AnimatedContent(
+                                        targetState = currentTab,
+                                        transitionSpec = {
+                                            (fadeIn(tween(220, easing = LinearOutSlowInEasing)) +
+                                                slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { 18 })
+                                                .togetherWith(fadeOut(tween(160)))
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .statusBarsPadding()
+                                            .then(if (searchMounted) Modifier.clearAndSetSemantics { } else Modifier)
+                                            .graphicsLayer {
+                                                alpha = 1f - FastOutSlowInEasing.transform(
+                                                    (searchProgress.value / 0.55f).coerceIn(0f, 1f)
+                                                )
+                                            },
+                                        label = "mainTabContent"
+                                    ) { tab ->
+                                        when (tab) {
+                                            MainTab.DISCOVER -> SongListScreen(
+                                                onOpenSearch = openSearch,
+                                                state = songListState,
+                                                columns = displayPrefs.playlistColumns,
+                                                bottomContentPadding = tabBottomPadding,
+                                                gridState = songListGridState,
+                                                coverModifierProvider = { item ->
+                                                    if (searchMounted || hasMainSubOverlay) {
+                                                        Modifier
+                                                    } else {
+                                                        val itemKey = "${item.platform.id}_${item.id}"
+                                                        val isMatchedDetailCover = isDetailActive && itemKey == activeDetailCoverKey
+                                                        Modifier.sharedElementWithCallerManagedVisibility(
+                                                            sharedContentState = rememberSharedContentState(
+                                                                key = "playlist_cover_$itemKey"
+                                                            ),
+                                                            visible = !isMatchedDetailCover,
+                                                            boundsTransform = { _, _ ->
+                                                                tween(
+                                                                    durationMillis = 230,
+                                                                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                                )
+                                                            },
+                                                            zIndexInOverlay = 0f
+                                                        )
+                                                    }
+                                                },
+                                                onSelectPlatform = { platform ->
+                                                    userPrefsViewModel.setLastSongListPlatform(platform)
+                                                    songListViewModel.selectPlatform(platform)
+                                                },
+                                                onSelectSort = songListViewModel::selectSort,
+                                                onSelectSortId = songListViewModel::selectSortId,
+                                                onSelectTag = songListViewModel::selectTag,
+                                                onRefresh = songListViewModel::refresh,
+                                                onLoadMore = songListViewModel::loadMore,
+                                                onOpenDetail = songListViewModel::openDetail
+                                            )
+                                            MainTab.LEADERBOARD -> LeaderboardScreen(
+                                                listState = boardList,
+                                                onOpenSearch = openSearch,
+                                                state = leaderboardState,
+                                                rowPlayback = rowPlayback,
+                                                bottomContentPadding = tabBottomPadding,
+                                                onSelectPlatform = { platform ->
+                                                    userPrefsViewModel.setLastLeaderboardPlatform(platform)
+                                                    leaderboardViewModel.selectPlatform(platform)
+                                                },
+                                                onSelectBoard = leaderboardViewModel::selectBoard,
+                                                onRefresh = leaderboardViewModel::refresh,
+                                                onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
+                                                onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
+                                                onAddToQueue = leaderboardViewModel::addToQueue,
+                                                onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                                onManageFavorite = { track -> categoryPickerTrack = track },
+                                                onSwitchSource = playerViewModel::openSwitchSource,
+                                                favoriteCountProvider = favoriteCountProvider
+                                            )
+                                            MainTab.MINE -> MineScreen(
+                                                listState = mineList,
+                                                onOpenSearch = openSearch,
+                                                favoriteCount = favoriteTracks.size,
+                                                songListCount = favoriteSongLists.size,
+                                                categories = favoriteCategories,
+                                                historyTracks = listeningHistory,
+                                                rowPlayback = rowPlayback,
+                                                onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
+                                                onAddToQueue = playerController::addToQueue,
+                                                onPlayNext = { playerViewModel.insertNext(it) },
+                                                onManageFavorite = { categoryPickerTrack = it },
+                                                onSwitchSource = playerViewModel::openSwitchSource,
+                                                favoriteCountProvider = favoriteCountProvider,
+                                                bottomContentPadding = tabBottomPadding,
+                                                onOpenFavorites = { id, create ->
+                                                    mineGroupId = id
+                                                    createMineGroup = create
+                                                    onShowFavoritesChange(true)
+                                                },
+                                                onOpenHistory = { onShowHistoryChange(true) },
+                                                onOpenFeedback = {
+                                                    feedbackUiState = feedbackUiState.copy(
+                                                        visible = true,
+                                                        errorMessage = null
                                                     )
                                                 },
-                                                zIndexInOverlay = 0f
+                                                onOpenSettings = { onShowSettingsChange(true) }
                                             )
-                                        } else {
-                                            Modifier
-                                        },
-                                        overlayLayerModifier = { zIndex ->
-                                            Modifier.renderInSharedTransitionScopeOverlay(
-                                                renderInOverlay = { isTransitionActive && isEnteringDetail },
-                                                zIndexInOverlay = zIndex
-                                            )
-                                        },
-                                        isSharedTransitionActive = isTransitionActive && isEnteringDetail,
-                                        isFavoriteSongList = isFavList,
-                                        onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
-                                        onImmersiveStatusBarChange = { immersive ->
-                                            detailImmersiveStatusBar = immersive
-                                        },
-                                        onBack = songListViewModel::clearDetail,
-                                        onRetry = songListViewModel::retryDetail,
-                                        onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
-                                        onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
-                                        onAddToQueue = songListViewModel::addToQueue,
-                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                        favoriteCountProvider = favoriteCountProvider
-                                    )
-                                } else {
-                                    // 主 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
-                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        }
+                                    }
+
+                                    if (searchMounted) {
+                                        SearchScreen(
+                                            modifier = Modifier.statusBarsPadding().imePadding().navigationBarsPadding(),
+                                            state = searchState,
+                                            rowPlayback = rowPlayback,
+                                            bottomContentPadding = if (showMiniBar) 92.dp else 24.dp,
+                                            origin = searchCenter,
+                                            progress = { searchProgress.value },
+                                            requestInput = requestSearchInput && showSearch,
+                                            onInputRequested = { requestSearchInput = false },
+                                            onBack = { onShowSearchChange(false) },
+                                            songListState = searchSongs,
+                                            playlistListState = searchPlaylists,
+                                            onKeywordChange = { keyword ->
+                                                searchViewModel.onKeywordChange(keyword)
+                                                if (!searchState.showHistory) searchViewModel.showHistory()
+                                            },
+                                            onClearHistory = searchViewModel::clearHistory,
+                                            onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
+                                            onSearchHistoryEntry = { entry ->
+                                                searchViewModel.searchHistoryEntry(entry)
+                                                userPrefsViewModel.setLastSearchPlatform(entry.platform)
+                                            },
+                                            onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
+                                            onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
+                                            onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
+                                            onSelectSuggestion = searchViewModel::onSelectSuggestion,
+                                            onFillSuggestion = searchViewModel::onFillSuggestion,
+                                            onSelectPlatform = { platform ->
+                                                userPrefsViewModel.setLastSearchPlatform(platform)
+                                                searchViewModel.onSelectPlatform(platform)
+                                            },
+                                            onSelectCategory = searchViewModel::onSelectCategory,
+                                            onSearch = searchViewModel::search,
+                                            onRetrySearch = {
+                                                searchViewModel.retrySearch()
+                                                userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
+                                            },
+                                            onLoadMore = searchViewModel::loadMore,
+                                            onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
+                                            onAddToQueue = searchViewModel::onAddToQueue,
+                                            onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                            onManageFavorite = { track -> categoryPickerTrack = track },
+                                            onSwitchSource = playerViewModel::openSwitchSource,
+                                            favoriteCountProvider = favoriteCountProvider,
+                                            onPlaylistClick = songListViewModel::openDetail
+                                        )
+                                        if (!showSearch) {
+                                            // 收起期间阻止透明控件误触下层列表。
+                                            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+                                        }
+                                    }
+
+                                    if (!hasMainSubOverlay && !searchMounted) {
                                         Box(
                                             modifier = Modifier
-                                                .weight(1f)
+                                                .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                        ) {
-                                            AnimatedContent(
-                                                targetState = currentTab,
-                                                transitionSpec = {
-                                                    (fadeIn(tween(220, easing = LinearOutSlowInEasing)) +
-                                                        slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { 18 })
-                                                        .togetherWith(fadeOut(tween(160)))
-                                                },
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .statusBarsPadding()
-                                                    .then(if (searchMounted) Modifier.clearAndSetSemantics { } else Modifier)
-                                                    .graphicsLayer {
-                                                        alpha = 1f - FastOutSlowInEasing.transform(
-                                                            (searchProgress.value / 0.55f).coerceIn(0f, 1f)
+                                                .height(8.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            Color.Black.copy(alpha = 0.09f)
                                                         )
-                                                    },
-                                                label = "mainTabContent"
-                                            ) { tab ->
-                                                when (tab) {
-                                                    MainTab.DISCOVER -> SongListScreen(
-                                                        onOpenSearch = openSearch,
-                                                        state = songListState,
-                                                        columns = displayPrefs.playlistColumns,
-                                                        bottomContentPadding = tabBottomPadding,
-                                                        gridState = songListGridState,
-                                                        coverModifierProvider = { item ->
-                                                            if (searchMounted) {
-                                                                Modifier
-                                                            } else {
-                                                                Modifier.sharedElement(
-                                                                    sharedContentState = rememberSharedContentState(
-                                                                        key = "playlist_cover_${item.platform.id}_${item.id}"
-                                                                    ),
-                                                                    animatedVisibilityScope = detailTransitionScope,
-                                                                    boundsTransform = { _, _ ->
-                                                                        tween(
-                                                                            durationMillis = 230,
-                                                                            easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                                                        )
-                                                                    },
-                                                                    zIndexInOverlay = 0f
-                                                                )
-                                                            }
-                                                        },
-                                                        onSelectPlatform = { platform ->
-                                                            userPrefsViewModel.setLastSongListPlatform(platform)
-                                                            songListViewModel.selectPlatform(platform)
-                                                        },
-                                                        onSelectSort = songListViewModel::selectSort,
-                                                        onSelectSortId = songListViewModel::selectSortId,
-                                                        onSelectTag = songListViewModel::selectTag,
-                                                        onRefresh = songListViewModel::refresh,
-                                                        onLoadMore = songListViewModel::loadMore,
-                                                        onOpenDetail = songListViewModel::openDetail
                                                     )
-                                                    MainTab.LEADERBOARD -> LeaderboardScreen(
-                                                        listState = boardList,
-                                                        onOpenSearch = openSearch,
-                                                        state = leaderboardState,
-                                                        rowPlayback = rowPlayback,
-                                                        bottomContentPadding = tabBottomPadding,
-                                                        onSelectPlatform = { platform ->
-                                                            userPrefsViewModel.setLastLeaderboardPlatform(platform)
-                                                            leaderboardViewModel.selectPlatform(platform)
-                                                        },
-                                                        onSelectBoard = leaderboardViewModel::selectBoard,
-                                                        onRefresh = leaderboardViewModel::refresh,
-                                                        onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
-                                                        onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
-                                                        onAddToQueue = leaderboardViewModel::addToQueue,
-                                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                                        favoriteCountProvider = favoriteCountProvider
-                                                    )
-                                                    MainTab.MINE -> MineScreen(
-                                                        listState = mineList,
-                                                        onOpenSearch = openSearch,
-                                                        favoriteCount = favoriteTracks.size,
-                                                        songListCount = favoriteSongLists.size,
-                                                        categories = favoriteCategories,
-                                                        historyTracks = listeningHistory,
-                                                        rowPlayback = rowPlayback,
-                                                        onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
-                                                        onAddToQueue = playerController::addToQueue,
-                                                        onPlayNext = { playerViewModel.insertNext(it) },
-                                                        onManageFavorite = { categoryPickerTrack = it },
-                                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                                        favoriteCountProvider = favoriteCountProvider,
-                                                        bottomContentPadding = tabBottomPadding,
-                                                        onOpenFavorites = { id, create ->
-                                                            mineGroupId = id
-                                                            createMineGroup = create
-                                                            onShowFavoritesChange(true)
-                                                        },
-                                                        onOpenHistory = { onShowHistoryChange(true) },
-                                                        onOpenFeedback = {
-                                                            feedbackUiState = feedbackUiState.copy(
-                                                                visible = true,
-                                                                errorMessage = null
-                                                            )
-                                                        },
-                                                        onOpenSettings = { onShowSettingsChange(true) }
-                                                    )
-                                                }
-                                            }
-
-                                            if (searchMounted) {
-                                                SearchScreen(
-                                                    modifier = Modifier.statusBarsPadding().imePadding().navigationBarsPadding(),
-                                                    state = searchState,
-                                                    rowPlayback = rowPlayback,
-                                                    bottomContentPadding = if (showMiniBar) 92.dp else 24.dp,
-                                                    origin = searchCenter,
-                                                    progress = { searchProgress.value },
-                                                    requestInput = requestSearchInput && showSearch,
-                                                    onInputRequested = { requestSearchInput = false },
-                                                    onBack = { onShowSearchChange(false) },
-                                                    songListState = searchSongs,
-                                                    playlistListState = searchPlaylists,
-                                                    onKeywordChange = { keyword ->
-                                                        searchViewModel.onKeywordChange(keyword)
-                                                        if (!searchState.showHistory) searchViewModel.showHistory()
-                                                    },
-                                                    onClearHistory = searchViewModel::clearHistory,
-                                                    onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
-                                                    onSearchHistoryEntry = { entry ->
-                                                        searchViewModel.searchHistoryEntry(entry)
-                                                        userPrefsViewModel.setLastSearchPlatform(entry.platform)
-                                                    },
-                                                    onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
-                                                    onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
-                                                    onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
-                                                    onSelectSuggestion = searchViewModel::onSelectSuggestion,
-                                                    onFillSuggestion = searchViewModel::onFillSuggestion,
-                                                    onSelectPlatform = { platform ->
-                                                        userPrefsViewModel.setLastSearchPlatform(platform)
-                                                        searchViewModel.onSelectPlatform(platform)
-                                                    },
-                                                    onSelectCategory = searchViewModel::onSelectCategory,
-                                                    onSearch = searchViewModel::search,
-                                                    onRetrySearch = {
-                                                        searchViewModel.retrySearch()
-                                                        userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
-                                                    },
-                                                    onLoadMore = searchViewModel::loadMore,
-                                                    onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
-                                                    onAddToQueue = searchViewModel::onAddToQueue,
-                                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                                    onManageFavorite = { track -> categoryPickerTrack = track },
-                                                    onSwitchSource = playerViewModel::openSwitchSource,
-                                                    favoriteCountProvider = favoriteCountProvider,
-                                                    onPlaylistClick = songListViewModel::openDetail
                                                 )
-                                                if (!showSearch) {
-                                                    // 收起期间阻止透明控件误触下层列表。
-                                                    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
-                                                }
-                                            }
-
-                                            if (!hasMainSubOverlay && !searchMounted) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomCenter)
-                                                        .fillMaxWidth()
-                                                        .height(8.dp)
-                                                        .background(
-                                                            Brush.verticalGradient(
-                                                                colors = listOf(
-                                                                    Color.Transparent,
-                                                                    Color.Black.copy(alpha = 0.09f)
-                                                                )
-                                                            )
-                                                        )
-                                                )
-                                            }
-                                        }
-
-                                        AnimatedVisibility(
-                                            visible = !hasMainSubOverlay && !showSearch,
-                                            enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
-                                                fadeIn(tween(200)),
-                                            exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
-                                                fadeOut(tween(180))
-                                        ) {
-                                            XMusicBottomNavBar(
-                                                currentTab = currentTab,
-                                                compact = displayPrefs.compactNavigationBar,
-                                                onSelectTab = { if (!searchMounted) currentTab = it }
-                                            )
-                                        }
+                                        )
                                     }
                                 }
+
+                                AnimatedVisibility(
+                                    visible = !hasMainSubOverlay && !showSearch,
+                                    enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                        fadeIn(tween(200)),
+                                    exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                        fadeOut(tween(180))
+                                ) {
+                                    XMusicBottomNavBar(
+                                        currentTab = currentTab,
+                                        compact = displayPrefs.compactNavigationBar,
+                                        onSelectTab = { if (!searchMounted) currentTab = it }
+                                    )
+                                }
+                            }
+
+                            // 2. 歌单详情页叠加层（保留封面共享元素双向转场，退出淡出与 230ms 退场飞行同频）
+                            AnimatedVisibility(
+                                visible = isDetailActive,
+                                enter = fadeIn(tween(180, easing = LinearOutSlowInEasing)),
+                                exit = fadeOut(tween(230, easing = LinearOutSlowInEasing)),
+                                label = "playlistDetailOverlay"
+                            ) {
+                                val detailTransitionScope = this@AnimatedVisibility
+                                val detailInfo = activeDetail.songList
+                                val isFavList = favoriteSongLists.any {
+                                    detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
+                                }
+                                SongListDetailScreen(
+                                    state = activeDetail,
+                                    rowPlayback = rowPlayback,
+                                    bottomContentPadding = overlayBottomPadding,
+                                    searchOpen = detailSearchOpen,
+                                    onSearchOpenChange = onDetailSearchOpenChange,
+                                    coverModifier = if (detailInfo != null) {
+                                        Modifier.sharedElement(
+                                            sharedContentState = rememberSharedContentState(
+                                                key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
+                                            ),
+                                            animatedVisibilityScope = detailTransitionScope,
+                                            boundsTransform = { _, _ ->
+                                                tween(
+                                                    durationMillis = 250,
+                                                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                )
+                                            },
+                                            zIndexInOverlay = 0f
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                    overlayLayerModifier = { zIndex ->
+                                        Modifier.renderInSharedTransitionScopeOverlay(
+                                            renderInOverlay = { isTransitionActive && isDetailActive },
+                                            zIndexInOverlay = zIndex
+                                        )
+                                    },
+                                    isSharedTransitionActive = isTransitionActive && isDetailActive,
+                                    isFavoriteSongList = isFavList,
+                                    onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
+                                    onImmersiveStatusBarChange = { immersive ->
+                                        detailImmersiveStatusBar = immersive
+                                    },
+                                    onBack = songListViewModel::clearDetail,
+                                    onRetry = songListViewModel::retryDetail,
+                                    onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
+                                    onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
+                                    onAddToQueue = songListViewModel::addToQueue,
+                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                    onManageFavorite = { track -> categoryPickerTrack = track },
+                                    onSwitchSource = playerViewModel::openSwitchSource,
+                                    favoriteCountProvider = favoriteCountProvider
+                                )
                             }
 
                             // 3. 二级全屏页：我的收藏
@@ -810,6 +831,8 @@ fun App(
                                     onToggleDesktopLyric = onRequestDesktopLyricToggle,
                                     onUpdateDesktopLyric = userPrefsViewModel::updateDesktopLyric,
                                     onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
+                                    backgroundProtectionStatus = backgroundProtectionStatus,
+                                    onOpenBackgroundProtection = { onShowBackgroundProtectionChange(true) },
                                     appVersionName = appVersionName,
                                     updateState = updateState,
                                     onCheckUpdate = { updates.check(manual = true) },
@@ -871,6 +894,24 @@ fun App(
                                     onSelectThemeMode = userPrefsViewModel::setThemeMode,
                                     onToggleDynamicColor = userPrefsViewModel::setDynamicColorEnabled,
                                     onSelectThemePreset = userPrefsViewModel::setThemePreset
+                                )
+                            }
+
+                            // 5b. 三级全屏页：后台播放保护
+                            AnimatedVisibility(
+                                visible = showBackgroundProtection,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                BackgroundProtectionScreen(
+                                    status = backgroundProtectionStatus,
+                                    onBack = { onShowBackgroundProtectionChange(false) },
+                                    onOpenBatteryOptimization = onOpenBatteryOptimization,
+                                    onOpenNotificationSettings = onOpenNotificationSettings,
+                                    onOpenAutoStart = onOpenBackgroundAutoStart,
+                                    onOpenAppInfo = onOpenAppInfo
                                 )
                             }
 

@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import com.xmusic.feature.settings.AgreementDocument
+import com.xmusic.feature.settings.BackgroundProtectionStatus
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.ThemeMode
@@ -49,6 +50,13 @@ class MainActivity : ComponentActivity() {
 
     private var playerOpenRequests by mutableStateOf(0)
     private var isInForeground by mutableStateOf(true)
+    private var backgroundProtectionStatus by mutableStateOf(BackgroundProtectionStatus())
+
+    private val batteryOptimizationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        backgroundProtectionStatus = readBackgroundProtectionStatus()
+    }
 
     private val overlayPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -87,6 +95,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as XMusicApplication).playbackWidget.checkAdded()
+        backgroundProtectionStatus = readBackgroundProtectionStatus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            // 部分厂商 ROM 的透明系统电池优化对话框关闭时不会重新走 onResume，聚焦恢复时补刷一次状态
+            backgroundProtectionStatus = readBackgroundProtectionStatus()
+        }
     }
 
     private fun handleBluetoothLyricToggle(enable: Boolean) {
@@ -160,6 +177,7 @@ class MainActivity : ComponentActivity() {
         val openedFromMedia = intent.action == ACTION_OPEN_CURRENT_TRACK
         if (openedFromMedia && savedInstanceState == null) playerOpenRequests++
         enableEdgeToEdge()
+        backgroundProtectionStatus = readBackgroundProtectionStatus()
         val appVersionName = readInstalledVersionName()
         setContent {
             val userPrefsViewModel: UserPreferencesViewModel = koinInject()
@@ -208,23 +226,33 @@ class MainActivity : ComponentActivity() {
             var showFavorites by remember { mutableStateOf(false) }
             var showHistory by remember { mutableStateOf(false) }
             var showSearch by remember { mutableStateOf(false) }
-            var showSettings by remember { mutableStateOf(false) }
-            var showDisplaySettings by remember { mutableStateOf(false) }
-            var showSourceManager by remember { mutableStateOf(false) }
-            var showWebDavSettings by remember { mutableStateOf(false) }
-            var showLocalBackup by remember { mutableStateOf(false) }
-            var showAgreementDocument by remember { mutableStateOf(false) }
+            var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showDisplaySettings by rememberSaveable { mutableStateOf(false) }
+            var showBackgroundProtection by rememberSaveable { mutableStateOf(false) }
+            var showSourceManager by rememberSaveable { mutableStateOf(false) }
+            var showWebDavSettings by rememberSaveable { mutableStateOf(false) }
+            var showLocalBackup by rememberSaveable { mutableStateOf(false) }
+            var showAgreementDocument by rememberSaveable { mutableStateOf(false) }
             var detailSearchOpen by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
             var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray?) -> Unit)?>(null) }
             var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
 
+            var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
+
             val notificationLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
-            ) { _ -> }
+            ) { _ ->
+                notificationPermissionRequested = true
+                backgroundProtectionStatus = readBackgroundProtectionStatus()
+            }
 
             LaunchedEffect(Unit) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    // 合规门禁：首启许可协议未同意前不提前弹出系统权限申请框
+                    val accepted = get<UserPreferencesStorage>()
+                        .loadAcceptedAgreementVersion() >= AgreementDocument.VERSION
+                    if (!accepted) return@LaunchedEffect
                     val granted = ContextCompat.checkSelfPermission(
                         this@MainActivity,
                         Manifest.permission.POST_NOTIFICATIONS
@@ -324,6 +352,7 @@ class MainActivity : ComponentActivity() {
             val hasOverlay = showFullPlayer ||
                 showSearch ||
                 showDisplaySettings ||
+                showBackgroundProtection ||
                 showSourceManager ||
                 showWebDavSettings ||
                 showLocalBackup ||
@@ -337,6 +366,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     showFullPlayer -> showFullPlayer = false
                     showDisplaySettings -> showDisplaySettings = false
+                    showBackgroundProtection -> showBackgroundProtection = false
                     showSourceManager -> showSourceManager = false
                     showWebDavSettings -> showWebDavSettings = false
                     showLocalBackup -> showLocalBackup = false
@@ -357,6 +387,39 @@ class MainActivity : ComponentActivity() {
                 onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
                 onRequestDesktopLyricToggle = ::handleDesktopLyricToggle,
                 onRequestBluetoothLyricToggle = ::handleBluetoothLyricToggle,
+                backgroundProtectionStatus = backgroundProtectionStatus,
+                onOpenBatteryOptimization = {
+                    openBatteryOptimizationSettings(
+                        alreadyIgnored = backgroundProtectionStatus.batteryOptimizationIgnored,
+                        launchForResult = { intent ->
+                            try {
+                                batteryOptimizationLauncher.launch(intent)
+                                true
+                            } catch (_: RuntimeException) {
+                                false
+                            }
+                        }
+                    )
+                },
+                onOpenNotificationSettings = {
+                    val canRequestRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED &&
+                        (!notificationPermissionRequested ||
+                            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+                    if (canRequestRuntime) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        openAppNotificationSettings()
+                    }
+                },
+                onOpenBackgroundAutoStart = {
+                    // 后台播放保护页仅跳转系统自启动管理，不静默启用桌面挂件的开机广播自愈
+                    openAutoStartSettings()
+                },
+                onOpenAppInfo = { openAppInfoSettings() },
                 onOpenAutoStart = {
                     // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
                     BackgroundAutoStart.allow(this@MainActivity)
@@ -391,6 +454,8 @@ class MainActivity : ComponentActivity() {
                 onShowSettingsChange = { showSettings = it },
                 showDisplaySettings = showDisplaySettings,
                 onShowDisplaySettingsChange = { showDisplaySettings = it },
+                showBackgroundProtection = showBackgroundProtection,
+                onShowBackgroundProtectionChange = { showBackgroundProtection = it },
                 showSourceManager = showSourceManager,
                 onShowSourceManagerChange = { showSourceManager = it },
                 showWebDavSettings = showWebDavSettings,
