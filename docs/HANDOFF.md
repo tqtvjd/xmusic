@@ -28,15 +28,103 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
-### 2026-12-22 全屏播放页顶栏图标与字重微调（仅 H5，待用户确认）
+### 2026-12-23 桌面歌词阶段 1（歌词独立下沉与逐字预留）+ 阶段 2（H5 原型，待确认）
 
-- **改动内容**（仅修改 [docs/ui-prototype/index.html](ui-prototype/index.html)，未同步 Compose）：
-  - **顶栏对比度对齐下排**：`.fp-topbar` 由 `80%` 半透明改为 `var(--color-on-surface)`（100% 实色），并移除 `.fp-source-btn svg` 的 `opacity: 0.78`，消除上排整体发灰偏细的问题。
-  - **收起箭头**：由 `24px / stroke-width="2.4"` 微调为 `22px / stroke-width="2.1"`，与整排统一。
-  - **换源图标**：`ICONS.switchSourceAction` 改为 `18px / stroke-width="2.15"`（实际渲染线宽 `1.61px`，对齐下排对齐/音波图标的 `1.58px`），路径收拢为 `M4 9.2h16l-3.6-3.6M20 14.8H4l3.6 3.6`（中心距 `5.6`）。
-  - **闹钟图标**：`#fp-sleep-timer` 改为 `19px / stroke-width="2.05"`（实际渲染线宽 `1.62px`，补齐 `stroke-linecap="round"`），量感与下排 20–21px 图标一致。
-  - **顶栏文字与下拉箭头**：「小云音乐」字重提至 `600`（`14px`）；`1.0x` 与 `SQ`（`.full-player .fp-top-actions .icon-btn.fp-label`）设为 `font-size: 14px; font-weight: 700; letter-spacing: -0.01em`；`SQ` 下拉小箭头（`.fp-quality-btn::after`）调整为 `5.5px / 1.9px`。
-- **状态**：待用户在 H5 确认后再同步至 Compose（`XMusicIcons` 与 `FullPlayerScreen`）。
+- **阶段 1 · 核心层解耦与卡拉 OK 逐字预留**：
+  - [Lyric.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/Lyric.kt)：新增 `LyricWord`，为 `LyricLine` 末尾追加可选默认字段 `endTimeMs`、`romaji`、`words` 及 `hasWordTimings` / `LyricData.isWordByWord`，100% 兼容历史缓存 JSON 与位置参数调用。
+  - [Playback.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/Playback.kt) 与 [DisplayPreferences.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/DisplayPreferences.kt)：新增跨平台时钟锚点 `PlaybackClockAnchor`（供本地 60fps 渲染帧插值）与桌面歌词配置 `DesktopLyricPreferences`（挂入 `DisplayPreferences` 自动持久化与 WebDAV 兼容）。
+  - 下沉独立歌词核心至 `core:player`：[LyricProvider.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricProvider.kt)、[LyricController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricController.kt)、[LyricOffset.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffset.kt)、[LyricOffsetStorage.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/LyricOffsetStorage.kt)，删除 `feature:player` 重复副本；`LyricTimeline.resolveLineProgress` 统一支持普通 LRC 与逐字卡拉 OK 字符级进度推导；`LyricController` 升级为 Koin 全局单例并在 [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) 绑定 `AudioPlayerController`，支持 `LyricDemandSource` 多消费者按需门控。
+  - [AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt)：进度校准门控升级为多消费者 `ProgressDemandSource`，并维护 `@Volatile clockAnchor` 供桌面歌词无锁读取。
+- **阶段 2 · H5 原型预览（待用户确认后同步阶段 3 Android 悬浮窗与 Compose 入口）**：
+  - [docs/ui-prototype/index.html](ui-prototype/index.html)：在「歌词显示」浮层增加「桌面歌词」快捷开关，在设置页「桌面播放挂件」下方增加「桌面歌词」设置项与弹窗，并新增右侧控制台「桌面歌词(悬浮)」按钮与手机屏四态悬浮窗交互预览（静默透明双行描边 / 一级播控背板 / 二级 5 色+字号条 / 锁定穿透与通知栏解锁条）。
+- **验证**：新增 [LyricControllerAndKaraokeTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/LyricControllerAndKaraokeTest.kt) 5 项单测；`checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks），H5 JS 语法检查通过。未提交、未安装真机。
+
+### 2026-12-23 歌单详情页顶栏自上而下与文案区自下而上轻盈进场已同步 Compose（含对抗式审查修复）
+
+- **同步改动**（[docs/ui-prototype/index.html](ui-prototype/index.html)、[SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt)）：
+  - **顶栏封面归位后自上而下轻盈淡入**：`DetailImmersiveTopBar` 拆分为外层静态背景（`drawBehind` 延迟读 `barBgState` + `statusBarsPadding()`）与内层动效 `Row`（`graphicsLayer` 驱动 `alpha 0 -> 1`、`translationY -24.dp -> 0`），延迟 `220ms`（待封面归位）后以 `300ms` 强调缓动落位。
+  - **搜索按钮与收藏按钮同频出现**：移除搜索按钮原有的独立缩放淡入动画，与返回/收藏按钮随顶栏同步呈现；加载中（`canOpenSearch == false`）仅轻降至 `0.55f` 透明度表达待就绪，曲目加载完成后无缝恢复 `1f` 并保留 50% 圆角左展搜索栏。
+  - **头部文案两梯队由下往上轻盈淡入**：第一梯队（播放量/平台胶囊 + 标题）`delay 160ms`、`+10.dp -> 0`、`300ms`；第二梯队（作者 + 简介及展开按钮）`delay 200ms`、`+12.dp -> 0`、`320ms`，与 `delay 180ms` 的底部暗幕时序衔接，避免浅色封面白字先出无暗幕衬底。
+- **对抗式审查闭环（2 P1 + 5 P2 + 2 P3 全部修复）**：
+  - **[P1]** 顶栏静态背景与位移内容分离，消除极速上滑时实底随 `-24.dp` 上移露缝；搜索胶囊外层宽度改为 `pillWidth.coerceAtLeast(48.dp)` 且仅在 `fullyCollapsed` 时挂载圆形点击态，修复 `260ms` 收起动画被外层 `48.dp` 瞬间裁断。
+  - **[P2]** 补齐加载中搜索图标 `0.55f` 待就绪态；收紧暗幕与两梯队文案的时序衔接；`barBgState`、`navTitleAlphaState`、`iconBadgeColorState`、`pillBgState`、`DetailPlayAllBar` 的 `barAlphaState` 全部改为持有 `State` 并在 `drawBehind` / `graphicsLayer` 延迟读取，消除滚动跨阈值逐帧重组；清理无调用方死参数 `titleModifier`/`badgeModifier`；搜索框清空/关闭按钮宽扩至 `44.dp`。
+  - **[P3]** 合并胶囊行 `graphicsLayer`、提取文件级 `DETAIL_HERO_SCRIM_BRUSH`、缓存 `remember(density)` 像素换算。
+- **真机实测与 Overlay 遮挡根治**（[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)、[SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt)）：
+  - 真机慢放抓帧定位到“封面盖住一切 -> 转场结束啪一下全闪现”的根因：`sharedElement` 飞行期间位于 `SharedTransitionLayout` 最顶层 Overlay，且原 `spring(0.88f, 520f)` 阻尼拖尾达 ~400ms，遮挡了下方所有暗幕、两梯队文案、底部圆角帽与顶栏进场动画。
+  - 修复：封面 `boundsTransform` 改为与 H5 一致的强调缓动 `tween(250ms/230ms, CubicBezierEasing(0.2f, 0f, 0f, 1f))`；通过自定义 `HeroBottomArchShape(20.dp)` 对深色底板、共享封面与渐变暗幕直接做**底部透明内凹圆角裁切**，使封面从转场第 `0ms` 起飞即天生呈现 `20dp` 圆角拱形（彻底消除白色圆角叠加白色背景造成的“先直角后切圆角”及任何交叉遮挡，同时精简移除外部临时背景板）；新增 `overlayLayerModifier` 与 `isSharedTransitionActive`，仅在进场阶段将底部暗幕（`2f`）、两梯队文案（`2.5f`，`+12dp/+14dp -> 0`）、顶栏（`3f`，`delay 220ms`，`-28dp -> 0`）置于封面（`0f`）之上；返回退场时自动退出 Overlay，仅留封面干净飞回卡片。
+  - `DetailPlayAllBar` 区分流内进场（`animateEntrance = true`，`0 -> 1` 透明度 + `+6.dp -> 0` 轻盈上浮 `280ms` 强调缓动，`topPadding = 0.dp` 紧凑贴合拱形底边）与滚动吸顶（`animateEntrance = false`，无缝接管零闪烁）。
+- **验证与状态**：
+  - `checkCodeGuardrails`（8 类代码红线全绿）、`:feature:discover:testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（零新增警告）；全量 `testDebugUnitTest` 阶段仅因工作区中另一处未完成的歌词测试迁移（`feature/player/src/commonTest/kotlin/com/xmusic/feature/player/LyricOffsetTest.kt`）编译报错未跑完该模块测试，未改动该文件。
+  - 已覆盖安装至 PLW110（`3B65BF01YNJ00000`，`versionName=1.1.5`，`lastUpdateTime=2026-12-23 13:27:49`）并通过 6x 慢放逐帧实测确认：第 0ms 起飞即带 20dp 圆角、全程无直角闪变与交叉遮挡、顶栏/文案/暗幕/「播放全部」按钮分层淡入丝滑衔接（`animator_duration_scale` 已恢复为 `1`）。未提交。
+
+### 2026-12-23 右上唱臂已按确认的 H5 同步 Compose
+
+- Android 的 `PlayerArtwork.kt` 以 272 单位光环缩放右上唱臂，转轴相对圆心偏移 (+131, -96)。`PlayerTonearm.kt` 通过 `LocalTonearmSkin` 提供底座、臂杆、配重、轴心和唱头绘制入口，默认采用主题色轴心和声波。浅阴影用偏移轮廓近似，可关闭。尚无皮肤选择界面。
+- `PlayerMotionEngine.kt` 负责 340dp 窄屏分界和转场落针进度。动效测试 7 项通过，架构门禁、全部单测、Debug 构建及原型同步脚本通过。未安装真机，待核对实机视觉。
+
+### 2026-12-23 全屏播放页唱臂（仅 H5，待用户确认）
+
+- 在 `docs/ui-prototype/index.html` 将唱臂移到右上方，保留 XMusic 浅色圆角造型，轴心和唱头声波跟随主题色。SVG 固定底座与旋转组件分离，皮肤可覆盖 `--arm-body`、`--arm-accent` 并替换配重、臂杆、唱头。旋转轴心为 SVG 原点，暂停外旋 20°，宽度不超过 340px 时为 17°。未同步 Compose。
+- Playwright 使用原型演示源验证桌面浅色、320×720 浅色与 390×844 深色播放、点击暂停。架构门禁、单测、Debug 构建和原型同步脚本均通过。
+
+### 2026-12-23 歌单详情页顶置宽度适配封面与 4 行平滑展开简介已同步 Compose（含对抗式审查修复）
+
+- **H5 与 Compose 同步改动**（[docs/ui-prototype/index.html](ui-prototype/index.html)、[SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt)）：
+  - **宽度适配顶置封面 + 仅标题以下柔和渐现遮罩**：背景封面与渐变暗幕均使用 `Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Top, unbounded = true).aspectRatio(1f)`，边缘严格顶至状态栏最上方（0dp 裁切、转场无放大畸变、展开/收起时背景图纹丝不动）；遮罩标题以上 `0..32%` 完全透明（保留封面顶部原图通透色彩），仅从 `32%` 向下柔和过渡至 `#0A0C10`；且遮罩与深色底板延后至 `300ms`（共享封面 `320ms` 落位交接时刻）再以 `520ms LinearOutSlowInEasing` 慢柔渐现，彻底消除 Android Overlay 移交瞬间的突然变暗。
+  - **顶部锚定 + 默认 4 行折叠、`<br>` 换行解析与平滑展开按钮**：文案区改为顶部固定锚定（`top = statusBarTop + 96.dp`、`Arrangement.Top`），展开/收起时上方胶囊、标题、作者与前 4 行简介纹丝不动；简介新增 `formatSongListDescription`（H5 同步 `formatDetailDesc` + `white-space: pre-line`）将 `<br>`/`<br/>`/`<br />`（不区分大小写）与 `\r\n` 统一转为换行并压缩 3+ 连续空行（补充 `DiscoverViewModelsTest` 单测）；默认 `maxLines = 4`，由 `onTextLayout` 双向检测 `hasVisualOverflow`，超过 4 行时在下方居中显示 `48.dp` 触控热区的深色磨砂向下箭头按钮，点击以 `340ms` `animateContentSize` 平滑展开/收起并旋转箭头 `180°`。
+- **对抗式审查闭环（3 P0 + 2 P1 + 3 P2 全部修复）**：
+  - 修复 `requiredHeight` 居中溢出导致的顶部裁切 35dp、转场放大畸变与展开下移；
+  - `measuredHeroHeightState` 改为在 `derivedStateOf` 内延迟读取，且 8 个动画 `State<Float>` 全部下沉至 `graphicsLayer` 内部读取，消除展开动画与进场动画期间的逐帧整页重组风暴；
+  - 移除外层静态 `#0A0C10` 改为随 `scrimAlphaState` 渐现，消除共享转场黑闪与小屏硬接缝；
+  - 双向维护 `canExpandDesc` 并补齐展开按钮 `48.dp` 无障碍触控高度。
+- **方案 B 流畅性优化与真机帧率实测**：
+  - [XMusicCoverImage.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicCoverImage.kt) 新增 `enableCrossfade`、`memoryCacheKey`、`placeholderMemoryCacheKey`，[SongListScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListScreen.kt) 与 [SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt) 共享封面内存缓存键并关闭详情封面 `crossfade`，实现 0ms 瞬时出图。
+  - [App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 采用方案 B：仅保留核心封面 `sharedElement`（移除标题/播放量两个 `sharedBounds` 降 Lookahead 开销），切换至高响应物理弹簧 `spring(dampingRatio = 0.88f, stiffness = 520f)`，背景 `fadeOut` 缩至 `120ms`。
+  - [SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt) 加入 `220ms` 转场屏障（转场期间不挂载骨架脉冲与曲目列表），移除 10 个并发的逐行入场动画改为列表轻淡入，暗幕收紧至 `delay 200ms + 280ms`；同步更新 [index.html](ui-prototype/index.html) 节奏。
+- **验证与 PLW110 实测**：
+  - `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）；PLW110（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug` `1.1.5` 返回 `Success`（`lastUpdateTime=2026-12-23 11:26:14`）。
+  - 连续 3 次进出歌单详情页 `dumpsys gfxinfo` 实测（Debug 包）：`Total frames = 199`、`50th = 14ms`、`GPU 50th/99th = 3ms/6ms`（GPU 无压力），但 `90th = 89ms`、`95th = 150ms`、`99th = 250ms`——定位到剩余尖峰源自 `App.kt` 互斥 `AnimatedContent` 每次进出都会完整销毁并从零重建主 Tab 树（`SongListScreen` 网格）叠加 Debug 包无 R8 开销。未提交。
+
+### 2026-12-22 歌单详情页全宽封面沉浸式背景卡、左展搜索栏与播放量胶囊已同步 Compose
+
+- **外部歌单卡片同步**（[SongListScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListScreen.kt)）：
+  - 播放量角标移至封面左下角，改为紧贴文本的圆角半透明深色胶囊（`Color(0x75101216)`，`CircleShape`，2/3/4 列自适应内边距与字号）；新增 `titleModifierProvider` 与 `badgeModifierProvider` 暴露标题与播放量共享元素锚点。
+- **歌单详情页重构**（[SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt)）：
+  - **延伸至沉浸式状态栏（Edge-to-Edge）与完整副标题展示**：移除根容器 `statusBarsPadding()`，全宽封面背景卡最小高 `284.dp + statusBarTop`（随 `fontScale` 与完整简介自然延展，不再截断为 4 行；封面与暗幕 `matchParentSize()` 铺满整卡，并通过 `onSizeChanged` 动态校准顶栏实底与吸顶「播放全部」的滚动阈值），底部叠加 `16.dp` 真实 `20.dp` 顶部圆角过渡帽与下方曲目区无缝衔接。
+  - **浅色封面高对比与完整文案安全空间**：多段深色垂直渐变遮罩（`0x8F` → `0x52` → `0x24` → `0x75` → `0xC7` → `0xE6` → `0xF5`）、顶栏图标深色半透明圆底、播放量与平台胶囊深色磨砂底 + 细白边，支持最多 2 行标题（`20.sp/26.sp`）+ 1 行作者 + 完整简介（`12.sp/17.sp`，不设行数截断）。
+  - **顶栏向左展开 50% 圆角搜索胶囊**：移除列表上方独立搜索框，改为顶栏内右侧 `36.dp` 圆形按钮平滑向左展开至全宽 `CircleShape` 搜索栏（自动聚焦、有词清空/无词收起、沉浸态与吸顶态配色自适应）。
+  - **滚动联动与分阶段呈现**：滚动超过背景卡后顶栏切换实底浮现歌单标题，同时外层吸顶呈现「播放全部」栏并回调恢复常规状态栏文字色；暗幕、平台胶囊、作者、简介错峰柔化淡入，曲目首屏先挂载前 6 首逐行轻盈滑入、`140ms` 后开放余下曲目避免与共享转场抢帧。
+- **三元素共享过渡与状态栏联动**（[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)、[MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt)）：
+  - 在 `SharedTransitionLayout` 中为封面（`sharedElement`，`zIndexInOverlay = 0f`）、歌单标题（`sharedBounds`，`2f`）与播放量胶囊（`sharedBounds`，`3f`）补齐 `320ms` 双向共享过渡；`MainActivity` 接入 `forceDarkStatusBar` 随详情页沉浸/吸顶自动切换状态栏图标明暗。
+- **对抗式审查与缺陷修复（5 P1 + 5 P2 + 3 P3 全部闭环）**：
+  - **[P1]** `SongListDetailScreen.kt` 分离顶栏实底阈值与吸顶「播放全部」阈值并在吸顶接管时隐藏流内按钮，彻底消除滚动 `216..238dp` 区间双按钮重影重叠；`heroHeight` 接入 `fontScale` 兜底（100% 保持 `284.dp`，130%+ 自动扩展）防止大字号溢出；提升 `searchOpen` 状态至 `MainActivity` `BackHandler`，系统返回键先收起歌单内搜索栏而不误退详情页；增加 `initialRowsAnimated` 与 `initialBatchCompleted` 守卫，消除 `LazyColumn` 回滚重播隐形闪烁与关闭搜索后重跑分批。
+  - **[P1]** `App.kt` 为歌单标题共享过渡指定 `ResizeMode.ScaleToBounds(ContentScale.Fit, Alignment.CenterStart)` 消除逐帧重折行，并在 `searchMounted` 时禁用底层发现页共享锚点杜绝幽灵元素飞越搜索页；守卫 `detailState.songList != null && !showFullPlayer && !hasMainSubOverlay` 消除浅色模式退出详情页状态栏延迟恢复。
+  - **[P2/P3]** `PlayerControlsSection.kt` 焦点框改为绘于轨道区（`4..30.dp`）永不压字；补齐歌单搜索、换源、`PlayQueueSheet` 清空按钮 `48.dp` 热区与 `SpeedPill`/`QualityPill` 无障碍语义；`PlayQueueSheet` 当前曲目歌手名改为 `onPrimaryContainer.copy(alpha = 0.78f)`；清理 `SongListDetailScreen` 多余 `?.` 编译警告、改用 `dp.toPx()` 位移并同步 `XMusicIcons.Alarm` 与 `PlayerTopBarIconButton` KDoc。
+- **门禁与 PLW110 真机验证**：
+  - `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。
+  - PLW110（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug` `1.1.5` 返回 `Success`（`lastUpdateTime=2026-12-23 09:33:21`）。
+  - 实机截屏核对全部改动通过（截图位于 `build/verification/{v5_discover,v2_detail_top,v3_detail_search,v4_detail_after_back,v4b_detail_scrolled,v7_queue,v8_queue_sheet,v9_player_lyrics}.png`）：发现页卡片左下角半透明播放量胶囊、亮/暗及 4 行简介歌单沉浸式延伸状态栏与自动反白、顶栏向左展开 50% 圆角搜索胶囊、系统返回键先收搜索、上滑吸顶无双按钮重影、播放队列弹窗红色垃圾桶清空与歌手名显示、全屏播放页封面/歌词上下两排粗细对齐及底部进度条时长间距均正常，logcat 零 `ERROR` / 零崩溃。未提交。
+
+### 2026-12-22 全屏播放页顶栏、底部进度条间距与播放队列弹窗已同步 Compose
+
+- **顶栏图标与字重同步（H5 + Compose 已对齐）**：
+  - [docs/ui-prototype/index.html](ui-prototype/index.html)、[XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt) 与 [FullPlayerScreen.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/FullPlayerScreen.kt)：
+    - 顶栏整体颜色由 `80%` 半透明统一为 `onSurface`（100% 实色），换源图标移除 `0.78` 透明度；
+    - `XMusicIcons.SwitchSource` 路径收拢为 `M4 9.2h16l-3.6-3.6M20 14.8H4l3.6 3.6`、`strokeWidth = 2.15f`（`18.dp`）；
+    - `XMusicIcons.Alarm` 描边由 `1.45f`（`Butt`）加粗至 `2.05f`（`Round`），尺寸由 `18.dp` 调至 `19.dp`；
+    - 收起箭头调至 `22.dp`；「小云音乐」字重提至 `SemiBold`（`14.sp`）；`1.0x` 与 `SQ` 调至 `14.sp / Bold`（`letterSpacing = -0.14.sp`）；`QualityCaret` 调至 `5.5.dp / 1.9.dp`。
+- **底部进度条与时长间距修复**：
+  - [PlayerControlsSection.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt)：将进度条 `Canvas`（保留完整 `48.dp` 触摸热区）与起止时长 `Row` 合并入同一 `Box`，轨道中心改绘于 `18.dp` 处、时长行置于 `padding(top = 28.dp)`，使轨底至时长顶部从原先 `24.dp` 收紧为 `8.dp`（圆点底至时长 `4.dp`），下方留白 `9.dp`（合计约 `14.dp` 至 5 键主控栏），严格对齐 H5 设计。
+- **播放队列弹窗同步 H5**：
+  - [PlayQueueSheet.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayQueueSheet.kt)：标题改为「播放队列」`18.sp Bold` + `N 首` `13.sp Medium onSurfaceVariant`；右上角搜索按钮补足 `48.dp` 热区与 `20.dp` 图标，删除（清空）按钮由灰底文字胶囊改为透明底红色 `XMusicIcons.DeleteOutline`（`20.dp`）+「清空」（`13.sp Medium error`，最小高度 `44.dp`）；列表项采用 `60.dp` 最小行高、`14.dp` 圆角、当前播放项 `primaryContainer` 底色与 `onPrimaryContainer` 歌名高亮、歌名（`15.sp/20.sp`）与歌手名（`12.sp/16.sp onSurfaceVariant`，空值兜底「未知歌手」）之间补齐 `2.dp` 垂直间距。
+- **对抗式审查与缺陷修复（5 P1 + 5 P2 + 3 P3 全部闭环）**：
+  - **[P1]** `SongListDetailScreen.kt` 分离顶栏实底阈值与吸顶「播放全部」阈值并在吸顶接管时隐藏流内按钮，彻底消除滚动 `216..238dp` 区间双按钮重影重叠；`heroHeight` 接入 `fontScale` 兜底（100% 保持 `284.dp`，130%+ 自动扩展）防止大字号溢出；提升 `searchOpen` 状态至 `MainActivity` `BackHandler`，系统返回键先收起歌单内搜索栏而不误退详情页；增加 `initialRowsAnimated` 与 `initialBatchCompleted` 守卫，消除 `LazyColumn` 回滚重播隐形闪烁与关闭搜索后重跑分批。
+  - **[P1]** `App.kt` 为歌单标题共享过渡指定 `ResizeMode.ScaleToBounds(ContentScale.Fit, Alignment.CenterStart)` 消除逐帧重折行，并在 `searchMounted` 时禁用底层发现页共享锚点杜绝幽灵元素飞越搜索页；守卫 `detailState.songList != null && !showFullPlayer && !hasMainSubOverlay` 消除浅色模式退出详情页状态栏延迟恢复。
+  - **[P2/P3]** `PlayerControlsSection.kt` 焦点框改为绘于轨道区（`4..30.dp`）永不压字；补齐歌单搜索、换源、`PlayQueueSheet` 清空按钮 `48.dp` 热区与 `SpeedPill`/`QualityPill` 无障碍语义；`PlayQueueSheet` 当前曲目歌手名改为 `onPrimaryContainer.copy(alpha = 0.78f)`；清理 `SongListDetailScreen` 多余 `?.` 编译警告、改用 `dp.toPx()` 位移并同步 `XMusicIcons.Alarm` 与 `PlayerTopBarIconButton` KDoc。
+- **门禁与 PLW110 真机验证**：
+  - `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。
+  - PLW110（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug` `1.1.5` 返回 `Success`（`lastUpdateTime=2026-12-23 09:33:21`）。
+  - 实机截屏核对全部改动通过（截图位于 `build/verification/{v5_discover,v2_detail_top,v3_detail_search,v4_detail_after_back,v4b_detail_scrolled,v7_queue,v8_queue_sheet,v9_player_lyrics}.png`）：发现页卡片左下角半透明播放量胶囊、亮/暗及 4 行简介歌单沉浸式延伸状态栏与自动反白、顶栏向左展开 50% 圆角搜索胶囊、系统返回键先收搜索、上滑吸顶无双按钮重影、播放队列弹窗红色垃圾桶清空与歌手名显示、全屏播放页封面/歌词上下两排粗细对齐及底部进度条时长间距均正常，logcat 零 `ERROR` / 零崩溃。未提交。
 
 ### 2026-12-22 精简 Sentry 依赖至 `sentry-android-core`（Release 瘦身近 1 MB）
 

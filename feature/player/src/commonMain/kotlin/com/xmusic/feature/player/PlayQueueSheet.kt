@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.XMusicClearDialog
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
-import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
@@ -107,19 +108,32 @@ fun PlayQueueSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "播放队列 (${playback.queue.size})",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = "播放队列",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${playback.queue.size} 首",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 1.dp)
+                    )
+                }
                 if (playback.queue.isNotEmpty()) {
                     IconButton(
                         onClick = {
                             searchOpen = !searchOpen
                             if (!searchOpen) searchQuery = ""
                         },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = XMusicIcons.Search,
@@ -129,24 +143,33 @@ fun PlayQueueSheet(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .height(30.dp)
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .clickable(enabled = playback.queue.isNotEmpty()) { confirmClear = true }
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
+                            .clickable(
+                                enabled = playback.queue.isNotEmpty(),
+                                role = Role.Button
+                            ) { confirmClear = true }
+                            .padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Icon(
+                            imageVector = XMusicIcons.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
                         Text(
                             text = "清空",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
@@ -165,7 +188,7 @@ fun PlayQueueSheet(
             Spacer(modifier = Modifier.height(10.dp))
 
             if (playback.queue.isEmpty()) {
-                XMusicEmptyState(XMusicIcons.TrackList, "播放队列为空", "从歌曲菜单中选择加入队列。")
+                XMusicEmptyState(XMusicIcons.TrackList, "播放队列为空", "在歌曲的更多菜单中选择「加入播放队列末尾」。")
             } else if (filteredEntries.isEmpty()) {
                 XMusicEmptyState(
                     XMusicIcons.Search, "没有找到匹配的歌曲", "换个歌名、歌手或专辑试试。",
@@ -184,50 +207,55 @@ fun PlayQueueSheet(
                         key = { _, (origIdx, track) -> "${origIdx}_${track.platform.id}_${track.id}" }
                     ) { _, (index, track) ->
                         val isCurrent = index == playback.currentIndex
+                        val artistText = track.artist.trim().ifEmpty { "未知歌手" }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(XMusicRadius.sm))
+                                .defaultMinSize(minHeight = 60.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     if (isCurrent) {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                        MaterialTheme.colorScheme.primaryContainer
                                     } else {
                                         Color.Transparent
                                     }
                                 )
                                 .clickable { onSelectIndex(index) }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier.width(28.dp),
+                                modifier = Modifier.width(24.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isCurrent) {
                                     XMusicPlaybackWave(
                                         active = playback.status == PlaybackStatus.PLAYING,
                                         style = WaveStyle.Index,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 } else {
                                     Text(
                                         text = "${index + 1}",
-                                        fontSize = 13.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(
                                     text = track.name,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
-                                    ),
+                                    fontSize = 15.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (isCurrent) {
-                                        MaterialTheme.colorScheme.primary
+                                        MaterialTheme.colorScheme.onPrimaryContainer
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
@@ -235,9 +263,15 @@ fun PlayQueueSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = track.artist,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = artistText,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = if (isCurrent) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )

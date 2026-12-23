@@ -279,6 +279,19 @@ class DiscoverViewModelsTest {
     }
 
     @Test
+    fun `歌单简介支持 br 换行与多空行压缩`() {
+        assertEquals("", formatSongListDescription("   "))
+        assertEquals(
+            "第一行\n第二行\n第三行\n\n第四行",
+            formatSongListDescription("  第一行<br>第二行<BR/>第三行<br /><br><br>第四行  ")
+        )
+        assertEquals(
+            "A\nB",
+            formatSongListDescription("A\r\nB")
+        )
+    }
+
+    @Test
     fun `歌单分类优先读取本地缓存并在后台静默更新`() = runTest {
         val cachedItem = SongListItem(id = "cached_1", name = "缓存歌单", platform = MusicPlatform.WY)
         val fakeStorage = object : SongListCacheStorage {

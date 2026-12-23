@@ -66,12 +66,12 @@ object XMusicIcons {
         )
     }
 
-    /** 睡眠定时入口使用平头斜杠和三点钟指针。 */
+    /** 睡眠定时入口，圆头描边 2.05 与全屏播放页顶栏视觉粗细对齐。 */
     val Alarm: ImageVector by lazy {
         icon(
             "Alarm",
-            Shape("M3.5 13.9a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0Z", 0f, 1.45f),
-            Shape("M12 8.5V13.9H15.6M2.8 7 6 3.8M18 3.8 21.2 7", 0f, 1.45f, StrokeCap.Butt)
+            Shape("M3.5 13.9a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0Z", 0f, 2.05f),
+            Shape("M12 8.5V13.9H15.6M2.8 7 6 3.8M18 3.8 21.2 7", 0f, 2.05f)
         )
     }
 
@@ -142,7 +142,7 @@ object XMusicIcons {
     val SwitchSource: ImageVector by lazy {
         icon(
             "SwitchSource",
-            Shape("M4 7h16l-4-4M20 17H4l4 4", 0f, 1.9f)
+            Shape("M4 9.2h16l-3.6-3.6M20 14.8H4l3.6 3.6", 0f, 2.15f)
         )
     }
 

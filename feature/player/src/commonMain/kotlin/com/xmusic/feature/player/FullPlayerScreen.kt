@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -154,8 +155,8 @@ fun FullPlayerScreen(
                     Icon(
                         imageVector = XMusicIcons.KeyboardArrowDown,
                         contentDescription = "收起播放页",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
-                        modifier = Modifier.size(24.dp)
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
@@ -173,23 +174,23 @@ fun FullPlayerScreen(
                         shape = CircleShape,
                         color = Color.Transparent,
                         modifier = Modifier
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .clickable { onOpenSwitchSource(track) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = sourceLabel,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (switched) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.onSurface
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -201,7 +202,7 @@ fun FullPlayerScreen(
                                 tint = if (switched) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    MaterialTheme.colorScheme.onSurface
                                 },
                                 modifier = Modifier.size(18.dp)
                             )
@@ -428,7 +429,7 @@ fun FullPlayerScreen(
 }
 
 /**
- * 顶栏图标入口：视觉 40dp、热区补到 48dp；激活时铺 primaryContainer 圆底。
+ * 顶栏图标入口：48dp 触摸热区，激活时以主题色高亮图标。
  */
 @Composable
 private fun PlayerTopBarIconButton(
@@ -449,8 +450,8 @@ private fun PlayerTopBarIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) colors.primary else colors.onSurface.copy(alpha = .8f),
-            modifier = Modifier.size(18.dp)
+            tint = if (active) colors.primary else colors.onSurface,
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -467,17 +468,19 @@ private fun SpeedPill(speed: Float, onClick: () -> Unit) {
             .height(48.dp)
             .widthIn(min = 48.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "播放倍速，当前 $label" },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.14).sp,
             color = if (active) {
                 MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = .8f)
+                MaterialTheme.colorScheme.onSurface
             },
             maxLines = 1
         )
@@ -506,7 +509,8 @@ private fun QualityPill(label: String, onClick: () -> Unit) {
             .height(48.dp)
             .widthIn(min = 48.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "音质，当前 $label" },
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -519,21 +523,22 @@ private fun QualityPill(label: String, onClick: () -> Unit) {
         ) {
             Text(
                 text = label,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.14).sp,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
-            QualityCaret(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .8f))
+            QualityCaret(color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
 
-/** 音质胶囊的下箭头：5dp 方框只留右下两条边，旋转 45° 后上移 2dp。 */
+/** 音质胶囊的下箭头：5.5dp 方框只留右下两条边，旋转 45° 后上移 2dp。 */
 @Composable
 private fun QualityCaret(color: Color) {
-    Canvas(modifier = Modifier.size(5.dp).offset(y = (-2).dp).rotate(45f)) {
-        val stroke = 1.6.dp.toPx()
+    Canvas(modifier = Modifier.size(5.5.dp).offset(y = (-2).dp).rotate(45f)) {
+        val stroke = 1.9.dp.toPx()
         drawLine(
             color = color,
             start = Offset(size.width - stroke / 2, 0f),

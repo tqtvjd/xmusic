@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -171,6 +172,9 @@ fun App(
     onShowLocalBackupChange: (Boolean) -> Unit = {},
     showAgreementDocument: Boolean = false,
     onShowAgreementDocumentChange: (Boolean) -> Unit = {},
+    detailSearchOpen: Boolean = false,
+    onDetailSearchOpenChange: (Boolean) -> Unit = {},
+    onForceDarkStatusBarChange: (Boolean) -> Unit = {},
     appVersionName: String? = null,
     updateDialog: @Composable (UpdateUiState, () -> Unit, () -> Unit, (UpdateRoute) -> Unit, () -> Unit) -> Unit,
     onExitApp: () -> Unit = {}
@@ -277,6 +281,7 @@ fun App(
     var mineGroupId by remember { mutableStateOf<String?>(null) }
     var createMineGroup by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var detailImmersiveStatusBar by remember { mutableStateOf(false) }
     var showPlaybackSourceGuide by remember { mutableStateOf(false) }
     var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
     var sourcesRestored by remember { mutableStateOf(false) }
@@ -358,6 +363,19 @@ fun App(
         showLocalBackup ||
         showAgreementDocument
     val hasOverlay = detailState.songList != null || hasMainSubOverlay || showSearch
+    LaunchedEffect(detailImmersiveStatusBar, detailState.songList, showFullPlayer, hasMainSubOverlay) {
+        onForceDarkStatusBarChange(
+            detailImmersiveStatusBar &&
+                detailState.songList != null &&
+                !showFullPlayer &&
+                !hasMainSubOverlay
+        )
+    }
+    LaunchedEffect(detailState.songList?.id, detailState.songList?.platform) {
+        if (detailState.songList == null && detailSearchOpen) {
+            onDetailSearchOpenChange(false)
+        }
+    }
     val songListGridState = rememberLazyGridState()
 
     val currentTrack = playerState.playback.currentTrack
@@ -429,12 +447,12 @@ fun App(
                     onExpandedChange = onShowFullPlayerChange,
                     home = { motion ->
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // 1. 主界面 <-> 歌单详情（互斥 AnimatedContent，保证双向共享元素封面动画正常触发）
+                            // 1. 主界面 <-> 歌单详情（仅保留核心封面共享元素 + 物理弹簧，降低 Lookahead 负担保证跟手）
                             AnimatedContent(
                                 targetState = detailState.songList != null,
                                 transitionSpec = {
-                                    fadeIn(tween(240, easing = LinearOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(200, easing = LinearOutSlowInEasing))
+                                    fadeIn(tween(180, easing = LinearOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(120, easing = LinearOutSlowInEasing))
                                 },
                                 label = "playlistDetailTransition"
                             ) { isDetail ->
@@ -445,10 +463,13 @@ fun App(
                                     val isFavList = favoriteSongLists.any {
                                         detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
                                     }
+                                    val isEnteringDetail = detailState.songList != null
                                     SongListDetailScreen(
                                         state = activeDetail,
                                         rowPlayback = rowPlayback,
                                         bottomContentPadding = overlayBottomPadding,
+                                        searchOpen = detailSearchOpen,
+                                        onSearchOpenChange = onDetailSearchOpenChange,
                                         coverModifier = if (detailInfo != null) {
                                             Modifier.sharedElement(
                                                 sharedContentState = rememberSharedContentState(
@@ -456,14 +477,28 @@ fun App(
                                                 ),
                                                 animatedVisibilityScope = detailTransitionScope,
                                                 boundsTransform = { _, _ ->
-                                                    tween(durationMillis = 280, easing = FastOutSlowInEasing)
-                                                }
+                                                    tween(
+                                                        durationMillis = 250,
+                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                    )
+                                                },
+                                                zIndexInOverlay = 0f
                                             )
                                         } else {
                                             Modifier
                                         },
+                                        overlayLayerModifier = { zIndex ->
+                                            Modifier.renderInSharedTransitionScopeOverlay(
+                                                renderInOverlay = { isTransitionActive && isEnteringDetail },
+                                                zIndexInOverlay = zIndex
+                                            )
+                                        },
+                                        isSharedTransitionActive = isTransitionActive && isEnteringDetail,
                                         isFavoriteSongList = isFavList,
                                         onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            detailImmersiveStatusBar = immersive
+                                        },
                                         onBack = songListViewModel::clearDetail,
                                         onRetry = songListViewModel::retryDetail,
                                         onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
@@ -508,15 +543,23 @@ fun App(
                                                         bottomContentPadding = tabBottomPadding,
                                                         gridState = songListGridState,
                                                         coverModifierProvider = { item ->
-                                                            Modifier.sharedElement(
-                                                                sharedContentState = rememberSharedContentState(
-                                                                    key = "playlist_cover_${item.platform.id}_${item.id}"
-                                                                ),
-                                                                animatedVisibilityScope = detailTransitionScope,
-                                                                boundsTransform = { _, _ ->
-                                                                    tween(durationMillis = 280, easing = FastOutSlowInEasing)
-                                                                }
-                                                            )
+                                                            if (searchMounted) {
+                                                                Modifier
+                                                            } else {
+                                                                Modifier.sharedElement(
+                                                                    sharedContentState = rememberSharedContentState(
+                                                                        key = "playlist_cover_${item.platform.id}_${item.id}"
+                                                                    ),
+                                                                    animatedVisibilityScope = detailTransitionScope,
+                                                                    boundsTransform = { _, _ ->
+                                                                        tween(
+                                                                            durationMillis = 230,
+                                                                            easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                                        )
+                                                                    },
+                                                                    zIndexInOverlay = 0f
+                                                                )
+                                                            }
                                                         },
                                                         onSelectPlatform = { platform ->
                                                             userPrefsViewModel.setLastSongListPlatform(platform)

@@ -95,9 +95,11 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.AMOLED -> true
             }
-            DisposableEffect(useDarkTheme) {
+            var forceDarkStatusBar by remember { mutableStateOf(false) }
+            val effectiveDarkStatusBar = useDarkTheme || forceDarkStatusBar
+            DisposableEffect(effectiveDarkStatusBar, useDarkTheme) {
                 enableEdgeToEdge(
-                    statusBarStyle = if (useDarkTheme) {
+                    statusBarStyle = if (effectiveDarkStatusBar) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity() {
             var showWebDavSettings by remember { mutableStateOf(false) }
             var showLocalBackup by remember { mutableStateOf(false) }
             var showAgreementDocument by remember { mutableStateOf(false) }
+            var detailSearchOpen by remember { mutableStateOf(false) }
             var pendingFileCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
             var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray?) -> Unit)?>(null) }
             var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
@@ -266,6 +269,7 @@ class MainActivity : ComponentActivity() {
                     showSettings -> showSettings = false
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
+                    detailState.songList != null && detailSearchOpen -> detailSearchOpen = false
                     detailState.songList != null -> songListViewModel.clearDetail()
                     showSearch -> showSearch = false
                 }
@@ -318,6 +322,9 @@ class MainActivity : ComponentActivity() {
                 onShowLocalBackupChange = { showLocalBackup = it },
                 showAgreementDocument = showAgreementDocument,
                 onShowAgreementDocumentChange = { showAgreementDocument = it },
+                detailSearchOpen = detailSearchOpen,
+                onDetailSearchOpenChange = { detailSearchOpen = it },
+                onForceDarkStatusBarChange = { forceDarkStatusBar = it },
                 appVersionName = appVersionName,
                 updateDialog = { state, dismiss, skip, select, retry ->
                     UpdateDialog(state, appVersionName.orEmpty(), dismiss, skip, select, retry) { url ->

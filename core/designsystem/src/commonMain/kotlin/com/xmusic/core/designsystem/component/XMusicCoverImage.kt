@@ -25,7 +25,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 /**
  * 统一封面图片组件：自带圆角裁剪、无图音符占位与 1.dp 防融底微描边。
  *
- * 封面加载完成后以 300ms 交叉淡入（crossfade）渐现，淡入期间由底层占位自然透出。
+ * 默认开启 300ms 交叉淡入；共享元素转场场景可关闭 crossfade 并复用源图内存缓存键实现 0ms 瞬时出图。
  */
 @Composable
 fun XMusicCoverImage(
@@ -34,7 +34,10 @@ fun XMusicCoverImage(
     shape: Shape,
     modifier: Modifier = Modifier,
     placeholderIconSize: Dp = 24.dp,
-    borderWidth: Dp = 1.dp
+    borderWidth: Dp = 1.dp,
+    enableCrossfade: Boolean = true,
+    memoryCacheKey: String? = null,
+    placeholderMemoryCacheKey: String? = null
 ) {
     val platformContext = LocalPlatformContext.current
     val borderModifier = if (borderWidth > 0.dp) {
@@ -61,10 +64,16 @@ fun XMusicCoverImage(
             modifier = Modifier.size(placeholderIconSize)
         )
         if (!coverUrl.isNullOrBlank()) {
-            val imageRequest = remember(coverUrl, platformContext) {
+            val imageRequest = remember(coverUrl, platformContext, enableCrossfade, memoryCacheKey, placeholderMemoryCacheKey) {
                 ImageRequest.Builder(platformContext)
                     .data(coverUrl)
-                    .crossfade(300)
+                    .apply {
+                        if (enableCrossfade) crossfade(300) else crossfade(false)
+                        if (!memoryCacheKey.isNullOrBlank()) memoryCacheKey(memoryCacheKey)
+                        if (!placeholderMemoryCacheKey.isNullOrBlank()) {
+                            placeholderMemoryCacheKey(placeholderMemoryCacheKey)
+                        }
+                    }
                     .build()
             }
             AsyncImage(

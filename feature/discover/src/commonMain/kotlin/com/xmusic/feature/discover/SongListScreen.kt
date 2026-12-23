@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,7 +55,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -80,7 +80,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
 /**
- * 歌单广场页面：支持 2 / 3 / 4 列自适应网格、左上角无背景耳麦播放量角标与吸顶筛选。
+ * 歌单广场页面：支持 2 / 3 / 4 列自适应网格、左下角圆角半透明耳麦播放量胶囊与吸顶筛选。
  */
 @Composable
 fun SongListScreen(
@@ -90,6 +90,8 @@ fun SongListScreen(
     bottomContentPadding: Dp = 84.dp,
     gridState: LazyGridState = rememberLazyGridState(),
     coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
+    titleModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
+    badgeModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     onSelectPlatform: (MusicPlatform) -> Unit,
     onSelectSort: (SongListSort) -> Unit,
     onSelectSortId: (String) -> Unit = { id ->
@@ -208,6 +210,8 @@ fun SongListScreen(
                         columns = safeColumns,
                         coverCorner = coverCorner,
                         coverModifier = coverModifierProvider(item),
+                        titleModifier = titleModifierProvider(item),
+                        badgeModifier = badgeModifierProvider(item),
                         onClick = { onOpenDetail(item) }
                     )
                 }
@@ -349,18 +353,30 @@ private fun SongListGridCard(
     columns: Int,
     coverCorner: Dp,
     coverModifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
+    badgeModifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val countText = formatPlayCount(item.playCount)
-    val badgeTop = when (columns) {
+    val badgeInset = when (columns) {
         4 -> 5.dp
         3 -> 6.dp
-        else -> 8.dp
+        else -> 7.dp
     }
-    val badgeStart = when (columns) {
-        4 -> 6.dp
-        3 -> 7.dp
-        else -> 9.dp
+    val badgePadH = when (columns) {
+        4 -> 4.dp
+        3 -> 5.dp
+        else -> 6.dp
+    }
+    val badgePadV = when (columns) {
+        4 -> 1.dp
+        3 -> 1.5.dp
+        else -> 2.dp
+    }
+    val badgeGap = when (columns) {
+        4 -> 2.dp
+        3 -> 2.5.dp
+        else -> 3.dp
     }
     val iconSize = when (columns) {
         4 -> 10.dp
@@ -407,14 +423,20 @@ private fun SongListGridCard(
                 shape = RoundedCornerShape(coverCorner),
                 placeholderIconSize = if (columns >= 3) 26.dp else 34.dp,
                 borderWidth = 0.dp,
+                memoryCacheKey = item.coverUrl?.takeIf { it.isNotBlank() },
                 modifier = coverModifier.fillMaxSize()
             )
             if (countText.isNotEmpty()) {
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = badgeTop, start = badgeStart),
-                    verticalAlignment = Alignment.CenterVertically
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = badgeInset, start = badgeInset)
+                        .then(badgeModifier)
+                        .clip(CircleShape)
+                        .background(Color(0x75101216))
+                        .padding(horizontal = badgePadH, vertical = badgePadV),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(badgeGap)
                 ) {
                     Icon(
                         imageVector = XMusicIcons.Headphones,
@@ -422,7 +444,6 @@ private fun SongListGridCard(
                         tint = Color.White,
                         modifier = Modifier.size(iconSize)
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = countText,
                         fontSize = badgeFontSize,
@@ -430,14 +451,7 @@ private fun SongListGridCard(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
-                        softWrap = false,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.5f),
-                                offset = Offset(0f, 1.5f),
-                                blurRadius = 4f
-                            )
-                        )
+                        softWrap = false
                     )
                 }
             }
@@ -462,7 +476,8 @@ private fun SongListGridCard(
             style = titleStyle,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = titleModifier
         )
         if (columns == 2 && !item.author.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(2.dp))

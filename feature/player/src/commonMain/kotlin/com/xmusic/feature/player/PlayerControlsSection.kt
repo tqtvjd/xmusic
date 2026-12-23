@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,9 +31,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -143,84 +147,99 @@ fun PlayerControlsSection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .then(transition.fade(PlayerFade.Progress))
-                .then(if (canSeek && progressFocused) Modifier.border(2.dp, primaryColor, RoundedCornerShape(10.dp)) else Modifier)
-                .semantics {
-                    contentDescription = "播放进度"
-                    val elapsed = spokenPlaybackTime(displayPosMs)
-                    if (canSeek) {
-                        stateDescription = "$elapsed，共 ${spokenPlaybackTime(durationMs)}"
-                        val durationSeconds = durationMs / 1_000f
-                        progressBarRangeInfo = ProgressBarRangeInfo(displayPosMs / 1_000f, 0f..durationSeconds)
-                        setProgress { seconds ->
-                            if (!seconds.isFinite()) return@setProgress false
-                            val target = (seconds.coerceIn(0f, durationSeconds).toDouble() * 1_000).roundToLong()
-                                .coerceAtMost(durationMs)
-                            if (target == currentPosition) return@setProgress false
-                            seekTo(target)
-                            true
-                        }
-                    } else {
-                        stateDescription = "当前 $elapsed，总时长未知，无法调整"
-                        disabled()
-                    }
-                }
-                .then(progressInput)
-        ) {
-            val cy = size.height / 2f
-            val strokePx = 4.dp.toPx()
-            val thumbRadius = 6.dp.toPx()
-            val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
-            val startX = thumbRadius
-            val endX = size.width - thumbRadius
-            val thumbX = startX + usableWidth * displayFraction
+        // 保持 48.dp 触摸热区，同时将轨道置于 18.dp 处，使轨底至时长文字顶部严格保持 8.dp（圆点底至时长 4.dp），对齐 H5 设计。
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 28.dp)
+                    .then(transition.fade(PlayerFade.Toolbar))
+                    .clearAndSetSemantics {},
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatTimeMs(displayPosMs),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (canSeek) formatTimeMs(durationMs) else "--:--",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            drawLine(
-                color = trackColor,
-                start = Offset(startX, cy),
-                end = Offset(endX, cy),
-                strokeWidth = strokePx,
-                cap = StrokeCap.Round
-            )
-            if (thumbX > startX) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .then(transition.fade(PlayerFade.Progress))
+                    .semantics {
+                        contentDescription = "播放进度"
+                        val elapsed = spokenPlaybackTime(displayPosMs)
+                        if (canSeek) {
+                            stateDescription = "$elapsed，共 ${spokenPlaybackTime(durationMs)}"
+                            val durationSeconds = durationMs / 1_000f
+                            progressBarRangeInfo = ProgressBarRangeInfo(displayPosMs / 1_000f, 0f..durationSeconds)
+                            setProgress { seconds ->
+                                if (!seconds.isFinite()) return@setProgress false
+                                val target = (seconds.coerceIn(0f, durationSeconds).toDouble() * 1_000).roundToLong()
+                                    .coerceAtMost(durationMs)
+                                if (target == currentPosition) return@setProgress false
+                                seekTo(target)
+                                true
+                            }
+                        } else {
+                            stateDescription = "当前 $elapsed，总时长未知，无法调整"
+                            disabled()
+                        }
+                    }
+                    .then(progressInput)
+            ) {
+                val cy = 18.dp.toPx()
+                val strokePx = 4.dp.toPx()
+                val thumbRadius = 6.dp.toPx()
+                val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
+                val startX = thumbRadius
+                val endX = size.width - thumbRadius
+                val thumbX = startX + usableWidth * displayFraction
+
                 drawLine(
-                    color = primaryColor,
+                    color = trackColor,
                     start = Offset(startX, cy),
-                    end = Offset(thumbX, cy),
+                    end = Offset(endX, cy),
                     strokeWidth = strokePx,
                     cap = StrokeCap.Round
                 )
+                if (thumbX > startX) {
+                    drawLine(
+                        color = primaryColor,
+                        start = Offset(startX, cy),
+                        end = Offset(thumbX, cy),
+                        strokeWidth = strokePx,
+                        cap = StrokeCap.Round
+                    )
+                }
+                drawCircle(
+                    color = if (canSeek) primaryColor else trackColor,
+                    radius = thumbRadius,
+                    center = Offset(thumbX, cy)
+                )
+                if (canSeek && progressFocused) {
+                    val focusStroke = 2.dp.toPx()
+                    val half = focusStroke / 2f
+                    drawRoundRect(
+                        color = primaryColor,
+                        topLeft = Offset(half, 4.dp.toPx()),
+                        size = Size(size.width - focusStroke, 26.dp.toPx()),
+                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                        style = Stroke(width = focusStroke)
+                    )
+                }
             }
-            drawCircle(
-                color = if (canSeek) primaryColor else trackColor,
-                radius = thumbRadius,
-                center = Offset(thumbX, cy)
-            )
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().then(transition.fade(PlayerFade.Toolbar)).clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatTimeMs(displayPosMs),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = if (canSeek) formatTimeMs(durationMs) else "--:--",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(9.dp))
 
         // 5 键均分主控栏：循环模式 / 上一曲 / 64.dp 播放暂停 / 下一曲 / 播放队列
         Row(
