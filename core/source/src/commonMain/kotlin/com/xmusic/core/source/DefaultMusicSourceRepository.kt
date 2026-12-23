@@ -370,7 +370,7 @@ class DefaultMusicSourceRepository(
         var completed = searches.all { it.second != null }
         val matches = searches.flatMap { (provider, result) ->
             result?.tracks.orEmpty().mapNotNull { candidate ->
-                val score = TrackSourceMatcher.matchScore(track, candidate)
+                val score = TrackSourceMatcher.matchScore(track, candidate, strictDurationFilter = false)
                 if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
             }
         }
@@ -406,11 +406,8 @@ class DefaultMusicSourceRepository(
         if (targetProviders.isEmpty()) {
             return AppResult.Success(emptyList())
         }
-        val keyword = listOf(track.name, track.artist)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .trim()
-        if (keyword.isEmpty()) {
+        val keywords = TrackSourceMatcher.buildSearchKeywords(track)
+        if (keywords.primary.isEmpty()) {
             return AppResult.Success(emptyList())
         }
 
@@ -420,7 +417,19 @@ class DefaultMusicSourceRepository(
                 async {
                     val outcome = try {
                         withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
-                            provider.search(keyword, page = 1, limit = perPlatform)
+                            val startMark = TimeSource.Monotonic.markNow()
+                            val first = provider.search(keywords.primary, page = 1, limit = perPlatform)
+                            val fallbackKeyword = keywords.fallbackNameOnly
+                            if (first is AppResult.Success &&
+                                first.data.tracks.isEmpty() &&
+                                fallbackKeyword != null &&
+                                startMark.elapsedNow().inWholeMilliseconds < 3_000L
+                            ) {
+                                logger.d(TAG, "换源首搜为空(${provider.platform.displayName})，降级纯歌名补搜: $fallbackKeyword")
+                                provider.search(fallbackKeyword, page = 1, limit = perPlatform)
+                            } else {
+                                first
+                            }
                         } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 换源搜索超时"))
                     } catch (e: CancellationException) {
                         throw e

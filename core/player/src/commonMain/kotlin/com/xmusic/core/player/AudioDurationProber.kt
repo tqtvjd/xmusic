@@ -1,6 +1,21 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.AudioQuality
 import kotlin.math.abs
+
+/**
+ * 音频直链两段式探测结果。
+ */
+sealed interface StreamProbeResult {
+    /** 探测出真实音频时长（毫秒）。 */
+    data class Duration(val durationMs: Long) : StreamProbeResult
+    /** 极速预检确认链接失效（如 403/404/5xx 或非音频错误页）。 */
+    data class Invalid(val reason: String) : StreamProbeResult
+    /** 极速预检按文件总字节数与码率保守下界确认属于试听短片。 */
+    data class SuspectedTrial(val contentBytes: Long) : StreamProbeResult
+    /** 无法确认时长（超时或无头流），交由 L2 兜底及 Media3 运行时自愈。 */
+    data object Unknown : StreamProbeResult
+}
 
 /**
  * 轻量音频时长探测器：仅通过文件头/元数据读取音频真实时长（毫秒），不下载整首音频也不写入本地缓存。
@@ -8,6 +23,23 @@ import kotlin.math.abs
  */
 fun interface AudioDurationProber {
     suspend fun probeDurationMs(url: String, headers: Map<String, String>): Long?
+
+    /**
+     * 两段式直链探测（默认回退至 [probeDurationMs]，保持向后兼容）。
+     */
+    suspend fun probeStream(
+        url: String,
+        headers: Map<String, String>,
+        quality: AudioQuality,
+        nominalDurationMs: Long
+    ): StreamProbeResult {
+        val duration = probeDurationMs(url, headers)
+        return if (duration != null && duration > 0L) {
+            StreamProbeResult.Duration(duration)
+        } else {
+            StreamProbeResult.Unknown
+        }
+    }
 }
 
 /**

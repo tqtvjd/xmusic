@@ -1288,4 +1288,152 @@ class AutoSwitchSourcePlaybackTest {
         assertTrue(TrialClipDetector.isTrialClip(probedDurationMs = 30_000L, nominalDurationMs = 0L))
         assertFalse(TrialClipDetector.isTrialClip(probedDurationMs = 180_000L, nominalDurationMs = 0L))
     }
+
+    @Test
+    fun `健康原平台1秒成功时提前并发预搜元数据但不解析候选直链`() = runTest {
+        val engine = SimpleFakeEngine()
+        var searchCalls = 0
+        val resolvedIds = mutableListOf<String>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                resolvedIds += track.id
+                if (track.id == wyTrack.id) delay(1_200L)
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                searchCalls++
+                listOf(txFallback)
+            },
+            durationProber = AudioDurationProber { _, _ -> wyTrack.durationMs }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(1_500L)
+        runCurrent()
+
+        assertEquals(1, searchCalls, "超过 800ms 应已提前并发预搜元数据")
+        assertEquals(listOf(wyTrack.id), resolvedIds, "原平台 2.5s 内成功不应调用任何候选直链解析")
+        assertEquals(wyTrack.id, engine.prepared.last().id)
+    }
+
+    @Test
+    fun `单平台独占5条候选时动态吃满配额依次尝试直到第5条成功`() = runTest {
+        val engine = SimpleFakeEngine()
+        val fiveTx = (1..5).map { idx ->
+            txFallback.copy(id = "tx_only_$idx", songMid = "m$idx")
+        }
+        val attemptedIds = mutableListOf<String>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                attemptedIds += track.id
+                if (track.id == "tx_only_5") {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/tx_only_5.mp3", quality, track.platform))
+                } else {
+                    AppResult.Failure(AppError.PlaybackError("不可播"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { fiveTx },
+            durationProber = AudioDurationProber { _, _ -> wyTrack.durationMs }
+        )
+
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        assertEquals("tx_only_5", engine.prepared.last().id, "单平台 5 条候选应全部保留并成功命中最末条")
+        assertTrue(fiveTx.all { it.id in attemptedIds }, "前 4 条失败后第 5 条应被正常调度")
+    }
+
+    @Test
+    fun `同分下原平台同曲第2版本优先于其他平台且受平台权重控制`() = runTest {
+        val engine = SimpleFakeEngine()
+        val wyAlt = wyTrack.copy(id = "wy_alt_2", songMid = "alt2")
+        val resolveOrder = mutableListOf<String>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                resolveOrder += track.id
+                when (track.id) {
+                    wyTrack.id -> AppResult.Failure(AppError.PlaybackError("VIP受限"))
+                    wyAlt.id -> AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/wy_alt_2.mp3", quality, MusicPlatform.WY))
+                    else -> {
+                        delay(100L)
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+                    }
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txFallback, wyAlt) },
+            durationProber = AudioDurationProber { _, _ -> wyTrack.durationMs }
+        )
+
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        assertEquals(wyAlt.id, engine.prepared.last().id, "同分时应优先出队并命中原平台同曲第 2 版本")
+        assertEquals(wyAlt.id, resolveOrder[1], "原平台第 2 版本应排在其他同分平台之前出队")
+    }
+
+    @Test
+    fun `有损音质命中试听时优先向上跨档尝试FLAC完整版`() = runTest {
+        val engine = SimpleFakeEngine()
+        val triedQualities = mutableListOf<AudioQuality>()
+        val trackWithFlac = wyTrack.copy(
+            availableQualities = listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K, AudioQuality.FLAC)
+        )
+        val resolver = object : PlayUrlResolver {
+            override suspend fun resolve(track: Track, preferredQuality: AudioQuality): AppResult<ResolvedMusicUrl> =
+                resolve(track, preferredQuality, allowFallback = true)
+
+            override suspend fun resolve(
+                track: Track,
+                preferredQuality: AudioQuality,
+                allowFallback: Boolean
+            ): AppResult<ResolvedMusicUrl> {
+                triedQualities += preferredQuality
+                return when (preferredQuality) {
+                    AudioQuality.HIGH_320K -> AppResult.Success(
+                        ResolvedMusicUrl("https://cdn.example.com/trial_320k.mp3", AudioQuality.HIGH_320K, track.platform)
+                    )
+                    AudioQuality.FLAC -> AppResult.Success(
+                        ResolvedMusicUrl("https://cdn.example.com/full_flac.flac", AudioQuality.FLAC, track.platform)
+                    )
+                    else -> AppResult.Failure(AppError.PlaybackError("无该音质"))
+                }
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = resolver,
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() },
+            durationProber = object : AudioDurationProber {
+                override suspend fun probeDurationMs(url: String, headers: Map<String, String>): Long? = null
+                override suspend fun probeStream(
+                    url: String,
+                    headers: Map<String, String>,
+                    quality: AudioQuality,
+                    nominalDurationMs: Long
+                ): StreamProbeResult = if ("trial" in url) {
+                    StreamProbeResult.SuspectedTrial(480_000L)
+                } else {
+                    StreamProbeResult.Duration(wyTrack.durationMs)
+                }
+            }
+        )
+
+        controller.setPreferredQuality(AudioQuality.HIGH_320K)
+        controller.playTrack(trackWithFlac)
+        runCurrent()
+
+        assertEquals(listOf(AudioQuality.HIGH_320K, AudioQuality.FLAC), triedQualities, "320k 试听后应优先跳试 FLAC 而非先试 128k")
+        assertEquals(listOf("https://cdn.example.com/full_flac.flac"), engine.preparedUrls)
+    }
 }

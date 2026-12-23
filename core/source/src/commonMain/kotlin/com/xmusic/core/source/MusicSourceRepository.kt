@@ -121,7 +121,7 @@ interface MusicSourceRepository {
     suspend fun findSwitchSourceCandidates(
         track: Track,
         platforms: List<MusicPlatform>? = null,
-        limitPerPlatform: Int = 8
+        limitPerPlatform: Int = 12
     ): AppResult<List<SwitchSourceCandidate>> =
         AppResult.Success(emptyList())
 

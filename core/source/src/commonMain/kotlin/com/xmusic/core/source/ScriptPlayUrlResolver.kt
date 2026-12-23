@@ -10,9 +10,11 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 
 private const val TAG = "ScriptPlayUrlResolver"
+private const val SINGLE_QUALITY_TIMEOUT_MS = 3_500L
 
 /** 在同一音源运行代次内按请求策略解析和复用播放地址。 */
 internal class ScriptPlayUrlResolver(
@@ -41,12 +43,21 @@ internal class ScriptPlayUrlResolver(
         }
 
         val candidates = buildQualityCandidates(track, preferredQuality, allowFallback)
+        if (candidates.isEmpty()) {
+            return AppResult.Failure(AppError.UnsupportedAction("当前音源不支持音质 ${preferredQuality.lxKey}"))
+        }
         var lastError: AppError = AppError.ScriptExecutionFailed("无法解析播放链接")
         val totalStartMark = TimeSource.Monotonic.markNow()
         for (quality in candidates) {
             if (sessionChanged(generation)) return changedSession()
             val stepStartMark = TimeSource.Monotonic.markNow()
-            val result = scriptEngine.resolveMusicUrl(track, quality)
+            val result = if (candidates.size > 1) {
+                withTimeoutOrNull(SINGLE_QUALITY_TIMEOUT_MS) {
+                    scriptEngine.resolveMusicUrl(track, quality)
+                } ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+            } else {
+                scriptEngine.resolveMusicUrl(track, quality)
+            }
             currentCoroutineContext().ensureActive()
             if (sessionChanged(generation)) return changedSession()
             when (result) {
@@ -104,9 +115,6 @@ internal class ScriptPlayUrlResolver(
         preferredQuality: AudioQuality,
         allowFallback: Boolean
     ): List<AudioQuality> {
-        if (!allowFallback) return listOf(preferredQuality)
-
-        val fallbackChain = preferredQuality.fallbackOrder()
         val declaredQualities = scriptEngine.currentInitResult
             ?.sources
             ?.get(track.platform.id)
@@ -115,8 +123,22 @@ internal class ScriptPlayUrlResolver(
             ?.toSet()
             .orEmpty()
 
-        if (declaredQualities.isEmpty()) return fallbackChain
-        val filtered = fallbackChain.filter { it in declaredQualities }
-        return filtered.ifEmpty { fallbackChain }
+        if (!allowFallback) {
+            if (declaredQualities.isNotEmpty() && preferredQuality !in declaredQualities) {
+                return emptyList()
+            }
+            return listOf(preferredQuality)
+        }
+
+        val fallbackChain = preferredQuality.fallbackOrder()
+        val afterScript = if (declaredQualities.isEmpty()) {
+            fallbackChain
+        } else {
+            fallbackChain.filter { it in declaredQualities }.ifEmpty { fallbackChain }
+        }
+
+        val trackQualities = track.availableQualities.toSet()
+        if (trackQualities.isEmpty()) return afterScript
+        return afterScript.filter { it in trackQualities }.ifEmpty { afterScript }
     }
 }

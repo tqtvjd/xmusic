@@ -254,16 +254,25 @@ class PlaybackContractTest {
 
 
     @Test
-    fun `时长差以毫秒双向判定且未知时长补查一次`() = runTest {
+    fun `时长差以毫秒双向判定且未知时长不重复阻塞直接进入L2兜底`() = runTest {
         for (diff in listOf(-30_000L, -29_999L, 29_999L, 30_000L)) {
             var probes = 0
             val resolver = TrackResolver(PlayUrlResolver(::ok), null, AudioDurationProber { _, _ ->
-                if (++probes == 1) null else a.durationMs + diff
+                probes++
+                a.durationMs + diff
             }, null, PlatformPriorityTracker())
             val result = resolver.resolve(a, AudioQuality.STANDARD_128K, false)
-            assertEquals(2, probes)
+            assertEquals(1, probes)
             assertEquals(kotlin.math.abs(diff) < 30_000L, result is Resolution.Ready)
         }
+        var unknownProbes = 0
+        val unknownResolver = TrackResolver(PlayUrlResolver(::ok), null, AudioDurationProber { _, _ ->
+            unknownProbes++
+            null
+        }, null, PlatformPriorityTracker())
+        val unknownResult = unknownResolver.resolve(a, AudioQuality.STANDARD_128K, false)
+        assertEquals(1, unknownProbes, "在线探测超时/未知不应重复探测拖慢起播")
+        assertTrue(unknownResult is Resolution.Ready && !unknownResult.durationVerified)
     }
 
     @Test

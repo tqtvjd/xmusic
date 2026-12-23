@@ -53,7 +53,7 @@ internal class AutoSwitchPlugin(
             provider?.searches(original).orEmpty()
 
         fun priority(platform: MusicPlatform) = scores.scoreOf(platform)
-        fun order(tracks: List<Track>) = scores.sortCandidatesByPriority(tracks.distinctBy { it.platform })
+        fun order(tracks: List<Track>) = scores.sortCandidatesByPriority(tracks.distinctBy { it.platform to it.id })
 
         fun finish(failed: Set<MusicPlatform>, winner: MusicPlatform? = null) {
             if (!valid) return
@@ -65,27 +65,49 @@ internal class AutoSwitchPlugin(
 
 /** 各平台独立返回，慢平台不会阻塞已有的匹配结果。 */
 class PlatformSearches private constructor(
-    private val query: PlatformCandidateQuery
+    private val query: PlatformCandidateQuery,
+    private val supportedPlatforms: () -> Set<MusicPlatform> = { emptySet() },
+    private val includeOriginalPlatform: Boolean = false
 ) : TrackSourceFallbackProvider {
     private fun interface PlatformCandidateQuery {
         suspend fun search(original: Track, platform: MusicPlatform): CandidateSearchResult
     }
 
     constructor(search: suspend (Track, MusicPlatform) -> List<Track>) : this(
-        PlatformCandidateQuery { original, platform -> CandidateSearchResult.Found(search(original, platform)) }
+        query = PlatformCandidateQuery { original, platform -> CandidateSearchResult.Found(search(original, platform)) }
     )
 
-    override fun searches(original: Track): List<CandidateSearch> =
-        MusicPlatform.entries.filter { it != MusicPlatform.LOCAL && it != original.platform }
-            .map { platform -> CandidateSearch(platform) { query.search(original, platform) } }
+    override fun searches(original: Track): List<CandidateSearch> {
+        val declared = runCatching(supportedPlatforms).getOrDefault(emptySet())
+            .filter { it != MusicPlatform.LOCAL }
+            .toSet()
+        val base = if (declared.isNotEmpty()) {
+            MusicPlatform.entries.filter { it in declared }
+        } else {
+            MusicPlatform.entries.filter { it != MusicPlatform.LOCAL }
+        }
+        val targets = if (includeOriginalPlatform) {
+            base
+        } else {
+            base.filter { it != original.platform }
+        }
+        return targets.map { platform -> CandidateSearch(platform) { query.search(original, platform) } }
+    }
 
     override suspend fun findFallbackCandidates(track: Track): List<Track> =
         searches(track).flatMap { (it.query() as? CandidateSearchResult.Found)?.tracks.orEmpty() }
 
     companion object {
         /** 显式返回 [CandidateSearchResult]，避免使用异常控制流通知平台失败计分。 */
-        fun withResult(search: suspend (Track, MusicPlatform) -> CandidateSearchResult): PlatformSearches =
-            PlatformSearches(PlatformCandidateQuery { original, platform -> search(original, platform) })
+        fun withResult(
+            supportedPlatforms: () -> Set<MusicPlatform> = { emptySet() },
+            includeOriginalPlatform: Boolean = false,
+            search: suspend (Track, MusicPlatform) -> CandidateSearchResult
+        ): PlatformSearches = PlatformSearches(
+            query = PlatformCandidateQuery { original, platform -> search(original, platform) },
+            supportedPlatforms = supportedPlatforms,
+            includeOriginalPlatform = includeOriginalPlatform
+        )
     }
 }
 

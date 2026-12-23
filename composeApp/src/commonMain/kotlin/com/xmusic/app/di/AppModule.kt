@@ -140,7 +140,10 @@ val commonAppModule = module {
                 onSaveSnapshot = { snapshot ->
                     snapshotChannel.trySend(snapshot.copy(savedAtEpochMs = currentEpochMillis()))
                 },
-                fallbackProvider = createPlatformFallbackProvider { get<MusicSourceRepository>() },
+                fallbackProvider = createPlatformFallbackProvider(
+                    sourceRepositoryProvider = { get<MusicSourceRepository>() },
+                    scriptEngineProvider = { scripts }
+                ),
                 durationProber = getOrNull(),
                 invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
                 coverProvider = TrackCoverProvider { track, onStale ->
@@ -283,8 +286,19 @@ val commonAppModule = module {
 }
 
 private fun createPlatformFallbackProvider(
-    sourceRepositoryProvider: () -> MusicSourceRepository
-): TrackSourceFallbackProvider = PlatformSearches.withResult { track, platform ->
+    sourceRepositoryProvider: () -> MusicSourceRepository,
+    scriptEngineProvider: () -> LxScriptEngine
+): TrackSourceFallbackProvider = PlatformSearches.withResult(
+    supportedPlatforms = {
+        scriptEngineProvider().currentInitResult
+            ?.sources
+            ?.keys
+            ?.mapNotNull(com.xmusic.core.model.MusicPlatform::fromId)
+            ?.toSet()
+            .orEmpty()
+    },
+    includeOriginalPlatform = true
+) { track, platform ->
     val result = sourceRepositoryProvider().findSwitchSourceCandidates(track, platforms = listOf(platform))
     when (result) {
         is AppResult.Success -> CandidateSearchResult.Found(result.data.map { it.track })
