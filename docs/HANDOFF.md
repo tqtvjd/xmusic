@@ -51,7 +51,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 ### 2026-12-24 修复小枸音乐歌单详情全部加载失败
 
 - 根因：`mobilecdnbj.kugou.com` 的 HTTPS 返回 CDN 默认证书（`CN=default.chinanetcenter.com`），OkHttp 证书校验必然失败；备用接口 `m.kugou.com/plist/list/{id}?json=true` 会 301 跳转但共享客户端关闭了自动重定向，导致两条链路均失败。
-- 修复：`KgMetadataProvider.getSongListDetail` 主接口改为与榜单一致的 HTTP，并为备用接口补上最多 3 跳的手动重定向跟随；新增两条酷狗歌单详情单测。
+- 修复：`KgMetadataProvider.getSongListDetail` 主接口改为与榜单一致的 HTTP，并为备用接口补上最多 3 跳的手动重定向跟随；新增两条小枸歌单详情单测。
 - 门禁：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。未装机验证。
 
 ### 2026-12-24 v1.3.0 已正式发布
@@ -170,10 +170,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
   - **歌单/收藏内部搜索框体验（XMUSIC-8 #3）**：收藏分组采用 `38px` 圆角胶囊搜索栏 0px 无缝吸顶；歌单详情页恢复原顶栏可向左展开的圆角胶囊搜索按钮，默认展开但不抢焦点，列表上滑超 `120px`（无搜索词且未聚焦）自动平滑收起为右侧放大镜以展示歌单标题，滑回 `<= 40px`（非用户主动关闭）自动恢复默认展开，任意位置点击放大镜均可展开并筛选，吸顶「播放全部 / 播放匹配 (N)」条紧贴 `top: 84px`。无头 Edge 浅色/深色及 320px~390px 窄屏实测 0 报错。
 - **当前状态**：未提交、未安装真机；待用户确认 H5 原型后可同步 Compose 并一并验证。
 
-### 2026-12-24 酷狗 KRC 原生逐字歌词解析与跨平台逐字歌词优先热升级（含对抗式审查闭环）
+### 2026-12-24 小枸 KRC 原生逐字歌词解析与跨平台逐字歌词优先热升级（含对抗式审查闭环）
 
 - **前置提交**：上一阶段 M1「播放音效与听感增强 + 全屏播放页 5 槽位重构」已原子提交至 `main`（`383347c`）。
-- **酷狗 KRC 原生逐字 + 译文/音译解析**：
+- **小枸 KRC 原生逐字 + 译文/音译解析**：
   - 新增跨平台 `expect`/`actual` Zlib 解压（[ZlibDecompressor.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ZlibDecompressor.kt)、[ZlibDecompressor.android.kt](../core/source/src/androidMain/kotlin/com/xmusic/core/source/ZlibDecompressor.android.kt)，内置 `2 MiB` 防 Zip Bomb 限额与 `finally { inflater.end() }` 释放）；
   - [KaraokeLyricParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricParser.kt)：新增 `decryptKrcBytes`（`krc1` 魔数校验 + 16 字节固定 XOR + Zlib 解压）与 `parseKrc`（按 `lineStart + wordOffset` 解析逐字时间轴、`trimWords` 恒等裁剪、自动提取 `[language:...]` 内 `type=1` 逐行译文与 `type=0` 逐词音译/罗马音）；
   - [KgResponseParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/kg/KgResponseParser.kt) 与 [KgMetadataProvider.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/kg/KgMetadataProvider.kt)：优先请求 `fmt=krc`，失败或无有效逐字行时无缝自动回退 `fmt=lrc`。
@@ -232,7 +232,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
     - **改造后实测**：`Total frames = 226`，`50th = 13ms`，`90th = 65ms`（**-27%**），`95th = 77ms`（**-49%**），`99th = 105ms`（**-58%**），GPU `50th/99th = 5ms/6ms`
   - 截屏核对详情页沉浸式状态栏、封面拱形转场、返回发现页卡片完好无闪烁及底栏/迷你条衔接均正常，logcat 零崩溃 / 零 `AndroidRuntime` 异常。未提交。
 
-### 2026-12-23 清理未使用资源与死代码、修复 MediaButtonReceiver 与汽水入口收口（方案 A）
+### 2026-12-23 清理未使用资源与死代码、修复 MediaButtonReceiver 与小汽入口收口（方案 A）
 
 - **Manifest 修复**：将 [composeApp/src/androidMain/AndroidManifest.xml](../composeApp/src/androidMain/AndroidManifest.xml) 中不存在的 `androidx.media3.session.MediaButtonReceiver` 修正为 `androidx.media.session.MediaButtonReceiver`，消除 Release Lint `MissingClass` 错误并与 `XMusicPlaybackService` 前台恢复逻辑对齐。
 - **未使用资源与纯死代码清理**：
@@ -242,9 +242,9 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
   - 将 `InMemoryScriptStorage` 从 [ScriptStorage.kt](../feature/source/src/commonMain/kotlin/com/xmusic/feature/source/ScriptStorage.kt) 移至 [InMemoryScriptStorage.kt](../feature/source/src/commonTest/kotlin/com/xmusic/feature/source/InMemoryScriptStorage.kt)。
   - 将 `awaitPlaybackStart` 从 [PlaybackRecovery.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackRecovery.kt) 移至 [PlaybackRecoveryTestHelpers.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackRecoveryTestHelpers.kt)。
   - 保留 `NoOpUserFeedbackReporter` 作为 `core:model` 跨平台契约标准空对象。
-- **汽水音乐（QS）方案 A 清理**：
+- **小汽音乐（QS）方案 A 清理**：
   - 删除未注册的 `core/source/.../qs/QsMetadataProvider.kt`、`QsResponseParser.kt` 及 [MultiPlatformParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/MultiPlatformParserTest.kt) 对应单测。
-  - 从 [ImportPlaylistDialog.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/ImportPlaylistDialog.kt)、[ExternalPlaylistLinkParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ExternalPlaylistLinkParser.kt) 与 [docs/ui-prototype/index.html](ui-prototype/index.html) 移除汽水歌单导入入口，保留 `MusicPlatform.QS` 枚举以兼容历史备份反序列化。
+  - 从 [ImportPlaylistDialog.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/ImportPlaylistDialog.kt)、[ExternalPlaylistLinkParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ExternalPlaylistLinkParser.kt) 与 [docs/ui-prototype/index.html](ui-prototype/index.html) 移除小汽歌单导入入口，保留 `MusicPlatform.QS` 枚举以兼容历史备份反序列化。
 - **打包裁剪**：在 [composeApp/build.gradle.kts](../composeApp/build.gradle.kts) `packaging.resources.excludes` 安全排除 `DebugProbesKt.bin`、`kotlin-tooling-metadata.json`、`/META-INF/*.version`、`/META-INF/proguard/**`（保留 `publicsuffixes.gz` 与全部开源许可/NOTICE 文件）。
 - **验证与状态**：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug`、`:composeApp:lintVitalRelease` 全部通过（870 tasks）。未提交、未安装真机。
 
@@ -284,7 +284,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 - **前置提交**：上一阶段「桌面悬浮歌词与独立歌词核心下沉」已提交至 `main`（`aff6622`）。
 - **逐字卡拉 OK 与罗马音解析**：
-  - 新增 [KaraokeLyricParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricParser.kt)（支持网易云 YRC、QQ QRC 明文格式、按相邻时间标签区间切分保留歌词圆括号、首尾空白同步裁剪 `trimWords` 保障 `words == text` 恒等、辅助轨道按解析非空回退合并译文与罗马音）。
+  - 新增 [KaraokeLyricParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricParser.kt)（支持小云 YRC、小企 QRC 明文格式、按相邻时间标签区间切分保留歌词圆括号、首尾空白同步裁剪 `trimWords` 保障 `words == text` 恒等、辅助轨道按解析非空回退合并译文与罗马音）。
   - [LrcParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/LrcParser.kt) 补齐 `rawRomajiLrc` 合并与增强 LRC `<mm:ss.xx>` 逐字标签提取；[WyMetadataProvider.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/wy/WyMetadataProvider.kt) 与 [WyResponseParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/wy/WyResponseParser.kt) 升级请求参数 `yv=1&rv=1`，优先解析 `yrc`/`ytlrc`/`yromalrc` 并无缝回退标准 LRC。
 - **全屏卡拉 OK 逐字染色与罗马音展示**：
   - [AudioPlayerEngine.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioPlayerEngine.kt) 与 [Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt) 新增跨平台 `currentEstimatedPositionMs()` 与 `ProgressDemandSource.BLUETOOTH_AVRCP`。
@@ -734,7 +734,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 2026-12-18 · 已单独提交播放归零修复 `9677e09`，未包含并行的省电工作。[播放架构审查](PLAYBACK_ARCHITECTURE_REVIEW.md)记录 7 个离线复现问题，含换源后误续播、无目标卡加载、单曲循环预置改写当前曲目及解析期间定位丢失。仅审查，未重构。临时用例和 XML 在本机忽略目录 `.gradle/player-review/`，运行 `.\gradlew.bat -I .gradle/player-review/audit.gradle :core:player:testDebugUnitTest --tests '*PlaybackAuditTest*' --no-configuration-cache` 可复现。移除临时测试注入后的标准门禁、全量单测和 Debug 构建通过，未装机。
 
-2026-12-18 · PLW110 息屏外放只读对照。XMusic Debug、网易云音乐、汽水音乐、系统音乐的 40–44 秒样本均为 44.1 kHz MIXER，OplusAudioX 启用，均出现 AudioMix，仅汽水未观察到独立应用播放锁。单核 CPU 占比分别为 21.66%、27.53%、37.44%、32.53%。不同曲目、USB 供电，不能据此排名耗电。测试后已暂停，未改代码或系统设置。
+2026-12-18 · PLW110 息屏外放只读对照。XMusic Debug、小云音乐、小汽音乐、系统音乐的 40–44 秒样本均为 44.1 kHz MIXER，OplusAudioX 启用，均出现 AudioMix，仅小汽未观察到独立应用播放锁。单核 CPU 占比分别为 21.66%、27.53%、37.44%、32.53%。不同曲目、USB 供电，不能据此排名耗电。测试后已暂停，未改代码或系统设置。
 
 2026-12-18 · [Media3 归零链路复核](MEDIA3_TRANSITION_ANALYSIS.md)。核对 1.11.1 源码与 AAR，离线执行控制器判断分支，证实历史跳转索引 1 与本地预测 0 可产生同曲 AUTO 或 SEEK，旧业务层重新预置形成循环。补齐队列改动与真实切歌竞争、手动切歌目标校验、同 ID 循环缓冲归零保护。新增 4 项回归，8 类门禁、全量单测与 Debug 构建通过。未装机，录屏具体触发原因及耗时分布仍缺同期日志。
 
@@ -863,7 +863,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 2026-12-17 · 按路线图第一梯队目标在主 UI 原型 [index.html](ui-prototype/index.html) 中率先落地「自动/手动换源播放」与「外部平台歌单链接/ID 导入」两项交互原型（已通过 `node --check` 校验，待用户预览确认后再同步 Android Compose 与内核实现）：
 1. **自动 / 手动换源播放原型**：设置页「音源与播放」新增「自动换源播放」开关（置于「智能跳过」上方，配 `28×28` 双色微填充线框图标，`智能跳过` 副标题更新为换源失败后兜底跳过）；全屏播放页顶栏平台标签升级为可点击的换源胶囊按钮（已换源时主色胶囊高亮并显示 `已换源 · <平台>`）；歌曲 `⋮` 锚定浮层新增「换源播放」项；新增 `24px` 圆角居中「换源播放」弹窗（含当前曲目胶囊、6 平台筛选胶囊、跨平台候选列表与匹配标签、一键切源及「模拟自动换源」演示按钮）。
-2. **外部平台歌单链接 / ID 导入原型**：「我的收藏」页顶栏右侧及分组胶囊行新增「导入歌单」入口；新增 `24px` 圆角两步式「导入外部歌单」弹窗（步骤 1 支持粘贴网易云/QQ/酷我/酷狗/咪咕/汽水分享文案、链接或纯 ID，自动识别平台或手动指定，并提供示例链接一键填入与错误提示；步骤 2 展示封面、歌单名、平台徽标、曲目数及前 4 首曲目预览，支持编辑目标分组名并一键导入为本地收藏分组）。
+2. **外部平台歌单链接 / ID 导入原型**：「我的收藏」页顶栏右侧及分组胶囊行新增「导入歌单」入口；新增 `24px` 圆角两步式「导入外部歌单」弹窗（步骤 1 支持粘贴小云/小企/小蜗/小枸/小咪/小汽分享文案、链接或纯 ID，自动识别平台或手动指定，并提供示例链接一键填入与错误提示；步骤 2 展示封面、歌单名、平台徽标、曲目数及前 4 首曲目预览，支持编辑目标分组名并一键导入为本地收藏分组）。
 3. **设置页副标题与图标、播放页两行歌词稳态优化**：`.settings-row .track-sub` 保持 `12px` 字号不缩小，解除强制单行截断改为最多 2 行自然折行（`line-height: 17px`），并精简 5 项副标题文案；「自动换源播放」与「本地导入与导出」图标箭头统一为 WebDAV 同款单边斜钩风格；全屏播放页黑胶态 `.fp-lyric-preview` 固定为 `60px` 双行高度（首行 `22px` + 次行 `18px` 固定占位），消除 1 行/2 行切换时的布局抖动。仅更新 HTML 原型，未改动应用代码，未提交 Git。
 
 2026-12-17 · 按最终确认的 H5 原型 [index.html](ui-prototype/index.html) 同步「收藏到分组」居中单选弹窗到 Android 端，并为歌曲「更多」锚定浮层补齐平台浮层同款动效：1）重构 [FavoriteCategoryPickerSheet.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoriteCategoryPickerSheet.kt) 为 `24dp` 圆角居中弹窗（右上角 `48dp` 关闭按钮、淡主色胶囊高亮加粗歌名 + 歌手、无分隔线单列分组列表 + 圆形单选标 + 常规字重 `N首`、未收藏打开默认预选「默认收藏」、新建输入框提示「`XXX的歌`」且留空可直接点击 `+ 新建` 并对重名按「`（2）`」「`（3）`」依次自增并自动单选），新增 [FavoriteCategoryPickerNameTest.kt](../feature/mine/src/commonTest/kotlin/com/xmusic/feature/mine/FavoriteCategoryPickerNameTest.kt)；2）[XMusicTrackRow.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicTrackRow.kt) `TrackMoreMenuButton` 接入 `MutableTransitionState` + `AnimatedVisibility`（与 [XMusicPlatformSelector.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicPlatformSelector.kt) 同款 `fadeIn/scaleIn` 弹簧展开与 `fadeOut/scaleOut` 退场）与自定义 `PopupPositionProvider`：卡片按朝向在顶部/底部预留 `8dp` 给尖角确保动画期间不被裁切，列表末尾下方空间不足时自动朝上弹出并将尖角与缩放原点切换至卡片下沿（`TransformOrigin(0.86f, 1f)`）；全量 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（未提交 Git）。
@@ -921,7 +921,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 均通过（纯架构拆分，未改 UI，未提交 Git）。当前 21 项代码质量整改任务已完成 **20 项**，仅余 `CQ-3-05` UI 部分（删除音源二次确认弹窗与 48dp 无障碍热区，须先改 `docs/ui-prototype/index.html` 经确认后再同步 Compose）。
 
 2026-12-16 · 提交 Phase 3 第一批（`63c0407`）后继续推进 [CODE_QUALITY_REMEDIATION.md](CODE_QUALITY_REMEDIATION.md)，收口 **`CQ-2-07` `[x]`、`CQ-3-01` `[x]`** 并推进 **`CQ-3-03` `[/]`**：
-1. **`core:source` 防注入与解析容错（`CQ-2-07`）**：`TxMetadataProvider`、`KgMetadataProvider`、`WyMetadataProvider` 全部改用 `buildJsonObject` / `buildJsonArray` 构造请求体（网易云 `getCover` 强校验数字 `songMid`），酷狗 `getCover` 将硬编码 `userid:2626431536, vip:1` 归零；`KgResponseParser` 新增 `parseLyricCandidateResult` 区分畸形响应失败与合法空候选，防止解析异常污染 5 分钟歌词负缓存；新增 `SourceSafetyRegressionTest`。
+1. **`core:source` 防注入与解析容错（`CQ-2-07`）**：`TxMetadataProvider`、`KgMetadataProvider`、`WyMetadataProvider` 全部改用 `buildJsonObject` / `buildJsonArray` 构造请求体（小云 `getCover` 强校验数字 `songMid`），小枸 `getCover` 将硬编码 `userid:2626431536, vip:1` 归零；`KgResponseParser` 新增 `parseLyricCandidateResult` 区分畸形响应失败与合法空候选，防止解析异常污染 5 分钟歌词负缓存；新增 `SourceSafetyRegressionTest`。
 2. **`feature:source` 彻底解除具体引擎实现耦合（`CQ-3-01`）**：`SourceViewModel` 移除对 `QuickJsLxScriptEngine` 的导入与默认实例化，`createCheckEngine` 改为可选注入工厂并加兜底错误提示。
 3. **`App.kt` 消除 UI 副作用与导出忙碌态兜底（`CQ-3-03`）**：将 `App.kt` Composition 阶段直接写 `cachedDetailState` 迁入 `LaunchedEffect(detailState)`；将 `App.kt` 中内联的本地备份导出协程编排整体下沉至 `LocalBackupViewModel.exportBackup` 并加 `try-finally` 保证 `isBusy` 绝不卡死。
 全量 `.\gradlew.bat testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 通过（纯逻辑与安全重构，未提交 Git）。当前 21 项整改任务已完成 **19 项**，仅余两项大型独立专项：`CQ-3-03` 物理拆模块 + 路由栈重构、`CQ-3-05` UI 部分（删除音源二次确认与 48dp 热区，须先走 HTML 原型确认）。
@@ -959,7 +959,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 2026-12-16 · 在 `scripts/` 新增两个双击一键打包脚本：[build-debug.bat](../scripts/build-debug.bat)（调用 `gradlew.bat :composeApp:assembleDebug` 并输出 APK 路径）与 [build-release.bat](../scripts/build-release.bat)（调用 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build-release.ps1` 完成签名、验签与归档至 `_reference\release`），均采用 UTF-8 无 BOM + CRLF 并在结束时 `pause` 防闪退。未改动应用代码，未提交 Git。
 
 2026-12-16 · 按已确认 H5 原型 [index.html](ui-prototype/index.html) 同步实现搜索页「歌曲 / 歌单」分类搜索与自动滚动分页：
-1. `core:source`：`MusicMetadataProvider` / `MusicSourceRepository` / `DefaultMusicSourceRepository` 新增单平台与多源聚合歌单搜索（`searchSongLists` / `searchSongListsAll`），`AggregateSearchSorter` 新增 `mergeAndSortSongLists` 相关性排序与去重；网易云（`type=1000`）、QQ音乐（`search_type=3`）、酷我（`ft=playlist`）、酷狗（`search/special`）、咪咕（`type=6`）、汽水（`search/playlist`）全部接入解析。
+1. `core:source`：`MusicMetadataProvider` / `MusicSourceRepository` / `DefaultMusicSourceRepository` 新增单平台与多源聚合歌单搜索（`searchSongLists` / `searchSongListsAll`），`AggregateSearchSorter` 新增 `mergeAndSortSongLists` 相关性排序与去重；小云（`type=1000`）、小企音乐（`search_type=3`）、小蜗（`ft=playlist`）、小枸（`search/special`）、小咪（`type=6`）、小汽（`search/playlist`）全部接入解析。
 2. `feature:search`：`SearchUiState` / `SearchViewModel` 新增 `SearchCategory`（歌曲 / 歌单）及双分类独立分页、懒加载缓存与独立失败重试；`SearchScreen` 同步搜索框提示文案、统一胶囊分类 Tab（`XMusicSegmentedTabBar`）、歌单 56dp 圆角封面列表行与骨架屏；移除“加载更多”按钮，改为监听 `LazyListState` 滑动至倒数第 2 项可见时自动加载下一页，加载中展示轻量旋转提示，到达最后一页末尾显示「没有更多了~」。
 3. `composeApp`：`App.kt` 接入 `onSelectCategory` 与 `onPlaylistClick`（直连 `songListViewModel::openDetail` 打开歌单详情）。
 4. 补充 `SongListSearchParserTest` 与 `SearchViewModelTest` 歌单分类/分页/重试单测，全量 `testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过。未提交 Git。
@@ -1048,7 +1048,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 2026-12-13，H5 排行榜加载完成和重试时仅更新曲目和播放按钮，保留标签栏位置。「全部」改为分类数大于 4 时显示，取代溢出判断。Edge 验证原创榜加载前后横坐标一致，末项选择和失败重试无偏移，3、4、5、27 项显示规则通过。未同步 Android。
 
-2026-12-13，仅 H5 排行榜，待确认后再同步 Android。index.html?preview=leaderboard 直接预览。网易云音乐使用 27 个本地示例榜单，分类栏溢出时右侧固定「全部」，底部弹窗三列分组选择并定位当前榜单。Edge 已检查浅色、深色、360×710 小屏、末项切换、横滑标签、切换少分类平台。Debug 单测、构建和原型门禁通过。
+2026-12-13，仅 H5 排行榜，待确认后再同步 Android。index.html?preview=leaderboard 直接预览。小云音乐使用 27 个本地示例榜单，分类栏溢出时右侧固定「全部」，底部弹窗三列分组选择并定位当前榜单。Edge 已检查浅色、深色、360×710 小屏、末项切换、横滑标签、切换少分类平台。Debug 单测、构建和原型门禁通过。
 
 2026-12-13，H5 共享转场不再依赖首个动画的 onfinish，所有关键帧跟随唱片绘制循环统一推进、反向及清理，页面隐藏时直接完成，手机外框限制滚动。旧版强制取消封面动画会卡住，修复后中断重试、96 次快速切换均通过。Edge 按钮测试曾有一次收起按钮不可见超时，重新检查连续 8 轮正常，未能稳定复现用户截图。Debug 单测、构建、原型门禁通过。未改 Android。
 
@@ -1124,7 +1124,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **2026-12-12 并行派工**：新增 [本轮并行派工单](PARALLEL_TASKS_2026-12-12.md)，可按卡分发给其他 AI。优先启动系统播控逻辑回归、收藏原型与性能采样准备。真机和候选包验收排队，性能优化按基线触发。派发前冻结包含未提交和未跟踪源码的同一份基线。本轮更新文档，未派发实施或重跑测试。
 - **2026-12-12 待办盘点**：已核对路线图、源码和已有验证记录。P1-06 尚缺性能基线报告及最新候选包的覆盖安装验收，P2-04 已有收藏分组重命名和单首移除，曲目排序与批量移除尚未接入。P2-05 尚缺全链路无障碍专项验收，P2-06 等待性能基线。P2-03 歌词偏移已出现在工作区，现有歌词偏移和播放视图模型报告共 29 项通过，未查到设备验收记录。通知、桌面小组件、迷你播放条深色适配及会话封面的一部分设备复验仍待补齐。本次仅盘点，未重跑测试。
 - **通知续播与桌面小组件**：通知和桌面曲目信息共用全屏播放入口。系统媒体会话提供最近播放项，恢复时从本地快照重建完整队列、断点和音源运行态，并在可用时使用完整音频缓存。Android 15 及以上先提升播放服务前台状态，再请求音频焦点。桌面小组件经用户确认 HTML 原型后实现，复用同一播放服务，支持上一首、播放或暂停、下一首，并按事件同步元数据与播放状态。
-- **通知与小组件验收**：单测、Debug 构建和原型同步检查通过。Android 9 模拟器使用独立测试包、本地合成音频和独立焦点测试应用，在媒体音量为 0 时验证后台暂停、点通知进全屏播放页、焦点被持续抢占 76 秒以上并锁屏后直接从通知续播，以及从桌面小组件切歌、打开播放页和进程回收后按断点续播。Android 16 模拟器进入播放页后，在两次起播尝试中均退出，无法完成新版系统的焦点回归。PLW110 的安装确认页无法远程读取，汽水音乐及番茄音乐的真机复验仍待执行。
+- **通知与小组件验收**：单测、Debug 构建和原型同步检查通过。Android 9 模拟器使用独立测试包、本地合成音频和独立焦点测试应用，在媒体音量为 0 时验证后台暂停、点通知进全屏播放页、焦点被持续抢占 76 秒以上并锁屏后直接从通知续播，以及从桌面小组件切歌、打开播放页和进程回收后按断点续播。Android 16 模拟器进入播放页后，在两次起播尝试中均退出，无法完成新版系统的焦点回归。PLW110 的安装确认页无法远程读取，小汽音乐及第三方音乐应用的真机复验仍待执行。
 - **迷你播放条深色适配**：将固定白色背景改为 Material 3 的 `surface`，与 HTML 原型既有的 `--color-surface` 对应，随系统浅色、深色及应用动态取色更新。单元测试、Debug APK 构建和 UI 原型同步检查通过，未做真机视觉验证。
 - **P1-07 音源诊断已接入**。引擎从同一运行状态发布包含脚本标识和代次的快照。初始化失败原子提交失败快照并退休会话，解析结束按代次写入。音源页切源提交后读取最新快照，健康检查继续使用独立沙箱并单独保留报错。对立式审查覆盖迟到的解析、切走再切回、健康检查与播放错误同时存在，并补齐调用方初始化超时时的会话清理。HTML 经用户确认后同步 Compose，Android 9 模拟器对照了初始化失败、实际解析超时与切源三个状态。全量 178 项单测、Debug APK 构建和原型同步检查通过。
 - **P1-07 脚本解析清理**。主机把网络和定时器归属到当前派发，由网络或定时回调触发的后续工作继承归属。超时、取消或失败在原生求值锁内清理对应派发的宿主任务和 JS 回调。对立式审查覆盖链式网络与定时器交替、并行解析、初始化时创建的后台任务和切源代次检查，均通过离线回归。
@@ -1154,7 +1154,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **P1 首批实现与验收**：P1-01 直链缓存按脚本运行代次、平台、曲目、请求音质和降级策略隔离，支持 15 分钟有效期、256 项 LRU 和失败/重载后的旧结果隔离。P1-02 沿用原音频缓存键，只有已知长度且完整覆盖的文件才走无上游的只读回退。清理、禁用重开、容量调低与快速切歌有回归，服务先启动时待宿主提供保存的档位再应用缓存策略。PLW110（Android 16）用无联网权限的独立测试包和合成音频通过完整性、只读缺失零上游调用、实际播完和并发清理检查。全量单测 109 项及 Debug APK 构建强制重跑通过。零导入页面沿用原型引导，P1-03 系统音频七项验收另行推进。
 - **产品与技术规划**：以 `ac44d73` 及当日工作区评审代码与产品，已更新路线图并新增实施任务与验收契约。首批优先直链缓存的音源会话隔离、音频完整缓存判定，设备就绪后恢复系统音频实机验证。WebDAV 凭据与恢复方案、元数据缓存策略、性能基线、无障碍和日常功能均已拆成编号任务。此轮仅更新规划文档，未派发实施任务。使用 `--rerun-tasks` 重新执行 `testDebugUnitTest` 和 `:composeApp:assembleDebug` 均通过，真机验收与性能采样仍待相应任务。
 - **歌词与封面缓存（缓存优先）**：缓存下沉到 `DefaultMusicSourceRepository`，命中即返回且不再发起网络请求，未命中才请求平台并回写。新增 `TrackMetadataCacheStorage` 抽象，Android 用 SharedPreferences + JSON 持久化，歌词 200 条、封面 400 条按最近使用淘汰。封面补全统一走 `AudioPlayerController.updateCurrentTrackMetadata`，同步播放状态、队列与 Media3 通知栏/锁屏元数据。新增仓储层与播放页缓存命中测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未做真机验收。
-- **封面与歌词兜底（P0）**：对照洛雪移动版补齐 `getCover`：酷我按 `rid` 请求公开封面接口，酷狗按 `hash/albumId/audioId` 换图，QQ 按专辑 mid 拼图并在无专辑时回退歌手图，网易云走 `api/v3/song/detail`，咪咕走 `resourceinfo.do` 并支持 `img3/img2/img1`。播放页在列表未带封面时异步补取并回填 UI。歌词在单平台返回空时，按歌名与歌手并发搜索其他平台，按名称、歌手、专辑、时长 ±5 秒打分匹配后重试取词。酷狗歌词搜索补上歌名关键词并改用洛雪参数。新增跨平台歌词匹配回归测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未做真机验收；通知栏封面仍使用播放准备时的元数据，本轮未刷新。
+- **封面与歌词兜底（P0）**：对照洛雪移动版补齐 `getCover`：小蜗按 `rid` 请求公开封面接口，小枸按 `hash/albumId/audioId` 换图，小企 按专辑 mid 拼图并在无专辑时回退歌手图，小云走 `api/v3/song/detail`，小咪走 `resourceinfo.do` 并支持 `img3/img2/img1`。播放页在列表未带封面时异步补取并回填 UI。歌词在单平台返回空时，按歌名与歌手并发搜索其他平台，按名称、歌手、专辑、时长 ±5 秒打分匹配后重试取词。小枸歌词搜索补上歌名关键词并改用洛雪参数。新增跨平台歌词匹配回归测试，`testDebugUnitTest` 与 `:composeApp:assembleDebug` 通过，未做真机验收；通知栏封面仍使用播放准备时的元数据，本轮未刷新。
 - **音源脚本诊断与日志（HTML 与 Android）**：原型已确认。Android 音源卡片分别显示未加载、加载中、加载成功和初始化失败。每个脚本独立记录本次运行中的最近报错，展开可查看可用堆栈。健康检查使用独立沙箱，分别显示初始化和网络结果及实测耗时。初始化失败时跳过网络检查。脚本没有发出请求时，使用兼容的当前曲目、试听记录或收藏尝试解析，仍无请求则显示未检测。PLW110（Android 16）使用独立测试包和三个本地脚本验证了状态隔离、HTTP 200 和实际耗时、未检测分支、初始化失败及堆栈展开，检查未切换当前启用音源。单元测试、常规 Debug 构建和原型同步检查通过。按用户安排暂缓提交。
 - **收藏与试听记录空态（HTML 与 Android）**：默认收藏使用爱心图标并说明从全屏播放页收藏歌曲，试听记录使用时钟图标并说明播放后自动记录。自定义分组显示长按爱心添加到该分组的提示，收藏歌单使用自己的空态。Edge 已核对两页 HTML 空态和清空记录后的状态。单元测试、Debug 构建和原型同步检查通过，本轮未做真机验收。
 - **歌单广场与详情三态（HTML 与 Android）**：广场使用网格骨架，详情使用曲目列表骨架，两页分别提供无结果与请求失败提示。广场重试保留平台、排序和筛选标签，详情重试保留歌单与来源平台。广场刷新失败时仅保留同一筛选条件的缓存，分页失败在列表底部重试。Edge 已核对 HTML 原型，Android 回归测试覆盖重试条件和空结果。单元测试、Debug 构建和原型同步检查通过，本轮未做真机验收。
@@ -1173,10 +1173,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **Android 设置与缓存弹窗**：按 HTML 原型同步自动播放、本地音频缓存和 WebDAV 入口图标，以及 WebDAV 页的密码显隐、备份和恢复图标。设置、显示设置、自定义音源和 WebDAV 页的返回图标统一为 22 dp，设置条目右箭头为 18 dp。自定义音源空态按原型仅显示文字。缓存设置采用两列三行单选卡片和右上角关闭按钮，保留实时用量、档位设置和清空入口。单元测试、Debug 构建和原型同步检查通过。Android 模拟器已核对设置、显示设置、自定义音源和 WebDAV 页的图标，以及密码显隐。浅色和深色下均核对了缓存弹窗，已验证档位更新、重开后选中状态、右上角关闭和系统返回，并使用空缓存验证了清空入口。
 - **缓存弹窗与图标 HTML 原型**：Edge 已验证桌面与移动尺寸、浅色与深色主题、WebDAV 入口和缓存操作。WebDAV 入口云朵内采用并排的单边折线箭头，上箭头向左出头，下箭头向右出头。
 - **设置页 HTML 原型**：对照现有 Compose 页面补齐下次进入自动播放、本地音频缓存设置和 WebDAV 同步。缓存采用 128 MB 示例用量，支持更改上限与清空。WebDAV 提供表单、密码显隐、脚本备份开关、模拟连接和备份反馈，以及合并或覆盖恢复弹窗。Edge 已验证桌面和移动尺寸下的设置流程，单元测试、Debug 构建和原型同步检查通过。
-- **排行榜分类与酷狗分页修复**：按洛雪移动版 v1.9.4 对齐酷我、酷狗、QQ 音乐、网易云的榜名、栏目 ID 和顺序。QQ 有声榜无音乐曲目详情，暂不展示。酷狗改用洛雪的公开榜单接口，页面以每页 100 首取完后续页并保持顺序，网络红歌榜实测 570 首、TOP500 实测 500 首。网易云按榜单曲目 ID 补齐仅返回预览详情的榜单。逐榜在线验证酷狗 51、酷我 43、网易云 42、QQ 音乐 24、小咪 9 个榜单均返回曲目。酷狗古典榜按曲目哈希去重后为 99 首，网易云黑胶 VIP 爱搜榜可取得 50/52 首详情。新增离线回归覆盖接口、解析和酷狗整榜播放。全量单元测试、Debug 构建和原型同步检查通过，未做真机页面验收。
-- **其余平台排行榜核查**：对照洛雪移动版 v1.9.4，并用 XMusic 当前请求验证全部 22 个已配置榜单。网易云 4 榜、QQ 音乐 7 榜均返回曲目且榜名对应。酷我 5 榜均返回曲目，`292` 实为铃声榜，`158` 在当前接口名为「短视频热歌酷我排行榜」，洛雪沿用「抖音热歌榜」。酷狗 6 榜中，`23784` 在现用接口缺少 `songs`，洛雪的 `mobilecdnbj.kugou.com/api/v3/rank/song` 通过 HTTP 返回 100 首，直接改成 HTTPS 存在证书域名不匹配。`31308` 和 `31310` 分别对应内地榜和欧美榜。酷狗现用接口每页返回 30 首，排行榜页面只请求第一页。汽水音乐未注册到应用，洛雪也无对应的平台。此次仅核查并记录结果。
+- **排行榜分类与小枸分页修复**：按洛雪移动版 v1.9.4 对齐小蜗、小枸、小企音乐、小云的榜名、栏目 ID 和顺序。小企 有声榜无音乐曲目详情，暂不展示。小枸改用洛雪的公开榜单接口，页面以每页 100 首取完后续页并保持顺序，网络红歌榜实测 570 首、TOP500 实测 500 首。小云按榜单曲目 ID 补齐仅返回预览详情的榜单。逐榜在线验证小枸 51、小蜗 43、小云 42、小企音乐 24、小咪 9 个榜单均返回曲目。小枸古典榜按曲目哈希去重后为 99 首，小云黑胶 VIP 爱搜榜可取得 50/52 首详情。新增离线回归覆盖接口、解析和小枸整榜播放。全量单元测试、Debug 构建和原型同步检查通过，未做真机页面验收。
+- **其余平台排行榜核查**：对照洛雪移动版 v1.9.4，并用 XMusic 当前请求验证全部 22 个已配置榜单。小云 4 榜、小企音乐 7 榜均返回曲目且榜名对应。小蜗 5 榜均返回曲目，`292` 实为铃声榜，`158` 在当前接口名为「短视频热歌小蜗排行榜」，洛雪沿用「抖音热歌榜」。小枸 6 榜中，`23784` 在现用接口缺少 `songs`，洛雪的 `mobilecdnbj.kugou.com/api/v3/rank/song` 通过 HTTP 返回 100 首，直接改成 HTTPS 存在证书域名不匹配。`31308` 和 `31310` 分别对应内地榜和欧美榜。小枸现用接口每页返回 30 首，排行榜页面只请求第一页。小汽音乐未注册到应用，洛雪也无对应的平台。此次仅核查并记录结果。
 - **设置页版本修复**：Android 入口从已安装软件包读取版本名称，设置页使用该值。基于当前提交和版本修复文件隔离构建并用正式证书签名，已覆盖安装 PLW110。设置页和 Android 应用信息均显示 `0.1.0-alpha02`。安装前后的应用 UID、数据目录和首次安装时间一致，音源及启用状态、试听记录、播放偏好和 WebDAV 配置已核对。单元测试、Debug 与 Release 构建、原型同步检查通过。
-- **小咪音乐排行榜**：按洛雪移动端修正榜名与栏目 ID，改用咪咕公开栏目接口并解析 `columnInfo.contents[].objectInfo`。旧接口实测返回 HTTP 200 和 HTML，新接口对保留的 9 个榜单均返回曲目。欧美榜返回业务错误 `302001`，暂不展示。已加入离线回归测试，`testDebugUnitTest` 和 `:composeApp:assembleDebug` 均通过。
+- **小咪音乐排行榜**：按洛雪移动端修正榜名与栏目 ID，改用小咪公开栏目接口并解析 `columnInfo.contents[].objectInfo`。旧接口实测返回 HTTP 200 和 HTML，新接口对保留的 9 个榜单均返回曲目。欧美榜返回业务错误 `302001`，暂不展示。已加入离线回归测试，`testDebugUnitTest` 和 `:composeApp:assembleDebug` 均通过。
 - **正式包实机安装**：PLW110 通过 Android 签名轮换从调试签名迁移到正式签名，再覆盖安装 GitHub Release 的 `v0.1.0-alpha02` 原始 APK。已核对安装包 SHA-256、版本号 `2`、应用 UID 与首次安装时间。原音源及启用状态、15 条试听记录和 WebDAV 配置均已保留，冷启动及播放进度推进通过。设置页仍读取 `AppInfo.VERSION` 的固定旧版本号。
 - **Android Baseline Profile 评估**：本地 Release APK 已打包依赖库的 `baseline.prof` 和 `baseline.profm`，合计约 6.6 KiB。合并规则包含 Compose 和 Coil，尚无 `com.xmusic` 规则。建议保留现有配置，暂缓自定义 Profile，待首次启动流程稳定后，用真机 Macrobenchmark 对比现状与加入应用规则后的冷启动耗时。GitHub Release APK 手动安装后，由 ProfileInstaller 将规则交给系统后台编译，首启收益尚未实测。单元测试与 Debug 构建门禁通过。
 - **Release 优化与实机验证**：已开启 R8 和资源裁剪，移除扩展 Material Icons 依赖并改用 42 个本地矢量图标。补充 QuickJS JNI 对 `kotlin.Unit` 类名的保留规则，修复混淆后的音源初始化失败。正式签名 APK 为 3.94 MB。PLW110 使用与旧包同签名的 Release 实测副本覆盖安装，已验证 URL 导入、JS 初始化与 `musicUrl`、真实搜索返回、退回桌面后继续播放本地合成音频。测试音源已清理，原音源已恢复。单元测试、Debug 和 Release 构建、原型同步检查通过。

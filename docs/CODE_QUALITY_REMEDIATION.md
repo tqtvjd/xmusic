@@ -28,7 +28,7 @@
 | [x] | `CQ-2-04` | P0 | `Media3AudioPlayerEngine` 主线程收敛与 `DefaultAudioPlayerController` `requestId` 防撕裂 | `core:player` | 原子 `isReleased`/`commandGeneration` + `requestId` 校验 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-05` | P0 | `NotificationArtworkBitmapLoader` 线程池拆分、原图回收与缓存生命周期管理 | `core:player` | 3 线程有界池 + 原图 `recycle()` + `decodeBitmap` 兜底 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-06` | P1 | 播放器队列预加载上限、暂停态误触发智能跳过、服务与小组件并发及 `positionMs` 切片修复 | `core:player`, `composeApp` | 预加载限 3 首/10s 超时 + 小组件状态切片 + `FLAG_UPDATE_CURRENT` | 2026-12-16 已完成并通过全量门禁 |
-| [x] | `CQ-2-07` | P1 | `core:source` 单平台超时、`TrackMetadataCache` 取消竞态、防 JSON 注入、酷狗歌词失败区分与合规参数清理 | `core:source` | `SourceSafetyRegressionTest`（防注入 + 畸形歌词区分）+ 6s 单源超时 + 酷狗 `userid/vip` 归零 | 2026-12-16 已完成并通过全量门禁 |
+| [x] | `CQ-2-07` | P1 | `core:source` 单平台超时、`TrackMetadataCache` 取消竞态、防 JSON 注入、小枸歌词失败区分与合规参数清理 | `core:source` | `SourceSafetyRegressionTest`（防注入 + 畸形歌词区分）+ 6s 单源超时 + 小枸 `userid/vip` 归零 | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-08` | P1 | `core:network` 共享 OkHttp 连接池、Ktor `HttpTimeout`、日志 URL 脱敏、WebDAV 路径校验与同步/更新 `isBusy` 兜底 | `core:network`, `composeApp` | `HttpRequestSpecTest` 补日志脱敏单测 + WebDAV 防 `..` + `try-finally` | 2026-12-16 已完成并通过全量门禁 |
 | [x] | `CQ-2-09` | P1 | 前端细节修复（`XMusicSegmentedTabBar`、`PlayerViewModel` 歌词降级、`LyricOffsetStore` 写盘锁、`SourceViewModel` 互斥） | `core:designsystem`, `feature:*` | 扫光延迟读值 + 缓存歌词防清空 + 写盘 `Mutex` + 健康检查取消追踪 | 2026-12-16 已完成并通过全量门禁 |
 
@@ -113,7 +113,7 @@
 - **落地改动**：
   1. 新增 `composeApp/proguard-rules.pro`：保留 `SourceFile,LineNumberTable`、保活 `AppWidgetProvider`/`BroadcastReceiver`/`Service` 及 `kotlinx.serialization` 相关类、在 Release 剥离 `android.util.Log.v/d`。
   2. `composeApp/build.gradle.kts` 的 `release` buildType 引入 `"proguard-rules.pro"`。
-  3. `AndroidManifest.xml` 将 `android:allowBackup` 改为 `false`（应用已提供完整本地备份与 WebDAV 加密同步，避免 `shared_prefs` 和本地脚本经系统自动备份泄漏）；`usesCleartextTraffic` 待 Phase 2 盘点完酷我/酷狗 HTTP 接口与用户自定义直链策略后再收紧，避免误伤现有播放功能。
+  3. `AndroidManifest.xml` 将 `android:allowBackup` 改为 `false`（应用已提供完整本地备份与 WebDAV 加密同步，避免 `shared_prefs` 和本地脚本经系统自动备份泄漏）；`usesCleartextTraffic` 待 Phase 2 盘点完小蜗/小枸 HTTP 接口与用户自定义直链策略后再收紧，避免误伤现有播放功能。
   4. `XMusicApplication.kt` 中 `Log.d("XMusicWidget", ...)` 改为经 `AppLogger` 输出，消除硬编码 `Log.d`。
 - **验收**：`:composeApp:assembleDebug` 通过，规则语法合法。
 
@@ -130,4 +130,4 @@
 ## Phase 2 / Phase 3 关键注意事项（留给后续会话）
 - **Phase 2 (`CQ-2-01` ~ `CQ-2-09`)**：全部为纯逻辑与性能优化，不改变视觉外观与交互，提交时统一带 `[skip-proto]`。
 - **Phase 3 (`CQ-3-05`)**：涉及“删除音源二次确认弹窗”及无障碍热区调整，若改变视觉布局须先同步 `docs/ui-prototype/index.html` 经用户确认后再改 Compose。
-- **明文流量 (`usesCleartextTraffic`)**：在 `CQ-2-07` 完成 `core:source` 酷我/酷狗 HTTP 升级评估后，再决定 `network_security_config.xml` 的精确放行策略（是否保留自定义音频直链 HTTP 兼容）。
+- **明文流量 (`usesCleartextTraffic`)**：在 `CQ-2-07` 完成 `core:source` 小蜗/小枸 HTTP 升级评估后，再决定 `network_security_config.xml` 的精确放行策略（是否保留自定义音频直链 HTTP 兼容）。

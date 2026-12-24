@@ -70,10 +70,10 @@ android.app.ForegroundServiceStartNotAllowedException:
 ### 用例 6：音频焦点（部分通过）
 
 - 实现方式：`XMusicPlaybackService` 的 ExoPlayer 以 `setAudioAttributes(audioAttributes, true)` 启用内置 `AudioFocusManager`，并开启 `setHandleAudioBecomingNoisy(true)`；应用层没有自定义焦点逻辑。
-- 持续抢占：番茄音乐（`com.xs.fm.lite`）起播后，系统向 XMusic 派发 `onAudioFocusChange(-1)`（`AUDIOFOCUS_LOSS`），XMusic 媒体会话转为 `PAUSED` 且进度停止推进（position 停在 537 ms）。
-- 释放后恢复：暂停番茄音乐后 XMusic 保持 `PAUSED`，不自动续播。这是永久失去焦点的标准行为（短暂丢失才自动恢复），主流播放器一致；用户手动点播放可正常恢复。
-- 反向抢占：XMusic 重新播放时系统日志记录 `requestAudioFocus() ... callingPack=com.xmusic.app`，并向番茄音乐派发 `onAudioFocusChange(-1)`；番茄音乐忽略该事件继续出声（其 `AudioTrack` 仍为 `state:started`），属对方应用不遵循焦点约定，非 XMusic 问题。
-- 未覆盖：短暂抢占（导航播报、来电）后的自动恢复与 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 的降音量，需要能发出瞬时焦点请求的第二方应用；汽水音乐（`com.luna.music`）需手机号登录，无法用于自动化验证。
+- 持续抢占：第三方音乐应用（`com.xs.fm.lite`）起播后，系统向 XMusic 派发 `onAudioFocusChange(-1)`（`AUDIOFOCUS_LOSS`），XMusic 媒体会话转为 `PAUSED` 且进度停止推进（position 停在 537 ms）。
+- 释放后恢复：暂停第三方音乐应用后 XMusic 保持 `PAUSED`，不自动续播。这是永久失去焦点的标准行为（短暂丢失才自动恢复），主流播放器一致；用户手动点播放可正常恢复。
+- 反向抢占：XMusic 重新播放时系统日志记录 `requestAudioFocus() ... callingPack=com.xmusic.app`，并向第三方音乐应用派发 `onAudioFocusChange(-1)`；第三方音乐应用忽略该事件继续出声（其 `AudioTrack` 仍为 `state:started`），属对方应用不遵循焦点约定，非 XMusic 问题。
+- 未覆盖：短暂抢占（导航播报、来电）后的自动恢复与 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 的降音量，需要能发出瞬时焦点请求的第二方应用；小汽音乐（`com.luna.music`）需手机号登录，无法用于自动化验证。
 
 ### 用例 7：通知权限
 
