@@ -72,7 +72,7 @@ class WyMetadataProvider(
 
     override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
         val request = HttpRequestSpec(
-            url = "https://music.163.com/api/search/hot",
+            url = "https://music.163.com/api/search/hot?type=1111",
             method = "GET",
             headers = mapOf("Referer" to "https://music.163.com/")
         )

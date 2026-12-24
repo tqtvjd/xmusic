@@ -51,13 +51,24 @@ internal object SearchDiscoveryParser {
     }
 
     /**
-     * 解析酷我搜索联想响应（每行形如 `RELWORD=周杰伦\r\nSNUM=...`）。
+     * 解析酷我搜索联想响应：优先解析 JSON 的 `WORDITEMS[].RELWORD`，兼容旧版逐行 `RELWORD=...` 文本。
      */
     fun parseKwSuggestions(body: String, query: String, maxCount: Int = 8): AppResult<List<String>> {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("{")) {
+            return parseJsonObject(trimmed, "酷我联想") { root ->
+                val items = (root["WORDITEMS"] as? JsonArray).orEmpty().mapNotNull { element ->
+                    (element as? JsonObject)?.get("RELWORD")?.jsonPrimitive?.contentOrNull
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                }
+                cleanSuggestions(items, query, maxCount)
+            }
+        }
         val raw = body.lines().mapNotNull { line ->
-            val trimmed = line.trim()
-            if (!trimmed.startsWith("RELWORD=")) return@mapNotNull null
-            trimmed.removePrefix("RELWORD=").substringBefore('\t').trim().takeIf { it.isNotEmpty() }
+            val lineTrimmed = line.trim()
+            if (!lineTrimmed.startsWith("RELWORD=")) return@mapNotNull null
+            lineTrimmed.removePrefix("RELWORD=").substringBefore('\t').trim().takeIf { it.isNotEmpty() }
         }
         return AppResult.Success(cleanSuggestions(raw, query, maxCount))
     }

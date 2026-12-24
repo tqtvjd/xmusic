@@ -57,8 +57,15 @@ internal object KwResponseParser {
     fun parseLyricResponse(rawJson: String): AppResult<LyricData> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
-            val dataObj = root["data"]?.jsonObject
-            val lrcList = dataObj?.get("lrclist")?.jsonArray.orEmpty()
+            val status = root["status"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            if (status != null && status != 200) {
+                return AppResult.Failure(
+                    AppError.Network("酷我歌词接口返回错误（$status）: ${root["msg"]?.jsonPrimitive?.contentOrNull.orEmpty()}")
+                )
+            }
+            val dataObj = root["data"] as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("酷我歌词响应缺少数据"))
+            val lrcList = dataObj["lrclist"]?.jsonArray.orEmpty()
 
             val lines = lrcList.mapNotNull { element ->
                 val item = element as? JsonObject ?: return@mapNotNull null

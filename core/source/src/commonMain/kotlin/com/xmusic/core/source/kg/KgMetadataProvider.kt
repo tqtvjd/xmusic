@@ -69,7 +69,7 @@ class KgMetadataProvider(
 
     override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
         val request = HttpRequestSpec(
-            url = "https://mobilecdn.kugou.com/api/v3/search/hot?format=json&plat=0&count=20",
+            url = "http://mobilecdn.kugou.com/api/v3/search/hot?format=json&plat=0&count=20",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://www.kugou.com/",
@@ -129,7 +129,7 @@ class KgMetadataProvider(
     ): AppResult<SongListPage> {
         val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
         val request = HttpRequestSpec(
-            url = "https://msearchcdn.kugou.com/api/v3/search/special?format=json&keyword=$encoded&page=$page&pagesize=$limit",
+            url = "http://msearchcdn.kugou.com/api/v3/search/special?format=json&keyword=$encoded&page=$page&pagesize=$limit",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://www.kugou.com/",

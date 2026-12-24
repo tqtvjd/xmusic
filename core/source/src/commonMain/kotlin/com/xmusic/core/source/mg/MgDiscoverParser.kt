@@ -31,6 +31,51 @@ internal object MgDiscoverParser {
     fun parseSearchSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
+            val newData = root["songListResultData"] as? JsonObject
+            if (newData != null) {
+                val total = newData["totalCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val listArr = newData["result"]?.jsonArray.orEmpty()
+                val items = listArr.mapNotNull { el ->
+                    val obj = el as? JsonObject ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: return@mapNotNull null
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: return@mapNotNull null
+                    val rawCover = (obj["musicListPicUrl"] ?: obj["img"] ?: obj["imageUrl"])
+                        ?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    val coverUrl = when {
+                        rawCover == null -> null
+                        rawCover.startsWith("//") -> "https:$rawCover"
+                        rawCover.startsWith("http") -> rawCover
+                        else -> "https://d.musicapp.migu.cn$rawCover"
+                    }
+                    val playCount = (obj["playNum"] ?: obj["playCount"])
+                        ?.jsonPrimitive?.contentOrNull?.let { raw -> raw.toLongOrNull() ?: parsePlayCountText(raw) } ?: 0L
+                    val trackCount = (obj["musicNum"] ?: obj["songCount"])
+                        ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                    SongListItem(
+                        id = id,
+                        name = name,
+                        coverUrl = coverUrl,
+                        author = (obj["userName"] ?: obj["ownerName"] ?: obj["nickname"])
+                            ?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                        playCount = playCount,
+                        trackCount = trackCount,
+                        description = (obj["intro"] ?: obj["description"])?.jsonPrimitive?.contentOrNull
+                            ?.trim().orEmpty(),
+                        platform = MusicPlatform.MG
+                    )
+                }
+                return AppResult.Success(
+                    SongListPage(
+                        items = items,
+                        total = total.coerceAtLeast(items.size),
+                        page = page,
+                        pageSize = limit,
+                        hasMore = page * limit < total
+                    )
+                )
+            }
             val total = root["pgt"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                 ?.let { it * limit }
                 ?: root["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()

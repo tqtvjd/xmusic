@@ -35,8 +35,9 @@ internal object TxResponseParser {
                     SearchResult(tracks = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
                 )
             val bodyObj = reqData["body"] as? JsonObject
+            val mobileList = bodyObj?.get("item_song") as? JsonArray
             val songObj = bodyObj?.get("song") as? JsonObject
-            val list = songObj?.get("list")?.jsonArray.orEmpty()
+            val list = mobileList ?: songObj?.get("list")?.jsonArray.orEmpty()
             val meta = reqData["meta"] as? JsonObject
             val total = meta?.get("sum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                 ?: meta?.get("estimate_sum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
@@ -53,6 +54,31 @@ internal object TxResponseParser {
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐搜索响应解析失败", e))
+        }
+    }
+
+    /**
+     * 解析 QQ 音乐旧版 Web 搜索接口（`soso/fcgi-bin/search_cp`）的歌曲结果，作为移动搜索被风控返回空列表时的兜底。
+     */
+    fun parseLegacySearchResponse(rawJson: String, page: Int, limit: Int): AppResult<SearchResult> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val songObj = root["data"]?.jsonObject?.get("song") as? JsonObject
+            val list = songObj?.get("list")?.jsonArray.orEmpty()
+            val tracks = list.mapNotNull { el -> (el as? JsonObject)?.let(::parseMusicuTrack) }
+            val total = songObj?.get("totalnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: tracks.size
+            AppResult.Success(
+                SearchResult(
+                    tracks = tracks,
+                    total = total,
+                    page = page,
+                    pageSize = limit,
+                    hasMore = page * limit < total
                 )
             )
         } catch (e: Exception) {
@@ -113,17 +139,19 @@ internal object TxResponseParser {
         val name = (obj["name"]?.jsonPrimitive?.contentOrNull
             ?: obj["title"]?.jsonPrimitive?.contentOrNull
             ?: obj["songname"]?.jsonPrimitive?.contentOrNull)
+            ?.let(::stripHighlightTags)
             ?.trim()
             ?: return null
 
         val singerList = obj["singer"]?.jsonArray.orEmpty()
         val artists = singerList.mapNotNull {
-            (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim()
+            (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let(::stripHighlightTags)?.trim()
         }.filter { it.isNotEmpty() }.joinToString(" / ")
 
         val albumObj = obj["album"] as? JsonObject
         val albumName = (albumObj?.get("name")?.jsonPrimitive?.contentOrNull
             ?: obj["albumname"]?.jsonPrimitive?.contentOrNull)
+            ?.let(::stripHighlightTags)
             ?.trim().orEmpty()
         val albumMid = (albumObj?.get("mid")?.jsonPrimitive?.contentOrNull
             ?: obj["albummid"]?.jsonPrimitive?.contentOrNull)
@@ -161,4 +189,14 @@ internal object TxResponseParser {
             availableQualities = qualities
         )
     }
+
+    private val highlightTagRegex = Regex("<[^>]+>")
+
+    private fun stripHighlightTags(text: String): String =
+        text.replace(highlightTagRegex, "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
 }

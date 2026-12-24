@@ -36,8 +36,9 @@ internal object TxDiscoverParser {
                 ?: meta?.get("estimate_sum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                 ?: 0
             val body = data["body"] as? JsonObject
+            val mobileList = body?.get("item_songlist")?.jsonArray
             val songlistObj = body?.get("songlist") as? JsonObject
-            val rawList = songlistObj?.get("list")?.jsonArray.orEmpty()
+            val rawList = mobileList ?: songlistObj?.get("list")?.jsonArray.orEmpty()
 
             val items = rawList.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
@@ -50,16 +51,18 @@ internal object TxDiscoverParser {
                 val author = stripHtmlTags(
                     creatorObj?.get("name")?.jsonPrimitive?.contentOrNull
                         ?: creatorObj?.get("nick")?.jsonPrimitive?.contentOrNull
+                        ?: obj["nickname"]?.jsonPrimitive?.contentOrNull
                         ?: ""
                 ).trim()
-                val coverUrl = (obj["imgurl"] ?: obj["cover_url_big"] ?: obj["cover"])
+                val coverUrl = (obj["imgurl"] ?: obj["cover_url_big"] ?: obj["cover"] ?: obj["logo"])
                     ?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
                 val playCount = (obj["listennum"] ?: obj["listen_num"] ?: obj["access_num"])
                     ?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
                 val trackCount = (obj["song_count"] ?: obj["songnum"])
                     ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
                 val desc = stripHtmlTags(
-                    (obj["introduction"] ?: obj["desc"])?.jsonPrimitive?.contentOrNull.orEmpty()
+                    (obj["introduction"] ?: obj["desc"] ?: obj["description"] ?: obj["subhead"])
+                        ?.jsonPrimitive?.contentOrNull.orEmpty()
                 ).trim()
 
                 SongListItem(

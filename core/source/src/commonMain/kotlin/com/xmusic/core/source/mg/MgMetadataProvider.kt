@@ -35,8 +35,13 @@ class MgMetadataProvider(
         limit: Int
     ): AppResult<SearchResult> {
         val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val searchSwitch = UrlEncoder.encodeUrlComponent(
+            """{"song":1,"album":0,"singer":0,"tagSong":0,"mvSong":0,"songlist":0,"bestShow":1}"""
+        )
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/scr_search_tag?rows=$limit&type=2&keyword=$encoded&pgc=$page",
+            url = "https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/search_all.do" +
+                "?isCorrect=1&isCopyright=1&searchSwitch=$searchSwitch&pageNo=$page&pageSize=$limit" +
+                "&text=$encoded&sort=0&ua=Android_migu&version=5.0.1",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://m.music.migu.cn/",
@@ -66,8 +71,13 @@ class MgMetadataProvider(
         limit: Int
     ): AppResult<SongListPage> {
         val encoded = UrlEncoder.encodeUrlComponent(keyword.trim())
+        val searchSwitch = UrlEncoder.encodeUrlComponent(
+            """{"song":0,"album":0,"singer":0,"tagSong":0,"mvSong":0,"songlist":1,"bestShow":1}"""
+        )
         val request = HttpRequestSpec(
-            url = "https://m.music.migu.cn/migu/remoting/scr_search_tag?rows=$limit&type=6&keyword=$encoded&pgc=$page",
+            url = "https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/search_all.do" +
+                "?isCorrect=1&isCopyright=1&searchSwitch=$searchSwitch&pageNo=$page&pageSize=$limit" +
+                "&text=$encoded&sort=0&ua=Android_migu&version=5.0.1",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://m.music.migu.cn/",

@@ -15,12 +15,15 @@ import com.xmusic.core.model.SongListTagGroup
 import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
+import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.coroutines.delay
+import kotlin.random.Random
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -39,56 +42,42 @@ class TxMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SearchResult> {
-        val body = buildJsonObject {
-            putJsonObject("comm") {
-                put("ct", "19")
-                put("cv", "1859")
-                put("uin", "0")
-            }
-            putJsonObject("req_0") {
-                put("method", "DoSearchForQQMusicDesktop")
-                put("module", "music.search.SearchCgiService")
-                putJsonObject("param") {
-                    put("grp", 1)
-                    put("num_per_page", limit)
-                    put("page_num", page)
-                    put("query", keyword.trim())
-                    put("search_type", 0)
+        val trimmed = keyword.trim()
+        var lastResult: AppResult<SearchResult>? = null
+        repeat(MAX_SEARCH_ATTEMPTS) { attempt ->
+            val body = buildMobileSearchBody(trimmed, page, limit, searchType = 0)
+            when (val response = executeMobileSearchRequest(body, "QQ音乐搜索")) {
+                is AppResult.Failure -> lastResult = response
+                is AppResult.Success -> {
+                    val parsed = TxResponseParser.parseSearchResponse(response.data.body, page = page, limit = limit)
+                    when (parsed) {
+                        is AppResult.Failure -> return parsed
+                        is AppResult.Success -> if (parsed.data.tracks.isNotEmpty()) return parsed
+                    }
+                    // 匿名移动搜索会按 QIMEI36 限流返回空列表，更换新设备标识后重试。
+                    lastResult = parsed
                 }
             }
-        }.toString()
-
-        val request = HttpRequestSpec(
-            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
-            method = "POST",
-            headers = mapOf(
-                "Content-Type" to "application/json;charset=utf-8",
-                "Referer" to "https://y.qq.com/",
-                "User-Agent" to DEFAULT_UA
-            ),
-            body = body
-        )
-
-        return when (val response = httpClient.execute(request)) {
-            is AppResult.Failure -> response
-            is AppResult.Success -> {
-                if (response.data.statusCode !in 200..299) {
-                    AppResult.Failure(
-                        AppError.Network(
-                            message = "QQ音乐搜索请求失败 (HTTP ${response.data.statusCode})",
-                            statusCode = response.data.statusCode
-                        )
-                    )
-                } else {
-                    TxResponseParser.parseSearchResponse(response.data.body, page = page, limit = limit)
-                }
-            }
+            if (attempt < MAX_SEARCH_ATTEMPTS - 1) delay(RETRY_DELAY_MS)
+        }
+        // 移动搜索可能整体被风控为 2001/空列表，退回到旧版 Web 搜索兜底。
+        val fallback = requestLegacySearch(trimmed, page, limit)
+        return when (fallback) {
+            is AppResult.Success -> if (fallback.data.tracks.isNotEmpty()) fallback else lastResult ?: fallback
+            is AppResult.Failure -> lastResult ?: fallback
         }
     }
 
-    override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
+    private suspend fun requestLegacySearch(
+        keyword: String,
+        page: Int,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val encoded = UrlEncoder.encodeUrlComponent(keyword)
         val request = HttpRequestSpec(
-            url = "https://c.y.qq.com/splcloud/fcgi-bin/gethotkey.fcg?format=json",
+            url = "https://c.y.qq.com/soso/fcgi-bin/search_cp" +
+                "?w=$encoded&p=$page&n=$limit&t=0&format=json&g_tk=5381&loginUin=0&hostUin=0" +
+                "&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0",
             method = "GET",
             headers = mapOf(
                 "Referer" to "https://y.qq.com/",
@@ -101,15 +90,132 @@ class TxMetadataProvider(
                 if (response.data.statusCode !in 200..299) {
                     AppResult.Failure(
                         AppError.Network(
-                            message = "QQ音乐热搜请求失败 (HTTP ${response.data.statusCode})",
+                            message = "QQ音乐搜索请求失败 (HTTP ${response.data.statusCode})",
                             statusCode = response.data.statusCode
                         )
                     )
                 } else {
-                    SearchDiscoveryParser.parseTxHotKeywords(response.data.body)
+                    TxResponseParser.parseLegacySearchResponse(response.data.body, page = page, limit = limit)
                 }
             }
         }
+    }
+
+    private suspend fun executeMobileSearchRequest(
+        body: String,
+        label: String
+    ): AppResult<HttpResponseData> {
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "Origin" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network(
+                            message = "${label}请求失败 (HTTP ${response.data.statusCode})",
+                            statusCode = response.data.statusCode
+                        )
+                    )
+                } else {
+                    response
+                }
+            }
+        }
+    }
+
+    private fun buildMobileSearchBody(
+        keyword: String,
+        page: Int,
+        limit: Int,
+        searchType: Int
+    ): String {
+        val qimei = randomQimei36()
+        val searchId = randomSearchId()
+        return buildJsonObject {
+            putJsonObject("comm") {
+                put("cv", 13020508)
+                put("v", 13020508)
+                put("QIMEI36", qimei)
+                put("ct", "11")
+                put("tmeAppID", "qqmusic")
+                put("format", "json")
+                put("inCharset", "utf-8")
+                put("outCharset", "utf-8")
+                put("uid", "3931641530")
+            }
+            putJsonObject("req_0") {
+                put("module", "music.search.SearchCgiService")
+                put("method", "DoSearchForQQMusicMobile")
+                putJsonObject("param") {
+                    put("searchid", searchId)
+                    put("query", keyword)
+                    put("search_type", searchType)
+                    put("num_per_page", limit)
+                    put("page_num", page)
+                    put("highlight", 1)
+                    put("grp", 1)
+                }
+            }
+        }.toString()
+    }
+
+    private fun randomQimei36(): String = buildString(36) {
+        repeat(36) { append(HEX_CHARS[Random.nextInt(HEX_CHARS.length)]) }
+    }
+
+    private fun randomSearchId(): String {
+        val high = Random.nextLong(1, 21) * 18_014_398_509_481_984L
+        val mid = Random.nextLong(0, 4_194_304L) * 4_294_967_296L
+        return (high + mid).toString()
+    }
+
+    override suspend fun getHotSearchKeywords(): AppResult<List<SearchHotKeyword>> {
+        val request = HttpRequestSpec(
+            url = "https://c.y.qq.com/splcloud/fcgi-bin/gethotkey.fcg?format=json",
+            method = "GET",
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            )
+        )
+        var lastResult: AppResult<List<SearchHotKeyword>>? = null
+        // 该接口由多台 nginx 节点随机返回 HTTP 500（空响应），重试可显著提高成功率。
+        repeat(MAX_HOT_RETRY_ATTEMPTS) { attempt ->
+            when (val response = httpClient.execute(request)) {
+                is AppResult.Failure -> lastResult = response
+                is AppResult.Success -> {
+                    if (response.data.statusCode !in 200..299) {
+                        lastResult = AppResult.Failure(
+                            AppError.Network(
+                                message = "QQ音乐热搜请求失败 (HTTP ${response.data.statusCode})",
+                                statusCode = response.data.statusCode
+                            )
+                        )
+                    } else {
+                        val parsed = SearchDiscoveryParser.parseTxHotKeywords(response.data.body)
+                        when (parsed) {
+                            is AppResult.Failure -> lastResult = parsed
+                            is AppResult.Success -> {
+                                if (parsed.data.isNotEmpty()) return parsed
+                                lastResult = parsed
+                            }
+                        }
+                    }
+                }
+            }
+            if (attempt < MAX_HOT_RETRY_ATTEMPTS - 1) delay(HOT_RETRY_DELAY_MS)
+        }
+        return lastResult ?: AppResult.Failure(AppError.Network("QQ音乐热搜请求失败"))
     }
 
     override suspend fun getSearchSuggestions(keyword: String): AppResult<List<String>> {
@@ -146,51 +252,24 @@ class TxMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SongListPage> {
-        val body = buildJsonObject {
-            putJsonObject("comm") {
-                put("ct", "19")
-                put("cv", "1859")
-                put("uin", "0")
-            }
-            putJsonObject("req_0") {
-                put("method", "DoSearchForQQMusicDesktop")
-                put("module", "music.search.SearchCgiService")
-                putJsonObject("param") {
-                    put("grp", 1)
-                    put("num_per_page", limit)
-                    put("page_num", page)
-                    put("query", keyword.trim())
-                    put("search_type", 3)
+        val trimmed = keyword.trim()
+        var lastResult: AppResult<SongListPage>? = null
+        repeat(MAX_SEARCH_ATTEMPTS) { attempt ->
+            val body = buildMobileSearchBody(trimmed, page, limit, searchType = 3)
+            when (val response = executeMobileSearchRequest(body, "QQ音乐歌单搜索")) {
+                is AppResult.Failure -> lastResult = response
+                is AppResult.Success -> {
+                    val parsed = TxDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
+                    when (parsed) {
+                        is AppResult.Failure -> return parsed
+                        is AppResult.Success -> if (parsed.data.items.isNotEmpty()) return parsed
+                    }
+                    lastResult = parsed
                 }
             }
-        }.toString()
-
-        val request = HttpRequestSpec(
-            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
-            method = "POST",
-            headers = mapOf(
-                "Content-Type" to "application/json;charset=utf-8",
-                "Referer" to "https://y.qq.com/",
-                "User-Agent" to DEFAULT_UA
-            ),
-            body = body
-        )
-
-        return when (val response = httpClient.execute(request)) {
-            is AppResult.Failure -> response
-            is AppResult.Success -> {
-                if (response.data.statusCode !in 200..299) {
-                    AppResult.Failure(
-                        AppError.Network(
-                            message = "QQ音乐歌单搜索请求失败 (HTTP ${response.data.statusCode})",
-                            statusCode = response.data.statusCode
-                        )
-                    )
-                } else {
-                    TxDiscoverParser.parseSearchSongLists(response.data.body, page = page, limit = limit)
-                }
-            }
+            if (attempt < MAX_SEARCH_ATTEMPTS - 1) delay(RETRY_DELAY_MS)
         }
+        return lastResult ?: AppResult.Failure(AppError.Network("QQ音乐歌单搜索失败"))
     }
 
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
@@ -509,5 +588,10 @@ class TxMetadataProvider(
     private companion object {
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        const val HEX_CHARS = "0123456789abcdef"
+        const val MAX_SEARCH_ATTEMPTS = 5
+        const val RETRY_DELAY_MS = 300L
+        const val MAX_HOT_RETRY_ATTEMPTS = 6
+        const val HOT_RETRY_DELAY_MS = 150L
     }
 }

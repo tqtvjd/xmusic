@@ -21,6 +21,7 @@ import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.coroutines.delay
 
 /**
  * 酷我音乐元数据适配器（仅提供搜索与歌词元数据）。
@@ -101,7 +102,10 @@ class KwMetadataProvider(
         val trimmed = keyword.trim()
         if (trimmed.isEmpty()) return AppResult.Success(emptyList())
         val encoded = UrlEncoder.encodeUrlComponent(trimmed)
-        val url = "https://tips.kuwo.cn/t.s?c=mbox&w=$encoded"
+        // 仅带 c/w 时接口固定返回 HITNUM=0，需补齐客户端参数才会返回 WORDITEMS。
+        val url = "https://tips.kuwo.cn/t.s?c=mbox&w=$encoded&prod=kwplayer_ar_9.3.0.1&corp=kuwo&newver=2" +
+            "&vipver=9.3.0.1&source=kwplayer_ar_9.3.0.1_40.apk&p2p=1&notrace=0&uid=0" +
+            "&plat=kwplayer_ar&rformat=json&encoding=utf8"
         return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
             is AppResult.Failure -> response
             is AppResult.Success -> {
@@ -159,21 +163,38 @@ class KwMetadataProvider(
         val mid = UrlEncoder.encodeUrlComponent(track.songMid)
         val url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$mid"
 
-        return when (val response = httpClient.execute(HttpRequestSpec(url = url))) {
-            is AppResult.Failure -> response
-            is AppResult.Success -> {
-                if (response.data.statusCode !in 200..299) {
-                    AppResult.Failure(
-                        AppError.Network(
-                            message = "酷我歌词请求失败 (HTTP ${response.data.statusCode})",
-                            statusCode = response.data.statusCode
+        // 该接口缺少 Referer 时返回 status=301「音乐查询失败」，且多节点随机返回 301，需要重试。
+        val request = HttpRequestSpec(
+            url = url,
+            headers = mapOf(
+                "Referer" to "https://m.kuwo.cn/",
+                "User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+            )
+        )
+        var lastResult: AppResult<LyricData>? = null
+        repeat(MAX_LYRIC_ATTEMPTS) { attempt ->
+            when (val response = httpClient.execute(request)) {
+                is AppResult.Failure -> lastResult = response
+                is AppResult.Success -> {
+                    if (response.data.statusCode !in 200..299) {
+                        lastResult = AppResult.Failure(
+                            AppError.Network(
+                                message = "酷我歌词请求失败 (HTTP ${response.data.statusCode})",
+                                statusCode = response.data.statusCode
+                            )
                         )
-                    )
-                } else {
-                    KwResponseParser.parseLyricResponse(response.data.body)
+                    } else {
+                        val parsed = KwResponseParser.parseLyricResponse(response.data.body)
+                        when (parsed) {
+                            is AppResult.Success -> return parsed
+                            is AppResult.Failure -> lastResult = parsed
+                        }
+                    }
                 }
             }
+            if (attempt < MAX_LYRIC_ATTEMPTS - 1) delay(LYRIC_RETRY_DELAY_MS)
         }
+        return lastResult ?: AppResult.Failure(AppError.Network("酷我歌词请求失败"))
     }
 
     override suspend fun getCover(track: Track): AppResult<String> {
@@ -320,3 +341,6 @@ class KwMetadataProvider(
         }
     }
 }
+
+private const val MAX_LYRIC_ATTEMPTS = 5
+private const val LYRIC_RETRY_DELAY_MS = 100L

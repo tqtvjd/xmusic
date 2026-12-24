@@ -36,7 +36,8 @@ class SourceSafetyRegressionTest {
         var capturedBody: String? = null
         val client = object : NetworkHttpClient {
             override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
-                capturedBody = request.body
+                // 空结果会继续走旧版 GET 兜底（body 为空），仅记录移动搜索的 POST 请求体。
+                request.body?.let { capturedBody = it }
                 return AppResult.Success(HttpResponseData(200, emptyMap(), """{"code":0,"req_0":{"data":{"body":{"song":{"list":[]}},"meta":{"sum":0}}}}"""))
             }
         }
@@ -44,7 +45,8 @@ class SourceSafetyRegressionTest {
         provider.search("周杰伦\n\"晴天\"\t\\test", page = 1, limit = 10)
 
         val parsed = Json.parseToJsonElement(capturedBody!!).jsonObject
-        assertEquals("19", parsed["comm"]!!.jsonObject["ct"].toString().trim('"'))
+        assertEquals("11", parsed["comm"]!!.jsonObject["ct"].toString().trim('"'))
+        assertEquals(36, parsed["comm"]!!.jsonObject["QIMEI36"].toString().trim('"').length)
     }
 
     @Test
