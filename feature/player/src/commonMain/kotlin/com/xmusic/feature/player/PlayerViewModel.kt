@@ -3,6 +3,8 @@ package com.xmusic.feature.player
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.NetworkStatus
+import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -32,7 +34,9 @@ class PlayerViewModel(
     private val scope: CoroutineScope,
     lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage),
     sharedLyricController: LyricController? = null,
-    private val supportedSwitchPlatforms: () -> Set<MusicPlatform>? = { null }
+    private val supportedSwitchPlatforms: () -> Set<MusicPlatform>? = { null },
+    private val networkStatus: StateFlow<NetworkStatus>? = null,
+    private val supportedScriptQualities: (MusicPlatform) -> Set<AudioQuality>? = { null }
 ) {
     private val ownsLyricController: Boolean = sharedLyricController == null
     private val lyricController: LyricController = sharedLyricController ?: LyricController(
@@ -51,21 +55,36 @@ class PlayerViewModel(
 
     private var noticeJob: Job? = null
     private var switchSourceJob: Job? = null
+    private var dismissedWeakHintTrackKey: String? = null
+    private var lastObservedTrackKey: String? = null
 
     init {
         scope.launch {
             playerController.state.collect { playback ->
+                val trackKey = playback.currentTrack?.let { "${it.platform.id}:${it.id}" }
+                if (trackKey != lastObservedTrackKey) {
+                    lastObservedTrackKey = trackKey
+                    dismissedWeakHintTrackKey = null
+                }
                 val error = playback.error
                 if (error != null && _state.value.playback.errorRevision != playback.errorRevision) {
                     val message = formatFriendlyError(error)
                     val repeated = _state.value.playbackNotice?.message == message
                     noticeJob?.cancel()
                     _state.update {
-                        it.copy(playbackNotice = PlaybackNotice(message, playback.errorRevision, repeated))
+                        it.copy(
+                            playbackNotice = PlaybackNotice(message, playback.errorRevision, repeated),
+                            showWeakNetworkQualityHint = false
+                        )
                     }
                     noticeJob = scope.launch {
                         delay(4_000)
-                        _state.update { it.copy(playbackNotice = null) }
+                        _state.update { current ->
+                            current.copy(
+                                playbackNotice = null,
+                                showWeakNetworkQualityHint = computeShowWeakQualityHint(current.playback, null)
+                            )
+                        }
                     }
                 } else if ((playback.status == PlaybackStatus.PLAYING && error == null) || playback.currentTrack == null) {
                     clearPlaybackNotice()
@@ -81,8 +100,20 @@ class PlayerViewModel(
                         activeLyricIndex = lyric.activeLyricIndex,
                         isLyricLoading = lyric.isLyricLoading,
                         lyricError = lyric.lyricError,
-                        lyricOffsetMs = lyric.lyricOffsetMs
+                        lyricOffsetMs = lyric.lyricOffsetMs,
+                        showWeakNetworkQualityHint = computeShowWeakQualityHint(playback, current.playbackNotice)
                     )
+                }
+            }
+        }
+        networkStatus?.let { statusFlow ->
+            scope.launch {
+                statusFlow.collect {
+                    _state.update { current ->
+                        current.copy(
+                            showWeakNetworkQualityHint = computeShowWeakQualityHint(current.playback, current.playbackNotice)
+                        )
+                    }
                 }
             }
         }
@@ -110,7 +141,54 @@ class PlayerViewModel(
     fun clearPlaybackNotice() {
         noticeJob?.cancel()
         noticeJob = null
-        _state.update { it.copy(playbackNotice = null) }
+        _state.update { current ->
+            current.copy(
+                playbackNotice = null,
+                showWeakNetworkQualityHint = computeShowWeakQualityHint(current.playback, null)
+            )
+        }
+    }
+
+    /** 弱网下为当前曲目临时降低音质（由低到高选择严格更低的可用档位，不影响默认偏好）。 */
+    fun downgradeCurrentTrackQuality() {
+        val track = _state.value.playback.currentTrack
+        if (track != null) {
+            dismissedWeakHintTrackKey = "${track.platform.id}:${track.id}"
+        }
+        _state.update { it.copy(showWeakNetworkQualityHint = false) }
+        playerController.downgradeCurrentTrackQuality()
+    }
+
+    /** 本曲不再弹出弱网降级轻提示条。 */
+    fun dismissWeakNetworkQualityHint() {
+        val track = _state.value.playback.currentTrack ?: return
+        dismissedWeakHintTrackKey = "${track.platform.id}:${track.id}"
+        _state.update { it.copy(showWeakNetworkQualityHint = false) }
+    }
+
+    private fun computeShowWeakQualityHint(
+        playback: PlaybackState,
+        notice: PlaybackNotice?
+    ): Boolean {
+        if (notice != null) return false
+        val track = playback.currentTrack ?: return false
+        if (playback.isWeakQualityDowngraded) return false
+        val net = networkStatus?.value ?: return false
+        if (!net.isWeakNetwork || net.isOffline) return false
+        if (playback.status != PlaybackStatus.PLAYING && playback.status != PlaybackStatus.BUFFERING) return false
+        val effectiveQuality = playback.activeQuality ?: playback.currentQuality
+        if (!effectiveQuality.isLossless) return false
+        val trackKey = "${track.platform.id}:${track.id}"
+        if (dismissedWeakHintTrackKey == trackKey) return false
+        val lowerCandidates = effectiveQuality.lowerQualitiesAscending()
+        if (lowerCandidates.isEmpty()) return false
+        val effectivePlatform = playback.activeSourcePlatform ?: track.platform
+        val scriptDeclared = runCatching { supportedScriptQualities(effectivePlatform) }.getOrNull()
+        val trackDeclared = track.availableQualities.takeIf { it.isNotEmpty() }?.toSet()
+        return lowerCandidates.any { q ->
+            (scriptDeclared == null || q in scriptDeclared) &&
+                (trackDeclared == null || q in trackDeclared)
+        }
     }
 
     fun seekTo(positionMs: Long) = playerController.seekTo(positionMs)

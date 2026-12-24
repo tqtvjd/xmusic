@@ -39,11 +39,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -68,11 +70,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
@@ -110,6 +116,7 @@ import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.FeedbackSubmission
 import com.xmusic.core.model.FeedbackSubmitResult
+import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.UserFeedbackReporter
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
@@ -163,6 +170,7 @@ fun App(
     onOpenAppInfo: () -> Unit = {},
     onOpenAutoStart: () -> Unit = {},
     onShowToast: (String) -> Unit = {},
+    onOpenCaptivePortalSettings: () -> Unit = {},
     onPickLocalScriptFile: ((String?) -> Unit) -> Unit = {},
     onPickBackupFile: ((ByteArray?) -> Unit) -> Unit = {},
     onSaveBackupFile: (fileName: String, bytes: ByteArray, onResult: (Boolean?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
@@ -429,6 +437,19 @@ fun App(
         !showLocalBackup &&
         !showAgreementDocument
 
+    val networkStatus by networkMonitor.status.collectAsState()
+    var lastNetworkAvailability by remember { mutableStateOf(networkStatus.availability) }
+    LaunchedEffect(networkStatus.availability) {
+        val prev = lastNetworkAvailability
+        val curr = networkStatus.availability
+        lastNetworkAvailability = curr
+        if ((prev == NetworkAvailability.OFFLINE || prev == NetworkAvailability.CAPTIVE_PORTAL) &&
+            curr == NetworkAvailability.ONLINE
+        ) {
+            onShowToast("网络已恢复")
+        }
+    }
+
     var lastShownSourceSwitchRevision by remember { mutableLongStateOf(playerState.playback.sourceSwitchRevision) }
     LaunchedEffect(playerState.playback.sourceSwitchRevision) {
         val revision = playerState.playback.sourceSwitchRevision
@@ -508,9 +529,12 @@ fun App(
                     miniVisible = showMiniBar,
                     onExpandedChange = onShowFullPlayerChange,
                     home = { motion ->
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        val isDetailActive = detailState.songList != null
+                        NetworkBannerLayout(
+                            banner = homeNetworkBanner(networkStatus.availability, isDetailActive, hasMainSubOverlay),
+                            onOpenCaptivePortal = onOpenCaptivePortalSettings
+                        ) {
                             // 1. 主界面常驻保活：进出歌单详情页时不销毁重建主 Tab 树，消除返回时的长帧掉帧。
-                            val isDetailActive = detailState.songList != null
                             val activeDetail = if (isDetailActive) detailState else cachedDetailState
                             val activeDetailCoverKey = activeDetail.songList?.let { "${it.platform.id}_${it.id}" }
 
@@ -903,6 +927,7 @@ fun App(
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
                                     onSelectQuality = playerViewModel::setPreferredQuality,
+                                    onSelectMobileNetworkQuality = userPrefsViewModel::setMobileNetworkQuality,
                                     onToggleAudioOffload = userPrefsViewModel::setAudioOffload,
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
                                     onSelectAutoSwitchSourceMode = userPrefsViewModel::setAutoSwitchSourceMode,
@@ -1151,6 +1176,8 @@ fun App(
                             estimatedPositionProvider = audioPlayerEngine::currentEstimatedPositionMs,
                             onCyclePlaybackMode = controls::cycleMode,
                             onSelectQuality = playerViewModel::setPreferredQuality,
+                            onDowngradeQuality = playerViewModel::downgradeCurrentTrackQuality,
+                            onDismissWeakQualityHint = playerViewModel::dismissWeakNetworkQualityHint,
                             onSelectPlaybackSpeed = playerViewModel::setPlaybackSpeed,
                             onOpenSwitchSource = playerViewModel::openSwitchSource,
                             onToggleLyricsView = playerViewModel::toggleLyricsView,
@@ -1381,5 +1408,124 @@ private fun XMusicBottomNavBar(
                 }
             }
         }
+    }
+}
+
+/** 普通页面共享横幅，只有处于最上层的沉浸式歌单详情占满视口。 */
+internal fun homeNetworkBanner(
+    availability: NetworkAvailability,
+    detailActive: Boolean,
+    hasSubPage: Boolean
+): NetworkAvailability? = when {
+    detailActive && !hasSubPage -> null
+    availability == NetworkAvailability.OFFLINE || availability == NetworkAvailability.CAPTIVE_PORTAL -> availability
+    else -> null
+}
+
+/** 横幅和整个页面栈分占两行。父级已消费的状态栏边距不会被各页面重复添加。 */
+@Composable
+private fun NetworkBannerLayout(
+    banner: NetworkAvailability?,
+    onOpenCaptivePortal: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Column(Modifier.fillMaxSize().then(if (banner != null) Modifier.statusBarsPadding() else Modifier)) {
+        AnimatedContent(
+            targetState = banner,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+            label = "networkBanner"
+        ) { availability ->
+            if (availability != null) {
+                NetworkStatusBanner(availability, onOpenCaptivePortal, Modifier.fillMaxWidth())
+            }
+        }
+        Box(Modifier.fillMaxWidth().weight(1f), content = content)
+    }
+}
+
+/** 顶部离线 / Wi-Fi 需认证轻量提示条。 */
+@Composable
+private fun NetworkStatusBanner(
+    availability: NetworkAvailability,
+    onOpenCaptivePortal: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isDarkSurface = colorScheme.surface.luminance() < 0.5f
+    val isOffline = availability == NetworkAvailability.OFFLINE
+    val bgColor = if (isOffline) {
+        colorScheme.error.copy(alpha = 0.10f).compositeOver(colorScheme.surface)
+    } else if (isDarkSurface) {
+        Color(0xFFF59E0B).copy(alpha = 0.16f).compositeOver(colorScheme.surface)
+    } else {
+        Color(0xFFFFF6E5)
+    }
+    val fgColor = if (isOffline) {
+        colorScheme.error
+    } else if (isDarkSurface) {
+        Color(0xFFFCD34D)
+    } else {
+        Color(0xFFB45309)
+    }
+    val dividerColor = if (isOffline) {
+        colorScheme.error.copy(alpha = 0.18f).compositeOver(colorScheme.surface)
+    } else if (isDarkSurface) {
+        Color(0xFFFCD34D).copy(alpha = 0.20f)
+    } else {
+        Color(0xFFB45309).copy(alpha = 0.16f)
+    }
+
+    Column(modifier = modifier.background(bgColor)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isOffline) XMusicIcons.WifiOff else XMusicIcons.Info,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = if (isOffline) {
+                    "当前无网络连接，已缓存歌曲仍可播放"
+                } else {
+                    "当前 Wi-Fi 需要登录认证"
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fgColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!isOffline) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = fgColor.copy(alpha = if (isDarkSurface) 0.20f else 0.14f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenCaptivePortal)
+                ) {
+                    Text(
+                        text = "去认证",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = fgColor,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(dividerColor)
+        )
     }
 }

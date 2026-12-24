@@ -38,6 +38,10 @@ data class PlaybackState(
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val currentQuality: AudioQuality = AudioQuality.STANDARD_128K,
+    /** 当前曲目实际生效的播放音质（弱网临时降级、移动网络音质限制或自动降级后可能与偏好音质不同）。 */
+    val activeQuality: AudioQuality? = null,
+    /** 当前曲目是否已通过弱网提示执行过临时降低音质（切歌或手动改选偏好音质后自动重置）。 */
+    val isWeakQualityDowngraded: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     /** 当前播放曲目是否已经过自动或手动换源。 */
     val isSourceSwitched: Boolean = false,

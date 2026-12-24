@@ -26,8 +26,11 @@ internal class PlaybackSessionState {
     /** 手选换源前正在播放的引擎媒体 ID，解析失败时据此恢复原音频。 */
     var previousResource: String? = null
         private set
-    /** 手选换源前的已交付资源，用于换源失败后回滚。 */
+    /** 手选换源或弱网临时降级前的已交付资源，用于失败后回滚。 */
     var rollback: Resolution.Ready? = null
+        private set
+    /** 当前回滚点是否属于弱网临时降级（区分于手动换源）。 */
+    var isQualityDowngradeRollback: Boolean = false
         private set
 
     // ---- 已交付资源：当前曲目在底层引擎中的资源及其校验标记 ----
@@ -213,9 +216,16 @@ internal class PlaybackSessionState {
         pendingRestorePositionMs = startPositionMs.takeIf { it > 0L || resumeFailurePositionMs != null }
     }
 
-    /** 装载入口：记录手选来源与换源前的引擎媒体 ID；自动解析不保留回滚点。 */
-    fun beginSourceSwitch(selected: Track?, previous: String?) {
-        if (selected == null) rollback = null
+    /** 装载入口：记录手选来源与换源前的引擎媒体 ID；自动解析且非降级回滚时不保留回滚点。 */
+    fun beginSourceSwitch(selected: Track?, previous: String?, preserveQualityDowngrade: Boolean = false) {
+        if (preserveQualityDowngrade) {
+            previousResource = previous
+            return
+        }
+        if (selected == null) {
+            rollback = null
+            isQualityDowngradeRollback = false
+        }
         manualSelection = selected
         previousResource = previous
     }
@@ -228,6 +238,13 @@ internal class PlaybackSessionState {
     /** 手选换源前记住可回滚的已交付资源。 */
     fun armRollback() {
         rollback = activeResource
+        isQualityDowngradeRollback = false
+    }
+
+    /** 弱网临时降级前记住可回滚的已交付资源（不污染 manualSelection）。 */
+    fun armQualityDowngradeRollback() {
+        rollback = activeResource
+        isQualityDowngradeRollback = true
     }
 
     /** 取出回滚点；无论是否使用都不再保留。 */
@@ -235,6 +252,19 @@ internal class PlaybackSessionState {
         val previous = rollback
         rollback = null
         return previous
+    }
+
+    /** 消耗弱网降级回滚标记并返回原值。 */
+    fun consumeQualityDowngradeRollback(): Boolean {
+        val was = isQualityDowngradeRollback
+        isQualityDowngradeRollback = false
+        return was
+    }
+
+    /** 新资源已稳定进入 PLAYING 后清理不再需要的回滚点，防止后续播放中真正断网误触发回滚。 */
+    fun clearRollbackOnPlaying() {
+        rollback = null
+        isQualityDowngradeRollback = false
     }
 
     /** 解析完成并开始交付：结束解析态，预先绑定引擎媒体 ID。 */
@@ -256,20 +286,23 @@ internal class PlaybackSessionState {
         activeCachedInvalidated = false
     }
 
-    /** 换源失败后回到之前的已交付资源，并放弃本次手选。 */
+    /** 换源或降级失败后回到之前的已交付资源，并放弃本次手选/降级。 */
     fun rollbackToPrevious(previous: String, switched: Boolean, platform: MusicPlatform?) {
         activeEngineMediaId = previous
-        manualSelection = null
+        if (!isQualityDowngradeRollback) {
+            manualSelection = null
+        }
         isCurrentTrackSwitched = switched
         activeSourcePlatform = platform
         rollback = null
+        isQualityDowngradeRollback = false
         hasPreparedCurrentTrack = true
         pendingRestorePositionMs = null
     }
 
-    /** 手选来源失败后回滚：放弃手选与校验标记，并保留 [positionMs] 作为待确认断点。 */
-    fun beginRollback(positionMs: Long) {
-        manualSelection = null
+    /** 手选来源或降级失败后回滚：清理回滚态校验标记，并保留 [positionMs] 作为待确认断点。 */
+    fun beginRollback(positionMs: Long, clearManualSelection: Boolean = true) {
+        if (clearManualSelection) manualSelection = null
         checkedDurationMs = null
         hasHandledCurrentError = false
         pendingRestorePositionMs = positionMs
@@ -381,6 +414,7 @@ internal class PlaybackSessionState {
         activeSourcePlatform = null
         manualSelection = null
         rollback = null
+        isQualityDowngradeRollback = false
         activeResource = null
         confirmDurationVerified()
         clearExcludedPlatforms()

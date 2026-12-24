@@ -245,6 +245,10 @@ class UserPreferencesViewModel(
         updatePlaybackPrefs { it.copy(maxCacheSizeBytes = maxBytes) }
     }
 
+    fun setMobileNetworkQuality(quality: com.xmusic.core.model.MobileNetworkQuality) {
+        updatePlaybackPrefs { it.copy(mobileNetworkQuality = quality) }
+    }
+
     fun isFavorite(trackId: String?): Boolean {
         if (trackId == null) return false
         return _favoriteTracks.value.any { it.id == trackId }

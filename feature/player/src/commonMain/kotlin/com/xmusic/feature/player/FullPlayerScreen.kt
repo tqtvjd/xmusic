@@ -1,5 +1,12 @@
 package com.xmusic.feature.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -113,6 +121,8 @@ fun FullPlayerScreen(
     estimatedPositionProvider: () -> Long = { state.playback.positionMs },
     onCyclePlaybackMode: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
+    onDowngradeQuality: () -> Unit = {},
+    onDismissWeakQualityHint: () -> Unit = {},
     onSelectPlaybackSpeed: (Float) -> Unit = {},
     onOpenSwitchSource: (Track) -> Unit = {},
     onToggleLyricsView: () -> Unit,
@@ -320,9 +330,23 @@ fun FullPlayerScreen(
                 )
             }
 
-            // 底部：封面态 5 槽位辅助栏（紧贴进度条正上方） + 进度条 + 5 键主控栏
+            // 底部：弱网无损降级轻提示 + 封面态 5 槽位辅助栏（紧贴进度条正上方） + 进度条 + 5 键主控栏
             Box(modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(
+                        visible = state.showWeakNetworkQualityHint && state.playbackNotice == null,
+                        enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                        exit = fadeOut(tween(150)) + shrinkVertically(tween(180))
+                    ) {
+                        WeakNetworkQualityHintBar(
+                            onDowngrade = onDowngradeQuality,
+                            onDismiss = onDismissWeakQualityHint,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .then(transition.fade(PlayerFade.Favorite))
+                        )
+                    }
                     if (!state.showLyrics) {
                         Row(
                             modifier = Modifier
@@ -343,7 +367,7 @@ fun FullPlayerScreen(
                                 modifier = Modifier
                             )
                             BorderedQualityBadgeButton(
-                                label = playback.currentQuality.shortLabel(),
+                                label = (playback.activeQuality ?: playback.currentQuality).shortLabel(),
                                 onClick = { showQualityDialog = true }
                             )
                             PlayerTopBarIconButton(
@@ -630,6 +654,80 @@ private fun AudioEffectsToolbarButton(
 /**
  * 进度条上方槽位 3：无下箭头、带紧贴圆角细边框的音质徽章（保留 44dp 点击热区）。
  */
+/**
+ * 弱网无损卡顿轻提示条：提供一键降低音质（由低到高选择严格更低的可用档位，不影响默认偏好）与本曲关闭按钮。
+ */
+@Composable
+private fun WeakNetworkQualityHintBar(
+    onDowngrade: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.primary.copy(alpha = 0.11f).compositeOver(colorScheme.surfaceContainerHigh),
+        border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.22f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = XMusicIcons.WeakSignal,
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "网络较慢，建议降低音质",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = colorScheme.primary,
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onDowngrade)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "降低音质",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onPrimary,
+                        maxLines = 1
+                    )
+                }
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    imageVector = XMusicIcons.Close,
+                    contentDescription = "关闭提示",
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun BorderedQualityBadgeButton(label: String, onClick: () -> Unit) {
     val tint = MaterialTheme.colorScheme.onSurface

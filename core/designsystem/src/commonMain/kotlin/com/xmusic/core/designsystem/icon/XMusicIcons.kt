@@ -807,6 +807,40 @@ object XMusicIcons {
         )
     }
 
+    /** 设置页「移动网络音质」图标（圆角方框 + 阶梯信号柱）。 */
+    val MobileQuality: ImageVector by lazy {
+        icon(
+            "MobileQuality",
+            Shape(
+                "M8 4.5h8a4.5 4.5 0 0 1 4.5 4.5v6a4.5 4.5 0 0 1-4.5 4.5H8A4.5 4.5 0 0 1 3.5 15V9A4.5 4.5 0 0 1 8 4.5Z",
+                fillAlpha = 0.14f,
+                strokeWidth = 1.9f
+            ),
+            Shape("M7.5 15.5v-2.2M11.2 15.5v-4.6M14.9 15.5v-7M17.5 8.5l-1.3-1.3M17.5 8.5l1.3-1.3", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
+    /** 顶部离线提示条 Wi-Fi 断开图标。 */
+    val WifiOff: ImageVector by lazy {
+        icon(
+            "WifiOff",
+            Shape("M2 2l20 20", fillAlpha = 0f, strokeWidth = 2.1f),
+            Shape("M8.5 16.5a5 5 0 0 1 7 0", fillAlpha = 0f, strokeWidth = 2.1f),
+            Shape("M5 12.8a10 10 0 0 1 5.2-2.6", fillAlpha = 0f, strokeWidth = 2.1f),
+            Shape("M15.8 10.6a10 10 0 0 1 3.2 2.2", fillAlpha = 0f, strokeWidth = 2.1f),
+            Shape("M12 20h0.01", fillAlpha = 0f, strokeWidth = 2.4f)
+        )
+    }
+
+    /** 弱网信号柱图标。 */
+    val WeakSignal: ImageVector by lazy {
+        icon(
+            "WeakSignal",
+            Shape("M14 10v8M19 6v12", fillAlpha = 0f, strokeWidth = 2.0f),
+            Shape("M4 18h2M9 14v4", fillAlpha = 0f, strokeWidth = 2.2f)
+        )
+    }
+
     private data class Shape(
         val data: String,
         val fillAlpha: Float = 1f,

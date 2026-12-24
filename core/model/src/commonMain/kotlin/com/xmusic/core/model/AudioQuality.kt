@@ -22,6 +22,20 @@ enum class AudioQuality(val lxKey: String, val displayName: String) {
         STANDARD_128K -> listOf(STANDARD_128K, HIGH_320K, FLAC, FLAC_24BIT)
     }
 
+    /**
+     * 返回严格低于当前音质、且按「由低到高」排列的降级候选顺序，用于弱网一键降低音质。
+     */
+    fun lowerQualitiesAscending(): List<AudioQuality> = when (this) {
+        FLAC_24BIT -> listOf(STANDARD_128K, HIGH_320K, FLAC)
+        FLAC -> listOf(STANDARD_128K, HIGH_320K)
+        HIGH_320K -> listOf(STANDARD_128K)
+        STANDARD_128K -> emptyList()
+    }
+
+    /** 当前是否属于无损 / Hi-Res 音质档位。 */
+    val isLossless: Boolean
+        get() = this == FLAC || this == FLAC_24BIT
+
     companion object {
         /**
          * 根据 LX 协议中的音质 key（忽略大小写）查找对应的音质枚举。

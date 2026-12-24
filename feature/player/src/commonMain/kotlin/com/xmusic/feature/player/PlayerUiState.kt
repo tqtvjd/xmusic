@@ -16,7 +16,9 @@ data class PlayerUiState(
     val isLyricLoading: Boolean = false,
     val lyricError: String? = null,
     val showLyrics: Boolean = false,
-    val playbackNotice: PlaybackNotice? = null
+    val playbackNotice: PlaybackNotice? = null,
+    /** 弱网下正在播放无损音质且存在更低可用音质时展示一键降级轻提示条。 */
+    val showWeakNetworkQualityHint: Boolean = false
 )
 
 data class PlaybackNotice(val message: String, val revision: Long, val repeatError: Boolean)

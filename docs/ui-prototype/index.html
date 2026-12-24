@@ -3139,6 +3139,132 @@
       to { opacity: 1; translate: 0 0; }
     }
     .playback-notice svg { flex-shrink: 0; }
+    /* Phase 3：顶部离线 / Wi-Fi 需认证轻量提示条（文档流折叠展开，零遮挡） */
+    .network-banner-wrap {
+      display: grid;
+      grid-template-rows: 0fr;
+      flex-shrink: 0;
+      transition: grid-template-rows 0.24s var(--ease-emphasized);
+    }
+    .network-banner-wrap.open {
+      grid-template-rows: 1fr;
+    }
+    .network-banner-inner {
+      overflow: hidden;
+    }
+    .network-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.4;
+      border-bottom: 1px solid transparent;
+    }
+    .network-banner.offline {
+      background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface));
+      color: var(--color-error);
+      border-bottom-color: color-mix(in srgb, var(--color-error) 18%, var(--color-surface));
+    }
+    .network-banner.portal {
+      background: #FFF6E5;
+      color: #B45309;
+      border-bottom-color: rgba(180, 83, 9, 0.16);
+    }
+    [data-theme="dark"] .network-banner.portal,
+    [data-theme="amoled"] .network-banner.portal {
+      background: color-mix(in srgb, #F59E0B 16%, var(--color-surface));
+      color: #FCD34D;
+      border-bottom-color: rgba(252, 211, 77, 0.2);
+    }
+    .network-banner svg { flex-shrink: 0; }
+    .network-banner-text {
+      flex: 1;
+      min-width: 0;
+    }
+    .network-banner-action {
+      flex-shrink: 0;
+      border: none;
+      border-radius: 999px;
+      min-height: 28px;
+      padding: 4px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.3;
+      cursor: pointer;
+      white-space: nowrap;
+      background: rgba(180, 83, 9, 0.14);
+      color: inherit;
+    }
+    [data-theme="dark"] .network-banner-action,
+    [data-theme="amoled"] .network-banner-action {
+      background: rgba(252, 211, 77, 0.2);
+    }
+    .network-banner-action:active { opacity: 0.78; }
+
+    /* Phase 3：全屏播放页弱网无损卡顿降级轻提示条 */
+    .fp-weak-hint:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding: 6px 6px 6px 12px;
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--color-primary) 11%, var(--color-surface-container-high));
+      border: 1px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
+      color: var(--color-on-surface);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+    .fp-weak-hint-icon {
+      flex-shrink: 0;
+      color: var(--color-primary);
+      display: inline-flex;
+      align-items: center;
+    }
+    .fp-weak-hint-text {
+      flex: 1;
+      min-width: 0;
+      font-weight: 500;
+    }
+    .fp-weak-hint-btn {
+      flex-shrink: 0;
+      border: none;
+      border-radius: 999px;
+      min-height: 30px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .fp-weak-hint-btn:active { opacity: 0.85; }
+    .fp-weak-hint-close {
+      flex-shrink: 0;
+      width: 36px;
+      height: 36px;
+      margin: -4px -2px -4px -4px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--color-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .fp-weak-hint-close:active { background: color-mix(in srgb, var(--color-on-surface) 10%, transparent); }
+    @container (max-width: 360px) {
+      .fp-weak-hint:not([hidden]) { gap: 6px; padding: 6px 4px 6px 10px; font-size: 11.5px; }
+      .fp-weak-hint-btn { padding: 4px 9px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .network-banner-wrap { transition: none !important; }
+    }
     .has-mini.has-playback-error .scroll-bottom-spacer { height: 220px; }
     .has-mini.has-playback-error .detail-scroll-spacer { height: 160px; }
     .mini-artist {
@@ -4968,7 +5094,14 @@
     <div id="phone" class="phone-frame has-mini mini-visible">
       <div class="status-bar">
         <span>14:52</span>
-        <div class="status-icons"><span>5G</span><span>Wi-Fi</span><span>94%</span></div>
+        <div id="status-bar-icons" class="status-icons"><span>5G</span><span>Wi-Fi</span><span>94%</span></div>
+      </div>
+
+      <!-- Phase 3：离线 / Wi-Fi 需认证顶部轻量提示条（仅用于主 Tab 与常规二级/三级页；沉浸式歌单详情与全屏播放页不展示） -->
+      <div id="network-banner-wrap" class="network-banner-wrap">
+        <div class="network-banner-inner">
+          <div id="network-status-banner" class="network-banner" role="status"></div>
+        </div>
       </div>
 
       <div class="app-viewport">
@@ -5101,6 +5234,7 @@
 
         <div class="fp-controls">
           <div id="full-playback-notice" class="playback-notice" role="status" hidden></div>
+          <div id="fp-weak-quality-hint" class="fp-weak-hint" role="status" hidden></div>
           <div class="fp-quick-actions" aria-label="播放快捷工具栏">
             <button id="fp-eq-btn" type="button" class="icon-btn fp-eq-btn" onclick="openAudioEffectsOverlay(true)" aria-label="播放音效" title="播放音效"></button>
             <div class="fp-effects-anchor">
@@ -5453,6 +5587,17 @@
           <button class="ctrl-btn" data-ctrl="state" data-val="empty" onclick="setViewState('empty', this)">无结果</button>
           <button class="ctrl-btn" data-ctrl="state" data-val="error" onclick="setViewState('error', this)">请求失败</button>
           <button class="ctrl-btn" data-ctrl="state" data-val="long" onclick="setViewState('long', this)">超长截断</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">网络状态与弱网体验（Phase 3）</span>
+        <div class="ctrl-pills">
+          <button class="ctrl-btn active" data-ctrl="network-demo" data-val="online" onclick="setNetworkDemo('online', this)">正常在线</button>
+          <button class="ctrl-btn" data-ctrl="network-demo" data-val="offline" onclick="setNetworkDemo('offline', this)">无网络连接</button>
+          <button class="ctrl-btn" data-ctrl="network-demo" data-val="portal" onclick="setNetworkDemo('portal', this)">Wi-Fi 需认证</button>
+          <button class="ctrl-btn" data-ctrl="network-demo" data-val="weak-lossless" onclick="setNetworkDemo('weak-lossless', this)">弱网无损卡顿</button>
+          <button class="ctrl-btn" onclick="jumpTo('settings');openMobileQualityDialog()">移动网络音质设置</button>
         </div>
       </div>
 
@@ -6025,6 +6170,10 @@
       playbackMs: 108000, // 模拟播放进度（毫秒），用于演示歌词定位与点击跳转
       offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
       quality: 'FLAC',
+      mobileNetworkQuality: 'FOLLOW_PREFERRED', // 移动网络独立播放音质：FOLLOW_PREFERRED | 128k | 320k | FLAC
+      networkMode: 'online', // Phase 3 演示态：online | offline | portal | weak-lossless
+      weakHintDismissedTrackId: null,
+      weakDowngradedTrackId: null,
       autoPlayOnLaunch: false,
       autoSwitchSource: true,
       autoSwitchSourceMode: 'PLAYABLE_FIRST',
@@ -6828,6 +6977,9 @@
           if (state.selectedDetailPlaylist) el.classList.add('hero-revealed');
         });
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     const resultFeedback = {
@@ -7791,6 +7943,9 @@
         }
         renderSearch();
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     function scrollTabItemToCenter(scrollEl, itemEl, smooth = true) {
@@ -7873,6 +8028,9 @@
           });
         }
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     function openLibraryGroup(id) {
@@ -8713,10 +8871,24 @@
             </div>
             <div style="flex:1;min-width:0;">
               <div class="track-title">偏好音质</div>
-              <div class="track-sub">当前选择：${state.quality === 'FLAC' ? '无损 FLAC (SQ)' : state.quality}</div>
+              <div class="track-sub">当前选择：${getQualityDisplayLabel(state.quality)}</div>
             </div>
             ${ICONS.chevronRight}
           </div>
+          <div class="settings-divider"></div>
+          <button type="button" class="settings-row" onclick="openMobileQualityDialog()">
+            <span class="settings-icon-box">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="4.5" fill="currentColor" fill-opacity="0.14"/>
+                <path d="M7.5 15.5v-2.2M11.2 15.5v-4.6M14.9 15.5v-7M17.5 8.5l-1.3-1.3M17.5 8.5l1.3-1.3"/>
+              </svg>
+            </span>
+            <span class="settings-row-copy">
+              <span class="track-title">移动网络音质</span>
+              <span class="track-sub">${getMobileQualitySummary()}</span>
+            </span>
+            ${ICONS.chevronRight}
+          </button>
           <div class="settings-divider"></div>
           <button type="button" class="settings-row" onclick="openAudioEffectsOverlay(false)">
             <span class="settings-icon-box">${ICONS.audioEffects}</span>
@@ -9567,8 +9739,12 @@
       ensureWaveMotionLoop();
       document.getElementById('fp-mini-title').textContent = maybeLong(t.name);
       document.getElementById('fp-mini-artist').textContent = t.artist;
-      const quality = qualities.find(q => q.k === state.quality);
+      const effectiveQualityKey = state.weakDowngradedTrackId === t.id
+        ? (state.weakDowngradedQuality || '128k')
+        : state.quality;
+      const quality = qualities.find(q => q.k === effectiveQualityKey) || qualities[0];
       document.getElementById('fp-quality-btn').innerHTML = `<span class="fp-quality-badge">${quality.badge}</span>`;
+      renderWeakQualityHint(t);
       const speedBtn = document.getElementById('fp-speed-btn');
       if (speedBtn) {
         const speedLabel = `${state.playbackSpeed.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')}x`;
@@ -9827,6 +10003,9 @@
           node.style.color = expansion > .55 ? 'var(--color-on-surface-variant)' : 'var(--color-on-surface)';
         }
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     const fades = {
@@ -11220,6 +11399,9 @@
       el.querySelectorAll('.webdav-actions button').forEach(button => {
         button.disabled = state.webDavBusy || state.webDavCredentialsUnavailable;
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     function simulateWebDav(successMessage, confirmed = false) {
@@ -11883,6 +12065,9 @@
       document.querySelectorAll('[data-ctrl="offset-variant"]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.val === state.offsetPopupVariant);
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     function renderLyricOffsetConsole(message = '') {
@@ -12829,6 +13014,185 @@
       renderAll();
     }
 
+    function getQualityDisplayLabel(key) {
+      const item = qualities.find(q => q.k === key);
+      return item ? item.label : key;
+    }
+    const MOBILE_QUALITY_OPTIONS = [
+      { k: 'FOLLOW_PREFERRED', badge: '默认', label: '跟随偏好音质', desc: '与 Wi-Fi 下偏好音质保持一致', highlight: false },
+      { k: '128k', badge: '128k', label: '标准音质 128k（推荐）', desc: '省流量，弱网与通勤场景最流畅', highlight: true },
+      { k: '320k', badge: 'HQ', label: '高品音质 320k', desc: '兼顾听感与移动流量消耗', highlight: false },
+      { k: 'FLAC', badge: 'SQ', label: '无损音质 FLAC', desc: '单曲约 30-50MB，仅在流量充足时建议开启', highlight: false }
+    ];
+    function getMobileQualitySummary() {
+      const opt = MOBILE_QUALITY_OPTIONS.find(o => o.k === state.mobileNetworkQuality) || MOBILE_QUALITY_OPTIONS[0];
+      if (opt.k === 'FOLLOW_PREFERRED') {
+        return `跟随偏好音质（当前：${getQualityDisplayLabel(state.quality)}）`;
+      }
+      return `使用流量时：${opt.label.replace('（推荐）', '')}`;
+    }
+    function selectMobileNetworkQuality(key) {
+      state.mobileNetworkQuality = key;
+      closeDialog();
+      renderAll();
+      const opt = MOBILE_QUALITY_OPTIONS.find(o => o.k === key);
+      if (opt) showProtoToast(`移动网络音质已设为：${opt.label.replace('（推荐）', '')}`);
+    }
+    function openMobileQualityDialog() {
+      document.getElementById('dialog-card').innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+          <h3 style="margin:0;font-size:18px;font-weight:700;">移动网络音质</h3>
+          <button class="icon-btn" style="width:28px;height:28px;" onclick="closeDialog()" aria-label="关闭">${ICONS.closeRounded}</button>
+        </div>
+        <p style="margin:0 0 14px;font-size:12px;color:var(--color-on-surface-variant);">仅在使用蜂窝移动网络时生效，Wi-Fi 下仍使用偏好音质</p>
+        <div class="quality-card-list" role="radiogroup" aria-label="移动网络音质">
+          ${MOBILE_QUALITY_OPTIONS.map(opt => {
+            const active = state.mobileNetworkQuality === opt.k;
+            return `
+              <button type="button" class="quality-option-card ${active ? 'active' : ''}" style="width:100%;text-align:left;" role="radio" aria-checked="${active ? 'true' : 'false'}" onclick="selectMobileNetworkQuality('${opt.k}')">
+                <span class="quality-badge ${opt.highlight ? '' : 'neutral'}">${opt.badge}</span>
+                <span style="flex:1;min-width:0;">
+                  <span class="quality-option-title" style="display:block;">${opt.label}</span>
+                  <span class="quality-option-desc" style="display:block;">${opt.desc}</span>
+                </span>
+                ${active ? `<span class="search-source-check">${ICONS.check}</span>` : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+      document.getElementById('dialog-scrim').classList.add('active');
+    }
+
+    function renderNetworkStatusBanner() {
+      const wrap = document.getElementById('network-banner-wrap');
+      const banner = document.getElementById('network-status-banner');
+      const statusIcons = document.getElementById('status-bar-icons');
+      if (!wrap || !banner) return;
+
+      if (statusIcons) {
+        statusIcons.innerHTML = state.networkMode === 'offline'
+          ? '<span>无网络</span><span>94%</span>'
+          : state.networkMode === 'portal'
+            ? '<span>Wi-Fi !</span><span>94%</span>'
+            : state.networkMode === 'weak-lossless'
+              ? '<span>4G 弱</span><span>94%</span>'
+              : '<span>5G</span><span>Wi-Fi</span><span>94%</span>';
+      }
+
+      if (state.firstLaunchVisible || (state.networkMode !== 'offline' && state.networkMode !== 'portal')) {
+        wrap.classList.remove('open');
+        banner.innerHTML = '';
+        banner.className = 'network-banner';
+        return;
+      }
+
+      if (state.networkMode === 'offline') {
+        banner.className = 'network-banner offline';
+        banner.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 12.8a10 10 0 0 1 5.2-2.6M15.8 10.6a10 10 0 0 1 3.2 2.2M12 20h.01"/>
+          </svg>
+          <span class="network-banner-text">当前无网络连接，已缓存歌曲仍可播放</span>
+        `;
+      } else {
+        banner.className = 'network-banner portal';
+        banner.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/>
+          </svg>
+          <span class="network-banner-text">当前 Wi-Fi 需要登录认证</span>
+          <button type="button" class="network-banner-action" onclick="showProtoToast('正在打开系统 Wi-Fi 认证页面…')">去认证</button>
+        `;
+      }
+      wrap.classList.add('open');
+    }
+
+    function renderWeakQualityHint(track) {
+      const hint = document.getElementById('fp-weak-quality-hint');
+      const errNotice = document.getElementById('full-playback-notice');
+      if (!hint) return;
+      const errVisible = errNotice && !errNotice.hidden;
+      const isLossless = state.quality === 'FLAC' || state.quality === '24bit';
+      const shouldShow = !errVisible &&
+        state.networkMode === 'weak-lossless' &&
+        isLossless &&
+        state.weakDowngradedTrackId !== track.id &&
+        state.weakHintDismissedTrackId !== track.id;
+      if (!shouldShow) {
+        hint.hidden = true;
+        hint.innerHTML = '';
+        return;
+      }
+      hint.hidden = false;
+      hint.innerHTML = `
+        <span class="fp-weak-hint-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 18h2M9 14v4M14 10v8M19 6v12" opacity="0.35"/><path d="M4 18h2M9 14v4"/>
+          </svg>
+        </span>
+        <span class="fp-weak-hint-text">网络较慢，建议降低音质</span>
+        <button type="button" class="fp-weak-hint-btn" onclick="downgradeCurrentTrackToLowerQuality()">降低音质</button>
+        <button type="button" class="fp-weak-hint-close" onclick="dismissWeakQualityHint()" aria-label="关闭提示">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      `;
+    }
+
+    function downgradeCurrentTrackToLowerQuality() {
+      const t = currentTrack();
+      const lowerOrder = ['128k', '320k', 'FLAC'].filter(k => {
+        const order = ['128k', '320k', 'FLAC', '24bit'];
+        return order.indexOf(k) < order.indexOf(state.quality);
+      });
+      const targetKey = lowerOrder[0];
+      if (!targetKey) {
+        state.weakHintDismissedTrackId = t.id;
+        renderMiniAndFullPlayer();
+        showProtoToast('暂无可用的更低音质，已保持当前音质');
+        return;
+      }
+      state.weakDowngradedTrackId = t.id;
+      state.weakDowngradedQuality = targetKey;
+      renderMiniAndFullPlayer();
+      showProtoToast(`已为当前曲目切换至${getQualityDisplayLabel(targetKey)}，不影响默认偏好`);
+    }
+
+    function dismissWeakQualityHint() {
+      const t = currentTrack();
+      state.weakHintDismissedTrackId = t.id;
+      renderMiniAndFullPlayer();
+    }
+
+    function setNetworkDemo(mode, btn) {
+      const wasOffline = state.networkMode === 'offline' || state.networkMode === 'portal';
+      state.networkMode = mode;
+      state.weakHintDismissedTrackId = null;
+      state.weakDowngradedTrackId = null;
+      document.querySelectorAll('[data-ctrl="network-demo"]').forEach(el => {
+        el.classList.toggle('active', el.dataset.val === mode);
+      });
+      if (state.firstLaunchVisible) {
+        state.firstLaunchVisible = false;
+      }
+      if (mode === 'weak-lossless') {
+        state.quality = 'FLAC';
+        setSourceDemo('ok');
+        showPlayer('cover', true);
+      } else if (mode === 'online' && wasOffline) {
+        showProtoToast('网络已恢复');
+      }
+      renderAll();
+    }
+
+    function selectPreferredQuality(key) {
+      state.quality = key;
+      state.weakDowngradedTrackId = null;
+      state.weakHintDismissedTrackId = null;
+      closeDialog();
+      renderAll();
+    }
+
     function openQualityDialog() {
       document.getElementById('dialog-card').innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
@@ -12840,7 +13204,7 @@
           ${qualities.map(q => {
             const active = state.quality === q.k;
             return `
-              <div class="quality-option-card ${active ? 'active' : ''}" onclick="state.quality='${q.k}';closeDialog();renderAll()">
+              <div class="quality-option-card ${active ? 'active' : ''}" onclick="selectPreferredQuality('${q.k}')">
                 <span class="quality-badge ${q.highlight ? '' : 'neutral'}">${q.badge}</span>
                 <div style="flex:1;min-width:0;">
                   <div class="quality-option-title">${q.label}</div>
@@ -13061,6 +13425,9 @@
         document.getElementById(`platform-popup-${t}`)?.classList.toggle('open', open);
         document.getElementById(`platform-backdrop-${t}`)?.classList.toggle('open', open);
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
     function closePlatformSheet() {
       state.platformPopupTarget = null;
@@ -13069,6 +13436,9 @@
         document.getElementById(`platform-popup-${t}`)?.classList.remove('open');
         document.getElementById(`platform-backdrop-${t}`)?.classList.remove('open');
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
     function selectDiscoverPlatform(target, name) {
       const cfg = PLATFORM_DISCOVER_CONFIG[name] || PLATFORM_DISCOVER_CONFIG['网易云音乐'];
@@ -13117,6 +13487,9 @@
           animation.id = 'playback-notice-shake';
         }
       });
+      if (typeof renderWeakQualityHint === 'function') {
+        renderWeakQualityHint(currentTrack());
+      }
     }
 
     /* 执行播放前检查音源：未导入时弹出引导弹窗，已导入但初始化失败时保留错误条。 */
@@ -13148,7 +13521,11 @@
     function playTrack(id, queue) {
       if (!guardPlayback()) return;
       if (queue) state.queue = queue;
-      if (id !== state.currentTrackId && state.lyricStatus === 'empty') state.lyricStatus = 'normal';
+      if (id !== state.currentTrackId) {
+        if (state.lyricStatus === 'empty') state.lyricStatus = 'normal';
+        state.weakDowngradedTrackId = null;
+        state.weakHintDismissedTrackId = null;
+      }
       state.currentTrackId = id;
       state.isPlaying = true;
       state.playbackMs = 0;
@@ -13525,6 +13902,7 @@
       renderLocalBackupOverlay();
       renderAgreementOverlay();
       renderFirstLaunch();
+      renderNetworkStatusBanner();
       renderMiniAndFullPlayer();
       renderLyricOffsetConsole();
     }

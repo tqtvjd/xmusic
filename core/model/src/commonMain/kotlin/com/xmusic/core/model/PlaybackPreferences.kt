@@ -134,6 +134,54 @@ data class AudioEffectPreferences(
 }
 
 /**
+ * 蜂窝移动网络下的独立播放音质策略（仅在移动流量环境生效，Wi-Fi 下仍使用偏好音质）。
+ */
+@Serializable
+enum class MobileNetworkQuality(
+    val displayName: String,
+    val description: String,
+    val badge: String,
+    val quality: AudioQuality?
+) {
+    FOLLOW_PREFERRED(
+        displayName = "跟随偏好音质",
+        description = "与 Wi-Fi 下偏好音质保持一致",
+        badge = "默认",
+        quality = null
+    ),
+    STANDARD_128K(
+        displayName = "标准音质 128k",
+        description = "省流量，弱网与通勤场景最流畅",
+        badge = "128k",
+        quality = AudioQuality.STANDARD_128K
+    ),
+    HIGH_320K(
+        displayName = "高品音质 320k",
+        description = "兼顾听感与移动流量消耗",
+        badge = "HQ",
+        quality = AudioQuality.HIGH_320K
+    ),
+    FLAC(
+        displayName = "无损音质 FLAC",
+        description = "单曲约 30-50MB，仅在流量充足时建议开启",
+        badge = "SQ",
+        quality = AudioQuality.FLAC
+    );
+
+    /** 根据当前是否处于计费蜂窝网络，计算本次解析实际采用的请求音质。 */
+    fun resolveFor(preferredQuality: AudioQuality, isCellularMetered: Boolean): AudioQuality {
+        if (!isCellularMetered) return preferredQuality
+        return quality ?: preferredQuality
+    }
+
+    /** 设置页副标题摘要文案。 */
+    fun summaryText(preferredQuality: AudioQuality): String = when (this) {
+        FOLLOW_PREFERRED -> "跟随偏好音质（当前：${preferredQuality.displayName}）"
+        else -> "使用流量时：$displayName"
+    }
+}
+
+/**
  * 播放与缓存偏好设置。
  */
 @Serializable
@@ -151,7 +199,9 @@ data class PlaybackPreferences(
     /** 允许在设备与音频格式兼容时优先使用省电播放。 */
     val audioOffload: Boolean = false,
     /** 播放音效与听感增强偏好（均衡器 / 响度均衡 / 切歌渐入渐出）。 */
-    val audioEffects: AudioEffectPreferences = AudioEffectPreferences()
+    val audioEffects: AudioEffectPreferences = AudioEffectPreferences(),
+    /** 蜂窝移动网络下的独立播放音质策略（默认跟随偏好音质，向后兼容历史备份）。 */
+    val mobileNetworkQuality: MobileNetworkQuality = MobileNetworkQuality.FOLLOW_PREFERRED
 ) {
     /** 当前生效的自动换源策略（兼容未写入新字段的旧配置）。 */
     val effectiveAutoSwitchSourceMode: AutoSwitchSourceMode

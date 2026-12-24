@@ -4,9 +4,11 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
+import com.xmusic.core.model.MobileNetworkQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.NetworkStatus
+import com.xmusic.core.model.NetworkTransport
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
@@ -48,7 +50,9 @@ internal data class LoadRequest(
     val retried: Boolean = false,
     val onlineOnly: Boolean = false,
     val alternativesOnly: Boolean = false,
-    val excludedPlatforms: Set<MusicPlatform> = emptySet()
+    val excludedPlatforms: Set<MusicPlatform> = emptySet(),
+    /** 非空时表示弱网临时降级请求，仅严格按列表（由低到高）解析更低音质，失败无损回滚原音频。 */
+    val strictQualityCandidates: List<AudioQuality>? = null
 )
 
 /**
@@ -70,7 +74,7 @@ class DefaultAudioPlayerController(
     private val smartSkipDiffThresholdMs: Long = DEFAULT_SMART_SKIP_DURATION_DIFF_MS,
     prefetchDelayMs: Long = 0L,
     private val invalidateUrl: (Track) -> Unit = {},
-    pluginSettings: StateFlow<com.xmusic.core.model.PlaybackPreferences>? = null,
+    private val pluginSettings: StateFlow<com.xmusic.core.model.PlaybackPreferences>? = null,
     private val scriptGeneration: () -> Long? = { null },
     scriptChanges: kotlinx.coroutines.flow.Flow<Long?>? = null,
     coverProvider: TrackCoverProvider? = null,
@@ -195,6 +199,30 @@ class DefaultAudioPlayerController(
     private fun isLikelyNetworkError(error: AppError): Boolean =
         (error is AppError.Network && error.statusCode == null) || error is AppError.Timeout
 
+    /** 仅在本次队列项内有效，不写入偏好、快照或下一首的预取计划。 */
+    private data class TemporaryQuality(val entryId: Long, val quality: AudioQuality)
+    private var temporaryQuality: TemporaryQuality? = null
+
+    private fun currentRequestQuality(): AudioQuality {
+        val policy = effectiveRequestQuality()
+        val temporary = temporaryQuality?.takeIf { it.entryId == queueManager.currentId }?.quality ?: return policy
+        // 临时降级只可降低请求档位，切网后不能反过来抬高移动网络音质。
+        return if (policy in temporary.lowerQualitiesAscending()) policy else temporary
+    }
+
+    private fun effectiveRequestQuality(): AudioQuality {
+        val preferred = _state.value.currentQuality
+        val net = networkStatus?.value ?: return preferred
+        val isCellularMetered = net.transport == NetworkTransport.CELLULAR && net.isMetered
+        val mobilePolicy = pluginSettings?.value?.mobileNetworkQuality ?: MobileNetworkQuality.FOLLOW_PREFERRED
+        return mobilePolicy.resolveFor(preferred, isCellularMetered)
+    }
+
+    private fun targetQualityOf(target: EnginePlayTarget): AudioQuality = when (target) {
+        is EnginePlayTarget.Stream -> target.resolvedUrl.quality
+        is EnginePlayTarget.Cached -> target.quality
+    }
+
     private val resolver = TrackResolver(
         urls = urlResolver,
         cache = audioCacheManager,
@@ -210,27 +238,40 @@ class DefaultAudioPlayerController(
         networkStatus = networkStatus
     )
 
-    /** 同步捕获开关的每条边沿，业务逻辑始终交回会话线程。 */
+    /** 同步捕获开关与移动网络音质策略的每条边沿，业务逻辑始终交回会话线程。 */
     private val settingsJob = pluginSettings?.let { settings ->
         scope.launch(kotlinx.coroutines.Dispatchers.Unconfined) {
             var currentMode = settings.value.effectiveAutoSwitchSourceMode
+            var currentMobileQuality = settings.value.mobileNetworkQuality
             settings.collect { prefs ->
                 val nextMode = prefs.effectiveAutoSwitchSourceMode
-                if (currentMode != nextMode) {
+                val nextMobileQuality = prefs.mobileNetworkQuality
+                val modeChanged = currentMode != nextMode
+                val mobileQualityChanged = currentMobileQuality != nextMobileQuality
+                if (modeChanged || mobileQualityChanged) {
                     val wasEnabled = currentMode != AutoSwitchSourceMode.DISABLED
                     val nextEnabled = nextMode != AutoSwitchSourceMode.DISABLED
                     currentMode = nextMode
+                    currentMobileQuality = nextMobileQuality
                     scope.launch {
                         session.dispatch {
-                            if (nextEnabled && !wasEnabled) {
-                                resolver.plugin.enable()
-                            } else if (!nextEnabled && wasEnabled) {
-                                resolver.plugin.disable()
+                            if (modeChanged) {
+                                if (nextEnabled && !wasEnabled) {
+                                    resolver.plugin.enable()
+                                } else if (!nextEnabled && wasEnabled) {
+                                    resolver.plugin.disable()
+                                    val plan = prefetch.plan
+                                    if (plan?.ready?.eligible?.invoke() == false) refreshPlan(plan.index)
+                                } else if (nextEnabled) {
+                                    val plan = prefetch.plan
+                                    if (plan != null) refreshPlan(plan.index)
+                                }
+                            }
+                            if (mobileQualityChanged) {
                                 val plan = prefetch.plan
-                                if (plan?.ready?.eligible?.invoke() == false) refreshPlan(plan.index)
-                            } else if (nextEnabled) {
-                                val plan = prefetch.plan
-                                if (plan != null) refreshPlan(plan.index)
+                                if (plan != null && plan.quality != effectiveRequestQuality()) {
+                                    refreshPlan(plan.index)
+                                }
                             }
                         }
                     }
@@ -328,12 +369,19 @@ class DefaultAudioPlayerController(
                         return@dispatch
                     }
 
+                    // 偏好也可能在两次网络回调之间变化，直接核对已排入引擎的计划。
+                    val plan = prefetch.plan
+                    if (plan != null && plan.quality != effectiveRequestQuality()) {
+                        refreshPlan(plan.index)
+                        return@dispatch
+                    }
+
                     if ((recoveredToOnline || recoveredFromWeak || prefetchDeferredByNetwork) &&
                         !current.isOffline && !current.isWeakNetwork &&
                         _state.value.status == PlaybackStatus.PLAYING &&
                         live.hasPreparedCurrentTrack && !live.isResolving && prefetch.plan == null
                     ) {
-                        prefetchNextTrack(_state.value.currentQuality)
+                        prefetchNextTrack()
                     }
                 }
             }
@@ -356,7 +404,7 @@ class DefaultAudioPlayerController(
         }
         clearPreloadedState(queueEdited = true)
         engine.clearUpcoming()
-        if (live.hasPreparedCurrentTrack && !live.isResolving) prefetchNextTrack(_state.value.currentQuality, index)
+        if (live.hasPreparedCurrentTrack && !live.isResolving) prefetchNextTrack(index)
     }
 
     private var stopAfterCurrent = false
@@ -451,6 +499,7 @@ class DefaultAudioPlayerController(
         }
         if (live.hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
             clearPendingNetworkRecovery()
+            live.clearRollbackOnPlaying()
             queueManager.markPlaying()
             val canGoPrevious = queueManager.hasPlayedPrevious
             if (_state.value.hasPlayedPrevious != canGoPrevious) {
@@ -459,9 +508,9 @@ class DefaultAudioPlayerController(
             live.clearResumePosition()
             if (prefetchAfterSystemResume) {
                 prefetchAfterSystemResume = false
-                prefetchNextTrack(_state.value.currentQuality)
+                prefetchNextTrack()
             } else if (prefetchDeferredByNetwork && prefetch.plan == null) {
-                prefetchNextTrack(_state.value.currentQuality)
+                prefetchNextTrack()
             }
             if (engineState.durationMs > 0L) recovery.reset()
         } else if (live.hasPreparedCurrentTrack && wasPlaying && engineState.status == PlaybackStatus.PAUSED) {
@@ -474,7 +523,10 @@ class DefaultAudioPlayerController(
             live.markErrorHandled()
             val net = networkStatus?.value
             val currentPos = live.pendingRestorePositionMs ?: resumePosition ?: engineState.positionMs
-            if (net?.isOffline == true && live.manualSelection == null) {
+            if (live.isQualityDowngradeRollback && live.rollback != null) {
+                // 弱网临时降级流在底层引擎解码失败：立即无损回滚原音质，不重试也不污染错误条。
+                restoreOrFail(engineState.error ?: AppError.PlaybackError("较低音质解码失败"), currentPos)
+            } else if (net?.isOffline == true && live.manualSelection == null) {
                 // 播放途中明确断网：不做无意义的在线重试与自动跳曲，保留断点等待网络恢复自动续播。
                 if (resumePosition != null) live.retainRestoreAfterFailure(resumePosition)
                 val offlineError = AppError.Network(OFFLINE_INTERRUPTED_MESSAGE, cause = engineState.error?.cause)
@@ -640,7 +692,7 @@ class DefaultAudioPlayerController(
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
         } else if (live.hasPreparedCurrentTrack) {
-            prefetchNextTrack(_state.value.currentQuality)
+            prefetchNextTrack()
         }
     }
 
@@ -658,7 +710,7 @@ class DefaultAudioPlayerController(
         // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
         val plan = prefetch.plan
         val resource = plan?.resource?.takeIf {
-            plan.quality == _state.value.currentQuality && plan.ready?.eligible?.invoke() == true &&
+            plan.quality == effectiveRequestQuality() && plan.ready?.eligible?.invoke() == true &&
                 plan.entryId == queueManager.idAt(next)
         }
         if (!live.waitingForTransition && resource != null && next == plan.index &&
@@ -666,8 +718,10 @@ class DefaultAudioPlayerController(
         ) {
             live.awaitTransition()
             queueManager.selectIndex(next)
+            temporaryQuality = null
             requestId++
             _state.update { it.copy(currentTrack = plan.original, currentIndex = next,
+                activeQuality = null, isWeakQualityDowngraded = false,
                 hasPlayedPrevious = queueManager.hasPlayedPrevious, status = PlaybackStatus.LOADING, positionMs = 0L, durationMs = plan.original.durationMs,
                 isSourceSwitched = false, activeSourcePlatform = null, error = null) }
             coverEnricher?.onTrackChanged(plan.original)
@@ -746,7 +800,7 @@ class DefaultAudioPlayerController(
         _state.update { it.copy(playbackMode = mode, hasPlayedPrevious = queueManager.hasPlayedPrevious) }
         if (live.hasPreparedCurrentTrack) {
             engine.clearUpcoming()
-            prefetchNextTrack(_state.value.currentQuality)
+            prefetchNextTrack()
         }
         persistSnapshot(force = true)
     }
@@ -758,8 +812,16 @@ class DefaultAudioPlayerController(
     override fun setPreferredQuality(quality: AudioQuality) = session.dispatch {
         clearPendingNetworkRecovery()
         val previous = _state.value.currentQuality
-        if (previous == quality) return@dispatch
-        _state.update { it.copy(currentQuality = quality) }
+        val wasDowngraded = temporaryQuality != null || live.isQualityDowngradeRollback
+        if (previous == quality && !wasDowngraded) return@dispatch
+        temporaryQuality = null
+        _state.update {
+            it.copy(
+                currentQuality = quality,
+                activeQuality = null,
+                isWeakQualityDowngraded = false
+            )
+        }
         val status = _state.value.status
         if (live.waitingForTransition || live.isResolving && queueManager.currentTrack != null) {
             // 解析或等待切入期间改音质：按新音质重建目标并沿用换源上下文，不能切入旧音质的资源。
@@ -793,7 +855,7 @@ class DefaultAudioPlayerController(
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
         }
-        if (live.hasPreparedCurrentTrack) prefetchNextTrack(_state.value.currentQuality)
+        if (live.hasPreparedCurrentTrack) prefetchNextTrack()
         syncQueueSnapshot()
         if (wasEmpty) {
             _state.update { it.copy(currentTrack = queueManager.currentTrack) }
@@ -823,7 +885,7 @@ class DefaultAudioPlayerController(
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (live.hasPreparedCurrentTrack && !live.isResolving) {
-                prefetchNextTrack(_state.value.currentQuality)
+                prefetchNextTrack()
             }
             persistSnapshot(force = true)
         }
@@ -844,6 +906,8 @@ class DefaultAudioPlayerController(
                     status = PlaybackStatus.IDLE,
                     positionMs = 0L,
                     durationMs = 0L,
+                    activeQuality = null,
+                    isWeakQualityDowngraded = false,
                     isSourceSwitched = false,
                     activeSourcePlatform = null,
                     error = null
@@ -868,7 +932,7 @@ class DefaultAudioPlayerController(
             clearPreloadedState(queueEdited = true)
             engine.clearUpcoming()
             if (live.hasPreparedCurrentTrack && !live.isResolving) {
-                prefetchNextTrack(_state.value.currentQuality)
+                prefetchNextTrack()
             }
             persistSnapshot(force = true)
         }
@@ -887,6 +951,8 @@ class DefaultAudioPlayerController(
                 status = PlaybackStatus.IDLE,
                 positionMs = 0L,
                 durationMs = 0L,
+                activeQuality = null,
+                isWeakQualityDowngraded = false,
                 isSourceSwitched = false,
                 activeSourcePlatform = null,
                 error = null
@@ -992,12 +1058,47 @@ class DefaultAudioPlayerController(
         loadAndPlayCurrentTrack(LoadRequest(0, true, selected = effectiveReplacement))
     }
 
+    override fun downgradeCurrentTrackQuality() = session.dispatch {
+        clearPendingNetworkRecovery()
+        val current = queueManager.currentTrack ?: return@dispatch
+        if (!live.hasPreparedCurrentTrack || live.isResolving || live.waitingForTransition) return@dispatch
+        val effectiveQuality = _state.value.activeQuality ?: _state.value.currentQuality
+        val lowerCandidates = effectiveQuality.lowerQualitiesAscending()
+        if (lowerCandidates.isEmpty()) {
+            _state.update {
+                it.copy(
+                    sourceSwitchNotice = "暂无可用的更低音质，已保持当前音质",
+                    sourceSwitchRevision = it.sourceSwitchRevision + 1L
+                )
+            }
+            return@dispatch
+        }
+        val previous = live.activeEngineMediaId ?: return@dispatch
+        val targetSource = live.activeResource?.track ?: current
+        val playing = live.playAfterResolve && (_state.value.status in listOf(PlaybackStatus.PLAYING, PlaybackStatus.BUFFERING))
+        val position = live.pendingRestorePositionMs ?: _state.value.positionMs
+        live.armQualityDowngradeRollback()
+        engine.pause()
+        recovery.reset()
+        loadAndPlayCurrentTrack(
+            LoadRequest(
+                startPositionMs = position,
+                playWhenReady = playing,
+                preserveSwitchedFlag = true,
+                selected = targetSource,
+                previous = previous,
+                strictQualityCandidates = lowerCandidates
+            )
+        )
+    }
+
     override fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) = session.dispatch {
         applySnapshot(snapshot, autoPlay)
     }
 
     private fun applySnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {
         if (snapshot.queue.isEmpty()) return
+        temporaryQuality = null
         clearPendingNetworkRecovery()
         abandonLoad()
         bindEnd()
@@ -1021,6 +1122,8 @@ class DefaultAudioPlayerController(
                 hasPlayedPrevious = queueManager.hasPlayedPrevious,
                 playbackMode = queueManager.playbackMode,
                 currentQuality = snapshot.preferredQuality,
+                activeQuality = null,
+                isWeakQualityDowngraded = false,
                 positionMs = safePos,
                 durationMs = restoredTrack?.durationMs ?: 0L,
                 status = if (snapshot.ended) PlaybackStatus.ENDED else PlaybackStatus.PAUSED,
@@ -1076,11 +1179,13 @@ class DefaultAudioPlayerController(
                 scriptGeneration = scriptGeneration.invoke(),
                 queue = current.queue,
                 currentIndex = current.currentIndex,
-                preferredQuality = current.currentQuality
+                preferredQuality = current.currentQuality,
+                requestQuality = currentRequestQuality()
             )
         }
         override suspend fun resolve(track: Track, quality: AudioQuality, onlineOnly: Boolean): Resolution? =
             resolver.resolve(track, quality, auto = true, onlineOnly = onlineOnly,
+                allowQualityFallback = temporaryQuality == null,
                 position = { state.value.positionMs })
         override fun reserveWindow(track: Track): String = engine.reserveWindow(track)
         override fun scheduleReject(action: () -> Unit) = session.dispatch(action)
@@ -1092,6 +1197,8 @@ class DefaultAudioPlayerController(
             live.acceptSystemResume(acceptance, acceptance.resource.id)
             _state.update {
                 it.copy(
+                    activeQuality = targetQualityOf(acceptance.result.target),
+                    isWeakQualityDowngraded = temporaryQuality != null,
                     isSourceSwitched = live.isCurrentTrackSwitched,
                     activeSourcePlatform = live.activeSourcePlatform
                 )
@@ -1128,6 +1235,7 @@ class DefaultAudioPlayerController(
 
     /** 队列已清空时回到空闲：作废装载、解除引擎绑定、清空断点与预置并停止引擎。 */
     private fun resetToIdle() {
+        temporaryQuality = null
         evictUnverifiedIfShortListened()
         abandonLoad()
         live.resetIdle()
@@ -1206,7 +1314,7 @@ class DefaultAudioPlayerController(
                 recovery.reset()
                 live.replayResource()
                 if (dispatchToEngine(requestId, ready.track, ready.target, 0L, true)) {
-                    prefetchNextTrack(_state.value.currentQuality)
+                    prefetchNextTrack()
                     return
                 }
             }
@@ -1259,7 +1367,7 @@ class DefaultAudioPlayerController(
             revoked = revoked,
             planIndex = plan?.index?.takeIf { entryIds.getOrNull(it) == plan.entryId },
             revokedIndex = revoked?.let { target -> entryIds.indices.singleOrNull { entryIds[it] == target.entryId } },
-            currentQuality = _state.value.currentQuality,
+            currentQuality = effectiveRequestQuality(),
             leftCurrentItem = mediaId != live.activeEngineMediaId,
             stopAfterCurrent = stopAfterCurrent,
             playAfterResolve = live.playAfterResolve,
@@ -1324,6 +1432,7 @@ class DefaultAudioPlayerController(
             restorePositionMs = seek
         )
         if (!isSameTrack) {
+            temporaryQuality = null
             live.clearResumePosition()
             recovery.reset()
             queueManager.selectIndex(index)
@@ -1338,6 +1447,7 @@ class DefaultAudioPlayerController(
             }
         }
         if (transitioned?.status == PlaybackStatus.PLAYING) queueManager.markPlaying()
+        val enteredQuality = entered?.ready?.target?.let(::targetQualityOf)
         _state.update {
             it.copy(
                 currentTrack = queueManager.currentTrack,
@@ -1345,6 +1455,8 @@ class DefaultAudioPlayerController(
                 currentIndex = queueManager.currentIndex,
                 hasPlayedPrevious = queueManager.hasPlayedPrevious,
                 playbackMode = queueManager.playbackMode,
+                activeQuality = enteredQuality,
+                isWeakQualityDowngraded = temporaryQuality != null,
                 positionMs = seek ?: transitioned?.positionMs?.coerceAtLeast(0L) ?: 0L,
                 durationMs = transitioned?.durationMs?.takeIf { duration -> duration > 0L }
                     ?: queueManager.currentTrack?.durationMs ?: 0L,
@@ -1366,7 +1478,7 @@ class DefaultAudioPlayerController(
         if (requested && !live.playAfterResolve) engine.pause()
         if (naturallyEnded) onNaturalTrackEnded?.invoke()
         persistSnapshot(force = true)
-        prefetchNextTrack(_state.value.currentQuality)
+        prefetchNextTrack()
     }
 
     private fun clearPreloadedState(queueEdited: Boolean = false) {
@@ -1431,7 +1543,8 @@ class DefaultAudioPlayerController(
         retried = retried,
         onlineOnly = onlineOnly,
         alternativesOnly = alternativesOnly,
-        excludedPlatforms = excludedPlatforms
+        excludedPlatforms = excludedPlatforms,
+        strictQualityCandidates = strictQualityCandidates
     )
 
     private fun loadAndPlayCurrentTrack(request: LoadRequest) {
@@ -1450,9 +1563,17 @@ class DefaultAudioPlayerController(
             if (request.excludedPlatforms.isEmpty()) live.clearExcludedPlatforms()
         }
         recovery.begin(request.retried)
-        live.beginSourceSwitch(selected, previous)
-        val quality = _state.value.currentQuality
-        val claimed = if (!request.onlineOnly && selected == null && request.startPositionMs == 0L && switchingTrack) {
+        live.beginSourceSwitch(
+            selected = selected,
+            previous = previous,
+            preserveQualityDowngrade = request.strictQualityCandidates != null
+        )
+        if (temporaryQuality?.entryId != queueManager.currentId) temporaryQuality = null
+        val quality = currentRequestQuality()
+        val allowQualityFallback = temporaryQuality == null
+        val claimed = if (request.strictQualityCandidates == null && !request.onlineOnly && selected == null &&
+            request.startPositionMs == 0L && switchingTrack
+        ) {
             prefetch.take(queueManager.currentIndex, track, queueManager.currentId, quality)
         } else null
         resolveJob?.cancel()
@@ -1473,6 +1594,8 @@ class DefaultAudioPlayerController(
                 hasPlayedPrevious = queueManager.hasPlayedPrevious,
                 playbackMode = queueManager.playbackMode,
                 status = PlaybackStatus.LOADING,
+                activeQuality = if (request.preserveSwitchedFlag) it.activeQuality else null,
+                isWeakQualityDowngraded = temporaryQuality != null,
                 positionMs = request.resumeFailurePositionMs ?: safeStartMs,
                 durationMs = track.durationMs,
                 isSourceSwitched = live.isCurrentTrackSwitched,
@@ -1494,7 +1617,8 @@ class DefaultAudioPlayerController(
                 (networkStatus?.value?.hasConnectivityIssue == true &&
                     (finalFailure.error is AppError.Network || finalFailure.error is AppError.Timeout))
             val skipRetryForNetwork = finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
-                (finalFailure.kind == FailureKind.GLOBAL && isNetworkFailure)
+                (finalFailure.kind == FailureKind.GLOBAL && isNetworkFailure) ||
+                req.strictQualityCandidates != null
             if (finalFailure.kind != FailureKind.MAINTENANCE &&
                 !skipRetryForNetwork &&
                 recovery.mayRetry(live.playAfterResolve, req.selected != null)
@@ -1509,21 +1633,38 @@ class DefaultAudioPlayerController(
             if (req.previous != null) {
                 engine.showTarget(null)
                 val previousPlatform = live.rollback?.track?.platform ?: track.platform
+                val previousQuality = live.rollback?.target?.let(::targetQualityOf)
                 val previousSwitched = req.previous != track.id || previousPlatform != track.platform
                 live.rollbackToPrevious(req.previous, switched = previousSwitched, platform = previousPlatform)
                 engine.seekTo(position)
                 if (live.playAfterResolve) engine.play()
-                val rollbackError = formatSourceSwitchRollbackError(failure.error)
-                _state.update {
-                    it.copy(
-                        status = if (live.playAfterResolve) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
-                        isSourceSwitched = live.isCurrentTrackSwitched,
-                        activeSourcePlatform = live.activeSourcePlatform,
-                        error = rollbackError,
-                        errorRevision = it.errorRevision + 1
-                    )
+                if (req.strictQualityCandidates != null) {
+                    // 弱网临时降级无更低可用音质时静默回滚原音频，仅弹轻提示不挂红底错误条。
+                    _state.update {
+                        it.copy(
+                            status = if (live.playAfterResolve) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+                            activeQuality = previousQuality ?: it.activeQuality,
+                            isSourceSwitched = live.isCurrentTrackSwitched,
+                            activeSourcePlatform = live.activeSourcePlatform,
+                            sourceSwitchNotice = "暂无可用的更低音质，已保持当前音质",
+                            sourceSwitchRevision = it.sourceSwitchRevision + 1L,
+                            error = null
+                        )
+                    }
+                } else {
+                    val rollbackError = formatSourceSwitchRollbackError(failure.error)
+                    _state.update {
+                        it.copy(
+                            status = if (live.playAfterResolve) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+                            activeQuality = previousQuality ?: it.activeQuality,
+                            isSourceSwitched = live.isCurrentTrackSwitched,
+                            activeSourcePlatform = live.activeSourcePlatform,
+                            error = rollbackError,
+                            errorRevision = it.errorRevision + 1
+                        )
+                    }
                 }
-                prefetchNextTrack(quality)
+                prefetchNextTrack()
                 return
             }
             if (req.selected == null && tryAutoSkipOnError(finalFailure.kind)) return
@@ -1564,6 +1705,11 @@ class DefaultAudioPlayerController(
             } else {
                 live.confirmDurationVerified()
             }
+            val actualQuality = targetQualityOf(ready.target)
+            val isDowngradeSuccess = req.strictQualityCandidates != null
+            if (isDowngradeSuccess) {
+                temporaryQuality = queueManager.currentId?.let { TemporaryQuality(it, actualQuality) }
+            }
             if (switched) {
                 live.markSourceSwitched(true, ready.track.platform)
                 val currentInQueue = queueManager.currentTrack
@@ -1575,13 +1721,20 @@ class DefaultAudioPlayerController(
                         currentInQueue.copy(coverUrl = fallbackCover, coverResolvedByRepository = true)
                     )
                 }
+                val notice = if (isDowngradeSuccess) {
+                    "已为当前曲目切换至${actualQuality.displayName}，不影响默认偏好"
+                } else {
+                    "已换源至 ${ready.track.platform.displayName}"
+                }
                 _state.update {
                     it.copy(
                         currentTrack = queueManager.currentTrack,
                         queue = queueManager.queue,
+                        activeQuality = actualQuality,
+                        isWeakQualityDowngraded = temporaryQuality != null,
                         isSourceSwitched = true,
                         activeSourcePlatform = ready.track.platform,
-                        sourceSwitchNotice = "已换源至 ${ready.track.platform.displayName}",
+                        sourceSwitchNotice = notice,
                         sourceSwitchRevision = it.sourceSwitchRevision + 1L
                     )
                 }
@@ -1589,13 +1742,21 @@ class DefaultAudioPlayerController(
                 live.markSourceSwitched(false, ready.track.platform)
                 _state.update {
                     it.copy(
+                        activeQuality = actualQuality,
+                        isWeakQualityDowngraded = temporaryQuality != null,
                         isSourceSwitched = false,
-                        activeSourcePlatform = ready.track.platform
+                        activeSourcePlatform = ready.track.platform,
+                        sourceSwitchNotice = if (isDowngradeSuccess) {
+                            "已为当前曲目切换至${actualQuality.displayName}，不影响默认偏好"
+                        } else {
+                            it.sourceSwitchNotice
+                        },
+                        sourceSwitchRevision = it.sourceSwitchRevision + if (isDowngradeSuccess) 1L else 0L
                     )
                 }
             }
             persistSnapshot(force = true)
-            prefetchNextTrack(quality)
+            prefetchNextTrack()
         }
 
         resolveJob = scope.launch {
@@ -1603,11 +1764,20 @@ class DefaultAudioPlayerController(
             val result = readyNext ?: resolver.resolve(track, quality, auto = selected == null,
                 selected = selected ?: track, onlineOnly = request.onlineOnly, alternativesOnly = request.alternativesOnly,
                 position = { live.pendingRestorePositionMs ?: safeStartMs },
-                excludedPlatforms = request.excludedPlatforms)
+                excludedPlatforms = request.excludedPlatforms,
+                allowQualityFallback = allowQualityFallback,
+                strictQualityCandidates = request.strictQualityCandidates)
             ensureActive()
             session.dispatch {
                 if (token != requestId) return@dispatch
                 val position = live.pendingRestorePositionMs ?: safeStartMs
+                // 在途请求跨网或策略变化后，沿用最新断点和播放意图，禁止旧网络流进入引擎。
+                if (request.strictQualityCandidates == null && quality != currentRequestQuality() &&
+                    networkStatus?.value?.isOnline == true
+                ) {
+                    loadAndPlayCurrentTrack(request.reload(position, preserveSwitchedFlag = request.preserveSwitchedFlag))
+                    return@dispatch
+                }
                 val failure = when {
                     result is Resolution.Failed -> result
                     result is Resolution.Ready && result.duration != null && position >= result.duration ->
@@ -1621,23 +1791,44 @@ class DefaultAudioPlayerController(
 
     private fun restoreOrFail(error: AppError, position: Long) {
         val previous = live.takeRollback()
-        if (live.manualSelection != null && previous != null && (previous.duration == null || position < previous.duration)) {
-            live.beginRollback(position)
+        val wasQualityDowngrade = live.consumeQualityDowngradeRollback()
+        if (wasQualityDowngrade) temporaryQuality = null
+        if ((live.manualSelection != null || wasQualityDowngrade) &&
+            previous != null && (previous.duration == null || position < previous.duration)
+        ) {
+            live.beginRollback(position, clearManualSelection = !wasQualityDowngrade)
             if (dispatchToEngine(requestId, previous.track, previous.target, position, live.playAfterResolve)) {
                 val currentTrack = queueManager.currentTrack
                 val previousSwitched = previous.track.id != currentTrack?.id || previous.track.platform != currentTrack.platform
+                val previousQuality = targetQualityOf(previous.target)
                 live.rollbackResource(previous, switched = previousSwitched)
-                val rollbackError = formatSourceSwitchRollbackError(error)
-                _state.update {
-                    it.copy(
-                        status = if (live.playAfterResolve) PlaybackStatus.BUFFERING else PlaybackStatus.PAUSED,
-                        isSourceSwitched = live.isCurrentTrackSwitched,
-                        activeSourcePlatform = live.activeSourcePlatform,
-                        error = rollbackError,
-                        errorRevision = it.errorRevision + 1
-                    )
+                if (wasQualityDowngrade) {
+                    _state.update {
+                        it.copy(
+                            status = if (live.playAfterResolve) PlaybackStatus.BUFFERING else PlaybackStatus.PAUSED,
+                            activeQuality = previousQuality,
+                            isWeakQualityDowngraded = false,
+                            isSourceSwitched = live.isCurrentTrackSwitched,
+                            activeSourcePlatform = live.activeSourcePlatform,
+                            sourceSwitchNotice = "较低音质解码失败，已恢复原音质播放",
+                            sourceSwitchRevision = it.sourceSwitchRevision + 1L,
+                            error = null
+                        )
+                    }
+                } else {
+                    val rollbackError = formatSourceSwitchRollbackError(error)
+                    _state.update {
+                        it.copy(
+                            status = if (live.playAfterResolve) PlaybackStatus.BUFFERING else PlaybackStatus.PAUSED,
+                            activeQuality = previousQuality,
+                            isSourceSwitched = live.isCurrentTrackSwitched,
+                            activeSourcePlatform = live.activeSourcePlatform,
+                            error = rollbackError,
+                            errorRevision = it.errorRevision + 1
+                        )
+                    }
                 }
-                prefetchNextTrack(_state.value.currentQuality)
+                prefetchNextTrack()
                 return
             }
         }
@@ -1781,8 +1972,9 @@ class DefaultAudioPlayerController(
     /**
      * 预解析并按播放模式把下一首预置到播放器队列，使自动切歌不经过 IDLE。
      */
-    private fun prefetchNextTrack(quality: AudioQuality, planned: Int? = null) {
+    private fun prefetchNextTrack(planned: Int? = null) {
         if (live.waitingForTransition || stopAfterCurrent || prefetch.plan != null || queueManager.queue.size <= 1) return
+        val targetQuality = effectiveRequestQuality()
         val index = planned ?: queueManager.nextIndex(fromAutoEnd = true) ?: return
         val track = queueManager.queue.getOrNull(index) ?: return
         val id = queueManager.idAt(index) ?: return
@@ -1795,11 +1987,11 @@ class DefaultAudioPlayerController(
             return
         }
         prefetchDeferredByNetwork = false
-        prefetch.schedule(index, track, id, quality, session, resolve = {
+        prefetch.schedule(index, track, id, targetQuality, session, resolve = {
             val generation = scriptGeneration()
             // 直接交付已有资源，避免每轮循环再嵌套一层有效性闭包。
             if (repeat) reusableResource()?.let { return@schedule it }
-            val resolved = resolver.resolve(track, quality, auto = true) as? Resolution.Ready
+            val resolved = resolver.resolve(track, targetQuality, auto = true) as? Resolution.Ready
             resolved?.copy(eligible = {
                 resolved.eligible() && (resolved.target is EnginePlayTarget.Cached || generation == scriptGeneration())
             })

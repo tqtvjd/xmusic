@@ -4,6 +4,7 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
+import com.xmusic.core.model.MobileNetworkQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.NetworkStatus
@@ -585,5 +586,313 @@ class NetworkAwarePlaybackTest {
 
         assertEquals(2, resolveCalls)
         assertEquals(listOf(trackB.id), engine.appended.map { it.id })
+    }
+
+    private class QualityScenario(scope: kotlinx.coroutines.CoroutineScope) {
+        val wifi = NetworkStatus(availability = NetworkAvailability.ONLINE, transport = NetworkTransport.WIFI)
+        val cellular = wifi.copy(transport = NetworkTransport.CELLULAR, isMetered = true)
+        val network = MutableStateFlow(wifi)
+        val engine = TestEngine()
+        val requests = mutableListOf<AudioQuality>()
+        var beforeResolve: suspend (AudioQuality) -> Unit = {}
+        var rejectStandard = false
+        var returnedQuality: AudioQuality? = null
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                requests += quality
+                beforeResolve(quality)
+                if (rejectStandard && quality == AudioQuality.STANDARD_128K) {
+                    return@PlayUrlResolver AppResult.Failure(AppError.PlaybackError("标准档不可用"))
+                }
+                AppResult.Success(ResolvedMusicUrl("https://example.com/${track.id}", returnedQuality ?: quality, track.platform))
+            },
+            engine = engine,
+            scope = scope,
+            collaborators = PlaybackCollaborators(networkStatus = network),
+            policy = PlaybackPolicyConfig(
+                pluginSettings = MutableStateFlow(
+                    PlaybackPreferences(mobileNetworkQuality = MobileNetworkQuality.STANDARD_128K)
+                ),
+                prefetchDelayMs = 0L
+            )
+        )
+    }
+
+    @Test
+    fun `系统续播按计费蜂窝网请求并回填实际音质而快照保留偏好`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            network.value = cellular
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playTrack(trackA)
+            runCurrent()
+            controller.restoreSnapshot(controller.captureSnapshot(), autoPlay = false)
+            runCurrent()
+            requests.clear()
+            val request = assertNotNull(controller.resolveSystemResume())
+            assertEquals(listOf(AudioQuality.STANDARD_128K), requests)
+            assertTrue(request.accept())
+            assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+            assertEquals(AudioQuality.FLAC, controller.captureSnapshot().preferredQuality)
+        }
+    }
+
+    @Test
+    fun `系统续播等待接管时切换到计费蜂窝网应拒绝旧流`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playTrack(trackA)
+            runCurrent()
+            val request = assertNotNull(controller.resolveSystemResume())
+            network.value = cellular
+            assertEquals(false, request.accept())
+        }
+    }
+
+    @Test
+    fun `降级后同曲网络重试保持临时档位且切歌再返回恢复偏好`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            network.value = wifi.copy(isWeakNetwork = true)
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playQueue(listOf(trackA, trackB))
+            runCurrent()
+            controller.downgradeCurrentTrackQuality()
+            runCurrent()
+            engine.emitState(PlayerEngineState(
+                status = PlaybackStatus.ERROR, mediaId = trackA.id, error = AppError.Network("中断")
+            ))
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.STANDARD_128K, AudioQuality.STANDARD_128K), requests)
+            assertTrue(controller.state.value.isWeakQualityDowngraded)
+            controller.skipToNext()
+            runCurrent()
+            controller.skipToPrevious()
+            runCurrent()
+            assertEquals(trackA.id, controller.state.value.currentTrack?.id)
+            assertEquals(AudioQuality.FLAC, controller.state.value.activeQuality)
+            assertEquals(false, controller.state.value.isWeakQualityDowngraded)
+        }
+    }
+
+    @Test
+    fun `降级后续播拒绝解析器擅自返回的无损流`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            network.value = wifi.copy(isWeakNetwork = true)
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playTrack(trackA)
+            runCurrent()
+            controller.downgradeCurrentTrackQuality()
+            runCurrent()
+            assertTrue(controller.state.value.isWeakQualityDowngraded)
+            returnedQuality = AudioQuality.FLAC
+            assertEquals(null, controller.resolveSystemResume())
+            assertEquals(AudioQuality.STANDARD_128K, requests.last())
+            assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+        }
+    }
+
+    @Test
+    fun `装载过程中从无线网切至计费蜂窝网不交付旧音质`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
+            beforeResolve = { if (it == AudioQuality.FLAC) pending.await() }
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playTrack(trackA)
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC), requests)
+            network.value = cellular
+            runCurrent()
+            pending.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.STANDARD_128K), requests)
+            assertEquals(1, engine.prepared.size)
+            assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+        }
+    }
+
+    @Test
+    fun `临时降到高品后系统续播取移动档和临时档中较低者`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            network.value = wifi.copy(isWeakNetwork = true)
+            rejectStandard = true
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playTrack(trackA)
+            runCurrent()
+            controller.downgradeCurrentTrackQuality()
+            runCurrent()
+            assertEquals(AudioQuality.HIGH_320K, controller.state.value.activeQuality)
+            rejectStandard = false
+            network.value = cellular
+            runCurrent()
+            val request = assertNotNull(controller.resolveSystemResume())
+            assertEquals(AudioQuality.STANDARD_128K, requests.last())
+            assertTrue(request.accept())
+            assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+        }
+    }
+
+    @Test
+    fun `切入弱蜂窝网撤销旧预取并在恢复时只补一次`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playQueue(listOf(trackA, trackB))
+            runCurrent()
+            network.value = cellular.copy(isWeakNetwork = true)
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.FLAC), requests)
+            network.value = cellular
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.FLAC, AudioQuality.STANDARD_128K), requests)
+        }
+    }
+
+    @Test
+    fun `监听启动后修改偏好再切计费蜂窝网应替换旧预取`() = runTest {
+        with(QualityScenario(backgroundScope)) {
+            runCurrent()
+            controller.setPreferredQuality(AudioQuality.FLAC)
+            controller.playQueue(listOf(trackA, trackB))
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.FLAC), requests)
+            network.value = cellular
+            runCurrent()
+            assertEquals(listOf(AudioQuality.FLAC, AudioQuality.FLAC, AudioQuality.STANDARD_128K), requests)
+            assertEquals(listOf(trackB, trackB), engine.appended)
+        }
+    }
+
+    @Test
+    fun `移动网络音质策略仅在计费蜂窝网生效且不篡改默认偏好音质`() = runTest {
+        val cellular = NetworkStatus(
+            availability = NetworkAvailability.ONLINE,
+            transport = NetworkTransport.CELLULAR,
+            isMetered = true
+        )
+        val wifi = NetworkStatus(
+            availability = NetworkAvailability.ONLINE,
+            transport = NetworkTransport.WIFI,
+            isMetered = false
+        )
+        val networkFlow = MutableStateFlow(cellular)
+        val prefs = MutableStateFlow(
+            PlaybackPreferences(mobileNetworkQuality = MobileNetworkQuality.STANDARD_128K)
+        )
+        val requestedQualities = mutableListOf<AudioQuality>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, q ->
+                requestedQualities += q
+                AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}_${q.lxKey}.mp3", q, track.platform))
+            },
+            engine = TestEngine(),
+            scope = backgroundScope,
+            collaborators = PlaybackCollaborators(networkStatus = networkFlow),
+            policy = PlaybackPolicyConfig(pluginSettings = prefs, prefetchDelayMs = 60_000L)
+        )
+
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        controller.playTrack(trackA)
+        runCurrent()
+
+        assertEquals(listOf(AudioQuality.STANDARD_128K), requestedQualities)
+        assertEquals(AudioQuality.FLAC, controller.state.value.currentQuality, "偏好音质不应被移动网络限制篡改")
+        assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+
+        // 切回 Wi-Fi 后播放 trackB -> 恢复使用偏好无损 FLAC
+        networkFlow.value = wifi
+        controller.playTrack(trackB)
+        runCurrent()
+
+        assertEquals(listOf(AudioQuality.STANDARD_128K, AudioQuality.FLAC), requestedQualities)
+        assertEquals(AudioQuality.FLAC, controller.state.value.activeQuality)
+    }
+
+    @Test
+    fun `弱网一键降低音质在无128k时自动落到320k且不影响默认偏好`() = runTest {
+        val weakWifi = NetworkStatus(
+            availability = NetworkAvailability.ONLINE,
+            transport = NetworkTransport.WIFI,
+            isWeakNetwork = true
+        )
+        val networkFlow = MutableStateFlow(weakWifi)
+        val engine = TestEngine()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, q ->
+                when (q) {
+                    AudioQuality.STANDARD_128K -> AppResult.Failure(AppError.PlaybackError("无 128k 资源"))
+                    else -> AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}_${q.lxKey}.mp3", q, track.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            collaborators = PlaybackCollaborators(networkStatus = networkFlow),
+            policy = PlaybackPolicyConfig(prefetchDelayMs = 60_000L)
+        )
+
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        controller.playTrack(trackA)
+        runCurrent()
+        assertEquals(AudioQuality.FLAC, controller.state.value.activeQuality)
+
+        // 模拟播到 25 秒时用户点击「降低音质」
+        engine.emitState(
+            PlayerEngineState(
+                status = PlaybackStatus.PLAYING,
+                positionMs = 25_000L,
+                durationMs = trackA.durationMs,
+                mediaId = trackA.id
+            )
+        )
+        runCurrent()
+
+        controller.downgradeCurrentTrackQuality()
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(AudioQuality.FLAC, controller.state.value.currentQuality, "默认偏好音质保持 FLAC 不变")
+        assertEquals(AudioQuality.HIGH_320K, controller.state.value.activeQuality, "无 128k 时应自动落到 320k")
+        assertTrue(controller.state.value.isWeakQualityDowngraded)
+        assertEquals(25_000L, engine.prepared.last().second, "降级后应从当前断点无缝续播")
+        assertTrue(controller.state.value.sourceSwitchNotice?.contains("高品 320k") == true)
+
+        // 手动重新选择偏好音质 FLAC 应解除临时降级并恢复 FLAC
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        runCurrent()
+        assertEquals(AudioQuality.FLAC, controller.state.value.activeQuality)
+        assertEquals(false, controller.state.value.isWeakQualityDowngraded)
+    }
+
+    @Test
+    fun `弱网一键降低音质全部更低档位不可用时应无损回滚保持原音质继续播放`() = runTest {
+        val weakWifi = NetworkStatus(
+            availability = NetworkAvailability.ONLINE,
+            transport = NetworkTransport.WIFI,
+            isWeakNetwork = true
+        )
+        val networkFlow = MutableStateFlow(weakWifi)
+        val engine = TestEngine()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, q ->
+                if (q == AudioQuality.FLAC) {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}_flac.flac", q, track.platform))
+                } else {
+                    AppResult.Failure(AppError.PlaybackError("低音质不可用"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            collaborators = PlaybackCollaborators(networkStatus = networkFlow),
+            policy = PlaybackPolicyConfig(prefetchDelayMs = 60_000L)
+        )
+
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        controller.playTrack(trackA)
+        runCurrent()
+
+        controller.downgradeCurrentTrackQuality()
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status, "无更低音质时应回滚继续播放原音频")
+        assertEquals(AudioQuality.FLAC, controller.state.value.activeQuality)
+        assertEquals(null, controller.state.value.error, "无损回滚不应残留红底错误条")
+        assertTrue(controller.state.value.sourceSwitchNotice?.contains("暂无可用的更低音质") == true)
     }
 }

@@ -77,11 +77,17 @@ internal class TrackResolver(
         original: Track, quality: AudioQuality, auto: Boolean,
         selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false,
         position: () -> Long = { 0L },
-        excludedPlatforms: Set<MusicPlatform> = emptySet()
+        excludedPlatforms: Set<MusicPlatform> = emptySet(),
+        strictQualityCandidates: List<AudioQuality>? = null,
+        allowQualityFallback: Boolean = true
     ): Resolution {
+        if (strictQualityCandidates != null) {
+            return resolveStrictCandidates(original, selected, strictQualityCandidates, onlineOnly, position)
+        }
         val mode = runCatching(autoSwitchMode).getOrDefault(AutoSwitchSourceMode.DISABLED)
-        val qualityFirst = auto && mode == AutoSwitchSourceMode.QUALITY_FIRST
-        val primaryCacheQualities = if (qualityFirst) listOf(quality) else quality.fallbackOrder()
+        // 临时降级后的重试仍可换源，但不能通过缓存或脚本的双向回退再次升至无损。
+        val qualityFirst = allowQualityFallback && auto && mode == AutoSwitchSourceMode.QUALITY_FIRST
+        val primaryCacheQualities = if (qualityFirst || !allowQualityFallback) listOf(quality) else quality.fallbackOrder()
         val checked = if (!onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms && cache != null) {
             var rejection: Resolution.Failed? = null
             withTimeoutOrNull(2_000L) {
@@ -144,12 +150,73 @@ internal class TrackResolver(
         } else {
             withTimeoutOrNull(23_000L) {
                 race(original, selected, quality, auto, alternativesOnly, onlineOnly, position,
-                    allowFallback = true, excludedPlatforms = excludedPlatforms)
+                    allowFallback = allowQualityFallback, excludedPlatforms = excludedPlatforms)
             } ?: Resolution.Failed(AppError.Timeout("查找音频超时"), FailureKind.GLOBAL)
         }
         val rejected = checked as? Resolution.Failed
         val merged = if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
         return refineFailureWithNetwork(merged)
+    }
+
+    /**
+     * 弱网临时降低音质专用解析路径：按 [candidates]（由低到高）先查本地完整缓存，
+     * 再依次严格请求更低音质并做试听/失效校验；全部不可用返回失败由控制器无损回滚。
+     */
+    private suspend fun resolveStrictCandidates(
+        original: Track,
+        selected: Track,
+        candidates: List<AudioQuality>,
+        onlineOnly: Boolean,
+        position: () -> Long
+    ): Resolution {
+        val distinct = candidates.distinct()
+        if (distinct.isEmpty()) {
+            return Resolution.Failed(AppError.PlaybackError("暂无可用的更低音质"))
+        }
+        if (!onlineOnly && cache != null) {
+            val cached = withTimeoutOrNull(1_500L) {
+                checkCache(cache, selected, original, distinct, position) {}
+            }
+            if (cached is Resolution.Ready) return cached
+        }
+        if (networkStatus?.value?.isOffline == true) {
+            return Resolution.Failed(AppError.Network(OFFLINE_PLAYBACK_MESSAGE), FailureKind.NETWORK_OFFLINE)
+        }
+        val available = selected.availableQualities.toSet()
+        val ordered = if (available.isNotEmpty()) {
+            distinct.filter { it in available }.ifEmpty { distinct }
+        } else {
+            distinct
+        }
+        var unverifiedFallback: Resolution.Ready? = null
+        val startMark = TimeSource.Monotonic.markNow()
+        val totalBudgetMs = 10_000L
+        for (q in ordered) {
+            val remaining = totalBudgetMs - startMark.elapsedNow().inWholeMilliseconds
+            if (remaining < MIN_ALTERNATE_QUALITY_BUDGET_MS) break
+            val stepTimeout = remaining.coerceAtMost(ALTERNATE_QUALITY_STEP_TIMEOUT_MS)
+            val res = withTimeoutOrNull(stepTimeout) {
+                urls.resolve(selected, q, allowFallback = false)
+            } ?: continue
+            when (res) {
+                is AppResult.Failure -> {
+                    if (res.error.isSourceMaintenance()) {
+                        return Resolution.Failed(res.error, FailureKind.MAINTENANCE)
+                    }
+                }
+                is AppResult.Success -> {
+                    if (res.data.quality !in ordered) continue
+                    val checked = validateStreamUrl(original, selected, res.data)
+                    if (checked is Resolution.Ready) {
+                        val latest = position()
+                        if (checked.duration != null && latest >= checked.duration) continue
+                        if (checked.durationVerified) return checked
+                        if (unverifiedFallback == null) unverifiedFallback = checked
+                    }
+                }
+            }
+        }
+        return unverifiedFallback ?: Resolution.Failed(AppError.PlaybackError("暂无可用的更低音质"))
     }
 
     /** 解析失败后结合当前网络可用性细化错误归因（仅在失败路径生效，不硬拦截已连接但未验证的正常请求）。 */
@@ -303,6 +370,9 @@ internal class TrackResolver(
                 return Resolution.Failed(e, if (global) FailureKind.GLOBAL else FailureKind.UNAVAILABLE)
             }
             is AppResult.Success -> result.data
+        }
+        if (!allowFallback && first.quality != quality) {
+            return Resolution.Failed(AppError.PlaybackError("返回音质与指定档位不符"), FailureKind.UNAVAILABLE)
         }
         val firstChecked = validateStreamUrl(original, candidate, first)
         val shouldTryAlternateQualities = allowFallback &&

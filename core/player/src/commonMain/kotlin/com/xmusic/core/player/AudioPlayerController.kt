@@ -68,6 +68,12 @@ interface AudioPlayerController {
      */
     fun switchTrackSource(replacement: Track, targetTrack: Track? = null) {}
 
+    /**
+     * 弱网下为当前正在播放的曲目临时降低音质（不改动默认偏好音质）：
+     * 按由低到高顺序尝试严格低于当前生效音质的可用档位，若全部不可用则无损回滚保持原音频播放。
+     */
+    fun downgradeCurrentTrackQuality() {}
+
     fun restoreSnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {}
 
     /** 系统会话即将装载快照中的媒体项，应用播控接管对应的完整队列。 */

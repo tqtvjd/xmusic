@@ -67,6 +67,7 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.DesktopLyricPreferences
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.MobileNetworkQuality
 import com.xmusic.core.model.PlaybackPreferences
 
 /**
@@ -93,6 +94,7 @@ fun SettingsScreen(
     onOpenDisplaySettings: () -> Unit,
     onOpenSourceManager: () -> Unit,
     onSelectQuality: (AudioQuality) -> Unit,
+    onSelectMobileNetworkQuality: (MobileNetworkQuality) -> Unit = {},
     onToggleAudioOffload: (Boolean) -> Unit,
     onToggleAutoPlayOnLaunch: (Boolean) -> Unit,
     onToggleAutoSwitchSource: (Boolean) -> Unit = {},
@@ -114,6 +116,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showMobileQualityDialog by remember { mutableStateOf(false) }
     var showAutoSwitchSourceDialog by remember { mutableStateOf(false) }
     var showWidgetDialog by rememberSaveable { mutableStateOf(false) }
     var showDesktopLyricDialog by rememberSaveable { mutableStateOf(false) }
@@ -209,6 +212,13 @@ fun SettingsScreen(
                         title = "偏好音质",
                         subtitle = "当前选择：${currentQuality.displayName}",
                         onClick = { showQualityDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = XMusicIcons.MobileQuality,
+                        title = "移动网络音质",
+                        subtitle = playbackPreferences.mobileNetworkQuality.summaryText(currentQuality),
+                        onClick = { showMobileQualityDialog = true }
                     )
                     SettingsDivider()
                     val audioEffectsActive = playbackPreferences.audioEffects.isAnyEnabled
@@ -370,6 +380,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showMobileQualityDialog) {
+        MobileNetworkQualityDialog(
+            selected = playbackPreferences.mobileNetworkQuality,
+            onSelect = {
+                onSelectMobileNetworkQuality(it)
+                showMobileQualityDialog = false
+            },
+            onDismiss = { showMobileQualityDialog = false }
+        )
+    }
+
     if (showAutoSwitchSourceDialog) {
         AutoSwitchSourceDialog(
             selectedMode = playbackPreferences.effectiveAutoSwitchSourceMode,
@@ -409,6 +430,125 @@ fun SettingsScreen(
             onClearCache = onClearAudioCache,
             onDismiss = { showCacheDialog = false }
         )
+    }
+}
+
+@Composable
+private fun MobileNetworkQualityDialog(
+    selected: MobileNetworkQuality,
+    onSelect: (MobileNetworkQuality) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "移动网络音质",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Close,
+                            contentDescription = "关闭",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "仅在使用蜂窝移动网络时生效，Wi-Fi 下仍使用偏好音质",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.selectableGroup()
+                ) {
+                    MobileNetworkQuality.entries.forEach { option ->
+                        val isSelected = option == selected
+                        val cardShape = RoundedCornerShape(14.dp)
+                        val isRecommended = option == MobileNetworkQuality.STANDARD_128K
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .xmusicChoice(isSelected, cardShape, MaterialTheme.colorScheme)
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelect(option) }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isRecommended) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                }
+                            ) {
+                                Text(
+                                    text = option.badge,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isRecommended) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isRecommended) "${option.displayName}（推荐）" else option.displayName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = option.description,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = XMusicIcons.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

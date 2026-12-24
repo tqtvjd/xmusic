@@ -433,6 +433,17 @@ class MainActivity : ComponentActivity() {
                 onShowToast = { message ->
                     android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
                 },
+                onOpenCaptivePortalSettings = {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "无法打开系统 Wi-Fi 设置，请手动前往设置完成认证",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
                 onPickLocalScriptFile = { onContentLoaded ->
                     pendingFileCallback = onContentLoaded
                     filePickerLauncher.launch(arrayOf("*/*"))

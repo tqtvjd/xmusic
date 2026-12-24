@@ -35,7 +35,9 @@ internal data class SystemResumeFacts(
     val scriptGeneration: Long?,
     val queue: List<Track>,
     val currentIndex: Int,
-    val preferredQuality: AudioQuality
+    val preferredQuality: AudioQuality,
+    /** 请求策略独立于快照偏好，接管前须确认其仍然有效。 */
+    val requestQuality: AudioQuality
 ) {
     /** 会话令牌仍属于本次握手，且队列、当前索引与音质未偏离发起时的快照。 */
     fun belongsTo(token: Long, origin: PlaybackSnapshot): Boolean =
@@ -98,9 +100,10 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
         generation: Long?,
         host: Host
     ): PlaybackResumeRequest? {
+        val requestQuality = host.facts().requestQuality
         val task = scope.async {
             repeat(2) { attempt ->
-                val result = host.resolve(track, snapshot.preferredQuality, onlineOnly = attempt > 0)
+                val result = host.resolve(track, requestQuality, onlineOnly = attempt > 0)
                 if (result is Resolution.Ready) return@async result
             }
             null
@@ -111,7 +114,7 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
             currentCoroutineContext().ensureActive()
             val latest = host.facts()
             if (systemLookup !== task || !latest.playAfterResolve || result == null) return null
-            if (!latest.belongsTo(token, snapshot)) return null
+            if (!latest.belongsTo(token, snapshot) || latest.requestQuality != requestQuality) return null
             if (result.duration != null && latest.positionMs >= result.duration) return null
             val resource = result.track.copy(name = track.name, artist = track.artist,
                 coverUrl = track.coverUrl ?: result.track.coverUrl)
@@ -135,6 +138,7 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
                 host.insert {
                     val current = host.facts()
                     if (delivery != token || current.requestId != token || !current.canDeliver(result, generation) ||
+                        current.requestQuality != requestQuality ||
                         current.positionMs != latest.positionMs
                     ) {
                         reject()

@@ -241,13 +241,16 @@ val commonAppModule = module {
     }
     single {
         val scripts = get<LxScriptEngine>()
+        val networkMonitor = getOrNull<NetworkMonitor>()
         PlayerViewModel(
             playerController = get(),
             sourceRepository = get(),
             scope = get(),
             lyricOffsetStore = get(),
             sharedLyricController = get(),
-            supportedSwitchPlatforms = { extractPlayableScriptPlatforms(scripts) }
+            supportedSwitchPlatforms = { extractPlayableScriptPlatforms(scripts) },
+            networkStatus = networkMonitor?.status,
+            supportedScriptQualities = { platform -> extractScriptPlatformQualities(scripts, platform) }
         )
     }
     single {
@@ -310,6 +313,16 @@ private fun extractPlayableScriptPlatforms(
         .filter { (_, cap) -> cap.actions.isEmpty() || "musicUrl" in cap.actions }
         .mapNotNull { (key, _) -> com.xmusic.core.model.MusicPlatform.fromId(key) }
         .toSet()
+}
+
+private fun extractScriptPlatformQualities(
+    scriptEngine: LxScriptEngine,
+    platform: com.xmusic.core.model.MusicPlatform
+): Set<com.xmusic.core.model.AudioQuality>? {
+    val cap = scriptEngine.currentInitResult?.sources?.get(platform.id) ?: return null
+    if (cap.qualities.isEmpty()) return null
+    return cap.qualities.mapNotNull { com.xmusic.core.model.AudioQuality.fromLxKey(it) }.toSet()
+        .takeIf { it.isNotEmpty() }
 }
 
 private fun createPlatformFallbackProvider(
