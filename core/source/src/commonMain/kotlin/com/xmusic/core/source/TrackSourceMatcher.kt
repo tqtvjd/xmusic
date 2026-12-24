@@ -265,7 +265,7 @@ object TrackSourceMatcher {
         else -> null
     }
 
-    private fun normalize(text: String): String {
+    internal fun normalize(text: String): String {
         if (text.isEmpty()) return ""
         val sb = StringBuilder(text.length)
         for (ch in text) {

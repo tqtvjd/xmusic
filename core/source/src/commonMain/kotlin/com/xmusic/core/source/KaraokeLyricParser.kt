@@ -3,18 +3,43 @@ package com.xmusic.core.source
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricWord
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.abs
 
 /**
- * 卡拉 OK 逐字歌词解析器（支持网易云 YRC、QQ QRC 明文格式及与译文/罗马音双轨道合并）。
+ * 卡拉 OK 逐字歌词解析器（支持网易云 YRC、酷狗 KRC、QQ QRC 明文格式及与译文/罗马音双轨道合并）。
  */
 object KaraokeLyricParser {
 
-    /** YRC/QRC 行头：[startMs,durationMs] */
+    private val krcJson = Json { ignoreUnknownKeys = true }
+
+    /** 酷狗 KRC 二进制头魔数 "krc1" */
+    private val krcMagic = byteArrayOf(0x6B, 0x72, 0x63, 0x31)
+
+    /** 酷狗 KRC 16 字节固定异或掩码 */
+    private val krcXorKey = byteArrayOf(
+        64, 71, 97, 119, 94, 50, 116, 71,
+        81, 54, 49, 45, -50, -46, 110, 105
+    )
+
+    /** YRC/QRC/KRC 行头：[startMs,durationMs] */
     private val lineHeaderRegex = Regex("""^\[(\d+),(\d+)](.*)$""")
 
     /** 网易云 YRC 词元时间标签：(startMs,durationMs,0) */
     private val yrcWordTagRegex = Regex("""\((\d+),(\d+),\d+\)""")
+
+    /** 酷狗 KRC 词元时间标签：<wordOffsetMs,durationMs,0> */
+    private val krcWordTagRegex = Regex("""<(\d+),(\d+),\d+>""")
+
+    /** 酷狗 KRC 头部附带的多语言轨道（Base64 JSON）：[language:xxxx] */
+    private val krcLanguageRegex = Regex("""^\[language:([^]]+)]$""")
 
     /** QQ QRC 词元时间标签：(startMs,durationMs) */
     private val qrcWordTagRegex = Regex("""\((\d+),(\d+)\)""")
@@ -83,6 +108,126 @@ object KaraokeLyricParser {
             lines = merged,
             rawTranslationLrc = rawTranslation
         )
+    }
+
+    /**
+     * 解密并解压酷狗 KRC 二进制字节（验证 `krc1` 头 → 16 字节 XOR → Zlib 解压 → UTF-8 文本）。
+     */
+    fun decryptKrcBytes(encrypted: ByteArray): String? {
+        if (encrypted.size <= krcMagic.size) return null
+        for (i in krcMagic.indices) {
+            if (encrypted[i] != krcMagic[i]) return null
+        }
+        val xored = ByteArray(encrypted.size - krcMagic.size)
+        for (i in xored.indices) {
+            xored[i] = (encrypted[i + krcMagic.size].toInt() xor krcXorKey[i % krcXorKey.size].toInt()).toByte()
+        }
+        val inflated = inflateZlib(xored) ?: return null
+        return inflated.decodeToString().removePrefix("\uFEFF")
+    }
+
+    /**
+     * 解析酷狗 KRC 明文逐字歌词（`[lineStart,lineDur]<wordOffset,wordDur,0>词...`），
+     * 并自动提取 `[language:...]` 中的译文（`type=1`）与音译/罗马音（`type=0`）。
+     */
+    fun parseKrc(rawKrc: String): LyricData? {
+        if (rawKrc.isBlank()) return null
+        var languageBase64: String? = null
+        val mainLines = mutableListOf<LyricLine>()
+
+        for (rawLine in rawKrc.lineSequence()) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty()) continue
+            val langMatch = krcLanguageRegex.matchEntire(trimmed)
+            if (langMatch != null) {
+                languageBase64 = langMatch.groupValues[1].trim()
+                continue
+            }
+            val header = lineHeaderRegex.matchEntire(trimmed) ?: continue
+            val lineStart = header.groupValues[1].toLongOrNull() ?: continue
+            val lineDur = header.groupValues[2].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+            val body = header.groupValues[3]
+            if (body.isBlank()) continue
+
+            val tags = krcWordTagRegex.findAll(body).toList()
+            if (tags.isEmpty()) continue
+            val rawWords = mutableListOf<LyricWord>()
+            for (i in tags.indices) {
+                val tag = tags[i]
+                val offsetMs = tag.groupValues[1].toLongOrNull() ?: continue
+                val wordDur = tag.groupValues[2].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                val textStart = tag.range.last + 1
+                val textEnd = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
+                val wText = body.substring(textStart, textEnd)
+                if (wText.isEmpty()) continue
+                rawWords.add(
+                    LyricWord(
+                        startMs = lineStart + offsetMs,
+                        durationMs = wordDur,
+                        text = wText
+                    )
+                )
+            }
+            val words = trimWords(rawWords)
+            if (words.isEmpty()) continue
+            val fullText = words.joinToString(separator = "") { it.text }
+            mainLines.add(
+                LyricLine(
+                    timeMs = lineStart,
+                    text = fullText,
+                    endTimeMs = lineStart + lineDur,
+                    words = words
+                )
+            )
+        }
+        if (mainLines.isEmpty()) return null
+
+        val (translations, romajis) = parseKrcLanguageTracks(languageBase64)
+        val merged = mainLines.mapIndexed { index, line ->
+            val trans = translations.getOrNull(index)?.takeIf { it.isNotBlank() }
+            val roma = romajis.getOrNull(index)?.takeIf { it.isNotBlank() }
+            if (trans != null || roma != null) {
+                line.copy(translation = trans, romaji = roma)
+            } else {
+                line
+            }
+        }.sortedBy { it.timeMs }
+
+        return LyricData(
+            rawLrc = rawKrc,
+            lines = merged
+        )
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun parseKrcLanguageTracks(languageBase64: String?): Pair<List<String>, List<String>> {
+        if (languageBase64.isNullOrBlank()) return emptyList<String>() to emptyList()
+        return runCatching {
+            val decoded = Base64.decode(languageBase64).decodeToString()
+            val root = krcJson.parseToJsonElement(decoded) as? JsonObject ?: return emptyList<String>() to emptyList()
+            val contentArray = root["content"] as? JsonArray ?: return emptyList<String>() to emptyList()
+            var translations: List<String> = emptyList()
+            var romajis: List<String> = emptyList()
+            for (element in contentArray) {
+                val obj = element as? JsonObject ?: continue
+                val type = obj["type"]?.jsonPrimitive?.intOrNull ?: continue
+                val rows = obj["lyricContent"] as? JsonArray ?: continue
+                val lines = rows.map { rowElem ->
+                    val arr = rowElem as? JsonArray ?: return@map ""
+                    val tokens = arr.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    if (type == 0) {
+                        tokens.joinToString(" ").replace(Regex("\\s+"), " ").trim()
+                    } else {
+                        tokens.joinToString("").trim()
+                    }
+                }
+                when (type) {
+                    1 -> if (translations.isEmpty()) translations = lines
+                    0 -> if (romajis.isEmpty()) romajis = lines
+                }
+            }
+            translations to romajis
+        }.getOrDefault(emptyList<String>() to emptyList())
     }
 
     /**

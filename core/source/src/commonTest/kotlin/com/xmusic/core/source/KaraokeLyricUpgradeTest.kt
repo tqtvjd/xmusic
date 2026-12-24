@@ -1,0 +1,219 @@
+package com.xmusic.core.source
+
+import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.ScriptInitResult
+import com.xmusic.core.model.Track
+import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class KaraokeLyricUpgradeTest {
+
+    @OptIn(ExperimentalEncodingApi::class)
+    @Test
+    fun parseKrc正确解析相对行首词元偏移与双轨译文音译() {
+        val langJson = """{"content":[{"type":0,"lyricContent":[["gu","shi"],["de","hua"]]},{"type":1,"lyricContent":[["The story"],["of the flower"]]}]}"""
+        val langB64 = Base64.encode(langJson.encodeToByteArray())
+        val rawKrc = """
+            [ti:晴天]
+            [language:$langB64]
+            [1000,3000]<0,500,0> 故事<500,800,0>的小黄花 
+            [5000,2500]<100,400,0>从出生<500,600,0>那年
+        """.trimIndent()
+
+        val parsed = KaraokeLyricParser.parseKrc(rawKrc)
+        assertNotNull(parsed)
+        assertTrue(parsed.isWordByWord)
+        assertEquals(2, parsed.lines.size)
+
+        val first = parsed.lines[0]
+        assertEquals(1000L, first.timeMs)
+        assertEquals(4000L, first.endTimeMs)
+        assertEquals("故事的小黄花", first.text)
+        assertEquals(first.text, first.words.joinToString("") { it.text })
+        assertEquals(1000L, first.words[0].startMs)
+        assertEquals(1500L, first.words[1].startMs)
+        assertEquals("The story", first.translation)
+        assertEquals("gu shi", first.romaji)
+
+        val second = parsed.lines[1]
+        assertEquals(5100L, second.words[0].startMs)
+        assertEquals("of the flower", second.translation)
+        assertEquals("de hua", second.romaji)
+    }
+
+    @Test
+    fun 非逐字平台先秒出原词并静默升级为跨平台逐字歌词() = runTest {
+        val kwTrack = Track(
+            id = "kw_1",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KW,
+            songMid = "kw_1"
+        )
+        val wyCandidate = Track(
+            id = "wy_1",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_500L,
+            platform = MusicPlatform.WY,
+            songMid = "wy_1"
+        )
+        val kwLrc = LrcParser.parse(
+            """
+            [00:10.00]故事的小黄花
+            [00:14.00]从出生那年就飘着
+            [00:18.00]童年的荡秋千
+            """.trimIndent()
+        )
+        val wyYrc = KaraokeLyricParser.parseYrc(
+            """
+            [10200,3000](10200,500,0)故事(10700,500,0)的小黃花
+            [14100,3500](14100,600,0)从出生(14700,800,0)那年就飘着
+            [18000,3000](18000,500,0)童年的(18500,700,0)荡秋千
+            """.trimIndent()
+        )!!
+
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(
+                StubMetadataProvider(MusicPlatform.KW, lyric = kwLrc),
+                StubMetadataProvider(MusicPlatform.WY, searchTracks = listOf(wyCandidate), lyric = wyYrc)
+            ),
+            scriptEngine = NoOpScriptEngine()
+        )
+
+        val preliminaryList = mutableListOf<LyricData>()
+        val result = repo.getLyricWithCache(kwTrack) { preliminaryList.add(it) }
+
+        assertEquals(1, preliminaryList.size)
+        assertFalse(preliminaryList.first().isWordByWord, "首次应先秒出原平台逐行 LRC")
+        assertTrue(result is AppResult.Success)
+        assertTrue(result.data.isWordByWord, "应成功升级为跨平台逐字歌词（含繁简归一化匹配）")
+    }
+
+    @Test
+    fun 跨平台时间轴偏移过大或时长差超限时拦截升级保留原词() = runTest {
+        val kwTrack = Track(
+            id = "kw_2",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KW,
+            songMid = "kw_2"
+        )
+        val wyDrifted = Track(
+            id = "wy_2",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.WY,
+            songMid = "wy_2"
+        )
+        val kwLrc = LrcParser.parse(
+            """
+            [00:10.00]故事的小黄花
+            [00:14.00]从出生那年就飘着
+            [00:18.00]童年的荡秋千
+            """.trimIndent()
+        )
+        // 整首慢了 4 秒，必须拒绝替换
+        val driftedYrc = KaraokeLyricParser.parseYrc(
+            """
+            [14000,3000](14000,500,0)故事(14500,500,0)的小黄花
+            [18000,3500](18000,600,0)从出生(18600,800,0)那年就飘着
+            [22000,3000](22000,500,0)童年的(22500,700,0)荡秋千
+            """.trimIndent()
+        )!!
+
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(
+                StubMetadataProvider(MusicPlatform.KW, lyric = kwLrc),
+                StubMetadataProvider(MusicPlatform.WY, searchTracks = listOf(wyDrifted), lyric = driftedYrc)
+            ),
+            scriptEngine = NoOpScriptEngine()
+        )
+
+        val result = repo.getLyric(kwTrack)
+        assertTrue(result is AppResult.Success)
+        assertFalse(result.data.isWordByWord, "时间轴偏差 4s 必须拦截并保留原平台 LRC")
+    }
+
+    @Test
+    fun 原平台已是逐字歌词时不触发跨平台搜索() = runTest {
+        val wyTrack = Track(
+            id = "wy_3",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.WY,
+            songMid = "wy_3"
+        )
+        val wyYrc = KaraokeLyricParser.parseYrc(
+            """
+            [10000,3000](10000,500,0)故事(10500,500,0)的小黄花
+            """.trimIndent()
+        )!!
+        val kgProvider = StubMetadataProvider(MusicPlatform.KG, lyric = LrcParser.parse(""))
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(
+                StubMetadataProvider(MusicPlatform.WY, lyric = wyYrc),
+                kgProvider
+            ),
+            scriptEngine = NoOpScriptEngine()
+        )
+
+        val result = repo.getLyric(wyTrack)
+        assertTrue(result is AppResult.Success)
+        assertTrue(result.data.isWordByWord)
+        assertEquals(0, kgProvider.searchCount, "原平台已是逐字时不应向其他平台发搜词请求")
+    }
+
+    private class StubMetadataProvider(
+        override val platform: MusicPlatform,
+        private val searchTracks: List<Track> = emptyList(),
+        private val lyric: LyricData
+    ) : MusicMetadataProvider {
+        var searchCount: Int = 0
+
+        override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+            searchCount += 1
+            return AppResult.Success(
+                SearchResult(tracks = searchTracks, total = searchTracks.size, page = page, pageSize = limit, hasMore = false)
+            )
+        }
+
+        override suspend fun getLyric(track: Track): AppResult<LyricData> = AppResult.Success(lyric)
+
+        override suspend fun getCover(track: Track): AppResult<String> = AppResult.Success("")
+    }
+
+    private class NoOpScriptEngine : LxScriptEngine {
+        override val currentInitResult: ScriptInitResult? = null
+
+        override suspend fun loadScript(
+            rawScript: String,
+            scriptId: String,
+            initTimeoutMs: Long
+        ): AppResult<ScriptInitResult> = AppResult.Failure(AppError.UnsupportedAction("noop"))
+
+        override suspend fun resolveMusicUrl(
+            track: Track,
+            quality: AudioQuality,
+            timeoutMs: Long
+        ): AppResult<ResolvedMusicUrl> = AppResult.Failure(AppError.UnsupportedAction("noop"))
+
+        override fun close() = Unit
+    }
+}

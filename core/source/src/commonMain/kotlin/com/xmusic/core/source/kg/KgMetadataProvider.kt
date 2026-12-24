@@ -187,15 +187,30 @@ class KgMetadataProvider(
                 ?: return AppResult.Success(com.xmusic.core.source.LrcParser.parse(""))
         }
         val (id, accesskey) = candidate
+        val downloadHeaders = mapOf(
+            "KG-RC" to "1",
+            "KG-THash" to "expand_search_manager.cpp:852736169:451",
+            "User-Agent" to LYRIC_UA
+        )
+
+        // 优先请求 KRC 逐字歌词（含译文与音译），失败或无有效逐字行时无缝回退标准 LRC。
+        val krcReq = HttpRequestSpec(
+            url = "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accesskey&fmt=krc&charset=utf8",
+            method = "GET",
+            headers = downloadHeaders
+        )
+        val krcRes = httpClient.execute(krcReq)
+        if (krcRes is AppResult.Success && krcRes.data.statusCode in 200..299) {
+            val krcData = (KgResponseParser.parseKrcDownloadResponse(krcRes.data.body) as? AppResult.Success)?.data
+            if (krcData != null) {
+                return AppResult.Success(krcData)
+            }
+        }
 
         val dlReq = HttpRequestSpec(
             url = "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accesskey&fmt=lrc&charset=utf8",
             method = "GET",
-            headers = mapOf(
-                "KG-RC" to "1",
-                "KG-THash" to "expand_search_manager.cpp:852736169:451",
-                "User-Agent" to LYRIC_UA
-            )
+            headers = downloadHeaders
         )
         return when (val dlRes = httpClient.execute(dlReq)) {
             is AppResult.Failure -> dlRes

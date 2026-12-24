@@ -33,6 +33,8 @@ import kotlin.time.TimeSource
 private const val TAG = "DefaultMusicSourceRepo"
 private const val MIN_LYRIC_MATCH_SCORE = 4
 private const val MAX_LYRIC_FALLBACK_TRIES = 3
+private const val KARAOKE_UPGRADE_TOTAL_TIMEOUT_MS = 3_200L
+private const val MAX_KARAOKE_UPGRADE_TRIES = 3
 private const val AGGREGATE_PLATFORM_TIMEOUT_MS = 6_000L
 private const val HOT_SEARCH_TIMEOUT_MS = 3_500L
 private const val SUGGEST_TIMEOUT_MS = 2_200L
@@ -291,21 +293,123 @@ class DefaultMusicSourceRepository(
     override suspend fun getLyric(track: Track): AppResult<LyricData> = getLyricWithCache(track) {}
 
     override suspend fun getLyricWithCache(track: Track, onStale: (LyricData) -> Unit): AppResult<LyricData> =
-        lyricCache.resolve(track.metadataCacheKey(), onStale) { fetchLyric(track) }
+        lyricCache.resolve(track.metadataCacheKey(), onStale) { fetchLyric(track, onStale) }
 
-    private suspend fun fetchLyric(track: Track): MetadataFetch<LyricData> {
+    private suspend fun fetchLyric(
+        track: Track,
+        onPreliminary: (LyricData) -> Unit = {}
+    ): MetadataFetch<LyricData> {
         val provider = providerMap[track.platform]
             ?: return MetadataFetch(
                 AppResult.Failure(AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}"))
             )
         val primary = provider.getLyric(track)
-        if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) return MetadataFetch(primary)
+        if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) {
+            if (primary.data.isWordByWord) {
+                return MetadataFetch(primary)
+            }
+            // 原平台仅返回逐行 LRC：先通过回调秒出原词，再在受控预算内静默尝试升级跨平台逐字歌词。
+            onPreliminary(primary.data)
+            val upgraded = tryUpgradeToKaraokeLyric(track, primary.data)
+            return MetadataFetch(upgraded ?: primary)
+        }
         // 只有原平台与参与兜底的平台均正常返回时，才能把空结果作为短期缓存。
         val fallback = findLyricFromOtherPlatforms(track)
         return MetadataFetch(
             result = fallback.result ?: primary,
             confirmedMissing = primary is AppResult.Success && fallback.completed && fallback.result == null
         )
+    }
+
+    /**
+     * 跨平台逐字歌词静默热升级：并发搜索支持逐字的其他平台（WY / KG），
+     * 经过同曲版本、时长差与时间轴一致性校验后返回逐字歌词；任何失败或超时均安全回退 null。
+     */
+    private suspend fun tryUpgradeToKaraokeLyric(
+        track: Track,
+        primaryLyric: LyricData
+    ): AppResult.Success<LyricData>? {
+        val karaokeProviders = KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS
+            .filter { it != track.platform }
+            .mapNotNull { providerMap[it] }
+        if (karaokeProviders.isEmpty()) return null
+
+        val keywords = TrackSourceMatcher.buildSearchKeywords(track)
+        if (keywords.primary.isEmpty()) return null
+
+        return withTimeoutOrNull(KARAOKE_UPGRADE_TOTAL_TIMEOUT_MS) {
+            val searches = coroutineScope {
+                karaokeProviders.map { provider ->
+                    async {
+                        val res = try {
+                            provider.search(keywords.primary, page = 1, limit = 6)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        provider to (res as? AppResult.Success<SearchResult>)?.data
+                    }
+                }.awaitAll()
+            }
+
+            // 按平台各优先挑出最高分候选轮转入列，避免单一平台霸占配额；随后并发拉词缩短耗时。
+            val perPlatformRanked = searches.map { (provider, searchResult) ->
+                searchResult?.tracks.orEmpty().mapNotNull { candidate ->
+                    val score = TrackSourceMatcher.matchScore(track, candidate, strictDurationFilter = true)
+                    if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) {
+                        Triple(provider, candidate, score)
+                    } else {
+                        null
+                    }
+                }.sortedByDescending { it.third }
+            }
+            val selected = mutableListOf<Triple<MusicMetadataProvider, Track, Int>>()
+            var round = 0
+            while (selected.size < MAX_KARAOKE_UPGRADE_TRIES) {
+                var addedInRound = false
+                for (list in perPlatformRanked) {
+                    val item = list.getOrNull(round) ?: continue
+                    selected.add(item)
+                    addedInRound = true
+                    if (selected.size >= MAX_KARAOKE_UPGRADE_TRIES) break
+                }
+                if (!addedInRound) break
+                round += 1
+            }
+            if (selected.isEmpty()) return@withTimeoutOrNull null
+
+            val fetched = coroutineScope {
+                selected.map { (provider, candidate, score) ->
+                    async {
+                        val lyricResult = try {
+                            provider.getLyric(candidate)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        Triple(provider, candidate, score) to lyricResult
+                    }
+                }.awaitAll()
+            }
+
+            for ((meta, lyricResult) in fetched.sortedByDescending { it.first.third }) {
+                val (provider, candidate, _) = meta
+                if (lyricResult is AppResult.Success &&
+                    KaraokeLyricUpgradeMatcher.isCompatibleKaraokeUpgrade(
+                        targetTrack = track,
+                        primaryLyric = primaryLyric,
+                        candidateTrack = candidate,
+                        candidateLyric = lyricResult.data
+                    )
+                ) {
+                    logger.d(TAG, "歌词已静默升级为逐字卡拉 OK：${track.platform.id} -> ${provider.platform.id} (${track.name})")
+                    return@withTimeoutOrNull lyricResult
+                }
+            }
+            null
+        }
     }
 
     override suspend fun getCover(track: Track): AppResult<String> = getCoverWithCache(track) {}
@@ -375,7 +479,13 @@ class DefaultMusicSourceRepository(
             }
         }
 
-        for ((provider, candidate, _) in matches.sortedByDescending { it.third }.take(MAX_LYRIC_FALLBACK_TRIES)) {
+        val prioritized = matches.sortedWith(
+            compareByDescending<Triple<MusicMetadataProvider, Track, Int>> { (provider, _, score) ->
+                val karaokeBonus = if (provider.platform in KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS) 10 else 0
+                score + karaokeBonus
+            }
+        )
+        for ((provider, candidate, _) in prioritized.take(MAX_LYRIC_FALLBACK_TRIES)) {
             val lyric = try {
                 withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
                     provider.getLyric(candidate)

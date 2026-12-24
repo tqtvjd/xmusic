@@ -28,6 +28,21 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-24 酷狗 KRC 原生逐字歌词解析与跨平台逐字歌词优先热升级（含对抗式审查闭环）
+
+- **前置提交**：上一阶段 M1「播放音效与听感增强 + 全屏播放页 5 槽位重构」已原子提交至 `main`（`383347c`）。
+- **酷狗 KRC 原生逐字 + 译文/音译解析**：
+  - 新增跨平台 `expect`/`actual` Zlib 解压（[ZlibDecompressor.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ZlibDecompressor.kt)、[ZlibDecompressor.android.kt](../core/source/src/androidMain/kotlin/com/xmusic/core/source/ZlibDecompressor.android.kt)，内置 `2 MiB` 防 Zip Bomb 限额与 `finally { inflater.end() }` 释放）；
+  - [KaraokeLyricParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricParser.kt)：新增 `decryptKrcBytes`（`krc1` 魔数校验 + 16 字节固定 XOR + Zlib 解压）与 `parseKrc`（按 `lineStart + wordOffset` 解析逐字时间轴、`trimWords` 恒等裁剪、自动提取 `[language:...]` 内 `type=1` 逐行译文与 `type=0` 逐词音译/罗马音）；
+  - [KgResponseParser.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/kg/KgResponseParser.kt) 与 [KgMetadataProvider.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/kg/KgMetadataProvider.kt)：优先请求 `fmt=krc`，失败或无有效逐字行时无缝自动回退 `fmt=lrc`。
+- **跨平台逐字歌词优先匹配与静默热升级**：
+  - 新增 [KaraokeLyricUpgradeMatcher.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/KaraokeLyricUpgradeMatcher.kt) 并复用 [TrackSourceMatcher.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/TrackSourceMatcher.kt) 繁简归一化：严格校验同曲版本、`≤ 3.5s` 时长差以及正文命中行中位时间轴偏差 `≤ 1.5s`，杜绝前奏不同导致的词画错位；
+  - [DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt)：原平台已是逐字时零额外请求；原平台仅逐行 LRC 时先通过 `onPreliminary` 0 延迟秒出原词，同时在 `3.2s` 总预算内按 `wy`/`kg` 轮转取最高分候选并发拉词并热升级写入缓存；无歌词跨源兜底亦优先倾斜逐字平台。
+- **独立对抗式审查闭环（0 P0 + 2 P1 全部修复）**：
+  - **[P1]** 接入 `TrackSourceMatcher.normalize` 繁简归一化，避免简繁体歌词跨源校验误拒；
+  - **[P1]** 跨源逐字拉词由串行改为各平台轮转选优 + 并发拉词，防止单一慢平台占满超时预算。
+- **验证与状态**：新增 [KaraokeLyricUpgradeTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricUpgradeTest.kt)（4 项）与 [KrcDecryptTest.kt](../core/source/src/androidUnitTest/kotlin/com/xmusic/core/source/KrcDecryptTest.kt)（1 项端到端 XOR+Zlib 往返）；`checkCodeGuardrails`（8 类红线全绿）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）；已覆盖安装至 PLW110（`3B65BF01YNJ00000`，`versionName=1.2.0`，`lastUpdateTime=2026-12-24 09:25:55`）并启动核对无崩溃。未提交。
+
 ### 2026-12-23 M1 播放音效与听感增强 + 全屏播放页 5 槽位重构（H5 确认并同步 Android/Compose）
 
 - **H5 原型确认与动效合并**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：

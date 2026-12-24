@@ -93,6 +93,28 @@ internal object KgResponseParser {
         }
     }
 
+    /**
+     * 解析酷狗 `fmt=krc` 下载响应（Base64 → XOR + Zlib 解密解压 → 逐字/译文/音译解析）。
+     * 若响应为空、非 KRC 格式或未解析出有效逐字行，返回 `Success(null)` 供调用方无缝回退 `fmt=lrc`。
+     */
+    @OptIn(ExperimentalEncodingApi::class)
+    fun parseKrcDownloadResponse(rawJson: String): AppResult<LyricData?> {
+        return try {
+            val root = json.parseToJsonElement(rawJson).jsonObject
+            val contentBase64 = root["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (contentBase64.isBlank()) {
+                return AppResult.Success(null)
+            }
+            val encryptedBytes = Base64.decode(contentBase64.trim())
+            val plainKrc = com.xmusic.core.source.KaraokeLyricParser.decryptKrcBytes(encryptedBytes)
+                ?: return AppResult.Success(null)
+            val parsed = com.xmusic.core.source.KaraokeLyricParser.parseKrc(plainKrc)
+            AppResult.Success(parsed?.takeIf { it.isWordByWord && it.lines.isNotEmpty() })
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("酷狗 KRC 歌词响应解析失败", e))
+        }
+    }
+
     fun parseCoverResponse(rawJson: String): AppResult<String> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
