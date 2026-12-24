@@ -6,6 +6,8 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.NetworkAvailability
+import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.Job
@@ -14,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
@@ -23,7 +26,7 @@ internal sealed interface EnginePlayTarget {
     data class Cached(val quality: AudioQuality) : EnginePlayTarget
 }
 
-internal enum class FailureKind { UNAVAILABLE, GLOBAL, UNKNOWN_DURATION, MISMATCH, MAINTENANCE }
+internal enum class FailureKind { UNAVAILABLE, GLOBAL, NETWORK_OFFLINE, UNKNOWN_DURATION, MISMATCH, MAINTENANCE }
 
 internal sealed interface Resolution {
     data class Ready(
@@ -47,7 +50,8 @@ internal class TrackResolver(
     private val autoSwitchMode: () -> AutoSwitchSourceMode = {
         if (runCatching(enabled).getOrDefault(false)) AutoSwitchSourceMode.PLAYABLE_FIRST
         else AutoSwitchSourceMode.DISABLED
-    }
+    },
+    private val networkStatus: StateFlow<NetworkStatus>? = null
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -85,6 +89,23 @@ internal class TrackResolver(
             } ?: rejection ?: unknown
         } else null
         if (checked is Resolution.Ready) return checked
+
+        // 明确离线时：若音质优先未命中偏好音质缓存，仍尝试其他本地完整缓存；全部未命中则直接短路返回，不触发多源竞速与健康分扣减。
+        if (networkStatus?.value?.isOffline == true) {
+            if (qualityFirst && !onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms && cache != null) {
+                val fallbackCacheQualities = quality.fallbackOrder().filterNot { it == quality }
+                if (fallbackCacheQualities.isNotEmpty()) {
+                    val fallbackCached = withTimeoutOrNull(1_500L) {
+                        checkCache(cache, selected, original, fallbackCacheQualities, position) {}
+                    }
+                    if (fallbackCached is Resolution.Ready) return fallbackCached
+                }
+            }
+            return Resolution.Failed(
+                AppError.Network(OFFLINE_PLAYBACK_MESSAGE),
+                FailureKind.NETWORK_OFFLINE
+            )
+        }
 
         val result = if (qualityFirst) {
             // 音质优先：第一阶段跨平台严格查找偏好音质（不因曲目缺高音质惩罚平台健康分）；若全部不可用，第二阶段再允许双向音质回退兜底。
@@ -127,7 +148,45 @@ internal class TrackResolver(
             } ?: Resolution.Failed(AppError.Timeout("查找音频超时"), FailureKind.GLOBAL)
         }
         val rejected = checked as? Resolution.Failed
-        return if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
+        val merged = if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
+        return refineFailureWithNetwork(merged)
+    }
+
+    /** 解析失败后结合当前网络可用性细化错误归因（仅在失败路径生效，不硬拦截已连接但未验证的正常请求）。 */
+    private fun refineFailureWithNetwork(resolution: Resolution): Resolution {
+        if (resolution !is Resolution.Failed) return resolution
+        if (resolution.kind == FailureKind.MAINTENANCE || resolution.kind == FailureKind.MISMATCH) return resolution
+        val status = networkStatus?.value ?: return resolution
+        return when (status.availability) {
+            NetworkAvailability.OFFLINE -> Resolution.Failed(
+                AppError.Network(OFFLINE_PLAYBACK_MESSAGE, cause = resolution.error.cause),
+                FailureKind.NETWORK_OFFLINE
+            )
+            NetworkAvailability.CAPTIVE_PORTAL -> {
+                if (resolution.error is AppError.Network ||
+                    resolution.error is AppError.Timeout ||
+                    (resolution.error is AppError.PlaybackError && resolution.kind != FailureKind.UNKNOWN_DURATION)
+                ) {
+                    Resolution.Failed(
+                        AppError.Network(CAPTIVE_PORTAL_PLAYBACK_MESSAGE, cause = resolution.error.cause),
+                        FailureKind.GLOBAL
+                    )
+                } else {
+                    resolution
+                }
+            }
+            NetworkAvailability.NO_INTERNET -> {
+                if (resolution.error is AppError.Network || resolution.error is AppError.Timeout) {
+                    Resolution.Failed(
+                        AppError.Network(NO_INTERNET_PLAYBACK_MESSAGE, cause = resolution.error.cause),
+                        FailureKind.GLOBAL
+                    )
+                } else {
+                    resolution
+                }
+            }
+            NetworkAvailability.ONLINE -> resolution
+        }
     }
 
     private suspend fun checkCache(
@@ -348,6 +407,10 @@ internal class TrackResolver(
             val activeRound = round ?: return
             if (!recordFailuresOnMiss) {
                 if (winner != null) activeRound.finish(emptySet(), winner)
+                return
+            }
+            // 网络中断或处于无外网/需认证态且本轮无胜出时，不因环境断网惩罚音源平台健康分。
+            if (winner == null && unverifiedWinner == null && networkStatus?.value?.hasConnectivityIssue == true) {
                 return
             }
             // 仅对“本轮无胜出/放行，且已无在途或待试候选”的平台记失败分，避免误伤多版本同平台或 L2 放行平台。
@@ -696,5 +759,8 @@ internal class TrackResolver(
         const val MAX_CONCURRENT_ALTERNATIVE_RESOLVES = 3
         /** 单轮最多尝试的备选候选数（不含原曲自身，跨平台轮转与单平台多版本动态浮动）。 */
         const val MAX_ATTEMPTED_CANDIDATES = 8
+        const val OFFLINE_PLAYBACK_MESSAGE = "当前无网络连接，仅可播放已缓存歌曲"
+        const val CAPTIVE_PORTAL_PLAYBACK_MESSAGE = "当前 Wi-Fi 需要登录认证，请认证后重试"
+        const val NO_INTERNET_PLAYBACK_MESSAGE = "网络已连接但无法访问互联网，请检查网络设置"
     }
 }

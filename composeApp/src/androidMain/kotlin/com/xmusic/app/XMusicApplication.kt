@@ -26,6 +26,7 @@ import com.xmusic.app.widget.PlaybackWidget
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.containsDefaultFavorite
+import com.xmusic.core.network.NetworkMonitor
 import com.xmusic.core.player.PLAYBACK_START_TIMEOUT_MS
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.AudioPlayerController
@@ -241,9 +242,10 @@ class XMusicApplication : Application(), KoinComponent {
         BackgroundAutoStart.resetReceiverState(this)
         // 进程被回收时桌面会保留上次视图，重新启动时先用断点校正。
         playbackWidget.reconcile()
-        // 合规门禁：仅当已同意许可协议且用户开启对应能力时才在冷启动装配管理器。
+        // 合规门禁：仅当已同意许可协议后才在冷启动装配系统级监听器。
         val startupPrefs = get<UserPreferencesStorage>()
         if (startupPrefs.loadAcceptedAgreementVersion() >= AgreementDocument.VERSION) {
+            get<NetworkMonitor>().start()
             val display = startupPrefs.loadDisplayPreferences()
             if (display.desktopLyric.enabled) {
                 ensureDesktopLyricStartedIfConsented()

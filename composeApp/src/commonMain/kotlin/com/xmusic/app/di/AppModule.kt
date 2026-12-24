@@ -12,6 +12,7 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.network.NetworkMonitor
 import com.xmusic.core.network.WebDavClient
 import com.xmusic.core.network.createPlatformHttpClient
 import com.xmusic.core.player.AudioPlayerController
@@ -130,6 +131,8 @@ val commonAppModule = module {
         }
         val settings = get<UserPreferencesViewModel>().playbackPreferences
         val scripts = get<LxScriptEngine>()
+        // 严守冷启动合规门禁：此处仅注入只读网络状态流，实际系统回调注册由已同意协议后的入口显式调用 start()。
+        val networkMonitor = getOrNull<NetworkMonitor>()
         DefaultAudioPlayerController(
             urlResolver = get(),
             engine = get(),
@@ -148,7 +151,8 @@ val commonAppModule = module {
                 invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
                 coverProvider = TrackCoverProvider { track, onStale ->
                     get<MusicSourceRepository>().getCoverWithCache(track, onStale)
-                }
+                },
+                networkStatus = networkMonitor?.status
             ),
             policy = PlaybackPolicyConfig(
                 prefetchDelayMs = 2_500L,

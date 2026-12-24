@@ -5,6 +5,8 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.NetworkAvailability
+import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackSnapshot
@@ -22,12 +24,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
 /** 默认智能跳过时长差异阈值（毫秒）：实际播放时长与标称时长相差达到 30 秒时自动跳过。 */
 const val DEFAULT_SMART_SKIP_DURATION_DIFF_MS: Long = 30_000L
 /** L2 时长未知兜底放行且 Media3 仍未确认时长时，保留缓存的最短有效播放时长（毫秒）。 */
 private const val UNVERIFIED_KEEP_CACHE_MIN_LISTEN_MS: Long = 10_000L
+private const val OFFLINE_INTERRUPTED_MESSAGE: String = "网络连接已断开，恢复后将自动续播"
+private const val CAPTIVE_PORTAL_INTERRUPTED_MESSAGE: String = "当前 Wi-Fi 需要登录认证，请认证后重试"
+private const val NO_INTERNET_INTERRUPTED_MESSAGE: String = "网络已连接但无法访问互联网，请检查网络设置"
+/** 离线防抖窗口（800ms）内提前出现的网络报错，若 3 秒内确认断网则自动升级为待续播状态。 */
+private const val RECENT_NETWORK_ERROR_GRACE_MS: Long = 3_000L
 
 /** 一次曲目装载请求：由各播控入口组合参数，装载流程只消费该结构。 */
 internal data class LoadRequest(
@@ -65,7 +73,11 @@ class DefaultAudioPlayerController(
     pluginSettings: StateFlow<com.xmusic.core.model.PlaybackPreferences>? = null,
     private val scriptGeneration: () -> Long? = { null },
     scriptChanges: kotlinx.coroutines.flow.Flow<Long?>? = null,
-    coverProvider: TrackCoverProvider? = null
+    coverProvider: TrackCoverProvider? = null,
+    private val networkStatus: StateFlow<NetworkStatus>? = null,
+    private val networkAutoResumeDelayMs: Long = DEFAULT_NETWORK_AUTO_RESUME_DELAY_MS,
+    private val networkAutoResumeWindowMs: Long = DEFAULT_NETWORK_AUTO_RESUME_WINDOW_MS,
+    monotonicTimeMs: (() -> Long)? = null
 ) : AudioPlayerController {
 
     /**
@@ -96,7 +108,11 @@ class DefaultAudioPlayerController(
         pluginSettings = policy.pluginSettings,
         scriptGeneration = policy.scriptGeneration,
         scriptChanges = policy.scriptChanges,
-        coverProvider = collaborators.coverProvider
+        coverProvider = collaborators.coverProvider,
+        networkStatus = collaborators.networkStatus,
+        networkAutoResumeDelayMs = policy.networkAutoResumeDelayMs,
+        networkAutoResumeWindowMs = policy.networkAutoResumeWindowMs,
+        monotonicTimeMs = policy.monotonicTimeMs
     )
 
     private val session = PlaybackCoordinator()
@@ -132,6 +148,53 @@ class DefaultAudioPlayerController(
     private val recovery = RecoveryPolicy(SmartSkipPlugin {
         pluginSettings?.value?.smartSkipDurationMismatch ?: isSmartSkipEnabled()
     })
+    private val monotonicStart = TimeSource.Monotonic.markNow()
+    private val nowElapsedMs: () -> Long = monotonicTimeMs ?: { monotonicStart.elapsedNow().inWholeMilliseconds }
+
+    /** 记录因网络异常中断而等待联网自动续播的会话快照；任何用户主动操作均会清除。 */
+    private data class PendingNetworkRecovery(
+        val entryId: Long,
+        val positionMs: Long,
+        val failedAtMs: Long
+    )
+
+    private var pendingNetworkRecovery: PendingNetworkRecovery? = null
+    /** 记录防抖窗口内提前报错的网络/超时异常，若短时间内收到断网确认则自动升级为 [pendingNetworkRecovery]。 */
+    private var recentNetworkError: PendingNetworkRecovery? = null
+    private var networkRecoveryJob: Job? = null
+    private var prefetchDeferredByNetwork: Boolean = false
+
+    private fun clearPendingNetworkRecovery() {
+        pendingNetworkRecovery = null
+        recentNetworkError = null
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+    }
+
+    private fun armPendingNetworkRecovery(positionMs: Long) {
+        val entryId = queueManager.currentId ?: return
+        recentNetworkError = null
+        pendingNetworkRecovery = PendingNetworkRecovery(
+            entryId = entryId,
+            positionMs = positionMs.coerceAtLeast(0L),
+            failedAtMs = nowElapsedMs()
+        )
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = null
+    }
+
+    private fun recordRecentNetworkError(positionMs: Long) {
+        val entryId = queueManager.currentId ?: return
+        recentNetworkError = PendingNetworkRecovery(
+            entryId = entryId,
+            positionMs = positionMs.coerceAtLeast(0L),
+            failedAtMs = nowElapsedMs()
+        )
+    }
+
+    private fun isLikelyNetworkError(error: AppError): Boolean =
+        (error is AppError.Network && error.statusCode == null) || error is AppError.Timeout
+
     private val resolver = TrackResolver(
         urls = urlResolver,
         cache = audioCacheManager,
@@ -143,7 +206,8 @@ class DefaultAudioPlayerController(
         autoSwitchMode = {
             pluginSettings?.value?.effectiveAutoSwitchSourceMode
                 ?: if (isAutoSwitchSourceEnabled()) AutoSwitchSourceMode.PLAYABLE_FIRST else AutoSwitchSourceMode.DISABLED
-        }
+        },
+        networkStatus = networkStatus
     )
 
     /** 同步捕获开关的每条边沿，业务逻辑始终交回会话线程。 */
@@ -194,6 +258,82 @@ class DefaultAudioPlayerController(
                     live.invalidateCachedActiveResource()
                     prefetch.plan?.let { plan ->
                         if (plan.ready?.target is EnginePlayTarget.Cached) refreshPlan(plan.index)
+                    }
+                }
+            }
+        }
+    }
+    private val networkJob = networkStatus?.let { statusFlow ->
+        var previous = statusFlow.value
+        scope.launch {
+            statusFlow.collect { current ->
+                session.dispatch {
+                    val recoveredToOnline = previous.hasConnectivityIssue && current.isOnline
+                    val recoveredFromWeak = previous.isWeakNetwork && !current.isWeakNetwork
+                    previous = current
+                    if (current.hasConnectivityIssue) {
+                        networkRecoveryJob?.cancel()
+                        networkRecoveryJob = null
+                        // 若离线防抖窗口内刚发生过网络/超时失败，收到断网确认后自动升级为待续播，避免漏掉自动续播。
+                        val recent = recentNetworkError
+                        if (pendingNetworkRecovery == null && recent != null &&
+                            _state.value.status == PlaybackStatus.ERROR &&
+                            queueManager.currentId == recent.entryId &&
+                            (nowElapsedMs() - recent.failedAtMs) <= RECENT_NETWORK_ERROR_GRACE_MS
+                        ) {
+                            armPendingNetworkRecovery(recent.positionMs)
+                            val upgradedError = refineRuntimeErrorWithNetwork(
+                                _state.value.error ?: AppError.Network(OFFLINE_INTERRUPTED_MESSAGE),
+                                current
+                            )
+                            _state.update { it.copy(error = upgradedError) }
+                        }
+                        return@dispatch
+                    }
+
+                    val snapshot = pendingNetworkRecovery
+                    if (snapshot != null && current.isOnline) {
+                        if (networkRecoveryJob?.isActive != true) {
+                            networkRecoveryJob = scope.launch {
+                                if (networkAutoResumeDelayMs > 0L) delay(networkAutoResumeDelayMs)
+                                session.dispatch {
+                                    val target = pendingNetworkRecovery ?: return@dispatch
+                                    if (target !== snapshot) return@dispatch
+                                    if (networkStatus.value.hasConnectivityIssue) return@dispatch
+                                    val elapsed = nowElapsedMs() - target.failedAtMs
+                                    if (elapsed > networkAutoResumeWindowMs) {
+                                        clearPendingNetworkRecovery()
+                                        return@dispatch
+                                    }
+                                    if (_state.value.status != PlaybackStatus.ERROR ||
+                                        live.isResolving || systemDelivery.isBusy || live.waitingForTransition ||
+                                        queueManager.currentId != target.entryId
+                                    ) {
+                                        clearPendingNetworkRecovery()
+                                        return@dispatch
+                                    }
+                                    logger.d(TAG, "网络已恢复，自动续播当前曲目（positionMs=${target.positionMs}）")
+                                    clearPendingNetworkRecovery()
+                                    recovery.reset()
+                                    loadAndPlayCurrentTrack(
+                                        LoadRequest(
+                                            startPositionMs = target.positionMs,
+                                            playWhenReady = true,
+                                            resumeFailurePositionMs = target.positionMs
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        return@dispatch
+                    }
+
+                    if ((recoveredToOnline || recoveredFromWeak || prefetchDeferredByNetwork) &&
+                        !current.isOffline && !current.isWeakNetwork &&
+                        _state.value.status == PlaybackStatus.PLAYING &&
+                        live.hasPreparedCurrentTrack && !live.isResolving && prefetch.plan == null
+                    ) {
+                        prefetchNextTrack(_state.value.currentQuality)
                     }
                 }
             }
@@ -310,6 +450,7 @@ class DefaultAudioPlayerController(
             return
         }
         if (live.hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
+            clearPendingNetworkRecovery()
             queueManager.markPlaying()
             val canGoPrevious = queueManager.hasPlayedPrevious
             if (_state.value.hasPlayedPrevious != canGoPrevious) {
@@ -318,6 +459,8 @@ class DefaultAudioPlayerController(
             live.clearResumePosition()
             if (prefetchAfterSystemResume) {
                 prefetchAfterSystemResume = false
+                prefetchNextTrack(_state.value.currentQuality)
+            } else if (prefetchDeferredByNetwork && prefetch.plan == null) {
                 prefetchNextTrack(_state.value.currentQuality)
             }
             if (engineState.durationMs > 0L) recovery.reset()
@@ -329,9 +472,17 @@ class DefaultAudioPlayerController(
             !live.hasHandledCurrentError
         ) {
             live.markErrorHandled()
-            if (recovery.mayRetry(live.playAfterResolve, live.manualSelection != null)) {
+            val net = networkStatus?.value
+            val currentPos = live.pendingRestorePositionMs ?: resumePosition ?: engineState.positionMs
+            if (net?.isOffline == true && live.manualSelection == null) {
+                // 播放途中明确断网：不做无意义的在线重试与自动跳曲，保留断点等待网络恢复自动续播。
+                if (resumePosition != null) live.retainRestoreAfterFailure(resumePosition)
+                val offlineError = AppError.Network(OFFLINE_INTERRUPTED_MESSAGE, cause = engineState.error?.cause)
+                failPlayback(offlineError, preservePositionMs = currentPos)
+                if (live.playAfterResolve) armPendingNetworkRecovery(currentPos)
+            } else if (recovery.mayRetry(live.playAfterResolve, live.manualSelection != null)) {
                 loadAndPlayCurrentTrack(LoadRequest(
-                    startPositionMs = live.pendingRestorePositionMs ?: resumePosition ?: engineState.positionMs,
+                    startPositionMs = currentPos,
                     playWhenReady = live.playAfterResolve,
                     resumeFailurePositionMs = resumePosition,
                     selected = live.manualSelection,
@@ -343,11 +494,33 @@ class DefaultAudioPlayerController(
             } else if (resumePosition != null) {
                 // 准备或恢复解码失败后，下次仍需从同一断点重新装载。
                 live.retainRestoreAfterFailure(resumePosition)
-                persistSnapshot(force = true)
+                if (net?.hasConnectivityIssue == true) {
+                    val refinedError = refineRuntimeErrorWithNetwork(
+                        engineState.error ?: AppError.PlaybackError("播放器装载失败"),
+                        net
+                    )
+                    failPlayback(refinedError, preservePositionMs = resumePosition)
+                    if (live.playAfterResolve) armPendingNetworkRecovery(resumePosition)
+                } else {
+                    val baseError = engineState.error ?: AppError.PlaybackError("播放器装载失败")
+                    if (isLikelyNetworkError(baseError) && live.playAfterResolve) {
+                        recordRecentNetworkError(resumePosition)
+                    }
+                    persistSnapshot(force = true)
+                }
             } else {
-                val error = engineState.error ?: AppError.PlaybackError("播放器装载失败")
-                val reason = recovery.record(Resolution.Failed(error)).kind
-                if (!tryAutoSkipOnError(reason)) failPlayback(error)
+                val baseError = engineState.error ?: AppError.PlaybackError("播放器装载失败")
+                val refinedError = refineRuntimeErrorWithNetwork(baseError, net)
+                val kind = if (net?.hasConnectivityIssue == true) FailureKind.GLOBAL else FailureKind.UNAVAILABLE
+                val reason = recovery.record(Resolution.Failed(refinedError, kind)).kind
+                if (!tryAutoSkipOnError(reason)) {
+                    failPlayback(refinedError, preservePositionMs = currentPos)
+                    if (net?.hasConnectivityIssue == true && live.playAfterResolve) {
+                        armPendingNetworkRecovery(currentPos)
+                    } else if (isLikelyNetworkError(baseError) && live.playAfterResolve) {
+                        recordRecentNetworkError(currentPos)
+                    }
+                }
             }
         }
     }
@@ -360,12 +533,14 @@ class DefaultAudioPlayerController(
     }
 
     override fun playTrackInQueue(track: Track) = session.dispatch {
+        clearPendingNetworkRecovery()
         recovery.reset()
         queueManager.insertAndSelect(track)
         loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true))
     }
 
     override fun playQueue(queue: List<Track>, startIndex: Int) = session.dispatch {
+        clearPendingNetworkRecovery()
         if (queue.isEmpty()) {
             clearQueue()
             return@dispatch
@@ -380,6 +555,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun play() = session.dispatch {
+        clearPendingNetworkRecovery()
         if (_state.value.status == PlaybackStatus.ENDED) {
             resumeCurrentTrack()
             return@dispatch
@@ -397,6 +573,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun resumeCurrentTrack() = session.dispatch {
+        clearPendingNetworkRecovery()
         if (queueManager.currentTrack == null) return@dispatch
         val current = _state.value
         when (current.status) {
@@ -428,6 +605,7 @@ class DefaultAudioPlayerController(
 
     private fun cancelStart(timeoutOwner: Long?) = session.dispatch {
         if (timeoutOwner != null && timeoutOwner != requestId) return@dispatch
+        clearPendingNetworkRecovery()
         cancelSystemLookup()
         live.leaveTransition()
         if (_state.value.status == PlaybackStatus.PLAYING) return@dispatch
@@ -447,6 +625,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun pause() = session.dispatch {
+        clearPendingNetworkRecovery()
         cancelSystemLookup()
         live.requestPause()
         engine.pause()
@@ -470,6 +649,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun skipToNext() = session.dispatch {
+        clearPendingNetworkRecovery()
         if (queueManager.queue.size <= 1) return@dispatch
         val next = nextTargetIndex() ?: return@dispatch
         evictUnverifiedIfShortListened()
@@ -519,6 +699,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun skipToPrevious() = session.dispatch {
+        clearPendingNetworkRecovery()
         if (queueManager.queue.size <= 1) return@dispatch
         evictUnverifiedIfShortListened()
         recovery.reset()
@@ -527,6 +708,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun seekTo(positionMs: Long) = session.dispatch {
+        clearPendingNetworkRecovery()
         val clamped = positionMs.coerceAtLeast(0L)
         if (_state.value.status == PlaybackStatus.ENDED) _state.update { it.copy(status = PlaybackStatus.PAUSED) }
         // 切项等待或尚未交付时，定位只改写断点意图，交给后续装载生效。
@@ -574,6 +756,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun setPreferredQuality(quality: AudioQuality) = session.dispatch {
+        clearPendingNetworkRecovery()
         val previous = _state.value.currentQuality
         if (previous == quality) return@dispatch
         _state.update { it.copy(currentQuality = quality) }
@@ -668,6 +851,7 @@ class DefaultAudioPlayerController(
             }
             persistSnapshot(force = true)
         } else if (wasCurrent && newCurrent != null) {
+            clearPendingNetworkRecovery()
             recovery.reset()
             loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true))
         } else {
@@ -691,6 +875,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun clearQueue() = session.dispatch {
+        clearPendingNetworkRecovery()
         queueManager.clear()
         coverEnricher?.onTrackChanged(null)
         resetToIdle()
@@ -769,6 +954,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun switchTrackSource(replacement: Track, targetTrack: Track?) = session.dispatch {
+        clearPendingNetworkRecovery()
         val current = queueManager.currentTrack
         recovery.reset()
         val effectiveReplacement = if (replacement.coverUrl.isNullOrBlank()) {
@@ -812,6 +998,7 @@ class DefaultAudioPlayerController(
 
     private fun applySnapshot(snapshot: PlaybackSnapshot, autoPlay: Boolean) {
         if (snapshot.queue.isEmpty()) return
+        clearPendingNetworkRecovery()
         abandonLoad()
         bindEnd()
 
@@ -955,6 +1142,7 @@ class DefaultAudioPlayerController(
     }
 
     override fun release() = session.dispatch {
+        clearPendingNetworkRecovery()
         cancelSystemLookup()
         coverEnricher?.cancel()
         persistSnapshot(force = true)
@@ -967,6 +1155,7 @@ class DefaultAudioPlayerController(
         settingsJob?.cancel()
         scriptJob?.cancel()
         cacheClearJob?.cancel()
+        networkJob?.cancel()
         resolver.plugin.disable()
         requestId++
         session.close()
@@ -1183,6 +1372,7 @@ class DefaultAudioPlayerController(
     private fun clearPreloadedState(queueEdited: Boolean = false) {
         prefetch.clear(queueEdited)
         prefetchAfterSystemResume = false
+        prefetchDeferredByNetwork = false
     }
 
 
@@ -1300,7 +1490,15 @@ class DefaultAudioPlayerController(
         fun onResolveFailed(req: LoadRequest, failure: Resolution.Failed) {
             val position = live.pendingRestorePositionMs ?: safeStartMs
             val finalFailure = recovery.record(failure)
-            if (finalFailure.kind != FailureKind.MAINTENANCE && recovery.mayRetry(live.playAfterResolve, req.selected != null)) {
+            val isNetworkFailure = finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
+                (networkStatus?.value?.hasConnectivityIssue == true &&
+                    (finalFailure.error is AppError.Network || finalFailure.error is AppError.Timeout))
+            val skipRetryForNetwork = finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
+                (finalFailure.kind == FailureKind.GLOBAL && isNetworkFailure)
+            if (finalFailure.kind != FailureKind.MAINTENANCE &&
+                !skipRetryForNetwork &&
+                recovery.mayRetry(live.playAfterResolve, req.selected != null)
+            ) {
                 // 时长不符且为自动解析时，才让插件登记备用来源。
                 val alternativesOnly = req.alternativesOnly || failure.kind == FailureKind.MISMATCH &&
                     req.selected == null && resolver.plugin.begin() != null
@@ -1330,6 +1528,13 @@ class DefaultAudioPlayerController(
             }
             if (req.selected == null && tryAutoSkipOnError(finalFailure.kind)) return
             restoreOrFail(finalFailure.error, position)
+            if (req.selected == null && live.playAfterResolve && _state.value.status == PlaybackStatus.ERROR) {
+                if (isNetworkFailure) {
+                    armPendingNetworkRecovery(position)
+                } else if (isLikelyNetworkError(finalFailure.error)) {
+                    recordRecentNetworkError(position)
+                }
+            }
         }
 
         fun commitReady(req: LoadRequest, ready: Resolution.Ready) {
@@ -1455,12 +1660,33 @@ class DefaultAudioPlayerController(
         return AppError.PlaybackError(message, cause.cause)
     }
 
-    private fun failPlayback(error: AppError) {
-        // 保留断点意图：用户重试时需从同一位置重新装载。
+    private fun refineRuntimeErrorWithNetwork(error: AppError, status: NetworkStatus?): AppError {
+        val current = status ?: return error
+        return when (current.availability) {
+            NetworkAvailability.OFFLINE -> AppError.Network(OFFLINE_INTERRUPTED_MESSAGE, cause = error.cause)
+            NetworkAvailability.CAPTIVE_PORTAL -> AppError.Network(CAPTIVE_PORTAL_INTERRUPTED_MESSAGE, cause = error.cause)
+            NetworkAvailability.NO_INTERNET -> AppError.Network(NO_INTERNET_INTERRUPTED_MESSAGE, cause = error.cause)
+            NetworkAvailability.ONLINE -> error
+        }
+    }
+
+    private fun failPlayback(error: AppError, preservePositionMs: Long? = null) {
+        // 保留断点意图：用户通过 play() 或 resumeCurrentTrack() 重试时均从同一位置重新装载。
         live.invalidateActive()
+        if (preservePositionMs != null) {
+            live.retainPositionOnFailure(preservePositionMs)
+        }
         engine.stop()
-        queueManager.currentTrack?.let { engine.showTarget(PlaybackTarget(it, _state.value.positionMs, true, ::resumeCurrentTrack)) }
-        _state.update { it.copy(status = PlaybackStatus.ERROR, error = error, errorRevision = it.errorRevision + 1) }
+        val displayPosition = preservePositionMs?.coerceAtLeast(0L) ?: _state.value.positionMs
+        queueManager.currentTrack?.let { engine.showTarget(PlaybackTarget(it, displayPosition, true, ::resumeCurrentTrack)) }
+        _state.update {
+            it.copy(
+                status = PlaybackStatus.ERROR,
+                positionMs = displayPosition,
+                error = error,
+                errorRevision = it.errorRevision + 1
+            )
+        }
         persistSnapshot(force = true)
     }
 
@@ -1562,6 +1788,13 @@ class DefaultAudioPlayerController(
         val id = queueManager.idAt(index) ?: return
         val repeat = index == queueManager.currentIndex
         if (repeat && live.activeResource == null) return
+        val net = networkStatus?.value
+        // 离线或弱网下跳过下一首网络预取（单曲循环复用当前资源不受影响），恢复联网或退出弱网后再按需补预取。
+        if (!repeat && net != null && (net.isOffline || net.isWeakNetwork)) {
+            prefetchDeferredByNetwork = true
+            return
+        }
+        prefetchDeferredByNetwork = false
         prefetch.schedule(index, track, id, quality, session, resolve = {
             val generation = scriptGeneration()
             // 直接交付已有资源，避免每轮循环再嵌套一层有效性闭包。

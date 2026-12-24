@@ -12,6 +12,8 @@ import com.xmusic.core.model.UserFeedbackReporter
 import kotlinx.coroutines.CancellationException
 import com.xmusic.feature.settings.UpdateViewModel
 import com.xmusic.core.network.AndroidManifestVerifier
+import com.xmusic.core.network.AndroidNetworkMonitor
+import com.xmusic.core.network.NetworkMonitor
 import com.xmusic.core.network.UpdateRoute
 import com.xmusic.core.network.ReleaseUpdates
 import com.xmusic.core.network.UpdatePolicy
@@ -224,4 +226,11 @@ val androidAppModule = module {
         )
     }
     single<AudioDurationProber> { AndroidAudioDurationProber(logger = get()) }
+    single<NetworkMonitor> {
+        AndroidNetworkMonitor(
+            context = androidContext(),
+            scope = get(),
+            logger = get()
+        )
+    }
 }

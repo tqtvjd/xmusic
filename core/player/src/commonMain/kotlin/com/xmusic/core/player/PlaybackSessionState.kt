@@ -429,4 +429,9 @@ internal class PlaybackSessionState {
         isResolving = false
         detachEngine()
     }
+
+    /** 播放失败但需保留断点供后续 play()/resume 恢复时记录待恢复位置。 */
+    fun retainPositionOnFailure(positionMs: Long) {
+        pendingRestorePositionMs = positionMs.coerceAtLeast(0L)
+    }
 }

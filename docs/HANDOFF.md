@@ -28,6 +28,25 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-24 Phase 1 底层网络状态监控与播放/换源/预取容错联动（含独立对抗式审查闭环）
+
+- **前置原子提交**：已将工作区原有 Sentry P0 修复（XMUSIC-7 同名异歌手歌词错配、XMUSIC-8 #2 手动换源状态与候选剪枝）及 P1 体验优化（收藏分组多维排序、歌单/收藏搜索框及 H5 原型）原子提交至 `main`（`4f176f7`）。
+- **跨平台网络状态模型与 Android 监听**：
+  - 新增 [NetworkStatus.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/NetworkStatus.kt)（纯 Kotlin 不可变模型：`NetworkAvailability` 区分 `ONLINE` / `NO_INTERNET` / `CAPTIVE_PORTAL` / `OFFLINE`、`NetworkTransport`、`isMetered` 及为 Phase 2 预留的 `isWeakNetwork`）。
+  - 新增 [NetworkMonitor.kt](../core/network/src/commonMain/kotlin/com/xmusic/core/network/NetworkMonitor.kt)、[PlatformLock.kt](../core/network/src/commonMain/kotlin/com/xmusic/core/network/PlatformLock.kt)、[PlatformLock.android.kt](../core/network/src/androidMain/kotlin/com/xmusic/core/network/PlatformLock.android.kt) 与 [AndroidNetworkMonitor.kt](../core/network/src/androidMain/kotlin/com/xmusic/core/network/AndroidNetworkMonitor.kt)：基于 `ConnectivityManager.registerDefaultNetworkCallback`（在 [AndroidManifest.xml](../composeApp/src/androidMain/AndroidManifest.xml) 新增普通权限 `ACCESS_NETWORK_STATE`，零动态权限），内置多网卡 `onLost` 归属校验、800ms 切网防抖与 `PlatformLock` + `generation` 跨线程保护。
+  - [AndroidAppModule.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/di/AndroidAppModule.kt)、[AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt)、[XMusicApplication.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/XMusicApplication.kt) 与 [App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)：按冷启动许可协议门禁装配（仅在已同意许可协议或点击同意回调时调用 `NetworkMonitor.start()`），并通过 `PlaybackCollaborators.networkStatus` 单向注入播控层。
+- **播放、自动换源、预取与联网续播容错联动**：
+  - [PlaybackConfig.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackConfig.kt)、[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt)、[TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt) 与 [DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt)：
+    - **断网快失败与缓存兜底**：离线时优先命中完整本地缓存（`QUALITY_FIRST` 亦支持离线回退至已缓存低档音质）；未命中缓存直接短路返回 `FailureKind.NETWORK_OFFLINE`，零脚本请求、零跨平台搜源、免扣 `PlatformPriorityTracker` 健康分、不触发 `RecoveryPolicy` 连续自动跳曲；
+    - **已连接但不可用（`NO_INTERNET` / `CAPTIVE_PORTAL`）软策略**：不硬拦截正常请求（防 VPN / 定制 ROM 误判），真实失败后按网络可用性精准细化错误文案、免扣平台健康分且不再执行无效二次在线重试；
+    - **联网恢复自动续播**：断网/认证失败（含 800ms 防抖窗口内提前报错并随后确认断网）后保留原断点，稳定恢复 `ONLINE` 1.5s 防抖后自动续播；受「仅限 5 分钟时间窗、任何用户主动操作即取消、防抖期再次掉线即取消」三重守卫约束；
+    - **预取节流与补预取**：离线或弱网时跳过下一首网络预取（单曲循环复用除外），恢复在线/退出弱网或暂停后重新进入播放时自动补预取。
+- **独立对抗式审查闭环（2 P0 + 5 P1 + 2 P2 全部修复）**：
+  - **[P0]** `NetworkStatusDebouncer` 补齐 `PlatformLock` + `generation` 消除回调线程与主线程协程竞态覆写；`NetworkMonitor.start()` 移出 `AppModule` 工厂、收口至协议同意门禁后启动。
+  - **[P1]** 补齐 800ms 防抖窗口内提前网络报错的 3s 宽限升级续播；`failPlayback` 同步写回 `pendingRestorePositionMs` 防止 `play()` 丢断点并统一 `resumePosition != null` 细化文案；`onAvailable`/`start()` 妥善处理 `getNetworkCapabilities == null` 防误报离线；`prefetchDeferredByNetwork` 补齐弱网恢复与离线暂停续播的补预取；`CAPTIVE_PORTAL`/`NO_INTERNET` 超时失败跳过无效二次重试。
+  - **[P2]** 精简 `AndroidNetworkMonitor.onLost` 重复分支；`refineFailureWithNetwork` 保护 `UNKNOWN_DURATION` 不被覆盖为认证提示。
+- **验证与状态**：新增 [NetworkStatusDebouncerTest.kt](../core/network/src/commonTest/kotlin/com/xmusic/core/network/NetworkStatusDebouncerTest.kt)（4 项）、[AndroidNetworkCapabilitiesMappingTest.kt](../core/network/src/androidUnitTest/kotlin/com/xmusic/core/network/AndroidNetworkCapabilitiesMappingTest.kt)（5 项）与 [NetworkAwarePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/NetworkAwarePlaybackTest.kt)（11 项）；`checkCodeGuardrails`（8 类红线全绿）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
+
 ### 2026-12-24 收藏多维排序 + 收藏吸顶搜索 + 歌单详情默认展开与上滑收起（Android Compose 同步与对抗式审查闭环）
 
 - **收藏多维排序模型与跨平台排序引擎**：

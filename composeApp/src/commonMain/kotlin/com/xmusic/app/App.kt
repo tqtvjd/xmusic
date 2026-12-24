@@ -1,6 +1,7 @@
 package com.xmusic.app
 
 import com.xmusic.core.designsystem.component.XMusicResultDialog
+import com.xmusic.core.network.NetworkMonitor
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -202,6 +203,7 @@ fun App(
     val userPrefsStorage: UserPreferencesStorage = koinInject()
     val crashReporter: CrashReporter = koinInject()
     val feedbackReporter: UserFeedbackReporter = koinInject()
+    val networkMonitor: NetworkMonitor = koinInject()
     val initialDisplayPrefs = remember { userPrefsStorage.loadDisplayPreferences() }
     var acceptedAgreementVersion by remember {
         mutableIntStateOf(userPrefsStorage.loadAcceptedAgreementVersion())
@@ -218,6 +220,7 @@ fun App(
                 onAccept = {
                     userPrefsStorage.saveAcceptedAgreementVersion(AgreementDocument.VERSION)
                     crashReporter.initialize()
+                    networkMonitor.start()
                     acceptedAgreementVersion = AgreementDocument.VERSION
                 },
                 onReject = onExitApp
