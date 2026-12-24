@@ -40,16 +40,26 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 tasks.withType<Test>().configureEach {
     System.getProperties().forEach { (key, value) ->
         val keyStr = key.toString()
-        if (keyStr.startsWith("xmusic.verify.")) {
+        if (keyStr.startsWith("xmusic.verify.") || keyStr.startsWith("xmusic.apiTest")) {
             systemProperty(keyStr, value.toString())
         }
     }
+    systemProperty(
+        "xmusic.apiTest.reportDir",
+        layout.buildDirectory.dir("reports/api-contract").get().asFile.absolutePath
+    )
+    val apiTestEnabled = System.getProperty("xmusic.apiTest").equals("true", ignoreCase = true)
     if (!System.getProperty("xmusic.verify.script").isNullOrBlank() ||
-        !System.getProperty("xmusic.verify.config").isNullOrBlank()
+        !System.getProperty("xmusic.verify.config").isNullOrBlank() ||
+        apiTestEnabled
     ) {
         testLogging {
             showStandardStreams = true
         }
+    }
+    if (apiTestEnabled) {
+        // 在线接口测试结果受真实网络与远端接口状态影响，显式触发时禁止命中旧的成功缓存。
+        outputs.upToDateWhen { false }
     }
 }
 

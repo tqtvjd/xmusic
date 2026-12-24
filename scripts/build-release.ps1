@@ -17,6 +17,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Offline) {
+    throw '发布前必须执行在线接口契约测试，不能使用 -Offline 跳过；离线调试请直接运行其他 Gradle 构建命令。'
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $keystore = (Get-Item -LiteralPath $KeystorePath).FullName
 $credential = Import-Clixml -LiteralPath $CredentialPath
@@ -32,9 +35,6 @@ $gradleArgs = @(
     'testDebugUnitTest', ':composeApp:assembleDebug', ':composeApp:assembleRelease',
     '--no-daemon', '--no-configuration-cache', '--console=plain'
 )
-if ($Offline) {
-    $gradleArgs += '--offline'
-}
 
 $password = $credential.GetNetworkCredential().Password
 $buildEnvironment = @{
@@ -64,6 +64,13 @@ try {
 
     # 停止可能残留的常驻 Gradle Daemon，避免 Windows 下 --no-daemon 新进程执行 R8 时被占用 classes.dex 文件句柄。
     & .\gradlew.bat --stop | Out-Null
+
+    Write-Host '执行发布前各平台接口契约测试...'
+    & .\gradlew.bat ':core:source:testDebugUnitTest' '--tests' 'com.xmusic.core.source.PlatformApiContractTest' `
+        '-Dxmusic.apiTest=true' '--no-daemon' '--no-configuration-cache' '--console=plain'
+    if ($LASTEXITCODE -ne 0) {
+        throw "接口契约测试失败，已中止发布（报告见 core\source\build\reports\api-contract）。退出码 $LASTEXITCODE。"
+    }
 
     & .\gradlew.bat @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw "Gradle 构建失败，退出码 $LASTEXITCODE。" }
