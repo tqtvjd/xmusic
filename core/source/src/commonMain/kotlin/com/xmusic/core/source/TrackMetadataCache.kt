@@ -71,7 +71,7 @@ internal class TrackMetadataCache<T : Any>(
     ): AppResult<T> {
         try {
             cached?.let(onStale)
-            val (result, confirmedMissing) = try {
+            val (result, confirmedMissing, markStale) = try {
                 fetch()
             } catch (e: CancellationException) {
                 throw e
@@ -83,7 +83,8 @@ internal class TrackMetadataCache<T : Any>(
                 val value = (result as? AppResult.Success)?.data
                 if (value != null && hasValue(value)) {
                     val now = nowEpochMs()
-                    write(key, TrackMetadataCacheEntry(value, now, now))
+                    val writtenAt = if (markStale) STALE_WRITTEN_AT_EPOCH_MS else now
+                    write(key, TrackMetadataCacheEntry(value, writtenAt, now))
                     result
                 } else {
                     if (confirmedMissing) {
@@ -111,7 +112,10 @@ internal class TrackMetadataCache<T : Any>(
 
 internal data class MetadataFetch<T>(
     val result: AppResult<T>,
-    val confirmedMissing: Boolean = false
+    val confirmedMissing: Boolean = false,
+    /** 为 true 时仍落盘数据供离线兜底，但标记为已过期，便于网络恢复后下次播放时静默升级。 */
+    val markStale: Boolean = false
 )
 
 private const val NEGATIVE_FRESH_MS = 5 * 60 * 1000L
+private const val STALE_WRITTEN_AT_EPOCH_MS = -1L

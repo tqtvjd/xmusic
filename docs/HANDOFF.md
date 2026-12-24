@@ -28,6 +28,23 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-24 Phase 2 弱网被动识别与并发节流（含独立对抗式审查闭环）
+
+- **前置原子提交**：已将 Phase 1「底层网络状态监控与播放/换源/预取容错联动」原子提交至 `main`（`3dea250`）。
+- **跨平台被动弱网评估器与状态融合**：
+  - 新增 [WeakNetworkEstimator.kt](../core/network/src/commonMain/kotlin/com/xmusic/core/network/WeakNetworkEstimator.kt)（纯 Kotlin + `PlatformLock` 线程安全）：零额外流量、零额外权限，聚合 30s 滑动窗内的 HTTP 慢请求（RTT ≥ 3s）/超时与在线流 Rebuffer/实时码率样本，结合 10s 最短保持期、连续健康信号退出、30s 自然老化衰减（弱网态新样本自动续期）与切网/断网 `reset()` 立即清零。
+  - [NetworkMonitor.kt](../core/network/src/commonMain/kotlin/com/xmusic/core/network/NetworkMonitor.kt) 与 [AndroidNetworkMonitor.kt](../core/network/src/androidMain/kotlin/com/xmusic/core/network/AndroidNetworkMonitor.kt)：暴露 `weakNetworkEstimator` 并实时将 `isWeakNetwork` 融合至 `NetworkMonitor.status`（离线强制为 `false`，切网/恢复自动 `reset()`），拆分 `started` 与 `callbackRegistered` 保障异常兜底路径可安全释放。
+- **实时信号被动观测接入**：
+  - [KtorNetworkHttpClient.kt](../core/network/src/commonMain/kotlin/com/xmusic/core/network/KtorNetworkHttpClient.kt)：新增 `onHttpObserved` 耗时与超时观测回调（显式捕获 `TimeoutCancellationException`、`HttpRequestTimeoutException`、`ConnectTimeoutException`、`SocketTimeoutException` 统一上报 `timedOut = true` 并映射为 `AppError.Timeout`，外层取消与响应超限不误报）。
+  - [PlaybackServiceHost.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/PlaybackServiceHost.kt)、[XMusicPlaybackService.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt) 与 [XMusicApplication.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/XMusicApplication.kt)：挂载 `DefaultBandwidthMeter` 监听有效传输（≥ 32KB）实测带宽样本，配合 `Player.Listener` 识别真实在线流 Rebuffer（排除 `xmusic-cache://` 本地缓存、首次起播与主动 seek/切歌 1.5s 缓冲，严禁读取静态初始带宽估值），缓存许可协议同意标志位避免高频回调重复查盘。
+- **弱网并发节流与跨源逐字热升级门控**：
+  - [TrackMetadataCache.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/TrackMetadataCache.kt)、[DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt) 与 [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt)：弱网或离线时跳过跨平台逐字歌词并发热升级（落盘原平台 LRC 并 `markStale = true` 标记过期，网络恢复后下次播放既可秒出原词又能静默完成逐字升级而非锁定 7 天），并同步在 `findLyricFromOtherPlatforms` 拦截多平台并发兜底防雪崩（不写负缓存）；播控层 `PrefetchManager` 自动联动弱网跳过下一首预取并在退出弱网时补预取。
+- **独立对抗式审查闭环（2 P0 + 3 P1 + 3 P2 全部修复）**：
+  - **[P0]** 禁止 Rebuffer 读取 `DefaultBandwidthMeter.bitrateEstimate` 静态初始估值，改为仅采用 `onBandwidthSample` 15s 内有效实测值否则传 `null`；为 `latestBitrateBps` 增加 15s TTL 并在退出/老化时清空，消除双向残留误判。
+  - **[P1]** `AndroidNetworkMonitor` 拆分 `started` / `callbackRegistered` 确保兜底分支 `stop()` 可取消 `mergeJob`；`KtorNetworkHttpClient` 补全 Ktor/Socket 超时异常捕获防漏报弱网；`MetadataFetch.markStale` 消除弱网 LRC 锁死 7 天新鲜缓存。
+  - **[P2]** 弱网态新来单次慢请求/低带宽 Rebuffer 自动续期 30s 衰减计时；`findLyricFromOtherPlatforms` 弱网节流防雪崩；`XMusicApplication` 缓存协议同意标志位优化高频带宽回调开销。
+- **验证与状态**：新增 [WeakNetworkEstimatorTest.kt](../core/network/src/commonTest/kotlin/com/xmusic/core/network/WeakNetworkEstimatorTest.kt)（7 项）并扩充 [KaraokeLyricUpgradeTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricUpgradeTest.kt)（弱网跳过 + 恢复网络 `onStale` 秒出原词并静默逐字升级）；`checkCodeGuardrails`（8 类红线全绿）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
+
 ### 2026-12-24 Phase 1 底层网络状态监控与播放/换源/预取容错联动（含独立对抗式审查闭环）
 
 - **前置原子提交**：已将工作区原有 Sentry P0 修复（XMUSIC-7 同名异歌手歌词错配、XMUSIC-8 #2 手动换源状态与候选剪枝）及 P1 体验优化（收藏分组多维排序、歌单/收藏搜索框及 H5 原型）原子提交至 `main`（`4f176f7`）。

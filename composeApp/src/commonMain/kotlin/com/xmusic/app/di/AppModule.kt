@@ -60,18 +60,25 @@ import org.koin.dsl.module
  */
 val commonAppModule = module {
     single<NetworkHttpClient> {
-        KtorNetworkHttpClient(logger = get())
+        val estimator = getOrNull<NetworkMonitor>()?.weakNetworkEstimator
+        KtorNetworkHttpClient(
+            logger = get(),
+            onHttpObserved = estimator?.let { obs -> { durationMs, timedOut -> obs.recordHttpSample(durationMs, timedOut) } }
+        )
     }
     single<LxScriptEngine> {
+        val estimator = getOrNull<NetworkMonitor>()?.weakNetworkEstimator
         QuickJsLxScriptEngine(
             networkClient = KtorNetworkHttpClient(
                 maxResponseBytes = 2 * 1024 * 1024,
-                logger = get()
+                logger = get(),
+                onHttpObserved = estimator?.let { obs -> { durationMs, timedOut -> obs.recordHttpSample(durationMs, timedOut) } }
             ),
             logger = get()
         )
     }
     single<MusicSourceRepository> {
+        val networkMonitor = getOrNull<NetworkMonitor>()
         DefaultMusicSourceRepository(
             providers = listOf(
                 TxMetadataProvider(get()),
@@ -82,7 +89,11 @@ val commonAppModule = module {
             ),
             scriptEngine = get(),
             logger = get(),
-            metadataCacheStorage = get()
+            metadataCacheStorage = get(),
+            isWeakOrOfflineNetwork = {
+                val s = networkMonitor?.currentStatus()
+                s != null && (s.isOffline || s.isWeakNetwork)
+            }
         )
     }
     single {

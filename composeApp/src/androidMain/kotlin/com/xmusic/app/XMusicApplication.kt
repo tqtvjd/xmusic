@@ -106,6 +106,16 @@ class XMusicApplication : Application(), KoinComponent {
     @Volatile
     private var bluetoothLyricInitialized: Boolean = false
 
+    @Volatile
+    private var agreementAcceptedCache: Boolean = false
+
+    private fun isAgreementAccepted(): Boolean {
+        if (agreementAcceptedCache) return true
+        val accepted = get<UserPreferencesStorage>().loadAcceptedAgreementVersion() >= AgreementDocument.VERSION
+        if (accepted) agreementAcceptedCache = true
+        return accepted
+    }
+
     internal fun ensureBluetoothLyricStartedIfConsented() {
         val prefs = get<UserPreferencesStorage>()
         if (prefs.loadAcceptedAgreementVersion() < AgreementDocument.VERSION) return
@@ -235,7 +245,17 @@ class XMusicApplication : Application(), KoinComponent {
             resumptionProvider = PlaybackResumptionProvider {
                 withTimeoutOrNull(PLAYBACK_START_TIMEOUT_MS) { resumeFromSnapshot() }
             },
-            loadArtworkBitmap = ::loadSharedArtworkBitmap
+            loadArtworkBitmap = ::loadSharedArtworkBitmap,
+            onPlaybackRebuffer = { bitrateBps ->
+                if (isAgreementAccepted()) {
+                    get<NetworkMonitor>().weakNetworkEstimator?.recordPlaybackRebuffer(bitrateBps)
+                }
+            },
+            onPlaybackBandwidthSample = { bitrateBps ->
+                if (isAgreementAccepted()) {
+                    get<NetworkMonitor>().weakNetworkEstimator?.recordPlaybackBandwidth(bitrateBps)
+                }
+            }
         )
         // 旧版本关闭自启动开关时会把挂件自愈组件显式置为 DISABLED，该状态会跨版本保留，
         // 启动时重置为 DEFAULT，让组件状态重新跟随 manifest，避免升级后一直收不到开机广播。

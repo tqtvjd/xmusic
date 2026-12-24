@@ -31,5 +31,9 @@ data class PlaybackServiceHost(
      * 可选的异步共享图片加载器（如 Coil SingletonImageLoader），使系统通知栏复用应用内图片内存/磁盘缓存，
      * 避免同一封面重复下载。加载完成后必须回调 `onResult`（失败传 `null` 以回退到 Media3 内置加载器）。
      */
-    val loadArtworkBitmap: ((Uri, Int, (Bitmap?) -> Unit) -> Unit)? = null
+    val loadArtworkBitmap: ((Uri, Int, (Bitmap?) -> Unit) -> Unit)? = null,
+    /** 在线音频流发生真实卡顿（Rebuffer，排除本地缓存/首播/主动 seek）时上报估算带宽（bps）。 */
+    val onPlaybackRebuffer: ((estimatedBitrateBps: Long?) -> Unit)? = null,
+    /** 音频流有效下载带宽样本回调（bps），供被动弱网评估器加速退出弱网态。 */
+    val onPlaybackBandwidthSample: ((estimatedBitrateBps: Long) -> Unit)? = null
 )

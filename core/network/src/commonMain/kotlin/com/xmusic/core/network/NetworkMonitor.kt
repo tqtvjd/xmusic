@@ -16,6 +16,9 @@ interface NetworkMonitor {
     /** 当前网络状态流（含防抖后的可用性、传输类型、是否计费及弱网标记）。 */
     val status: StateFlow<NetworkStatus>
 
+    /** 可选的被动弱网评估器，用于接收 HTTP 与播放流观测样本并自动融合至 [status]。 */
+    val weakNetworkEstimator: WeakNetworkEstimator? get() = null
+
     /** 同步读取当前最新网络状态快照。 */
     fun currentStatus(): NetworkStatus = status.value
 

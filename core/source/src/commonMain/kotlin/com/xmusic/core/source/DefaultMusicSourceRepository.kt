@@ -49,7 +49,8 @@ class DefaultMusicSourceRepository(
     private val logger: AppLogger = NoOpAppLogger,
     metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
     playUrlTimeSource: TimeSource = TimeSource.Monotonic,
-    metadataNowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    metadataNowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val isWeakOrOfflineNetwork: () -> Boolean = { false }
 ) : MusicSourceRepository {
 
     private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
@@ -307,6 +308,11 @@ class DefaultMusicSourceRepository(
             if (primary.data.isWordByWord) {
                 return MetadataFetch(primary)
             }
+            if (isWeakOrOfflineNetwork()) {
+                // 弱网或离线时跳过跨平台并发搜词/拉词热升级，优先保障当前音频流带宽；
+                // 落盘原词但标记过期，待网络恢复后下次播放既可秒出原词又能静默完成逐字升级。
+                return MetadataFetch(primary, markStale = true)
+            }
             // 原平台仅返回逐行 LRC：先通过回调秒出原词，再在受控预算内静默尝试升级跨平台逐字歌词。
             onPreliminary(primary.data)
             val upgraded = tryUpgradeToKaraokeLyric(track, primary.data)
@@ -445,6 +451,10 @@ class DefaultMusicSourceRepository(
     )
 
     private suspend fun findLyricFromOtherPlatforms(track: Track): LyricFallback {
+        if (isWeakOrOfflineNetwork()) {
+            // 弱网或离线时跳过多平台并发歌词兜底，避免雪崩抢占带宽，同时不写入负缓存。
+            return LyricFallback(completed = false)
+        }
         val otherProviders = providerMap.values.filter { it.platform != track.platform }
         if (otherProviders.isEmpty()) return LyricFallback()
 

@@ -10,7 +10,12 @@ import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.NetworkTransport
 import com.xmusic.core.model.NoOpAppLogger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 /**
  * 将系统网络能力位映射为跨平台 [NetworkStatus] 的纯函数，便于单测验证各类边界组合。
@@ -52,9 +57,10 @@ internal fun mapNetworkCapabilities(
  */
 class AndroidNetworkMonitor(
     context: Context,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val logger: AppLogger = NoOpAppLogger,
-    offlineDebounceMs: Long = NetworkStatusDebouncer.DEFAULT_OFFLINE_DEBOUNCE_MS
+    offlineDebounceMs: Long = NetworkStatusDebouncer.DEFAULT_OFFLINE_DEBOUNCE_MS,
+    override val weakNetworkEstimator: WeakNetworkEstimator = WeakNetworkEstimator(scope = scope)
 ) : NetworkMonitor {
 
     private val appContext = context.applicationContext
@@ -65,10 +71,14 @@ class AndroidNetworkMonitor(
         offlineDebounceMs = offlineDebounceMs,
         initialStatus = NetworkStatus.UNKNOWN_ONLINE
     )
+    private val _status = MutableStateFlow(NetworkStatus.UNKNOWN_ONLINE)
     private val lock = Any()
 
     private var started: Boolean = false
+    private var callbackRegistered: Boolean = false
     private var activeNetwork: Network? = null
+    private var lastBaseStatus: NetworkStatus = NetworkStatus.UNKNOWN_ONLINE
+    private var mergeJob: Job? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -126,15 +136,47 @@ class AndroidNetworkMonitor(
         }
     }
 
-    override val status: StateFlow<NetworkStatus> = debouncer.status
+    override val status: StateFlow<NetworkStatus> = _status.asStateFlow()
+
+    private fun startMergeLoopLocked() {
+        mergeJob?.cancel()
+        lastBaseStatus = debouncer.status.value
+        _status.value = mergeStatus(lastBaseStatus, weakNetworkEstimator.isWeakNetwork.value)
+        mergeJob = scope.launch {
+            combine(debouncer.status, weakNetworkEstimator.isWeakNetwork) { base, weak ->
+                base to weak
+            }.collect { (base, weak) ->
+                val shouldResetWeak = synchronized(lock) {
+                    val prev = lastBaseStatus
+                    lastBaseStatus = base
+                    base.isOffline ||
+                        (prev.isOffline && !base.isOffline) ||
+                        (prev.transport != base.transport && base.transport != NetworkTransport.NONE)
+                }
+                if (shouldResetWeak && weak) {
+                    weakNetworkEstimator.reset()
+                    _status.value = mergeStatus(base, false)
+                } else {
+                    if (shouldResetWeak) weakNetworkEstimator.reset()
+                    _status.value = mergeStatus(base, weak)
+                }
+            }
+        }
+    }
+
+    private fun mergeStatus(base: NetworkStatus, isWeak: Boolean): NetworkStatus =
+        base.copy(isWeakNetwork = !base.isOffline && isWeak)
 
     override fun start() {
         synchronized(lock) {
             if (started) return
+            started = true
+            weakNetworkEstimator.reset()
             val cm = connectivityManager
             if (cm == null) {
                 logger.w(TAG, "无法获取 ConnectivityManager，网络监控回退为在线兜底")
                 debouncer.resetInitial(NetworkStatus.UNKNOWN_ONLINE)
+                startMergeLoopLocked()
                 return
             }
             try {
@@ -148,14 +190,17 @@ class AndroidNetworkMonitor(
                 }
                 debouncer.resetInitial(initialStatus)
                 cm.registerDefaultNetworkCallback(networkCallback)
-                started = true
+                callbackRegistered = true
+                startMergeLoopLocked()
                 logger.d(TAG, "网络监听已启动，初始状态=$initialStatus")
             } catch (e: SecurityException) {
                 logger.w(TAG, "缺少网络状态访问权限，回退为在线兜底", e)
                 debouncer.resetInitial(NetworkStatus.UNKNOWN_ONLINE)
+                startMergeLoopLocked()
             } catch (e: RuntimeException) {
                 logger.w(TAG, "注册默认网络回调失败，回退为在线兜底", e)
                 debouncer.resetInitial(NetworkStatus.UNKNOWN_ONLINE)
+                startMergeLoopLocked()
             }
         }
     }
@@ -164,12 +209,19 @@ class AndroidNetworkMonitor(
         synchronized(lock) {
             if (!started) return
             started = false
+            val shouldUnregister = callbackRegistered
+            callbackRegistered = false
             activeNetwork = null
+            mergeJob?.cancel()
+            mergeJob = null
             debouncer.cancelPending()
-            runCatching {
-                connectivityManager?.unregisterNetworkCallback(networkCallback)
-            }.onFailure { e ->
-                logger.w(TAG, "注销默认网络回调失败", e)
+            weakNetworkEstimator.reset()
+            if (shouldUnregister) {
+                runCatching {
+                    connectivityManager?.unregisterNetworkCallback(networkCallback)
+                }.onFailure { e ->
+                    logger.w(TAG, "注销默认网络回调失败", e)
+                }
             }
         }
     }

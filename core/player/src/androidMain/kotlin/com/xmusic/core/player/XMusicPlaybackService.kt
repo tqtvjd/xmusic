@@ -9,7 +9,10 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -25,6 +28,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.BandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
@@ -76,6 +81,12 @@ class XMusicPlaybackService : MediaLibraryService() {
     private val audioEffectsController = AndroidAudioEffectsController()
     private var crossfadeController: AudioCrossfadeController? = null
     private var latestAudioEffects = com.xmusic.core.model.AudioEffectPreferences()
+    @OptIn(UnstableApi::class)
+    private var bandwidthMeter: DefaultBandwidthMeter? = null
+    @OptIn(UnstableApi::class)
+    private var bandwidthEventListener: BandwidthMeter.EventListener? = null
+    private var rebufferObserverListener: Player.Listener? = null
+    private var observedExoPlayer: ExoPlayer? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -139,14 +150,75 @@ class XMusicPlaybackService : MediaLibraryService() {
             selector,
             initialPrefs?.audioOffload == true && !latestAudioEffects.requiresSoftwareAudioPath
         )
+        val meter = DefaultBandwidthMeter.Builder(this).build().also { bandwidthMeter = it }
+        var lastMeasuredBitrateBps: Long? = null
+        var lastMeasuredBitrateAtMs = 0L
+        val bwListener = BandwidthMeter.EventListener { _, bytesTransferred, bitrateEstimate ->
+            // 仅使用真实传输 >= 32KB 的有效样本，避免 DefaultBandwidthMeter 静态初始估值污染弱网判定。
+            if (bytesTransferred >= MIN_BANDWIDTH_SAMPLE_BYTES && bitrateEstimate > 0L) {
+                lastMeasuredBitrateBps = bitrateEstimate
+                lastMeasuredBitrateAtMs = SystemClock.elapsedRealtime()
+                host.onPlaybackBandwidthSample?.invoke(bitrateEstimate)
+            }
+        }.also { bandwidthEventListener = it }
+        meter.addEventListener(Handler(Looper.getMainLooper()), bwListener)
+
         val exoPlayer = ExoPlayer.Builder(this)
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
+            .setBandwidthMeter(meter)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(cacheDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(wakeMode)
             .build()
+        observedExoPlayer = exoPlayer
+
+        val rebufferListener = object : Player.Listener {
+            private var currentItemReady = false
+            private var lastSeekOrTransitionMs = 0L
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentItemReady = false
+                lastSeekOrTransitionMs = SystemClock.elapsedRealtime()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                ) {
+                    lastSeekOrTransitionMs = SystemClock.elapsedRealtime()
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        currentItemReady = true
+                    }
+                    Player.STATE_IDLE, Player.STATE_ENDED -> {
+                        currentItemReady = false
+                    }
+                    Player.STATE_BUFFERING -> {
+                        val uri = exoPlayer.currentMediaItem?.localConfiguration?.uri
+                        val isCachedStream = uri != null && isCachedAudioUri(uri)
+                        val nowElapsed = SystemClock.elapsedRealtime()
+                        val recentlySeeked = (nowElapsed - lastSeekOrTransitionMs) < REBUFFER_SEEK_GRACE_MS
+                        if (currentItemReady && exoPlayer.playWhenReady && !isCachedStream && !recentlySeeked) {
+                            val freshMeasured = lastMeasuredBitrateBps?.takeIf {
+                                (nowElapsed - lastMeasuredBitrateAtMs) <= MEASURED_BITRATE_FRESH_MS
+                            }
+                            host.onPlaybackRebuffer?.invoke(freshMeasured)
+                        }
+                    }
+                }
+            }
+        }.also { rebufferObserverListener = it }
+        exoPlayer.addListener(rebufferListener)
 
         val crossfade = AudioCrossfadeController(exoPlayer, serviceScope).also {
             it.updateDurationSeconds(latestAudioEffects.normalizedCrossfadeSeconds)
@@ -657,6 +729,16 @@ class XMusicPlaybackService : MediaLibraryService() {
         }
         artworkBitmapLoader?.clearCache()
         artworkBitmapLoader = null
+        rebufferObserverListener?.let { listener ->
+            observedExoPlayer?.removeListener(listener)
+        }
+        rebufferObserverListener = null
+        observedExoPlayer = null
+        bandwidthEventListener?.let { listener ->
+            bandwidthMeter?.removeEventListener(listener)
+        }
+        bandwidthEventListener = null
+        bandwidthMeter = null
         crossfadeController?.release()
         crossfadeController = null
         audioEffectsController.release()
@@ -692,6 +774,10 @@ class XMusicPlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        private const val MIN_BANDWIDTH_SAMPLE_BYTES = 32L * 1024L
+        private const val REBUFFER_SEEK_GRACE_MS = 1_500L
+        private const val MEASURED_BITRATE_FRESH_MS = 15_000L
+
         @Volatile
         private var activeInstance: XMusicPlaybackService? = null
 

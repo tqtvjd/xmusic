@@ -4,6 +4,8 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricLine
+import com.xmusic.core.model.LyricWord
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
@@ -178,6 +180,84 @@ class KaraokeLyricUpgradeTest {
         assertTrue(result is AppResult.Success)
         assertTrue(result.data.isWordByWord)
         assertEquals(0, kgProvider.searchCount, "原平台已是逐字时不应向其他平台发搜词请求")
+    }
+
+    @Test
+    fun `弱网或离线状态下应跳过跨平台逐字歌词热升级，直接返回原平台歌词`() = runTest {
+        val txTrack = Track(
+            id = "tx-weak-1",
+            songMid = "tx-weak-1",
+            name = "稻香",
+            artist = "周杰伦",
+            platform = MusicPlatform.TX,
+            durationMs = 223_000L
+        )
+        val txLrc = LyricData(
+            rawLrc = "",
+            lines = listOf(
+                LyricLine(timeMs = 10_000L, text = "对这个世界如果你有太多的抱怨"),
+                LyricLine(timeMs = 15_000L, text = "跌倒了就不敢继续往前走"),
+                LyricLine(timeMs = 20_000L, text = "为什么人要这么的脆弱堕落")
+            )
+        )
+        val wyCandidate = txTrack.copy(id = "wy-weak-1", songMid = "wy-weak-1", platform = MusicPlatform.WY)
+        val wyYrc = LyricData(
+            rawLrc = "",
+            lines = listOf(
+                LyricLine(
+                    timeMs = 10_000L,
+                    endTimeMs = 14_000L,
+                    text = "对这个世界如果你有太多的抱怨",
+                    words = listOf(LyricWord(10_000L, 4_000L, "对这个世界如果你有太多的抱怨"))
+                ),
+                LyricLine(
+                    timeMs = 15_000L,
+                    endTimeMs = 19_000L,
+                    text = "跌倒了就不敢继续往前走",
+                    words = listOf(LyricWord(15_000L, 4_000L, "跌倒了就不敢继续往前走"))
+                ),
+                LyricLine(
+                    timeMs = 20_000L,
+                    endTimeMs = 24_000L,
+                    text = "为什么人要这么的脆弱堕落",
+                    words = listOf(LyricWord(20_000L, 4_000L, "为什么人要这么的脆弱堕落"))
+                )
+            )
+        )
+        var weak = true
+        val memoryStorage = object : TrackMetadataCacheStorage {
+            private val lyrics = mutableMapOf<String, TrackMetadataCacheEntry<LyricData>>()
+            override suspend fun loadLyric(trackKey: String, nowEpochMs: Long) = lyrics[trackKey]
+            override suspend fun saveLyric(trackKey: String, entry: TrackMetadataCacheEntry<LyricData>) {
+                lyrics[trackKey] = entry
+            }
+            override suspend fun loadCover(trackKey: String, nowEpochMs: Long) = null
+            override suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) {}
+        }
+        val wyProvider = StubMetadataProvider(MusicPlatform.WY, searchTracks = listOf(wyCandidate), lyric = wyYrc)
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(
+                StubMetadataProvider(MusicPlatform.TX, lyric = txLrc),
+                wyProvider
+            ),
+            scriptEngine = NoOpScriptEngine(),
+            metadataCacheStorage = memoryStorage,
+            isWeakOrOfflineNetwork = { weak }
+        )
+
+        val weakResult = repo.getLyric(txTrack)
+        assertTrue(weakResult is AppResult.Success)
+        assertEquals(txLrc.lines.size, weakResult.data.lines.size)
+        assertEquals(0, wyProvider.searchCount, "弱网下不应发起跨平台逐字歌词并发搜词")
+
+        // 网络恢复后再次拉取该曲歌词：因弱网落盘标记了过期，应先通过 onStale 秒出原词再静默升级为逐字歌词
+        weak = false
+        var staleDelivered = false
+        val recoveredResult = repo.getLyricWithCache(txTrack) { staleDelivered = true }
+        assertTrue(staleDelivered, "恢复网络后应先秒出本地已缓存原词")
+        assertTrue(recoveredResult is AppResult.Success)
+        assertTrue(recoveredResult.data.isWordByWord, "恢复正常网络后应自动静默升级为逐字歌词")
+        assertEquals(1, wyProvider.searchCount)
     }
 
     private class StubMetadataProvider(

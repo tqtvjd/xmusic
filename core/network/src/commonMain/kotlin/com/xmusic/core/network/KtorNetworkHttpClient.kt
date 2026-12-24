@@ -5,6 +5,9 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.NoOpAppLogger
 import io.ktor.client.HttpClient
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareRequest
@@ -19,6 +22,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import kotlin.time.TimeSource
 
 private const val TAG = "KtorNetworkHttpClient"
 
@@ -29,10 +33,12 @@ class KtorNetworkHttpClient(
     private val httpClient: HttpClient = createPlatformHttpClient(),
     private val logger: AppLogger = NoOpAppLogger,
     private val redactDetails: Boolean = false,
-    private val maxResponseBytes: Int? = null
+    private val maxResponseBytes: Int? = null,
+    private val onHttpObserved: ((durationMs: Long, timedOut: Boolean) -> Unit)? = null
 ) : NetworkHttpClient {
 
     override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+        val startMark = TimeSource.Monotonic.markNow()
         return try {
             val responseData = withTimeout(request.timeoutMs) {
                 httpClient.prepareRequest(request.url) {
@@ -66,12 +72,29 @@ class KtorNetworkHttpClient(
                     HttpResponseData(response.status.value, responseHeaders, body)
                 }
             }
+            onHttpObserved?.invoke(startMark.elapsedNow().inWholeMilliseconds, false)
             AppResult.Success(responseData)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
+            onHttpObserved?.invoke(startMark.elapsedNow().inWholeMilliseconds, true)
             if (redactDetails) return AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）"))
             logger.w(TAG, "请求超时 (${request.timeoutMs}ms): ${sanitizeUrlForLog(request.url)}", e)
             AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）", e))
+        } catch (e: HttpRequestTimeoutException) {
+            onHttpObserved?.invoke(startMark.elapsedNow().inWholeMilliseconds, true)
+            if (redactDetails) return AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）"))
+            logger.w(TAG, "请求超时 (${request.timeoutMs}ms): ${sanitizeUrlForLog(request.url)}", e)
+            AppResult.Failure(AppError.Timeout("网络请求超时（${request.timeoutMs}ms）", e))
+        } catch (e: ConnectTimeoutException) {
+            onHttpObserved?.invoke(startMark.elapsedNow().inWholeMilliseconds, true)
+            if (redactDetails) return AppResult.Failure(AppError.Timeout("网络连接超时（${request.timeoutMs}ms）"))
+            logger.w(TAG, "连接超时 (${request.timeoutMs}ms): ${sanitizeUrlForLog(request.url)}", e)
+            AppResult.Failure(AppError.Timeout("网络连接超时（${request.timeoutMs}ms）", e))
+        } catch (e: SocketTimeoutException) {
+            onHttpObserved?.invoke(startMark.elapsedNow().inWholeMilliseconds, true)
+            if (redactDetails) return AppResult.Failure(AppError.Timeout("网络读取超时（${request.timeoutMs}ms）"))
+            logger.w(TAG, "读取超时 (${request.timeoutMs}ms): ${sanitizeUrlForLog(request.url)}", e)
+            AppResult.Failure(AppError.Timeout("网络读取超时（${request.timeoutMs}ms）", e))
         } catch (e: CancellationException) {
             throw e
         } catch (e: ResponseTooLarge) {
