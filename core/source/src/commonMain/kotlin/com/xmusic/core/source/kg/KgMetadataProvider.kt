@@ -15,6 +15,7 @@ import com.xmusic.core.model.SongListTagGroup
 import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
+import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
@@ -379,8 +380,9 @@ class KgMetadataProvider(
         limit: Int
     ): AppResult<SongListDetail> {
         val encodedId = UrlEncoder.encodeUrlComponent(listId)
+        // 该域名 HTTPS 返回的是 CDN 默认证书（与域名不匹配），强制 HTTPS 会校验失败，需与榜单接口一致走 HTTP。
         val apiRequest = HttpRequestSpec(
-            url = "https://mobilecdnbj.kugou.com/api/v3/special/song?specialid=$encodedId&page=$page&pagesize=$limit&plat=0&version=9108",
+            url = "http://mobilecdnbj.kugou.com/api/v3/special/song?specialid=$encodedId&page=$page&pagesize=$limit&plat=0&version=9108",
             method = "GET",
             headers = mapOf("User-Agent" to MOBILE_UA)
         )
@@ -397,7 +399,8 @@ class KgMetadataProvider(
             method = "GET",
             headers = mapOf("User-Agent" to MOBILE_UA)
         )
-        return when (val response = httpClient.execute(fallbackRequest)) {
+        // 共享客户端关闭了自动重定向，而备用接口会 301 到短链地址，需手动跟随。
+        return when (val response = executeWithRedirects(fallbackRequest)) {
             is AppResult.Failure -> response
             is AppResult.Success -> {
                 if (response.data.statusCode !in 200..299) {
@@ -445,7 +448,49 @@ class KgMetadataProvider(
         }
     }
 
+    private suspend fun executeWithRedirects(
+        request: HttpRequestSpec,
+        maxRedirects: Int = 3
+    ): AppResult<HttpResponseData> {
+        var currentUrl = request.url
+        var hops = 0
+        while (true) {
+            val response = httpClient.execute(request.copy(url = currentUrl))
+            if (response !is AppResult.Success ||
+                response.data.statusCode !in REDIRECT_STATUS_CODES ||
+                hops >= maxRedirects
+            ) {
+                return response
+            }
+            val location = response.data.headers.entries
+                .firstOrNull { it.key.equals("Location", ignoreCase = true) }
+                ?.value
+                ?.trim()
+                .orEmpty()
+            val nextUrl = resolveRedirectUrl(currentUrl, location) ?: return response
+            currentUrl = nextUrl
+            hops++
+        }
+    }
+
+    private fun resolveRedirectUrl(baseUrl: String, location: String): String? {
+        if (location.isEmpty()) return null
+        if (location.startsWith("http://") || location.startsWith("https://")) return location
+        val schemeEnd = baseUrl.indexOf("://")
+        if (schemeEnd < 0) return null
+        val scheme = baseUrl.substring(0, schemeEnd)
+        val afterScheme = baseUrl.substring(schemeEnd + 3)
+        val hostEnd = afterScheme.indexOf('/').let { if (it < 0) afterScheme.length else it }
+        val origin = "$scheme://${afterScheme.substring(0, hostEnd)}"
+        return when {
+            location.startsWith("//") -> "$scheme:$location"
+            location.startsWith("/") -> "$origin$location"
+            else -> null
+        }
+    }
+
     private companion object {
+        val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         const val MOBILE_UA =

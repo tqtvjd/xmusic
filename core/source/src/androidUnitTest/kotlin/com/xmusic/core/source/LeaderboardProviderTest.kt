@@ -2,6 +2,7 @@ package com.xmusic.core.source
 
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
@@ -54,6 +55,83 @@ class LeaderboardProviderTest {
         assertEquals(listOf("102", "101", "103"), result.tracks.map { it.songMid })
         assertEquals(3, result.total)
         assertFalse(result.hasMore)
+    }
+
+    @Test
+    fun `酷狗歌单详情主接口走 HTTP 并解析曲目`() = runTest {
+        val provider = KgMetadataProvider(object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                assertEquals(
+                    "http://mobilecdnbj.kugou.com/api/v3/special/song?specialid=636158&page=1&pagesize=100&plat=0&version=9108",
+                    request.url
+                )
+                val body = """
+                    {"status":1,"errcode":0,"data":{"total":1,"info":[
+                      {"hash":"HASH_A","filename":"歌手甲 - 歌名甲","duration":200,"remark":"专辑甲","320filesize":1}
+                    ]}}
+                """.trimIndent()
+                return AppResult.Success(HttpResponseData(200, emptyMap(), body))
+            }
+        })
+
+        val result = assertIs<AppResult.Success<SongListDetail>>(
+            provider.getSongListDetail("636158", 1, 100)
+        ).data
+        val track = result.tracks.single()
+        assertEquals("kg_HASH_A", track.id)
+        assertEquals("歌手甲", track.artist)
+        assertEquals("歌名甲", track.name)
+        assertEquals("专辑甲", track.album)
+    }
+
+    @Test
+    fun `酷狗歌单详情主接口失败时手动跟随备用接口重定向`() = runTest {
+        val requests = mutableListOf<String>()
+        val client = object : NetworkHttpClient {
+            override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
+                requests += request.url
+                return when (request.url) {
+                    "http://mobilecdnbj.kugou.com/api/v3/special/song?specialid=636158&page=1&pagesize=100&plat=0&version=9108" ->
+                        AppResult.Success(HttpResponseData(502, emptyMap(), ""))
+                    "https://m.kugou.com/plist/list/636158?json=true&page=1" ->
+                        AppResult.Success(
+                            HttpResponseData(
+                                301,
+                                mapOf("Location" to "http://m.kugou.com/plist/list/636158/?json=true&page=1"),
+                                "<html>"
+                            )
+                        )
+                    "http://m.kugou.com/plist/list/636158/?json=true&page=1" ->
+                        AppResult.Success(
+                            HttpResponseData(
+                                301,
+                                mapOf("Location" to "https://m.kugou.com/plist/list/dmv2e9/?json=true&page=1"),
+                                "<html>"
+                            )
+                        )
+                    "https://m.kugou.com/plist/list/dmv2e9/?json=true&page=1" ->
+                        AppResult.Success(
+                            HttpResponseData(
+                                200,
+                                emptyMap(),
+                                """
+                                    {"list":{"list":{"total":1,"info":[
+                                      {"hash":"HASH_B","filename":"歌手乙 - 歌名乙","duration":180}
+                                    ]}}}
+                                """.trimIndent()
+                            )
+                        )
+                    else -> error("未预期的请求: ${request.url}")
+                }
+            }
+        }
+        val provider = KgMetadataProvider(client)
+
+        val result = assertIs<AppResult.Success<SongListDetail>>(
+            provider.getSongListDetail("636158", 1, 100)
+        ).data
+        assertEquals("kg_HASH_B", result.tracks.single().id)
+        assertEquals(4, requests.size)
     }
 
     private fun fakeClient(fixtureFor: (HttpRequestSpec) -> String): NetworkHttpClient = object : NetworkHttpClient {
