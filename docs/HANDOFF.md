@@ -28,11 +28,45 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-24 修复歌单详情展开/收起简介时封面图片位移
+
+- 根因：转场结束后底层歌单卡片的隐藏共享元素锚点仍常驻（`visible=false` 但 entry 仍启用），共享元素匹配状态未复位，详情封面 `sharedElement` 节点被持久锁定在转场期旧 bounds 上；简介展开/收起触发 hero 高度动画时，`matchParentSize` 按冻结的旧尺寸居中放置导致封面图片向下位移并在动画结束后跳回。
+- 修复：[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 在 `SharedTransitionLayout` 内跟踪共享转场是否结束，结束后按共享元素 API 约定卸下被详情页匹配的底层卡片 `sharedElementWithCallerManagedVisibility` 修饰符以复位匹配状态；返回时卡片锚点自动恢复，进退场共享封面转场不受影响。
+- 验证：PLW110 真机安装诊断版实测，展开/收起简介全过程共 26 帧日志 `hero`/`layer1` 高度随 `animateContentSize` 同步变化，`cover` 始终为 `1080x1080 @ (0,0)` 零位移；返回退场封面仍从 `1080x1080` 平滑飞回卡片 `472x472`，再次进场从 `471x471` 平滑放大归位。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。
+
+### 2026-12-24 新增本地发布前各平台接口契约测试
+
+- 新增 `core/source/src/androidUnitTest/.../PlatformApiContractTest.kt`，用生产适配器 + 真实 `KtorNetworkHttpClient` 联网验证 TX/KW/KG/WY/MG 的搜索、热搜、联想、歌单搜索/广场/详情、排行榜、歌词、封面；位于测试源集不会进 APK，默认跳过，`-Dxmusic.apiTest=true` 触发，输出 `core/source/build/reports/api-contract/`。
+- 首轮基线暴露并修复的存量接口问题：TX 搜索/歌单搜索改用 `DoSearchForQQMusicMobile` + 随机 QIMEI36/searchid 并在空结果时轮换重试；MG 搜索/歌单搜索迁移到 `search_all.do` 新结构（`songResultData` / `songListResultData`），封面兼容 `albumImgs`；KW 联想补全客户端参数并解析 `WORDITEMS`，KW 歌词补 `Referer`；WY 热搜加 `type=1111`；KG 热搜/歌单搜索改 HTTP 避开证书不匹配。
+- 本地门禁：`scripts/build-release.ps1` 发布前强制执行接口测试，失败中止，`-Offline` 直接拒绝。按用户要求不接入 GitHub Actions 发布门禁与定时巡检（境外网络与国内环境不一致，无需频繁执行）。
+- 针对真实网络抖动的稳定性补充：TX 热搜 `gethotkey.fcg` 随机 500 增加重试；TX 移动搜索被风控返回空列表时增加旧版 `soso/fcgi-bin/search_cp` 兜底；KW 歌词多节点随机 301 增加重试。
+- 接口测试实测 60 通过 / 0 失败 / 2 跳过；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。未装机验证。
+
+### 2026-12-24 修复小枸音乐歌单详情全部加载失败
+
+- 根因：`mobilecdnbj.kugou.com` 的 HTTPS 返回 CDN 默认证书（`CN=default.chinanetcenter.com`），OkHttp 证书校验必然失败；备用接口 `m.kugou.com/plist/list/{id}?json=true` 会 301 跳转但共享客户端关闭了自动重定向，导致两条链路均失败。
+- 修复：`KgMetadataProvider.getSongListDetail` 主接口改为与榜单一致的 HTTP，并为备用接口补上最多 3 跳的手动重定向跟随；新增两条酷狗歌单详情单测。
+- 门禁：`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。未装机验证。
+
+### 2026-12-24 v1.3.0 已正式发布
+
+- 已推送 main 和附注标签 v1.3.0，远端均指向 `7b3700c`。[CI](https://github.com/tqtvjd/xmusic/actions/runs/51560236268) 与[签名发布](https://github.com/tqtvjd/xmusic/actions/runs/51560234791) 均成功。
+- 已核对[正式版附件](https://github.com/tqtvjd/xmusic/releases/tag/v1.3.0)。update.json 版本为 1.3.0 / 10300999，下载地址、大小（5,301,919 字节）及 SHA-256 与 GitHub 的 arm64-v8a APK 元数据一致。
+
 ### 2026-12-24 准备 v1.3.0 发布
 
 - 从 v1.2.0 起汇总 9 个提交，更新无标签构建回退版本，补齐[用户更新说明](releases/v1.3.0.md)和[技术日志](releases/v1.3.0-tech.md)。
 - 指定 `XMUSIC_RELEASE_VERSION_NAME=1.3.0` 运行三项门禁全部通过（395 个任务），Debug 包元数据为 1.3.0 / 10300999。蜂窝网络切换仍待插卡验证。
 - 本次仅准备本地提交和附注标签。推送 v1.3.0 标签会触发 GitHub Actions 签名发布。
+
+### 2026-12-24 Phase 3 网络提示、认证跳转、弱网降级与移动网络音质真机验收（PLW110）
+
+- **覆盖安装**：`composeApp-debug.apk` 覆盖安装到 PLW110 的 `com.xmusic.app.debug` 成功（`lastUpdateTime=2026-12-24 17:16:47`，`firstInstallTime=2026-12-17 10:53:26`，设备已安装 APK 哈希与本地构建产物一致，应用数据保留）。全程媒体音量保持 0，播放已暂停。
+- **网络提示条（通过）**：关闭 Wi-Fi 与移动数据进入离线后，「发现/我的/设置」页顶部均显示红色提示条「当前无网络连接，已缓存歌曲仍可播放」，不遮挡状态栏和页面标题；离线点击未缓存曲目提示「当前无网络连接，仅可播放已缓存歌曲」；恢复 Wi-Fi 后提示条自动消失并触发断点自动续播/换源。
+- **Wi-Fi 需认证与「去认证」跳转（通过，模拟认证态）**：设备无可用真实 Portal AP，采用 `adb reverse` + 本地返回 302 的 HTTP 服务 + 临时全局 `http_proxy` 使系统探测命中 302，网络能力进入 `CAPTIVE_PORTAL`。应用顶部显示琥珀色「当前 Wi-Fi 需要登录认证」与「去认证」胶囊；点击后 `ActivityTaskManager` 日志确认 `com.xmusic.app.debug` 发出 `android.settings.WIFI_SETTINGS` 并由 `com.oplus.wirelesssettings` 拉起系统 Wi-Fi 设置（系统随即弹出浏览器 Wi-Fi 登录页）；返回后应用状态正常。临时代理、`captive_portal_*` 与 `http_proxy` 配置已全部清理。
+- **弱网降级（通过，延迟代理模拟）**：使用本地可配置延迟代理令应用内 OkHttp/Ktor 请求 RTT≈3.5s，两次慢请求后进入弱网。全屏播放 SQ 无损曲目时展示「网络较慢，建议降低音质」「降低音质」「关闭提示」提示条；点击「降低音质」后音质徽章由 SQ 变为 128k，`playback_snapshot.preferredQuality` 保持 FLAC（默认偏好未变）；切到下一首后徽章恢复 SQ，临时降级自动清除。
+- **移动网络音质策略（部分通过）**：设置页弹窗四档选项与说明正常；选择「标准音质 128k」后摘要变为「使用流量时：标准音质 128k」，`mobileNetworkQuality` 持久化为 `STANDARD_128K`，偏好音质仍为无损 FLAC，Wi-Fi 下仍以 SQ 解析播放（策略不影响 Wi-Fi）。**受阻项**：真机双卡槽均为 `ABSENT`（`gsm.sim.state=ABSENT,ABSENT`），无蜂窝默认网络，无法验证计费蜂窝网下实际请求 128k、蜂窝切 Wi-Fi 恢复偏好及蜂窝切网预取刷新；真实弱网/真实 Portal AP 与弱网降级后手动改选音质恢复亦未单独复验，建议插卡后补验。
+- **收尾**：已恢复移动网络音质为「跟随偏好音质」、自动换源播放为「能播优先」（原值 null 默认，现显式 `PLAYABLE_FIRST`），清理全部代理与认证探测临时配置，Wi-Fi 验证恢复 `ONLINE`。未修改业务代码。
 
 ### 2026-12-24 Phase 3 网络与弱网体验修复及独立对抗式复审
 
