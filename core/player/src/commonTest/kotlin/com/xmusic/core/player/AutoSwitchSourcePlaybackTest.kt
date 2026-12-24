@@ -1436,4 +1436,103 @@ class AutoSwitchSourcePlaybackTest {
         assertEquals(listOf(AudioQuality.HIGH_320K, AudioQuality.FLAC), triedQualities, "320k 试听后应优先跳试 FLAC 而非先试 128k")
         assertEquals(listOf("https://cdn.example.com/full_flac.flac"), engine.preparedUrls)
     }
+
+    @Test
+    fun `手动换源成功失败回滚切歌及清空队列时activeSourcePlatform准确同步`() = runTest {
+        val engine = SimpleFakeEngine()
+        val kgReplacement = wyTrack.copy(id = "kg_bad", platform = MusicPlatform.KG)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track.platform == MusicPlatform.KG) {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("酷狗源不可用"))
+                } else {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope
+        )
+
+        // 1. 正常起播原曲（WY）
+        controller.playQueue(listOf(wyTrack, secondTrack), 0)
+        runCurrent()
+        assertEquals(false, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.WY, controller.state.value.activeSourcePlatform)
+
+        // 2. 手动换源到 TX 成功：isSourceSwitched = true，activeSourcePlatform = TX
+        controller.switchTrackSource(replacement = txFallback, targetTrack = wyTrack)
+        runCurrent()
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+        assertEquals("已换源至 ${MusicPlatform.TX.displayName}", controller.state.value.sourceSwitchNotice)
+
+        // 3. 再次手动换源到 KG 失败：回滚回 TX，保留 isSourceSwitched = true 与 activeSourcePlatform = TX，并给出清晰回滚提示
+        val prevErrorRev = controller.state.value.errorRevision
+        controller.switchTrackSource(replacement = kgReplacement, targetTrack = wyTrack)
+        runCurrent()
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+        assertTrue(controller.state.value.errorRevision > prevErrorRev)
+        val errorMsg = controller.state.value.error?.message.orEmpty()
+        assertTrue(errorMsg.contains("换源失败") && errorMsg.contains("已恢复原音源播放"), "回滚错误提示应清晰可读: $errorMsg")
+
+        // 4. 切到下一首：activeSourcePlatform 切换为新曲原平台
+        controller.skipToNext()
+        runCurrent()
+        assertEquals(false, controller.state.value.isSourceSwitched)
+        assertEquals(secondTrack.platform, controller.state.value.activeSourcePlatform)
+
+        // 5. 清空队列：重置为 null
+        controller.clearQueue()
+        runCurrent()
+        assertEquals(false, controller.state.value.isSourceSwitched)
+        assertEquals(null, controller.state.value.activeSourcePlatform)
+    }
+
+    @Test
+    fun `已换源后再次手动换源解析等待期不闪烁丢失当前播放平台且选回原曲不误标已换源`() = runTest {
+        val engine = SimpleFakeEngine()
+        val kgGate = kotlinx.coroutines.CompletableDeferred<AppResult<ResolvedMusicUrl>>()
+        val kgReplacement = wyTrack.copy(id = "kg_slow", platform = MusicPlatform.KG)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track.platform == MusicPlatform.KG) {
+                    kgGate.await()
+                } else {
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope
+        )
+
+        // 1. 起播 WY -> 手动换源到 TX
+        controller.playTrack(wyTrack)
+        runCurrent()
+        controller.switchTrackSource(replacement = txFallback, targetTrack = wyTrack)
+        runCurrent()
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+
+        // 2. 再次手动换源到 KG（解析挂起等待期）：LOADING 态下必须保持已换源与 TX，不可闪回原平台
+        controller.switchTrackSource(replacement = kgReplacement, targetTrack = wyTrack)
+        runCurrent()
+        assertEquals(PlaybackStatus.LOADING, controller.state.value.status)
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+
+        // 3. 解析完成后切换到 KG
+        kgGate.complete(
+            AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kg_slow.mp3", AudioQuality.STANDARD_128K, MusicPlatform.KG))
+        )
+        runCurrent()
+        assertEquals(true, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.KG, controller.state.value.activeSourcePlatform)
+
+        // 4. 手动选回原曲（同平台同 ID）：不应误标 isSourceSwitched = true
+        controller.switchTrackSource(replacement = wyTrack, targetTrack = wyTrack)
+        runCurrent()
+        assertEquals(false, controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.WY, controller.state.value.activeSourcePlatform)
+    }
 }

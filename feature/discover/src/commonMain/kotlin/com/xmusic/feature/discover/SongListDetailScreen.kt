@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -57,8 +58,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -70,10 +74,14 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -82,6 +90,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -109,8 +118,8 @@ fun SongListDetailScreen(
     state: SongListDetailUiState,
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 24.dp,
-    searchOpen: Boolean = false,
-    onSearchOpenChange: (Boolean) -> Unit = {},
+    closeSearchSignal: Int = 0,
+    onSearchBackInterceptChange: (Boolean) -> Unit = {},
     coverModifier: Modifier = Modifier,
     overlayLayerModifier: (Float) -> Modifier = { Modifier },
     isSharedTransitionActive: Boolean = false,
@@ -119,8 +128,8 @@ fun SongListDetailScreen(
     onImmersiveStatusBarChange: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    onPlayAll: () -> Unit,
-    onTrackClick: (Track) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
+    onTrackClick: (Track, List<Track>) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onPlayNext: (Track) -> Unit = onAddToQueue,
     onManageFavorite: ((Track) -> Unit)? = null,
@@ -130,11 +139,35 @@ fun SongListDetailScreen(
 ) {
     val info = state.songList
     val detailKey = info?.let { "${it.platform.id}_${it.id}" }
+    val showSearch = state.isLoading || state.tracks.isNotEmpty()
+    // 歌单详情顶栏搜索默认展开但不抢焦点；上滑超过 120dp 自动收起以展示标题，滑回 <= 40dp 自动恢复。
+    var localSearchOpen by remember(detailKey) { mutableStateOf(true) }
     var searchQuery by remember(detailKey) { mutableStateOf("") }
-    LaunchedEffect(searchOpen) {
-        if (!searchOpen && searchQuery.isNotEmpty()) {
-            searchQuery = ""
+    var searchFocused by remember(detailKey) { mutableStateOf(false) }
+    var autoCollapsed by remember(detailKey) { mutableStateOf(false) }
+    var manualCollapsed by remember(detailKey) { mutableStateOf(false) }
+    var manualOpened by remember(detailKey) { mutableStateOf(false) }
+    var focusRequestToken by remember(detailKey) { mutableIntStateOf(0) }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val effectiveSearchOpen = showSearch && localSearchOpen
+    val hasSearchQuery = searchQuery.trim().isNotEmpty()
+    val shouldInterceptBack = hasSearchQuery || searchFocused || manualOpened
+
+    LaunchedEffect(showSearch) {
+        if (!showSearch) {
+            if (searchQuery.isNotEmpty()) searchQuery = ""
+            searchFocused = false
+            autoCollapsed = false
+            manualOpened = false
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
         }
+    }
+    DisposableEffect(shouldInterceptBack) {
+        onSearchBackInterceptChange(shouldInterceptBack)
+        onDispose { onSearchBackInterceptChange(false) }
     }
     val density = LocalDensity.current
     var heroRevealed by remember(detailKey) { mutableStateOf(false) }
@@ -155,8 +188,8 @@ fun SongListDetailScreen(
         }
     }
 
-    val filteredTracks = remember(state.tracks, searchOpen, searchQuery) {
-        if (searchOpen) filterTracksLocally(state.tracks, searchQuery) else state.tracks
+    val filteredTracks = remember(state.tracks, searchQuery) {
+        filterTracksLocally(state.tracks, searchQuery)
     }
     val listContentAlphaState = animateFloatAsState(
         targetValue = if (transitionSettled && !state.isLoading) 1f else 0f,
@@ -180,9 +213,21 @@ fun SongListDetailScreen(
     val minThresholdPx = remember(density) {
         with(density) { 120.dp.roundToPx() }
     }
+    val collapseThresholdPx = remember(density) {
+        with(density) { 120.dp.roundToPx() }
+    }
+    val restoreThresholdPx = remember(density) {
+        with(density) { 40.dp.roundToPx() }
+    }
     // 保留 State 对象并在 derivedStateOf 内延迟读取，避免简介展开动画期间每帧触发整页重组。
     val measuredHeroHeightState = remember(detailKey) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
+    // 切换不同歌单时立即回到顶部，避免沿用上一歌单滚动位置误触自动收起。
+    LaunchedEffect(detailKey) {
+        if (detailKey != null) {
+            listState.scrollToItem(0)
+        }
+    }
     val scrolled by remember(listState, defaultHeroHeightPx, topBarInsetPx, minThresholdPx) {
         derivedStateOf {
             val heroH = measuredHeroHeightState.intValue.takeIf { it > 0 } ?: defaultHeroHeightPx
@@ -195,6 +240,50 @@ fun SongListDetailScreen(
             val heroH = measuredHeroHeightState.intValue.takeIf { it > 0 } ?: defaultHeroHeightPx
             val threshold = (heroH - stickyInsetPx).coerceAtLeast(minThresholdPx)
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold
+        }
+    }
+    val isPastCollapse by remember(listState, collapseThresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > collapseThresholdPx
+        }
+    }
+    val isNearTop by remember(listState, restoreThresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= restoreThresholdPx
+        }
+    }
+
+    // 滚动跨阈值自动收起 / 滑回顶部自动恢复默认展开；纳入 searchFocused 与 hasSearchQuery，
+    // 防止在聚焦态上滑 >120dp 后收起键盘再继续滚动时无法自动收起。
+    LaunchedEffect(isPastCollapse, isNearTop, searchFocused, hasSearchQuery) {
+        if (isPastCollapse) {
+            if (localSearchOpen && !hasSearchQuery && !searchFocused && !manualOpened) {
+                autoCollapsed = true
+                localSearchOpen = false
+            }
+        } else if (isNearTop) {
+            manualOpened = false
+            if (autoCollapsed && !manualCollapsed && !localSearchOpen && showSearch) {
+                autoCollapsed = false
+                localSearchOpen = true
+            }
+        }
+    }
+
+    // 响应系统返回键退出搜索活跃态（同步复位 searchFocused，杜绝节点移除时焦点回调缺失导致的返回键死锁）
+    var handledCloseSignal by remember(detailKey) { mutableIntStateOf(closeSearchSignal) }
+    LaunchedEffect(closeSearchSignal) {
+        if (closeSearchSignal != handledCloseSignal) {
+            handledCloseSignal = closeSearchSignal
+            searchQuery = ""
+            searchFocused = false
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+            if (manualOpened || isPastCollapse) {
+                manualOpened = false
+                autoCollapsed = true
+                localSearchOpen = false
+            }
         }
     }
 
@@ -219,7 +308,7 @@ fun SongListDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (info != null) {
-                    item(key = "hero") {
+                    item(key = "hero", contentType = "hero") {
                         DetailImmersiveHero(
                             info = info,
                             heroMinHeight = heroMinHeight,
@@ -235,36 +324,39 @@ fun SongListDetailScreen(
                         )
                     }
 
-                    item(key = "actions") {
+                    item(key = "actions", contentType = "actions") {
                         DetailPlayAllBar(
-                            trackCount = state.tracks.size,
+                            totalCount = state.tracks.size,
+                            filteredCount = filteredTracks.size,
+                            hasQuery = hasSearchQuery,
                             visible = transitionSettled && state.tracks.isNotEmpty() && !showStickyPlayAll,
                             animateEntrance = true,
+                            isStuck = false,
                             topPadding = 0.dp,
-                            onPlayAll = onPlayAll
+                            onPlayAll = { if (filteredTracks.isNotEmpty()) onPlayAll(filteredTracks) }
                         )
                     }
                 }
 
                 if (!transitionSettled) {
-                    item(key = "transition_placeholder") {
+                    item(key = "transition_placeholder", contentType = "placeholder") {
                         Spacer(modifier = Modifier.height(240.dp))
                     }
                 } else if (state.isLoading) {
-                    item(key = "loading") {
+                    item(key = "loading", contentType = "loading") {
                         XMusicTrackSkeletonList(
                             count = 6,
                             modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
                         )
                     }
                 } else if (state.errorMessage != null) {
-                    item(key = "error") {
+                    item(key = "error", contentType = "error") {
                         Column(modifier = Modifier.padding(horizontal = XMusicSpacing.lg)) {
                             XMusicRequestErrorState(title = "歌单曲目加载失败", onRetry = onRetry)
                         }
                     }
                 } else if (state.tracks.isEmpty()) {
-                    item(key = "empty") {
+                    item(key = "empty", contentType = "empty") {
                         XMusicEmptyState(
                             icon = XMusicIcons.TrackList,
                             title = "歌单暂无曲目",
@@ -273,7 +365,7 @@ fun SongListDetailScreen(
                         )
                     }
                 } else if (filteredTracks.isEmpty()) {
-                    item(key = "filter_empty") {
+                    item(key = "filter_empty", contentType = "empty") {
                         XMusicEmptyState(
                             icon = XMusicIcons.Search,
                             title = "没有找到匹配的歌曲",
@@ -286,13 +378,14 @@ fun SongListDetailScreen(
                 } else {
                     itemsIndexed(
                         items = filteredTracks,
-                        key = { idx, t -> "${t.platform.id}_${t.id}_$idx" }
+                        key = { idx, t -> "${t.platform.id}_${t.id}_$idx" },
+                        contentType = { _, _ -> "track" }
                     ) { index, track ->
                         XMusicTrackRow(
                             track = track,
                             index = index + 1,
                             playback = rowPlayback,
-                            onClick = { onTrackClick(track) },
+                            onClick = { onTrackClick(track, filteredTracks) },
                             onAddToQueue = { onAddToQueue(track) },
                             onPlayNext = { onPlayNext(track) },
                             onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
@@ -316,28 +409,40 @@ fun SongListDetailScreen(
                     title = info?.name.orEmpty(),
                     revealed = heroRevealed,
                     scrolled = scrolled,
-                    showSearch = state.isLoading || state.tracks.isNotEmpty(),
+                    showSearch = showSearch,
                     canOpenSearch = state.tracks.isNotEmpty(),
-                    searchOpen = searchOpen,
+                    searchOpen = effectiveSearchOpen,
                     searchQuery = searchQuery,
+                    focusRequestToken = focusRequestToken,
                     isFavorite = isFavoriteSongList,
                     showFavorite = info != null,
                     overlayModifier = overlayLayerModifier(3f),
                     onBack = {
-                        if (searchOpen) {
-                            onSearchOpenChange(false)
-                            searchQuery = ""
-                        } else {
-                            onBack()
-                        }
+                        searchFocused = false
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                        onBack()
                     },
-                    onOpenSearch = { onSearchOpenChange(true) },
+                    onOpenSearch = {
+                        autoCollapsed = false
+                        manualCollapsed = false
+                        if (isPastCollapse) manualOpened = true
+                        localSearchOpen = true
+                        focusRequestToken++
+                    },
                     onSearchQueryChange = { searchQuery = it },
+                    onSearchFocusChange = { focused -> searchFocused = focused },
                     onClearOrCloseSearch = {
                         if (searchQuery.isNotEmpty()) {
                             searchQuery = ""
+                            focusRequestToken++
                         } else {
-                            onSearchOpenChange(false)
+                            autoCollapsed = false
+                            manualCollapsed = true
+                            manualOpened = false
+                            localSearchOpen = false
+                            focusManager.clearFocus(force = true)
+                            keyboard?.hide()
                         }
                     },
                     onToggleFavorite = { info?.let(onToggleFavoriteSongList) }
@@ -345,10 +450,13 @@ fun SongListDetailScreen(
 
                 if (showStickyPlayAll && state.tracks.isNotEmpty()) {
                     DetailPlayAllBar(
-                        trackCount = state.tracks.size,
+                        totalCount = state.tracks.size,
+                        filteredCount = filteredTracks.size,
+                        hasQuery = hasSearchQuery,
                         visible = true,
                         animateEntrance = false,
-                        onPlayAll = onPlayAll
+                        isStuck = true,
+                        onPlayAll = { if (filteredTracks.isNotEmpty()) onPlayAll(filteredTracks) }
                     )
                 }
             }
@@ -650,12 +758,14 @@ private fun DetailImmersiveTopBar(
     canOpenSearch: Boolean,
     searchOpen: Boolean,
     searchQuery: String,
+    focusRequestToken: Int,
     isFavorite: Boolean,
     showFavorite: Boolean,
     overlayModifier: Modifier,
     onBack: () -> Unit,
     onOpenSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChange: (Boolean) -> Unit,
     onClearOrCloseSearch: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
@@ -693,22 +803,6 @@ private fun DetailImmersiveTopBar(
         isFavorite -> Color(0xFFFF6B7A)
         scrolled -> colors.onSurfaceVariant
         else -> Color.White
-    }
-
-    val searchExpandProgress by animateFloatAsState(
-        targetValue = if (searchOpen) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "detailSearchExpand"
-    )
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(searchOpen) {
-        if (searchOpen) {
-            delay(100L)
-            focusRequester.requestFocus()
-        } else {
-            keyboard?.hide()
-        }
     }
 
     // 静态外层容器承载实底背景与 Overlay 层级（不随入场位移，避免极速滚动露缝）；内部内容行执行自上而下轻盈淡入。
@@ -766,120 +860,18 @@ private fun DetailImmersiveTopBar(
                 )
 
                 if (showSearch) {
-                    val collapsedWidth = 36.dp
-                    val pillWidth = collapsedWidth + (maxWidth - collapsedWidth).coerceAtLeast(0.dp) * searchExpandProgress
-                    val fullyCollapsed = !searchOpen && searchExpandProgress <= 0.01f
-                    val pillBgState = animateColorAsState(
-                        targetValue = when {
-                            scrolled && searchOpen -> colors.surfaceContainerHigh
-                            scrolled -> Color.Transparent
-                            searchOpen -> Color(0x850C0E12)
-                            else -> Color(0x4D0C0E12)
-                        },
-                        animationSpec = tween(200),
-                        label = "detailSearchPillBg"
+                    DetailSearchPill(
+                        maxAvailableWidth = maxWidth,
+                        scrolled = scrolled,
+                        canOpenSearch = canOpenSearch,
+                        searchOpen = searchOpen,
+                        searchQuery = searchQuery,
+                        focusRequestToken = focusRequestToken,
+                        onOpenSearch = onOpenSearch,
+                        onSearchQueryChange = onSearchQueryChange,
+                        onSearchFocusChange = onSearchFocusChange,
+                        onClearOrCloseSearch = onClearOrCloseSearch
                     )
-                    val pillBorder by animateColorAsState(
-                        targetValue = when {
-                            !searchOpen -> Color.Transparent
-                            scrolled -> colors.outlineVariant
-                            else -> Color.White.copy(alpha = 0.22f)
-                        },
-                        animationSpec = tween(200),
-                        label = "detailSearchPillBorder"
-                    )
-                    val searchContentColor = if (scrolled) colors.onSurface else Color.White
-                    val searchHintColor = if (scrolled) colors.onSurfaceVariant else Color.White.copy(alpha = 0.72f)
-                    val searchIconAlpha = if (canOpenSearch || searchOpen) 1f else 0.55f
-
-                    Box(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .width(pillWidth.coerceAtLeast(48.dp))
-                            .then(
-                                if (fullyCollapsed) {
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .clickable(enabled = canOpenSearch, role = Role.Button, onClick = onOpenSearch)
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .width(pillWidth)
-                                .height(36.dp)
-                                .clip(CircleShape)
-                                .drawBehind { drawRect(pillBgState.value) }
-                                .border(1.dp, pillBorder, CircleShape),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier.size(36.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = XMusicIcons.Search,
-                                    contentDescription = if (searchOpen) null else "歌单内搜索",
-                                    tint = (if (scrolled) colors.onSurfaceVariant else Color.White).copy(alpha = searchIconAlpha),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
-                            if (searchExpandProgress > 0.25f) {
-                                val innerAlpha = ((searchExpandProgress - 0.25f) / 0.75f).coerceIn(0f, 1f)
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .graphicsLayer { alpha = innerAlpha },
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "搜索歌名、歌手或专辑...",
-                                            fontSize = 13.sp,
-                                            color = searchHintColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = onSearchQueryChange,
-                                        singleLine = true,
-                                        textStyle = TextStyle(
-                                            fontSize = 13.sp,
-                                            color = searchContentColor
-                                        ),
-                                        cursorBrush = SolidColor(if (scrolled) colors.primary else Color.White),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(focusRequester)
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 44.dp, height = 36.dp)
-                                        .graphicsLayer { alpha = innerAlpha }
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button, onClick = onClearOrCloseSearch),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = XMusicIcons.Close,
-                                        contentDescription = if (searchQuery.isNotEmpty()) "清空搜索" else "收起搜索",
-                                        tint = if (scrolled) colors.onSurfaceVariant else Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -905,14 +897,245 @@ private fun DetailImmersiveTopBar(
     }
 }
 
+/**
+ * 独立隔离的顶栏圆角搜索胶囊：
+ * 展开进度与边框颜色均以 `State` 保留并在 Layout / Draw 阶段（`Modifier.layout` / `drawWithContent` /
+ * `graphicsLayer`）延迟读取，260ms 自动收起与恢复动画期间仅在边界翻转时重组，确保高帧率惯性滚动零卡顿。
+ */
+@Composable
+private fun DetailSearchPill(
+    maxAvailableWidth: Dp,
+    scrolled: Boolean,
+    canOpenSearch: Boolean,
+    searchOpen: Boolean,
+    searchQuery: String,
+    focusRequestToken: Int,
+    onOpenSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChange: (Boolean) -> Unit,
+    onClearOrCloseSearch: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    var isFocused by remember { mutableStateOf(false) }
+    val searchExpandProgressState = animateFloatAsState(
+        targetValue = if (searchOpen) 1f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "detailSearchExpand"
+    )
+    val fullyCollapsed by remember(searchOpen) {
+        derivedStateOf { !searchOpen && searchExpandProgressState.value <= 0.01f }
+    }
+    val showExpandedInner by remember {
+        derivedStateOf { searchExpandProgressState.value > 0.25f }
+    }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    // 仅在用户主动点放大镜或清空时请求焦点，默认展开与滑回自动展开绝不抢焦点弹键盘。
+    LaunchedEffect(focusRequestToken) {
+        if (focusRequestToken > 0 && searchOpen) {
+            delay(80L)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(searchOpen) {
+        if (!searchOpen) {
+            if (isFocused) {
+                isFocused = false
+                onSearchFocusChange(false)
+            }
+            keyboard?.hide()
+        }
+    }
+
+    val collapsedWidthPx = remember(density) { with(density) { 36.dp.roundToPx() } }
+    val minTouchWidthPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+    val maxWidthPx = remember(maxAvailableWidth, density) {
+        with(density) { maxAvailableWidth.roundToPx() }.coerceAtLeast(collapsedWidthPx)
+    }
+    val pillBgState = animateColorAsState(
+        targetValue = when {
+            scrolled && searchOpen && isFocused -> colors.surface
+            scrolled && searchOpen -> colors.surfaceContainerHigh
+            scrolled -> Color.Transparent
+            searchOpen && isFocused -> Color(0x8F0C0E12)
+            searchOpen -> Color(0x6B0C0E12)
+            else -> Color(0x4D0C0E12)
+        },
+        animationSpec = tween(180),
+        label = "detailSearchPillBg"
+    )
+    val pillBorderState = animateColorAsState(
+        targetValue = when {
+            !searchOpen -> Color.Transparent
+            scrolled && isFocused -> colors.primary
+            scrolled -> colors.outlineVariant
+            isFocused -> Color.White.copy(alpha = 0.54f)
+            else -> Color.White.copy(alpha = 0.22f)
+        },
+        animationSpec = tween(180),
+        label = "detailSearchPillBorder"
+    )
+    val searchContentColor = if (scrolled) colors.onSurface else Color.White
+    val searchHintColor = if (scrolled) colors.onSurfaceVariant else Color.White.copy(alpha = 0.76f)
+    val searchIconAlpha = if (canOpenSearch || searchOpen) 1f else 0.55f
+
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .layout { measurable, constraints ->
+                val progress = searchExpandProgressState.value.coerceIn(0f, 1f)
+                val targetW = (collapsedWidthPx + ((maxWidthPx - collapsedWidthPx) * progress).toInt())
+                    .coerceAtLeast(minTouchWidthPx)
+                    .coerceAtMost(constraints.maxWidth)
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = targetW, maxWidth = targetW)
+                )
+                layout(placeable.width, placeable.height) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
+            .then(
+                if (fullyCollapsed) {
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(enabled = canOpenSearch, role = Role.Button, onClick = onOpenSearch)
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Row(
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val progress = searchExpandProgressState.value.coerceIn(0f, 1f)
+                    val pillW = (collapsedWidthPx + ((maxWidthPx - collapsedWidthPx) * progress).toInt())
+                        .coerceIn(collapsedWidthPx, constraints.maxWidth)
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = pillW, maxWidth = pillW)
+                    )
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+                .heightIn(min = 36.dp)
+                .clip(CircleShape)
+                .drawBehind { drawRect(pillBgState.value) }
+                .drawWithContent {
+                    drawContent()
+                    val borderColor = pillBorderState.value
+                    if (borderColor.alpha > 0f) {
+                        val strokePx = 1.5.dp.toPx()
+                        val half = strokePx / 2f
+                        val radius = size.height / 2f
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = CornerRadius(radius, radius),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(36.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = XMusicIcons.Search,
+                    contentDescription = if (searchOpen) null else "歌单内搜索",
+                    tint = (if (scrolled) colors.onSurfaceVariant else Color.White).copy(alpha = searchIconAlpha),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            if (showExpandedInner) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 6.dp)
+                        .graphicsLayer {
+                            alpha = ((searchExpandProgressState.value - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                        },
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "搜索歌名、歌手或专辑...",
+                            fontSize = 13.sp,
+                            color = searchHintColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        enabled = canOpenSearch,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontSize = 13.sp,
+                            color = searchContentColor
+                        ),
+                        cursorBrush = SolidColor(if (scrolled) colors.primary else Color.White),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { focusState ->
+                                if (isFocused != focusState.isFocused) {
+                                    isFocused = focusState.isFocused
+                                    onSearchFocusChange(focusState.isFocused)
+                                }
+                            }
+                            .semantics { contentDescription = "歌单内搜索" }
+                    )
+                }
+
+                // 加载中禁用关闭按钮，避免用户误点导致加载完成后搜索栏保持收起态
+                if (canOpenSearch) {
+                    Box(
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 36.dp)
+                            .graphicsLayer {
+                                alpha = ((searchExpandProgressState.value - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                            }
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onClearOrCloseSearch),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = XMusicIcons.Close,
+                            contentDescription = if (searchQuery.isNotEmpty()) "清空搜索" else "收起搜索",
+                            tint = if (scrolled) colors.onSurfaceVariant else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailPlayAllBar(
-    trackCount: Int,
+    totalCount: Int,
+    filteredCount: Int,
+    hasQuery: Boolean,
     visible: Boolean,
     animateEntrance: Boolean = false,
+    isStuck: Boolean = false,
     topPadding: Dp = 10.dp,
     onPlayAll: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val slideOffsetPx = remember(density) { with(density) { 6.dp.toPx() } }
     var shown by remember(animateEntrance) { mutableStateOf(!animateEntrance && visible) }
@@ -937,25 +1160,41 @@ private fun DetailPlayAllBar(
         },
         label = "detailPlayAllOffsetY"
     )
+    val playLabel = if (hasQuery) "播放匹配 ($filteredCount)" else "播放全部 ($totalCount)"
+    val countLabel = if (hasQuery) "匹配 $filteredCount / $totalCount 首" else "共 $totalCount 首"
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(colors.background)
+            .drawBehind {
+                if (isStuck) {
+                    val strokePx = 1.dp.toPx()
+                    drawLine(
+                        color = colors.outlineVariant,
+                        start = Offset(0f, size.height - strokePx / 2f),
+                        end = Offset(size.width, size.height - strokePx / 2f),
+                        strokeWidth = strokePx
+                    )
+                }
+            }
             .padding(
                 start = XMusicSpacing.lg,
                 end = XMusicSpacing.lg,
                 top = topPadding,
                 bottom = 10.dp
             ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (visible) {
             Button(
                 onClick = onPlayAll,
+                enabled = filteredCount > 0,
                 shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 modifier = Modifier
-                    .height(40.dp)
+                    .heightIn(min = 40.dp)
                     .graphicsLayer {
                         alpha = barAlphaState.value
                         translationY = barOffsetYState.value
@@ -968,19 +1207,25 @@ private fun DetailPlayAllBar(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "播放全部 ($trackCount)",
-                    fontWeight = FontWeight.SemiBold
+                    text = playLabel,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "共 $trackCount 首",
+                text = countLabel,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer {
-                    alpha = barAlphaState.value
-                    translationY = barOffsetYState.value
-                }
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        alpha = barAlphaState.value
+                        translationY = barOffsetYState.value
+                    }
             )
         } else {
             Spacer(modifier = Modifier.height(40.dp))

@@ -26,6 +26,7 @@ class AndroidUserPreferencesStorage(
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        coerceInputValues = true
     }
 
     override fun <T> withRestoreLock(block: () -> T): T = synchronized(restoreAccess.lock, block)

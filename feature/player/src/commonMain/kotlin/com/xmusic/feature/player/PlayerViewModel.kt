@@ -2,6 +2,7 @@ package com.xmusic.feature.player
 
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
@@ -30,7 +31,8 @@ class PlayerViewModel(
     private val sourceRepository: MusicSourceRepository,
     private val scope: CoroutineScope,
     lyricOffsetStore: LyricOffsetStore = LyricOffsetStore(NoOpLyricOffsetStorage),
-    sharedLyricController: LyricController? = null
+    sharedLyricController: LyricController? = null,
+    private val supportedSwitchPlatforms: () -> Set<MusicPlatform>? = { null }
 ) {
     private val ownsLyricController: Boolean = sharedLyricController == null
     private val lyricController: LyricController = sharedLyricController ?: LyricController(
@@ -65,7 +67,7 @@ class PlayerViewModel(
                         delay(4_000)
                         _state.update { it.copy(playbackNotice = null) }
                     }
-                } else if (playback.status == PlaybackStatus.PLAYING || playback.currentTrack == null) {
+                } else if ((playback.status == PlaybackStatus.PLAYING && error == null) || playback.currentTrack == null) {
                     clearPlaybackNotice()
                 }
                 if (ownsLyricController) {
@@ -203,7 +205,23 @@ class PlayerViewModel(
     private fun loadSwitchSourceCandidates(target: Track) {
         switchSourceJob = scope.launch {
             try {
-                val result = sourceRepository.findSwitchSourceCandidates(target)
+                // 按当前已初始化脚本声明的支持平台剪枝，避免展示脚本不支持的平台导致点击换源必失败。
+                val scriptPlatforms = supportedSwitchPlatforms()
+                val targetPlatforms = scriptPlatforms?.filter { it != target.platform }
+                if (targetPlatforms != null && targetPlatforms.isEmpty()) {
+                    _switchSourceState.update {
+                        it.copy(
+                            isLoading = false,
+                            candidates = emptyList(),
+                            errorMessage = null
+                        )
+                    }
+                    return@launch
+                }
+                val result = sourceRepository.findSwitchSourceCandidates(
+                    track = target,
+                    platforms = targetPlatforms
+                )
                 ensureActive()
                 if (_switchSourceState.value.targetTrack?.metadataCacheKey() != target.metadataCacheKey()) {
                     return@launch

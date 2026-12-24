@@ -291,6 +291,22 @@ object XMusicIcons {
         )
     }
 
+    val SortLines: ImageVector by lazy {
+        icon(
+            "SortLines",
+            Shape("M4 7h12M4 12h9M4 17h6", fillAlpha = 0f, strokeWidth = 2.1f),
+            Shape("M18 9v10M15 16l3 3 3-3", fillAlpha = 0f, strokeWidth = 2.1f)
+        )
+    }
+
+    val AlbumDisc: ImageVector by lazy {
+        icon(
+            "AlbumDisc",
+            Shape("M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0Z", fillAlpha = 0f, strokeWidth = 2f),
+            Shape("M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0Z", fillAlpha = 0f, strokeWidth = 2f)
+        )
+    }
+
     val DeleteOutline: ImageVector by lazy {
         icon(
             "DeleteOutline",

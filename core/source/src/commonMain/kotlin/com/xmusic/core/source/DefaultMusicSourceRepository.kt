@@ -31,7 +31,6 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultMusicSourceRepo"
-private const val MIN_LYRIC_MATCH_SCORE = 4
 private const val MAX_LYRIC_FALLBACK_TRIES = 3
 private const val KARAOKE_UPGRADE_TOTAL_TIMEOUT_MS = 3_200L
 private const val MAX_KARAOKE_UPGRADE_TRIES = 3
@@ -474,16 +473,30 @@ class DefaultMusicSourceRepository(
         var completed = searches.all { it.second != null }
         val matches = searches.flatMap { (provider, result) ->
             result?.tracks.orEmpty().mapNotNull { candidate ->
-                val score = TrackSourceMatcher.matchScore(track, candidate, strictDurationFilter = false)
+                val score = TrackSourceMatcher.matchScore(
+                    target = track,
+                    candidate = candidate,
+                    strictDurationFilter = true,
+                    allowSingerMismatch = false
+                )
                 if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) Triple(provider, candidate, score) else null
             }
         }
 
+        // 同曲匹配分永远优先于逐字平台加成：仅在匹配分相同时再向支持逐字歌词的平台（WY/KG）倾斜，
+        // 其次按时长差升序排列，防止低分异版本压过真正同曲。
         val prioritized = matches.sortedWith(
-            compareByDescending<Triple<MusicMetadataProvider, Track, Int>> { (provider, _, score) ->
-                val karaokeBonus = if (provider.platform in KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS) 10 else 0
-                score + karaokeBonus
-            }
+            compareByDescending<Triple<MusicMetadataProvider, Track, Int>> { (_, _, score) -> score }
+                .thenByDescending { (provider, _, _) ->
+                    if (provider.platform in KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS) 1 else 0
+                }
+                .thenBy { (_, candidate, _) ->
+                    if (track.durationMs > 0L && candidate.durationMs > 0L) {
+                        abs(track.durationMs - candidate.durationMs)
+                    } else {
+                        Long.MAX_VALUE
+                    }
+                }
         )
         for ((provider, candidate, _) in prioritized.take(MAX_LYRIC_FALLBACK_TRIES)) {
             val lyric = try {

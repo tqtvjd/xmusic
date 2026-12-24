@@ -194,15 +194,18 @@ class SongListViewModel(
     }
 
     fun playAllDetailTracks() {
-        val tracks = _detailState.value.tracks
+        playDetailTracks(_detailState.value.tracks)
+    }
+
+    fun playDetailTracks(tracks: List<Track>) {
         if (tracks.isNotEmpty()) {
             playerController.playQueue(tracks, startIndex = 0)
         }
     }
 
-    fun playDetailTrack(track: Track) {
-        val tracks = _detailState.value.tracks
-        playerController.playTrack(track, tracks)
+    fun playDetailTrack(track: Track, queue: List<Track> = _detailState.value.tracks) {
+        val targetQueue = queue.ifEmpty { _detailState.value.tracks }
+        playerController.playTrack(track, targetQueue)
     }
 
     fun addToQueue(track: Track) {

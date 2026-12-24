@@ -41,6 +41,8 @@ data class PlaybackState(
     val playbackSpeed: Float = 1.0f,
     /** 当前播放曲目是否已经过自动或手动换源。 */
     val isSourceSwitched: Boolean = false,
+    /** 当前实际播放音频流所属平台（未换源时为原曲平台或 null，换源后为实际生效平台）。 */
+    val activeSourcePlatform: MusicPlatform? = null,
     /** 最近一次换源轻提示文案，供 UI 响应并展示 Toast。 */
     val sourceSwitchNotice: String? = null,
     val sourceSwitchRevision: Long = 0L,

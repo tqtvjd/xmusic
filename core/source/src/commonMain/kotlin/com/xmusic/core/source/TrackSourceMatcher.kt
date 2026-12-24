@@ -41,9 +41,15 @@ object TrackSourceMatcher {
 
     /**
      * 计算候选曲目与目标曲目的同曲匹配分数；返回 -1 表示不匹配。
-     * @param strictDurationFilter 为 true 时启用标称时长硬筛（自动/手动换源）；歌词兜底可传 false 放宽异长度版本。
+     * @param strictDurationFilter 为 true 时启用标称时长硬筛（自动/手动换源与跨平台歌词匹配均默认启用，剔除 30 秒试听切片与非异版本异时长错歌）。
+     * @param allowSingerMismatch 为 true 时，当双方均有歌手但歌手完全不匹配时，仅在非单曲同名专辑完全一致且时长高度接近（≤ 3s）的极强证据下放行（用于跨语种艺名换源）；歌词匹配应保持 false，严禁同名异歌手错配。
      */
-    fun matchScore(target: Track, candidate: Track, strictDurationFilter: Boolean = true): Int {
+    fun matchScore(
+        target: Track,
+        candidate: Track,
+        strictDurationFilter: Boolean = true,
+        allowSingerMismatch: Boolean = false
+    ): Int {
         val targetRaw = normalize(target.name)
         val candidateRaw = normalize(candidate.name)
         if (targetRaw.isEmpty() || candidateRaw.isEmpty()) return -1
@@ -79,6 +85,29 @@ object TrackSourceMatcher {
         }
         if (nameScore <= 2 && singerScore == 0) return -1
 
+        val normTargetAlbum = normalize(target.album)
+        val normCandidateAlbum = normalize(candidate.album)
+        val albumMatched = normTargetAlbum.isNotEmpty() && normTargetAlbum == normCandidateAlbum
+        val albumScore = if (albumMatched) 1 else 0
+
+        // 双方均有歌手且完全不匹配时，严防同名异歌手错配（如《水星逆行》不同歌手单曲）：
+        // 歌词匹配等场景直接拦截；换源场景仅在非单曲同名专辑完全一致且时长差 ≤ 3s 的极强证据下才允许跨语种艺名兜底。
+        if (singerScore == 0) {
+            val albumCore = normalize(stripSingleAlbumSuffix(target.album))
+            val strongAlbumEvidence = albumMatched &&
+                normTargetAlbum != targetRaw &&
+                normTargetAlbum != targetCore &&
+                albumCore.isNotEmpty() &&
+                albumCore != targetRaw &&
+                albumCore != targetCore
+            val strongDurationEvidence = target.durationMs > 0L &&
+                candidate.durationMs > 0L &&
+                abs(target.durationMs - candidate.durationMs) <= 3_000L
+            if (!allowSingerMismatch || !strongAlbumEvidence || !strongDurationEvidence) {
+                return -1
+            }
+        }
+
         // 元数据标称时长预筛：零成本剔除 30 秒试听切片及非异版本异时长错歌。
         // 仅当目标曲目自身标称 > 32s 时启用，防止目标曲目元数据被标为试听时长时误杀完整版。
         if (strictDurationFilter &&
@@ -94,11 +123,6 @@ object TrackSourceMatcher {
                 return -1
             }
         }
-
-        val albumScore = if (
-            target.album.isNotBlank() &&
-            normalize(target.album) == normalize(candidate.album)
-        ) 1 else 0
 
         val durationScore = if (target.durationMs > 0L && candidate.durationMs > 0L) {
             val diff = abs(target.durationMs - candidate.durationMs)
@@ -147,7 +171,7 @@ object TrackSourceMatcher {
             .filterNot { it.platform == target.platform && it.id == target.id }
             .distinctBy { it.platform to it.id }
             .mapNotNull { candidate ->
-                val score = matchScore(target, candidate)
+                val score = matchScore(target, candidate, strictDurationFilter = true, allowSingerMismatch = true)
                 if (score >= minScore) {
                     SwitchSourceCandidate(
                         track = candidate,
@@ -197,6 +221,13 @@ object TrackSourceMatcher {
     )
     private val PAREN_BRACKET_REGEX = Regex("[\\(\\[（【]([^\\(\\[（【\\)\\]）】]*)[\\)\\]）】]")
     private val SPACED_DASH_SUFFIX_REGEX = Regex("\\s+[-—–]\\s+(.+)$")
+    private val SINGLE_ALBUM_TAIL_REGEX = Regex("(?:\\s*[-—–]\\s*|\\s+)(?:single|ep|单曲)\\s*$", RegexOption.IGNORE_CASE)
+
+    /** 剥离单曲专辑常见的括号/连字符装饰与 Single/EP/单曲后缀，避免单曲同名专辑绕过同名异歌手拦截。 */
+    private fun stripSingleAlbumSuffix(rawAlbum: String): String {
+        val withoutParens = stripDecorativeSuffix(rawAlbum, preserveVersionTags = false)
+        return SINGLE_ALBUM_TAIL_REGEX.replace(withoutParens, "").trim()
+    }
 
     private fun stripDecorativeSuffix(rawName: String, preserveVersionTags: Boolean): String {
         var current = rawName.trim()

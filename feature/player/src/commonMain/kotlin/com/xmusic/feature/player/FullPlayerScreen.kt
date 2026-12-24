@@ -176,10 +176,11 @@ fun FullPlayerScreen(
                 }
 
                 val switched = playback.isSourceSwitched
+                val activePlatform = playback.activeSourcePlatform ?: track.platform
                 val sourceLabel = if (switched) {
-                    "已换源 · ${track.platform.resolveShortName(showOriginalPlatformName)}"
+                    "已换源 · ${activePlatform.resolveShortName(showOriginalPlatformName)}"
                 } else {
-                    track.platform.resolveDisplayName(showOriginalPlatformName)
+                    activePlatform.resolveDisplayName(showOriginalPlatformName)
                 }
                 Box(
                     modifier = Modifier.weight(1f),

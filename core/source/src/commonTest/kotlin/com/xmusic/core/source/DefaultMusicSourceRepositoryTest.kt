@@ -390,4 +390,81 @@ class DefaultMusicSourceRepositoryTest {
         assertEquals(AudioQuality.FLAC, res320.data.quality)
         assertEquals(listOf(AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K, AudioQuality.FLAC), attemptedFrom320)
     }
+
+    @Test
+    fun `歌词兜底拦截同名异歌手且高分同歌手候选优先于逐字平台低分候选`() = runTest {
+        val targetSihai = Track(
+            id = "kw_sihai",
+            songMid = "sihai_1",
+            name = "水星逆行",
+            artist = "四海foresea",
+            album = "水星逆行",
+            durationMs = 215_000L,
+            platform = MusicPlatform.KW
+        )
+        val wyWrongArtist = Track(
+            id = "wy_shiga",
+            songMid = "shiga_1",
+            name = "水星逆行",
+            artist = "连诗雅",
+            album = "水星逆行",
+            durationMs = 215_000L,
+            platform = MusicPlatform.WY
+        )
+        val wyLowScoreSameArtist = Track(
+            id = "wy_sihai_dj",
+            songMid = "sihai_dj",
+            name = "水星逆行 (DJ版)",
+            artist = "四海foresea",
+            album = "DJ合集",
+            durationMs = 215_000L,
+            platform = MusicPlatform.WY
+        )
+        val txExactSameArtist = Track(
+            id = "tx_sihai",
+            songMid = "tx_sihai_1",
+            name = "水星逆行",
+            artist = "四海foresea",
+            album = "水星逆行",
+            durationMs = 215_200L,
+            platform = MusicPlatform.TX
+        )
+
+        // 场景1：仅 WY 存在连诗雅同名歌曲时，必须拦截并保留原平台空歌词，绝不错配连诗雅歌词
+        val repoOnlyWrongArtist = DefaultMusicSourceRepository(
+            providers = listOf(
+                LyricProvider(MusicPlatform.KW, lyricLines = emptyList()),
+                LyricProvider(
+                    platform = MusicPlatform.WY,
+                    lyricLines = listOf(LyricLine(1_000L, "连诗雅版本歌词")),
+                    searchTracks = listOf(wyWrongArtist)
+                )
+            ),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.ScriptExecutionFailed("unused")) }
+        )
+        val wrongArtistResult = repoOnlyWrongArtist.getLyric(targetSihai)
+        assertIs<AppResult.Success<LyricData>>(wrongArtistResult)
+        assertTrue(wrongArtistResult.data.lines.isEmpty(), "绝不能将连诗雅的同名歌词匹配给四海foresea")
+
+        // 场景2：TX 有高分原版，WY 仅有低分 DJ 异版本时，TX 高分候选必须优先于 WY 逐字平台加成
+        val repoRanking = DefaultMusicSourceRepository(
+            providers = listOf(
+                LyricProvider(MusicPlatform.KW, lyricLines = emptyList()),
+                LyricProvider(
+                    platform = MusicPlatform.WY,
+                    lyricLines = listOf(LyricLine(1_000L, "WY_DJ版歌词")),
+                    searchTracks = listOf(wyWrongArtist, wyLowScoreSameArtist)
+                ),
+                LyricProvider(
+                    platform = MusicPlatform.TX,
+                    lyricLines = listOf(LyricLine(1_000L, "四海foresea原版歌词")),
+                    searchTracks = listOf(txExactSameArtist)
+                )
+            ),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.ScriptExecutionFailed("unused")) }
+        )
+        val rankedResult = repoRanking.getLyric(targetSihai)
+        assertIs<AppResult.Success<LyricData>>(rankedResult)
+        assertEquals(listOf("四海foresea原版歌词"), rankedResult.data.lines.map { it.text })
+    }
 }

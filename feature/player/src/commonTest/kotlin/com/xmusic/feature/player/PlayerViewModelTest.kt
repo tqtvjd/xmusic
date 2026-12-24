@@ -84,10 +84,14 @@ class PlayerViewModelTest {
             AppResult.Failure(AppError.UnsupportedAction("unused"))
         },
         private val cachedLyric: LyricData? = null,
-        private val cachedCover: String? = null
+        private val cachedCover: String? = null,
+        private val switchCandidatesProvider: suspend (Track, List<MusicPlatform>?) -> AppResult<List<com.xmusic.core.model.SwitchSourceCandidate>> = { _, _ ->
+            AppResult.Success(emptyList())
+        }
     ) : MusicSourceRepository {
         var lyricCalls = 0
         var coverCalls = 0
+        val requestedSwitchPlatforms = mutableListOf<List<MusicPlatform>?>()
 
         override fun supportedSearchPlatforms() = listOf(MusicPlatform.KW)
         override suspend fun search(platform: MusicPlatform, keyword: String, page: Int, limit: Int) =
@@ -109,6 +113,15 @@ class PlayerViewModelTest {
 
         override suspend fun resolvePlayUrl(track: Track, preferredQuality: AudioQuality, allowFallback: Boolean) =
             AppResult.Failure(AppError.UnsupportedAction("unused"))
+
+        override suspend fun findSwitchSourceCandidates(
+            track: Track,
+            platforms: List<MusicPlatform>?,
+            limitPerPlatform: Int
+        ): AppResult<List<com.xmusic.core.model.SwitchSourceCandidate>> {
+            requestedSwitchPlatforms.add(platforms)
+            return switchCandidatesProvider(track, platforms)
+        }
     }
 
     @Test
@@ -648,5 +661,60 @@ class PlayerViewModelTest {
         runCurrent()
         assertEquals(2, attempts)
         assertEquals(listOf("恢复后的歌词"), vm.state.value.lyricLines.map { it.text })
+    }
+
+    @Test
+    fun `手动换源按当前脚本支持平台剪枝且无其他支持平台时不发起搜索`() = runTest {
+        val controller = FakePlayerController()
+        val repo = FakeSourceRepo()
+        val kwTrack = Track("kw_1", "1", "晴天", "周杰伦", platform = MusicPlatform.KW)
+
+        val vmWithWyTx = PlayerViewModel(
+            playerController = controller,
+            sourceRepository = repo,
+            scope = backgroundScope,
+            supportedSwitchPlatforms = { setOf(MusicPlatform.KW, MusicPlatform.WY, MusicPlatform.TX) }
+        )
+        vmWithWyTx.openSwitchSource(kwTrack)
+        runCurrent()
+        assertEquals(1, repo.requestedSwitchPlatforms.size)
+        assertEquals(setOf(MusicPlatform.WY, MusicPlatform.TX), repo.requestedSwitchPlatforms.first()?.toSet())
+
+        // 仅支持原曲所在平台 KW 时，不应发起无效跨平台搜索，直接结束 loading 返回空列表
+        val repoSingle = FakeSourceRepo()
+        val vmOnlyKw = PlayerViewModel(
+            playerController = controller,
+            sourceRepository = repoSingle,
+            scope = backgroundScope,
+            supportedSwitchPlatforms = { setOf(MusicPlatform.KW) }
+        )
+        vmOnlyKw.openSwitchSource(kwTrack)
+        runCurrent()
+        assertEquals(0, repoSingle.requestedSwitchPlatforms.size)
+        assertEquals(false, vmOnlyKw.switchSourceState.value.isLoading)
+        assertTrue(vmOnlyKw.switchSourceState.value.candidates.isEmpty())
+    }
+
+    @Test
+    fun `换源失败回滚恢复播放后后续进度推进不会提前清除错误提示`() = runTest {
+        val controller = FakePlayerController()
+        val vm = PlayerViewModel(controller, FakeSourceRepo(), backgroundScope)
+        val track = Track("kw_1", "1", "测试歌", "歌手", platform = MusicPlatform.KW)
+        val rollbackErr = AppError.PlaybackError("换源失败（无版权），已恢复原音源播放")
+
+        controller.mutableState.value = PlaybackState(
+            currentTrack = track,
+            status = PlaybackStatus.PLAYING,
+            positionMs = 10_000L,
+            error = rollbackErr,
+            errorRevision = 1
+        )
+        runCurrent()
+        assertEquals("换源失败（无版权），已恢复原音源播放", vm.state.value.playbackNotice?.message)
+
+        // 模拟引擎随后推送播放进度心跳（error 仍保留、errorRevision 未变）
+        controller.mutableState.value = controller.mutableState.value.copy(positionMs = 10_500L)
+        runCurrent()
+        assertEquals("换源失败（无版权），已恢复原音源播放", vm.state.value.playbackNotice?.message)
     }
 }

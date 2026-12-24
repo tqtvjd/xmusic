@@ -235,7 +235,8 @@ class MainActivity : ComponentActivity() {
             var showWebDavSettings by rememberSaveable { mutableStateOf(false) }
             var showLocalBackup by rememberSaveable { mutableStateOf(false) }
             var showAgreementDocument by rememberSaveable { mutableStateOf(false) }
-            var detailSearchOpen by remember { mutableStateOf(false) }
+            var detailSearchBackIntercept by remember { mutableStateOf(false) }
+            var detailSearchCloseSignal by remember { mutableStateOf(0) }
             var pendingFileCallback by remember { mutableStateOf<((String?) -> Unit)?>(null) }
             var pendingBackupImportCallback by remember { mutableStateOf<((ByteArray?) -> Unit)?>(null) }
             var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
@@ -378,7 +379,7 @@ class MainActivity : ComponentActivity() {
                     showSettings -> showSettings = false
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
-                    detailState.songList != null && detailSearchOpen -> detailSearchOpen = false
+                    detailState.songList != null && detailSearchBackIntercept -> detailSearchCloseSignal++
                     detailState.songList != null -> songListViewModel.clearDetail()
                     showSearch -> showSearch = false
                 }
@@ -474,8 +475,8 @@ class MainActivity : ComponentActivity() {
                 onShowLocalBackupChange = { showLocalBackup = it },
                 showAgreementDocument = showAgreementDocument,
                 onShowAgreementDocumentChange = { showAgreementDocument = it },
-                detailSearchOpen = detailSearchOpen,
-                onDetailSearchOpenChange = { detailSearchOpen = it },
+                detailSearchCloseSignal = detailSearchCloseSignal,
+                onDetailSearchBackInterceptChange = { detailSearchBackIntercept = it },
                 onForceDarkStatusBarChange = { forceDarkStatusBar = it },
                 appVersionName = appVersionName,
                 updateDialog = { state, dismiss, skip, select, retry ->

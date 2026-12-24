@@ -3,6 +3,38 @@ package com.xmusic.core.model
 import kotlinx.serialization.Serializable
 
 /**
+ * 收藏分组多维度排序字段。
+ */
+@Serializable
+enum class FavoriteSortBy(
+    val displayName: String,
+    val shortLabel: String,
+    val description: String
+) {
+    MANUAL("手动排序", "手动", "按自定义整理顺序排列"),
+    TITLE("按歌曲名称", "歌名", "按歌名拼音 / 字母顺序排列"),
+    ARTIST("按歌手名称", "歌手", "按歌手名拼音 / 字母顺序排列"),
+    ALBUM("按专辑名称", "专辑", "按专辑名拼音 / 字母顺序排列");
+
+    /** 返回包含升降序信息的完整可读标签。 */
+    fun fullLabel(order: FavoriteSortOrder): String = when (this) {
+        MANUAL -> displayName
+        else -> "$displayName（${order.displayName}）"
+    }
+}
+
+/**
+ * 收藏分组排序方向。
+ */
+@Serializable
+enum class FavoriteSortOrder(val displayName: String) {
+    ASC("升序"),
+    DESC("降序");
+
+    fun toggled(): FavoriteSortOrder = if (this == ASC) DESC else ASC
+}
+
+/**
  * 自定义收藏分组模型。
  */
 @Serializable

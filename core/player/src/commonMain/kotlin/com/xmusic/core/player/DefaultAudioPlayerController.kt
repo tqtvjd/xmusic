@@ -489,7 +489,7 @@ class DefaultAudioPlayerController(
             requestId++
             _state.update { it.copy(currentTrack = plan.original, currentIndex = next,
                 hasPlayedPrevious = queueManager.hasPlayedPrevious, status = PlaybackStatus.LOADING, positionMs = 0L, durationMs = plan.original.durationMs,
-                isSourceSwitched = false, error = null) }
+                isSourceSwitched = false, activeSourcePlatform = null, error = null) }
             coverEnricher?.onTrackChanged(plan.original)
             if (engine.playNextInPlaylist(resource.id)) {
                 val token = requestId
@@ -661,6 +661,8 @@ class DefaultAudioPlayerController(
                     status = PlaybackStatus.IDLE,
                     positionMs = 0L,
                     durationMs = 0L,
+                    isSourceSwitched = false,
+                    activeSourcePlatform = null,
                     error = null
                 )
             }
@@ -700,6 +702,8 @@ class DefaultAudioPlayerController(
                 status = PlaybackStatus.IDLE,
                 positionMs = 0L,
                 durationMs = 0L,
+                isSourceSwitched = false,
+                activeSourcePlatform = null,
                 error = null
             )
         }
@@ -785,7 +789,15 @@ class DefaultAudioPlayerController(
                 live.armRollback()
                 engine.pause()
             }
-            loadAndPlayCurrentTrack(LoadRequest(position, playing, selected = effectiveReplacement, previous = previous))
+            loadAndPlayCurrentTrack(
+                LoadRequest(
+                    startPositionMs = position,
+                    playWhenReady = playing,
+                    preserveSwitchedFlag = previous != null,
+                    selected = effectiveReplacement,
+                    previous = previous
+                )
+            )
             return@dispatch
         }
         val index = queueManager.queue.indexOfFirst { it.id == targetTrack?.id && it.platform == targetTrack.platform }
@@ -825,6 +837,8 @@ class DefaultAudioPlayerController(
                 positionMs = safePos,
                 durationMs = restoredTrack?.durationMs ?: 0L,
                 status = if (snapshot.ended) PlaybackStatus.ENDED else PlaybackStatus.PAUSED,
+                isSourceSwitched = false,
+                activeSourcePlatform = restoredTrack?.platform,
                 error = null
             )
         }
@@ -889,7 +903,12 @@ class DefaultAudioPlayerController(
             engine.acceptWindow(acceptance.window)
             bindEnd()
             live.acceptSystemResume(acceptance, acceptance.resource.id)
-            _state.update { it.copy(isSourceSwitched = live.isCurrentTrackSwitched) }
+            _state.update {
+                it.copy(
+                    isSourceSwitched = live.isCurrentTrackSwitched,
+                    activeSourcePlatform = live.activeSourcePlatform
+                )
+            }
             prefetchAfterSystemResume = true
             return true
         }
@@ -931,7 +950,7 @@ class DefaultAudioPlayerController(
 
     override fun adoptResumedSnapshot(snapshot: PlaybackSnapshot) = session.dispatch {
         applySnapshot(snapshot, autoPlay = false)
-        live.adoptSystemPlayback(queueManager.currentTrack?.id, scriptGeneration())
+        live.adoptSystemPlayback(queueManager.currentTrack?.id, scriptGeneration(), queueManager.currentTrack?.platform)
         prefetchAfterSystemResume = live.hasPreparedCurrentTrack
     }
 
@@ -1105,7 +1124,7 @@ class DefaultAudioPlayerController(
         val switchedFromPrefetch = preparedResource?.id == mediaId &&
             (preparedResource.id != entered.original.id || preparedResource.platform != entered.original.platform)
         val prefetchNotice = if (switchedFromPrefetch) "已自动换源至 ${preparedResource.platform.displayName}" else null
-        live.markSourceSwitched(switchedFromPrefetch)
+        live.markSourceSwitched(switchedFromPrefetch, preparedResource?.platform ?: queueManager.queue.getOrNull(index)?.platform)
         if (!requested) requestId++
         resolveJob?.cancel()
         clearPreloadedState()
@@ -1141,6 +1160,7 @@ class DefaultAudioPlayerController(
                 durationMs = transitioned?.durationMs?.takeIf { duration -> duration > 0L }
                     ?: queueManager.currentTrack?.durationMs ?: 0L,
                 isSourceSwitched = live.isCurrentTrackSwitched,
+                activeSourcePlatform = live.activeSourcePlatform,
                 sourceSwitchNotice = prefetchNotice ?: it.sourceSwitchNotice,
                 sourceSwitchRevision = it.sourceSwitchRevision + if (prefetchNotice != null) 1L else 0L,
                 error = null
@@ -1266,6 +1286,7 @@ class DefaultAudioPlayerController(
                 positionMs = request.resumeFailurePositionMs ?: safeStartMs,
                 durationMs = track.durationMs,
                 isSourceSwitched = live.isCurrentTrackSwitched,
+                activeSourcePlatform = live.activeSourcePlatform,
                 error = null
             )
         }
@@ -1289,11 +1310,21 @@ class DefaultAudioPlayerController(
             live.endResolving()
             if (req.previous != null) {
                 engine.showTarget(null)
-                live.rollbackToPrevious(req.previous, switched = req.previous != track.id)
+                val previousPlatform = live.rollback?.track?.platform ?: track.platform
+                val previousSwitched = req.previous != track.id || previousPlatform != track.platform
+                live.rollbackToPrevious(req.previous, switched = previousSwitched, platform = previousPlatform)
                 engine.seekTo(position)
                 if (live.playAfterResolve) engine.play()
-                _state.update { it.copy(status = if (live.playAfterResolve) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
-                    error = failure.error, errorRevision = it.errorRevision + 1) }
+                val rollbackError = formatSourceSwitchRollbackError(failure.error)
+                _state.update {
+                    it.copy(
+                        status = if (live.playAfterResolve) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+                        isSourceSwitched = live.isCurrentTrackSwitched,
+                        activeSourcePlatform = live.activeSourcePlatform,
+                        error = rollbackError,
+                        errorRevision = it.errorRevision + 1
+                    )
+                }
                 prefetchNextTrack(quality)
                 return
             }
@@ -1328,8 +1359,8 @@ class DefaultAudioPlayerController(
             } else {
                 live.confirmDurationVerified()
             }
-            if (switched || req.selected != null) {
-                live.markSourceSwitched(true)
+            if (switched) {
+                live.markSourceSwitched(true, ready.track.platform)
                 val currentInQueue = queueManager.currentTrack
                 val fallbackCover = ready.track.coverUrl?.trim()?.takeIf { it.isNotEmpty() }
                 if (currentInQueue != null && currentInQueue.coverUrl.isNullOrBlank() && fallbackCover != null) {
@@ -1339,9 +1370,24 @@ class DefaultAudioPlayerController(
                         currentInQueue.copy(coverUrl = fallbackCover, coverResolvedByRepository = true)
                     )
                 }
-                _state.update { it.copy(currentTrack = queueManager.currentTrack, queue = queueManager.queue,
-                    isSourceSwitched = true, sourceSwitchNotice = "已换源至 ${ready.track.platform.displayName}",
-                    sourceSwitchRevision = it.sourceSwitchRevision + 1L) }
+                _state.update {
+                    it.copy(
+                        currentTrack = queueManager.currentTrack,
+                        queue = queueManager.queue,
+                        isSourceSwitched = true,
+                        activeSourcePlatform = ready.track.platform,
+                        sourceSwitchNotice = "已换源至 ${ready.track.platform.displayName}",
+                        sourceSwitchRevision = it.sourceSwitchRevision + 1L
+                    )
+                }
+            } else {
+                live.markSourceSwitched(false, ready.track.platform)
+                _state.update {
+                    it.copy(
+                        isSourceSwitched = false,
+                        activeSourcePlatform = ready.track.platform
+                    )
+                }
             }
             persistSnapshot(force = true)
             prefetchNextTrack(quality)
@@ -1373,15 +1419,40 @@ class DefaultAudioPlayerController(
         if (live.manualSelection != null && previous != null && (previous.duration == null || position < previous.duration)) {
             live.beginRollback(position)
             if (dispatchToEngine(requestId, previous.track, previous.target, position, live.playAfterResolve)) {
-                live.rollbackResource(previous, switched = previous.track.id != queueManager.currentTrack?.id)
-                _state.update { it.copy(status = if (live.playAfterResolve) PlaybackStatus.BUFFERING else PlaybackStatus.PAUSED,
-                    isSourceSwitched = live.isCurrentTrackSwitched, error = error,
-                    errorRevision = it.errorRevision + 1) }
+                val currentTrack = queueManager.currentTrack
+                val previousSwitched = previous.track.id != currentTrack?.id || previous.track.platform != currentTrack.platform
+                live.rollbackResource(previous, switched = previousSwitched)
+                val rollbackError = formatSourceSwitchRollbackError(error)
+                _state.update {
+                    it.copy(
+                        status = if (live.playAfterResolve) PlaybackStatus.BUFFERING else PlaybackStatus.PAUSED,
+                        isSourceSwitched = live.isCurrentTrackSwitched,
+                        activeSourcePlatform = live.activeSourcePlatform,
+                        error = rollbackError,
+                        errorRevision = it.errorRevision + 1
+                    )
+                }
                 prefetchNextTrack(_state.value.currentQuality)
                 return
             }
         }
         failPlayback(error)
+    }
+
+    private fun formatSourceSwitchRollbackError(cause: AppError): AppError {
+        val reason = cause.message
+            .lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            ?.removePrefix("Error:")
+            ?.trim()
+            .orEmpty()
+        val message = if (reason.isNotEmpty() && !reason.contains("已恢复原音源")) {
+            "换源失败（$reason），已恢复原音源播放"
+        } else {
+            "换源失败，已恢复原音源播放"
+        }
+        return AppError.PlaybackError(message, cause.cause)
     }
 
     private fun failPlayback(error: AppError) {

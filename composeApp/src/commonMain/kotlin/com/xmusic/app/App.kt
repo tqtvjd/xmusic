@@ -130,6 +130,7 @@ import com.xmusic.feature.player.PlaybackErrorBar
 import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
 import com.xmusic.feature.player.SwitchSourceDialog
+import com.xmusic.feature.player.formatFriendlyError
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceScreen
@@ -191,8 +192,8 @@ fun App(
     onShowLocalBackupChange: (Boolean) -> Unit = {},
     showAgreementDocument: Boolean = false,
     onShowAgreementDocumentChange: (Boolean) -> Unit = {},
-    detailSearchOpen: Boolean = false,
-    onDetailSearchOpenChange: (Boolean) -> Unit = {},
+    detailSearchCloseSignal: Int = 0,
+    onDetailSearchBackInterceptChange: (Boolean) -> Unit = {},
     onForceDarkStatusBarChange: (Boolean) -> Unit = {},
     appVersionName: String? = null,
     updateDialog: @Composable (UpdateUiState, () -> Unit, () -> Unit, (UpdateRoute) -> Unit, () -> Unit) -> Unit,
@@ -399,8 +400,8 @@ fun App(
         )
     }
     LaunchedEffect(detailState.songList?.id, detailState.songList?.platform) {
-        if (detailState.songList == null && detailSearchOpen) {
-            onDetailSearchOpenChange(false)
+        if (detailState.songList == null) {
+            onDetailSearchBackInterceptChange(false)
         }
     }
     val songListGridState = rememberLazyGridState()
@@ -424,6 +425,26 @@ fun App(
         !showWebDavSettings &&
         !showLocalBackup &&
         !showAgreementDocument
+
+    var lastShownSourceSwitchRevision by remember { mutableLongStateOf(playerState.playback.sourceSwitchRevision) }
+    LaunchedEffect(playerState.playback.sourceSwitchRevision) {
+        val revision = playerState.playback.sourceSwitchRevision
+        if (revision > lastShownSourceSwitchRevision) {
+            lastShownSourceSwitchRevision = revision
+            playerState.playback.sourceSwitchNotice?.takeIf { it.isNotBlank() }?.let(onShowToast)
+        }
+    }
+    var lastShownHiddenErrorRevision by remember { mutableLongStateOf(playerState.playback.errorRevision) }
+    LaunchedEffect(playerState.playback.errorRevision) {
+        val revision = playerState.playback.errorRevision
+        val error = playerState.playback.error
+        if (revision > lastShownHiddenErrorRevision) {
+            lastShownHiddenErrorRevision = revision
+            if (error != null && !showFullPlayer && !showMiniBar) {
+                onShowToast(formatFriendlyError(error))
+            }
+        }
+    }
 
     val tabBottomPadding = 76.dp
     val overlayBottomPadding = 96.dp
@@ -713,8 +734,8 @@ fun App(
                                         state = activeDetail,
                                         rowPlayback = rowPlayback,
                                         bottomContentPadding = overlayBottomPadding,
-                                        searchOpen = detailSearchOpen,
-                                        onSearchOpenChange = onDetailSearchOpenChange,
+                                        closeSearchSignal = detailSearchCloseSignal,
+                                        onSearchBackInterceptChange = onDetailSearchBackInterceptChange,
                                         coverModifier = if (detailInfo != null) {
                                             Modifier.sharedElement(
                                                 sharedContentState = rememberSharedContentState(
@@ -746,8 +767,10 @@ fun App(
                                         },
                                         onBack = songListViewModel::clearDetail,
                                         onRetry = songListViewModel::retryDetail,
-                                        onPlayAll = { playWithSource(songListViewModel::playAllDetailTracks) },
-                                        onTrackClick = { track -> playWithSource { songListViewModel.playDetailTrack(track) } },
+                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                        onTrackClick = { track, queue ->
+                                            playWithSource { songListViewModel.playDetailTrack(track, queue) }
+                                        },
                                         onAddToQueue = songListViewModel::addToQueue,
                                         onPlayNext = { track -> playerViewModel.insertNext(track) },
                                         onManageFavorite = { track -> categoryPickerTrack = track },
@@ -774,6 +797,9 @@ fun App(
                                     initialGroupId = mineGroupId,
                                     initialCreate = createMineGroup,
                                     favoriteSongLists = favoriteSongLists,
+                                    sortBy = displayPrefs.favoriteSortBy,
+                                    sortOrder = displayPrefs.favoriteSortOrder,
+                                    onSortChange = userPrefsViewModel::setFavoriteSort,
                                     rowPlayback = rowPlayback,
                                     bottomContentPadding = overlayBottomPadding,
                                     onBack = { onShowFavoritesChange(false) },

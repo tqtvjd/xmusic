@@ -110,7 +110,9 @@ data class DisplayPreferences(
     val showLyricRomaji: Boolean = false,
     val bluetoothLyricEnabled: Boolean = false,
     val coverEffects: CoverEffects = CoverEffects(),
-    val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences()
+    val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences(),
+    val favoriteSortBy: FavoriteSortBy = FavoriteSortBy.MANUAL,
+    val favoriteSortOrder: FavoriteSortOrder = FavoriteSortOrder.ASC
 ) {
     /**
      * 规范化字段边界，确保歌单列数与桌面歌词参数始终在合法区间内。
@@ -118,7 +120,12 @@ data class DisplayPreferences(
     fun normalized(): DisplayPreferences {
         return copy(
             playlistColumns = playlistColumns.coerceIn(2, 4),
-            desktopLyric = desktopLyric.normalized()
+            desktopLyric = desktopLyric.normalized(),
+            favoriteSortOrder = if (favoriteSortBy == FavoriteSortBy.MANUAL) {
+                FavoriteSortOrder.ASC
+            } else {
+                favoriteSortOrder
+            }
         )
     }
 }

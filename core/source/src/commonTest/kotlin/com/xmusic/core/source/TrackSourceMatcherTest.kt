@@ -185,4 +185,90 @@ class TrackSourceMatcherTest {
         val part2 = target.copy(id = "tx_p2", platform = MusicPlatform.TX, name = "Love - Part 2", artist = "ArtistA")
         assertTrue(TrackSourceMatcher.matchScore(part1, part2) < 0, "Love - Part 1 与 Love - Part 2 不应被洗成同一首歌")
     }
+
+    @Test
+    fun `同名不同歌手歌曲水星逆行在歌词和换源场景均应拦截`() {
+        val targetSihai = Track(
+            id = "kw_sihai",
+            songMid = "sihai_1",
+            name = "水星逆行",
+            artist = "四海foresea",
+            album = "水星逆行",
+            durationMs = 215_000L,
+            platform = MusicPlatform.KW
+        )
+        val candidateShiga = Track(
+            id = "wy_shiga",
+            songMid = "shiga_1",
+            name = "水星逆行",
+            artist = "连诗雅",
+            album = "水星逆行",
+            durationMs = 215_500L,
+            platform = MusicPlatform.WY
+        )
+
+        // 歌词匹配场景（allowSingerMismatch = false）必须严格拦截
+        assertTrue(
+            TrackSourceMatcher.matchScore(
+                targetSihai,
+                candidateShiga,
+                strictDurationFilter = false,
+                allowSingerMismatch = false
+            ) < 0,
+            "同名异歌手在歌词匹配中必须被拦截"
+        )
+        // 单曲专辑名与歌名相同时，换源场景（allowSingerMismatch = true）同样不得误放行
+        assertTrue(
+            TrackSourceMatcher.matchScore(
+                targetSihai,
+                candidateShiga,
+                strictDurationFilter = true,
+                allowSingerMismatch = true
+            ) < 0,
+            "单曲同名专辑不足以证明同名异歌手为同一首歌"
+        )
+        assertTrue(
+            TrackSourceMatcher.rankCandidates(targetSihai, listOf(candidateShiga)).isEmpty(),
+            "同名异歌手不应进入换源候选列表"
+        )
+
+        // 单曲专辑带 (Single) / - Single / (单曲) 后缀时同样不得绕过同名异歌手拦截
+        for (singleAlbum in listOf("水星逆行 (Single)", "水星逆行 - Single", "水星逆行 (单曲)", "水星逆行 - EP")) {
+            val s1 = targetSihai.copy(album = singleAlbum)
+            val s2 = candidateShiga.copy(album = singleAlbum)
+            assertTrue(
+                TrackSourceMatcher.matchScore(s1, s2, strictDurationFilter = true, allowSingerMismatch = true) < 0,
+                "带单曲后缀的同名专辑《$singleAlbum》不得绕过同名异歌手防线"
+            )
+        }
+    }
+
+    @Test
+    fun `未知歌手允许兜底且跨语种艺名仅在非单曲同专辑近时长下允许换源`() {
+        val unknownArtistCandidate = target.copy(
+            id = "tx_unknown",
+            platform = MusicPlatform.TX,
+            artist = ""
+        )
+        assertTrue(
+            TrackSourceMatcher.matchScore(target, unknownArtistCandidate, allowSingerMismatch = false) >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE,
+            "候选歌手为空时应保留未知歌手兜底能力"
+        )
+
+        val crossLangCandidate = target.copy(
+            id = "tx_en",
+            platform = MusicPlatform.TX,
+            artist = "Jay Chou",
+            album = "叶惠美",
+            durationMs = target.durationMs + 1_000L
+        )
+        assertTrue(
+            TrackSourceMatcher.matchScore(target, crossLangCandidate, allowSingerMismatch = false) < 0,
+            "歌词匹配场景严禁零歌手分命中"
+        )
+        assertTrue(
+            TrackSourceMatcher.matchScore(target, crossLangCandidate, allowSingerMismatch = true) >= TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE,
+            "换源场景在非单曲同专辑且时长差 <= 3s 的极强证据下允许跨语种艺名兜底"
+        )
+    }
 }

@@ -6,6 +6,8 @@ import com.xmusic.core.model.DisplayPreferences
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.DesktopLyricPreferences
 import com.xmusic.core.model.FavoriteCategory
+import com.xmusic.core.model.FavoriteSortBy
+import com.xmusic.core.model.FavoriteSortOrder
 import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
@@ -184,6 +186,17 @@ class UserPreferencesViewModel(
 
     fun setShowLyricTranslation(show: Boolean) {
         updateDisplay { it.copy(showLyricTranslation = show) }
+    }
+
+    fun setFavoriteSort(sortBy: FavoriteSortBy, sortOrder: FavoriteSortOrder) {
+        val normalizedOrder = if (sortBy == FavoriteSortBy.MANUAL) FavoriteSortOrder.ASC else sortOrder
+        updateDisplay {
+            if (it.favoriteSortBy == sortBy && it.favoriteSortOrder == normalizedOrder) {
+                it
+            } else {
+                it.copy(favoriteSortBy = sortBy, favoriteSortOrder = normalizedOrder)
+            }
+        }
     }
 
     fun setAudioOffload(enabled: Boolean) {
@@ -573,7 +586,8 @@ class UserPreferencesViewModel(
 
     private fun updateDisplay(transform: (DisplayPreferences) -> DisplayPreferences) = storage.withRestoreLock {
         _displayPreferences.update { current ->
-            val updated = transform(current)
+            val updated = transform(current).normalized()
+            if (updated == current) return@update current
             storage.saveDisplayPreferences(updated)
             updated
         }

@@ -804,6 +804,255 @@
     .fav-edit-footer { border-top:1px solid var(--color-outline-variant); padding:12px var(--space-lg); }
     .has-mini .fav-edit-footer { margin-bottom:80px; }
     .has-mini.has-playback-error .fav-edit-footer { margin-bottom:148px; }
+
+    /* 收藏分组 & 歌单详情：始终置顶胶囊搜索栏 + 收藏排序工具栏 */
+    #overlay-favorites .overlay-scroll { padding-top: 0; }
+    #overlay-favorites .fav-heading { margin-top: 8px; }
+    .fav-sticky-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 calc(-1 * var(--space-lg)) 4px;
+      padding: 6px var(--space-lg) 10px;
+      background: var(--color-bg);
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .fav-sticky-toolbar.is-stuck {
+      border-bottom-color: var(--color-outline-variant);
+      box-shadow: 0 4px 12px -6px rgba(18, 19, 22, 0.12);
+    }
+    [data-theme="dark"] .fav-sticky-toolbar.is-stuck,
+    [data-theme="amoled"] .fav-sticky-toolbar.is-stuck {
+      box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.45);
+    }
+    .pinned-search-bar {
+      width: 100%;
+      flex: 0 0 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 6px 0 12px;
+      border-radius: 999px;
+      background: var(--color-surface-container);
+      border: 1.5px solid transparent;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .fav-sticky-toolbar .pinned-search-bar {
+      flex: 1;
+      width: auto;
+    }
+    .pinned-search-bar:focus-within {
+      border-color: var(--color-primary);
+      background: var(--color-surface);
+    }
+    .pinned-search-bar svg { flex-shrink: 0; }
+    .pinned-search-bar input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--color-on-surface);
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .pinned-search-bar input::placeholder { color: var(--color-on-surface-variant); }
+    .pinned-search-clear {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--color-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .pinned-search-clear:hover {
+      background: var(--color-surface-container-high);
+      color: var(--color-on-surface);
+    }
+    .pinned-search-clear[hidden] { display: none; }
+    .pinned-search-clear svg { width: 15px; height: 15px; }
+
+    .fav-sort-btn {
+      flex-shrink: 0;
+      height: 38px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--color-outline-variant);
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .fav-sort-btn:hover { background: var(--color-surface-container-high); }
+    .fav-sort-btn.active {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      border-color: color-mix(in srgb, var(--color-primary) 26%, transparent);
+    }
+    .fav-sort-btn .fav-sort-dir {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      opacity: 0.9;
+    }
+    .fav-toolbar-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 2px 2px 6px;
+      font-size: 12px;
+      color: var(--color-on-surface-variant);
+    }
+    .fav-toolbar-meta .fav-sort-reset {
+      border: none;
+      background: transparent;
+      color: var(--color-primary);
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 6px;
+    }
+    .fav-toolbar-meta .fav-sort-reset:hover { background: var(--color-primary-container); }
+
+    .fav-sort-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .fav-sort-head h3 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--color-on-surface);
+    }
+    .fav-sort-head p {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--color-on-surface-variant);
+    }
+    .fav-sort-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 6px;
+    }
+    .fav-sort-option {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1.5px solid transparent;
+      border-radius: 16px;
+      background: var(--color-surface-container);
+      color: var(--color-on-surface);
+      text-align: left;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+    .fav-sort-option:hover { background: var(--color-surface-container-high); }
+    .fav-sort-option.selected {
+      background: var(--color-primary-container);
+      color: var(--color-on-primary-container);
+      border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+    }
+    .fav-sort-option-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: var(--color-surface);
+      color: var(--color-on-surface-variant);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .fav-sort-option.selected .fav-sort-option-icon {
+      background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
+      color: var(--color-primary);
+    }
+    .fav-sort-option-copy {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .fav-sort-option-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .fav-sort-option-sub {
+      font-size: 12px;
+      color: var(--color-on-surface-variant);
+      line-height: 1.35;
+    }
+    .fav-sort-option.selected .fav-sort-option-sub {
+      color: var(--color-on-primary-container);
+      opacity: 0.85;
+    }
+    .fav-sort-option-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .fav-sort-dir-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .fav-choice-copy {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      text-align: left;
+      min-width: 0;
+    }
+    .fav-choice-sub {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--color-on-surface-variant);
+      line-height: 1.4;
+    }
     .overlay-screen.active {
       transform: translateX(0);
       opacity: 1;
@@ -930,7 +1179,7 @@
       width: 36px;
       border-radius: 999px;
       background: rgba(12, 14, 18, 0.30);
-      border: 1px solid transparent;
+      border: 1.5px solid transparent;
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       display: flex;
@@ -941,8 +1190,12 @@
     .detail-search-pill[hidden] { display: none; }
     .detail-top-bar.search-open .detail-search-pill {
       width: 100%;
-      background: rgba(12, 14, 18, 0.52);
+      background: rgba(12, 14, 18, 0.42);
       border-color: rgba(255, 255, 255, 0.22);
+    }
+    .detail-top-bar.search-open .detail-search-pill:focus-within {
+      background: rgba(12, 14, 18, 0.56);
+      border-color: rgba(255, 255, 255, 0.54);
     }
     .detail-top-bar.scrolled .detail-search-pill {
       background: transparent;
@@ -952,6 +1205,10 @@
     .detail-top-bar.scrolled.search-open .detail-search-pill {
       background: var(--color-surface-container-high);
       border-color: var(--color-outline-variant);
+    }
+    .detail-top-bar.scrolled.search-open .detail-search-pill:focus-within {
+      background: var(--color-surface);
+      border-color: var(--color-primary);
     }
     .detail-search-trigger {
       width: 36px;
@@ -979,12 +1236,13 @@
       background: transparent;
       color: #FFFFFF;
       font-size: 13px;
+      font-family: inherit;
       padding: 0 2px;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.16s ease;
     }
-    .detail-search-input::placeholder { color: rgba(255, 255, 255, 0.72); }
+    .detail-search-input::placeholder { color: rgba(255, 255, 255, 0.76); }
     .detail-top-bar.scrolled .detail-search-input { color: var(--color-on-surface); }
     .detail-top-bar.scrolled .detail-search-input::placeholder { color: var(--color-on-surface-variant); }
     .detail-top-bar.search-open .detail-search-input {
@@ -1191,13 +1449,42 @@
     .detail-sticky-actions {
       position: sticky;
       top: 84px;
-      z-index: 4;
+      z-index: 5;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 0;
-      margin-bottom: 4px;
+      gap: 10px;
+      margin: 0 calc(-1 * var(--space-lg)) 4px;
+      padding: 10px var(--space-lg) 10px;
       background: var(--color-bg);
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .detail-sticky-actions.is-stuck {
+      border-bottom-color: var(--color-outline-variant);
+      box-shadow: 0 4px 12px -6px rgba(18, 19, 22, 0.12);
+    }
+    [data-theme="dark"] .detail-sticky-actions.is-stuck,
+    [data-theme="amoled"] .detail-sticky-actions.is-stuck {
+      box-shadow: 0 4px 14px -4px rgba(0, 0, 0, 0.45);
+    }
+    .detail-sticky-actions:empty {
+      display: none;
+      padding: 0;
+      margin: 0;
+    }
+    .detail-sticky-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .detail-sticky-count {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--color-on-surface-variant);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .detail-top-bar,
     .detail-hero-scrim,
@@ -4938,6 +5225,11 @@
         <div id="platform-sheet" class="sheet"></div>
       </div>
 
+      <!-- 收藏排序选择抽屉 -->
+      <div id="fav-sort-scrim" class="scrim" onclick="if(event.target===this) closeFavSortSheet()" onkeydown="if(event.key==='Escape') closeFavSortSheet()">
+        <div id="fav-sort-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="fav-sort-sheet-title"></div>
+      </div>
+
       <div id="lyric-align-scrim" class="scrim popover-mode" onclick="if(event.target===this) closeLyricAlignment()">
         <div id="lyric-align-popup" class="lyric-offset-popup mode-popover" role="dialog" aria-modal="true" aria-labelledby="align-title" onkeydown="if(event.key==='Escape') closeLyricAlignment()">
           <span class="offset-popup-title" id="align-title">歌词显示</span>
@@ -5696,10 +5988,15 @@
       desktopLyricStyleOpen: false,
       desktopLyricPlaying: true,
       playbackSpeed: 1.0,
-      detailSearchOpen: false,
+      detailSearchOpen: true,
       detailSearchQuery: '',
+      detailSearchAutoCollapsed: false,
+      detailSearchManualCollapse: false,
+      detailSearchManualOpen: false,
       favoritesSearchOpen: false,
       favoritesSearchQuery: '',
+      favSortBy: 'manual', // manual | title | artist | album
+      favSortOrder: 'asc', // asc | desc
       queueSearchOpen: false,
       queueSearchQuery: '',
       showMiniBar: true,
@@ -5744,11 +6041,11 @@
       webDavError: false,
       webDavCredentialsUnavailable: false,
       webDavPasswordVisible: false,
-      favoriteIds: ['t1', 't2', 't3', 't4', 't5'],
+      favoriteIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st9', 'st10', 'st12', 'st14', 'st15', 'st16', 'st21'],
       favoriteCategories: [
-        { id: 'default', name: '默认收藏', isDefault: true, trackIds: ['t1', 't2', 't3'] },
-        { id: 'cat_night', name: '深夜循环', isDefault: false, trackIds: ['t2', 't5'] },
-        { id: 'cat_work', name: '专注写码', isDefault: false, trackIds: ['t4'] }
+        { id: 'default', name: '默认收藏', isDefault: true, trackIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st9', 'st10', 'st12', 'st14', 'st15', 'st16', 'st21'] },
+        { id: 'cat_night', name: '深夜循环', isDefault: false, trackIds: ['t2', 't5', 't6', 'st14'] },
+        { id: 'cat_work', name: '专注写码', isDefault: false, trackIds: ['t4', 't3', 'st9'] }
       ],
       selectedFavCategoryId: 'default',
       favTab: 'tracks', // tracks | songlists
@@ -5951,7 +6248,8 @@
       heartAction: (filled) => filled
         ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>`
         : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>`,
-      editRounded: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>`
+      editRounded: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>`,
+      sortLines: (size = 15) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h12M4 12h9M4 17h6"/><path d="M18 9v10m0 0-3-3m3 3 3-3"/></svg>`
     };
 
     function syncFavoriteIdsFromCategories() {
@@ -5991,6 +6289,7 @@
 
     function toggleFavoriteSongList(playlistId) {
       const idx = state.favoriteSongListIds.indexOf(playlistId);
+      const isFavNow = idx < 0;
       if (idx >= 0) {
         state.favoriteSongListIds.splice(idx, 1);
         showProtoToast('已取消收藏歌单');
@@ -5998,7 +6297,16 @@
         state.favoriteSongListIds.push(playlistId);
         showProtoToast('已收藏歌单');
       }
-      renderDetail();
+      const favBtn = document.getElementById('detail-fav-btn');
+      if (favBtn && state.selectedDetailPlaylist?.id === playlistId) {
+        favBtn.classList.toggle('fav-active', isFavNow);
+        const label = isFavNow ? '取消收藏歌单' : '收藏歌单';
+        favBtn.setAttribute('aria-label', label);
+        favBtn.setAttribute('title', label);
+        favBtn.innerHTML = ICONS.heartAction(isFavNow);
+      } else {
+        renderDetail();
+      }
       renderFavoritesOverlay();
       renderMine();
     }
@@ -6230,6 +6538,25 @@
       return [...TRACKS, ...SEARCH_DEMO_TRACKS.slice(0, 14)];
     }
 
+    function detailStickyHeaderHtml(tracks, animate = false) {
+      const filtered = filterTracksByQuery(tracks, state.detailSearchQuery);
+      const hasQuery = Boolean((state.detailSearchQuery || '').trim());
+      const enterCls = animate ? 'detail-actions-enter' : '';
+      const countText = hasQuery ? `匹配 ${filtered.length} / ${tracks.length} 首` : `共 ${tracks.length} 首`;
+      const playLabel = hasQuery ? `播放匹配 (${filtered.length})` : `播放全部 (${tracks.length})`;
+      return `
+        <button id="detail-play-all-btn" class="btn-primary-pill ${enterCls}" ${filtered.length === 0 ? 'disabled' : ''} onclick="playDetailAll()">${ICONS.playRounded(14)} ${playLabel}</button>
+        <span id="detail-track-count" class="detail-sticky-count ${enterCls}">${countText}</span>
+      `;
+    }
+
+    function playDetailAll() {
+      const tracks = getDetailTracks();
+      const filtered = filterTracksByQuery(tracks, state.detailSearchQuery);
+      if (filtered.length === 0) return;
+      playCollection(filtered.map(t => t.id));
+    }
+
     function updateDetailBody() {
       if (!detailTransitionSettled) return;
       const tracks = getDetailTracks();
@@ -6237,18 +6564,39 @@
       const searchPill = document.getElementById('detail-search-pill');
       const showSearchBtn = resultFeedback.detail.status !== 'empty' && resultFeedback.detail.status !== 'error';
       if (searchPill) searchPill.hidden = !showSearchBtn;
-      if (!hasTracks && state.detailSearchOpen) toggleDetailSearch(false);
+      if (!showSearchBtn && state.detailSearchOpen) {
+        setDetailSearchOpen(false, { auto: true, clearQuery: true });
+      }
       const actions = document.getElementById('detail-sticky-actions');
       if (actions) {
-        actions.innerHTML = hasTracks
-          ? `<button class="btn-primary-pill detail-actions-enter" onclick="playTrack('${tracks[0].id}')">${ICONS.playRounded(14)} 播放全部 (${tracks.length})</button><span class="detail-actions-enter" style="margin-left:auto;font-size:12px;color:var(--color-on-surface-variant);">共 ${tracks.length} 首</span>`
-          : '';
+        actions.innerHTML = hasTracks ? detailStickyHeaderHtml(tracks, true) : '';
       }
       const box = document.getElementById('detail-track-list');
       if (box) {
-        box.innerHTML = hasTracks && !state.detailSearchOpen
+        box.innerHTML = hasTracks && !(state.detailSearchQuery || '').trim()
           ? `<div class="detail-list-fade">${detailTrackListHtml()}</div>`
           : detailTrackListHtml();
+      }
+      const scroller = document.querySelector('#overlay-detail .detail-scroll');
+      if (scroller) onDetailScroll(scroller.scrollTop);
+    }
+
+    function setDetailSearchOpen(next, { auto = false, focus = false, clearQuery = false } = {}) {
+      state.detailSearchOpen = next;
+      const bar = document.getElementById('detail-top-bar');
+      const input = document.getElementById('detail-filter-input');
+      const trigger = document.getElementById('detail-search-btn');
+      if (bar) bar.classList.toggle('search-open', next);
+      if (trigger) trigger.setAttribute('aria-expanded', String(next));
+      if (!next) {
+        if (clearQuery) {
+          state.detailSearchQuery = '';
+          if (input) input.value = '';
+          updateDetailTrackList();
+        }
+        if (input && !auto) input.blur();
+      } else if (focus && input) {
+        setTimeout(() => input.focus(), 80);
       }
     }
 
@@ -6257,13 +6605,33 @@
       const threshold = hero ? Math.max(120, hero.offsetHeight - 104) : 192;
       const scrolled = scrollTop > threshold;
       document.getElementById('detail-top-bar')?.classList.toggle('scrolled', scrolled);
+      document.getElementById('detail-sticky-actions')?.classList.toggle('is-stuck', scrolled);
       document.getElementById('phone')?.classList.toggle('detail-scrolled', scrolled);
+
+      const collapseThreshold = 120;
+      const restoreThreshold = 40;
+      const input = document.getElementById('detail-filter-input');
+      const hasQuery = Boolean((state.detailSearchQuery || '').trim());
+      const isFocused = Boolean(input && document.activeElement === input);
+
+      if (scrollTop > collapseThreshold) {
+        if (state.detailSearchOpen && !hasQuery && !isFocused && !state.detailSearchManualOpen) {
+          state.detailSearchAutoCollapsed = true;
+          setDetailSearchOpen(false, { auto: true });
+        }
+      } else if (scrollTop <= restoreThreshold) {
+        state.detailSearchManualOpen = false;
+        if (state.detailSearchAutoCollapsed && !state.detailSearchManualCollapse && !state.detailSearchOpen) {
+          state.detailSearchAutoCollapsed = false;
+          setDetailSearchOpen(true, { auto: true, focus: false });
+        }
+      }
     }
 
     function detailTrackListHtml() {
       const hasTracks = resultFeedback.detail.status === 'normal';
       if (!hasTracks) return renderResultFeedback('detail');
-      const filtered = filterTracksByQuery(getDetailTracks(), state.detailSearchOpen ? state.detailSearchQuery : '');
+      const filtered = filterTracksByQuery(getDetailTracks(), state.detailSearchQuery);
       if (filtered.length === 0) {
         return filterEmptyHtml('没有找到匹配的歌曲');
       }
@@ -6280,23 +6648,24 @@
     function updateDetailTrackList() {
       const box = document.getElementById('detail-track-list');
       if (box) box.innerHTML = detailTrackListHtml();
+      const tracks = getDetailTracks();
+      if (resultFeedback.detail.status !== 'normal') return;
+      const hasQuery = Boolean((state.detailSearchQuery || '').trim());
+      const filteredCount = filterTracksByQuery(tracks, state.detailSearchQuery).length;
+      const countEl = document.getElementById('detail-track-count');
+      if (countEl) {
+        countEl.textContent = hasQuery ? `匹配 ${filteredCount} / ${tracks.length} 首` : `共 ${tracks.length} 首`;
+      }
+      const playBtn = document.getElementById('detail-play-all-btn');
+      if (playBtn) {
+        playBtn.disabled = filteredCount === 0;
+        playBtn.innerHTML = `${ICONS.playRounded(14)} ${hasQuery ? `播放匹配 (${filteredCount})` : `播放全部 (${tracks.length})`}`;
+      }
     }
 
-    function toggleDetailSearch(force) {
-      const next = typeof force === 'boolean' ? force : !state.detailSearchOpen;
-      state.detailSearchOpen = next;
-      const bar = document.getElementById('detail-top-bar');
-      const input = document.getElementById('detail-filter-input');
-      const trigger = document.getElementById('detail-search-btn');
-      if (bar) bar.classList.toggle('search-open', next);
-      if (trigger) trigger.setAttribute('aria-expanded', String(next));
-      if (!next) {
-        state.detailSearchQuery = '';
-        if (input) { input.value = ''; input.blur(); }
-        updateDetailTrackList();
-      } else if (input) {
-        setTimeout(() => input.focus(), 80);
-      }
+    function handleDetailSearchInput(val) {
+      state.detailSearchQuery = val;
+      updateDetailTrackList();
     }
 
     function handleDetailSearchClear() {
@@ -6307,6 +6676,23 @@
         updateDetailTrackList();
       } else {
         toggleDetailSearch(false);
+      }
+    }
+
+    function toggleDetailSearch(force) {
+      const next = typeof force === 'boolean' ? force : !state.detailSearchOpen;
+      const scroller = document.querySelector('#overlay-detail .detail-scroll');
+      const scrollTop = scroller ? scroller.scrollTop : 0;
+      if (next) {
+        state.detailSearchAutoCollapsed = false;
+        state.detailSearchManualCollapse = false;
+        if (scrollTop > 120) state.detailSearchManualOpen = true;
+        setDetailSearchOpen(true, { auto: false, focus: true });
+      } else {
+        state.detailSearchAutoCollapsed = false;
+        state.detailSearchManualCollapse = true;
+        state.detailSearchManualOpen = false;
+        setDetailSearchOpen(false, { auto: false, clearQuery: true });
       }
     }
 
@@ -6384,20 +6770,22 @@
       phone?.classList.remove('detail-scrolled');
 
       const hasTracks = detailTransitionSettled && resultFeedback.detail.status === 'normal';
+      const showSearchBtn = resultFeedback.detail.status !== 'empty' && resultFeedback.detail.status !== 'error';
+      const isSearchOpen = showSearchBtn && state.detailSearchOpen;
       const isFavPlaylist = state.favoriteSongListIds.includes(p.id);
 
       el.innerHTML = `
-        <div id="detail-top-bar" class="top-nav-bar detail-top-bar ${state.detailSearchOpen ? 'search-open' : ''}">
+        <div id="detail-top-bar" class="top-nav-bar detail-top-bar ${isSearchOpen ? 'search-open' : ''}">
           <button class="icon-btn" onclick="closeDetail()" aria-label="返回">${ICONS.backRounded}</button>
           <div class="detail-search-slot">
             <span class="detail-nav-title">${maybeLong(p.name)}</span>
-            <div id="detail-search-pill" class="detail-search-pill">
-              <button id="detail-search-btn" type="button" class="detail-search-trigger" onclick="toggleDetailSearch(true)" aria-label="歌单内搜索" aria-expanded="${state.detailSearchOpen}" title="歌单内搜索">${ICONS.searchRounded(18)}</button>
-              <input id="detail-filter-input" class="detail-search-input" type="text" value="${escapeHtml(state.detailSearchQuery)}" placeholder="搜索歌名、歌手或专辑..." oninput="state.detailSearchQuery=this.value;updateDetailTrackList()" onkeydown="if(event.key==='Escape')toggleDetailSearch(false)" />
+            <div id="detail-search-pill" class="detail-search-pill" ${showSearchBtn ? '' : 'hidden'}>
+              <button id="detail-search-btn" type="button" class="detail-search-trigger" onclick="toggleDetailSearch(true)" aria-label="歌单内搜索" aria-expanded="${isSearchOpen}" title="歌单内搜索">${ICONS.searchRounded(18)}</button>
+              <input id="detail-filter-input" class="detail-search-input" type="text" value="${escapeHtml(state.detailSearchQuery)}" placeholder="搜索歌名、歌手或专辑..." aria-label="歌单内搜索" oninput="handleDetailSearchInput(this.value)" onkeydown="if(event.key==='Escape')toggleDetailSearch(false)" />
               <button type="button" class="detail-search-clear" onclick="handleDetailSearchClear()" aria-label="清空或收起搜索">${ICONS.closeRounded}</button>
             </div>
           </div>
-          <button class="icon-btn ${isFavPlaylist ? 'fav-active' : ''}" onclick="toggleFavoriteSongList('${p.id}')" aria-label="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}" title="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}">${ICONS.heartAction(isFavPlaylist)}</button>
+          <button id="detail-fav-btn" class="icon-btn ${isFavPlaylist ? 'fav-active' : ''}" onclick="toggleFavoriteSongList('${p.id}')" aria-label="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}" title="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}">${ICONS.heartAction(isFavPlaylist)}</button>
         </div>
         <div class="overlay-scroll detail-scroll" onscroll="onDetailScroll(this.scrollTop)">
           <div class="detail-hero">
@@ -6420,10 +6808,7 @@
             </div>
           </div>
           <div class="detail-body">
-            <div id="detail-sticky-actions" class="detail-sticky-actions">
-              ${hasTracks ? `<button class="btn-primary-pill" onclick="playTrack('${getDetailTracks()[0].id}')">${ICONS.playRounded(14)} 播放全部 (${getDetailTracks().length})</button>` : ''}
-              ${hasTracks ? `<span style="margin-left:auto;font-size:12px;color:var(--color-on-surface-variant);">共 ${getDetailTracks().length} 首</span>` : ''}
-            </div>
+            <div id="detail-sticky-actions" class="detail-sticky-actions">${hasTracks ? detailStickyHeaderHtml(getDetailTracks(), false) : ''}</div>
             <div id="detail-track-list">${detailTransitionSettled ? detailTrackListHtml() : '<div style="height:240px;"></div>'}</div>
             <div class="detail-scroll-spacer"></div>
           </div>
@@ -7578,6 +7963,242 @@
         || state.favoriteCategories[0];
     }
 
+    const FAV_SORT_OPTIONS = [
+      {
+        id: 'manual',
+        label: '手动排序',
+        shortLabel: '手动',
+        desc: '按自定义整理顺序排列',
+        icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+      },
+      {
+        id: 'title',
+        label: '按歌曲名称',
+        shortLabel: '歌名',
+        desc: '按歌名拼音 / 字母顺序排列',
+        icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>'
+      },
+      {
+        id: 'artist',
+        label: '按歌手名称',
+        shortLabel: '歌手',
+        desc: '按歌手名拼音 / 字母顺序排列',
+        icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5.5 19.5c.9-3.2 3.3-4.8 6.5-4.8s5.6 1.6 6.5 4.8"/></svg>'
+      },
+      {
+        id: 'album',
+        label: '按专辑名称',
+        shortLabel: '专辑',
+        desc: '按专辑名拼音 / 字母顺序排列',
+        icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.5"/></svg>'
+      }
+    ];
+
+    const favSortCollator = typeof Intl !== 'undefined' && Intl.Collator
+      ? new Intl.Collator('zh-Hans-CN', { sensitivity: 'base', numeric: true })
+      : null;
+
+    function compareSortText(a, b) {
+      const sa = String(a || '').trim();
+      const sb = String(b || '').trim();
+      if (!sa && !sb) return 0;
+      if (!sa) return 1;
+      if (!sb) return -1;
+      return favSortCollator
+        ? favSortCollator.compare(sa, sb)
+        : sa.localeCompare(sb, 'zh-Hans-CN', { sensitivity: 'base', numeric: true });
+    }
+
+    function sortFavoriteTracks(tracks, sortBy = state.favSortBy, sortOrder = state.favSortOrder) {
+      if (!Array.isArray(tracks) || sortBy === 'manual') return [...tracks];
+      const factor = sortOrder === 'desc' ? -1 : 1;
+      const keyOf = t => sortBy === 'title' ? t.name : sortBy === 'artist' ? t.artist : t.album;
+      return tracks
+        .map((track, idx) => ({ track, idx }))
+        .sort((a, b) => {
+          const ka = String(keyOf(a.track) || '').trim();
+          const kb = String(keyOf(b.track) || '').trim();
+          // 空主排序字段无论升序还是降序始终沉底
+          if (!ka && kb) return 1;
+          if (ka && !kb) return -1;
+          if (ka && kb) {
+            const primary = compareSortText(ka, kb);
+            if (primary !== 0) return primary * factor;
+          }
+          const secondary = compareSortText(a.track.name, b.track.name);
+          if (secondary !== 0) return secondary * factor;
+          return a.idx - b.idx;
+        })
+        .map(item => item.track);
+    }
+
+    function getSortedFavoriteTracks(cat = activeFavCategory()) {
+      if (state.viewState === 'empty' || !cat) return [];
+      const raw = cat.trackIds.map(id => findTrackById(id)).filter(Boolean);
+      return sortFavoriteTracks(raw, state.favSortBy, state.favSortOrder);
+    }
+
+    function getFavSortOption(sortBy = state.favSortBy) {
+      return FAV_SORT_OPTIONS.find(o => o.id === sortBy) || FAV_SORT_OPTIONS[0];
+    }
+
+    function getFavSortFullLabel() {
+      const opt = getFavSortOption();
+      if (opt.id === 'manual') return opt.label;
+      return `${opt.label}（${state.favSortOrder === 'asc' ? '升序' : '降序'}）`;
+    }
+
+    function renderFavSortSheet() {
+      const sheet = document.getElementById('fav-sort-sheet');
+      if (!sheet) return;
+      sheet.innerHTML = `
+        <div class="sheet-handle"></div>
+        <div class="fav-sort-head">
+          <div>
+            <h3 id="fav-sort-sheet-title">排序方式</h3>
+            <p>再次点击当前排序维度可切换升 / 降序</p>
+          </div>
+          <button type="button" class="icon-btn" onclick="closeFavSortSheet()" aria-label="关闭排序选择">${ICONS.closeRounded}</button>
+        </div>
+        <div class="fav-sort-list" role="radiogroup" aria-label="收藏排序维度">
+          ${FAV_SORT_OPTIONS.map(opt => {
+            const selected = state.favSortBy === opt.id;
+            const isAuto = opt.id !== 'manual';
+            const dirText = state.favSortOrder === 'asc' ? '升序 ↑' : '降序 ↓';
+            const subText = isAuto && selected
+              ? (state.favSortOrder === 'asc' ? '当前升序（A → Z），再次点击切换降序' : '当前降序（Z → A），再次点击切换升序')
+              : opt.desc;
+            return `
+              <button type="button" class="fav-sort-option ${selected ? 'selected' : ''}" role="radio" aria-checked="${selected}" onclick="selectFavSort('${opt.id}')">
+                <span class="fav-sort-option-icon">${opt.icon}</span>
+                <span class="fav-sort-option-copy">
+                  <span class="fav-sort-option-title">${opt.label}</span>
+                  <span class="fav-sort-option-sub">${subText}</span>
+                </span>
+                <span class="fav-sort-option-right">
+                  ${selected && isAuto ? `<span class="fav-sort-dir-pill">${dirText}</span>` : ''}
+                  ${selected ? ICONS.check : ''}
+                </span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function openFavSortSheet() {
+      const scrim = document.getElementById('fav-sort-scrim');
+      if (!scrim) return;
+      renderFavSortSheet();
+      scrim.classList.add('active');
+    }
+
+    function closeFavSortSheet() {
+      document.getElementById('fav-sort-scrim')?.classList.remove('active');
+    }
+
+    function selectFavSort(sortBy) {
+      if (sortBy === 'manual') {
+        state.favSortBy = 'manual';
+        state.favSortOrder = 'asc';
+        closeFavSortSheet();
+        updateFavoritesSortUi();
+        updateFavoritesTrackList();
+        showProtoToast('已切换为手动排序');
+        return;
+      }
+      if (state.favSortBy === sortBy) {
+        state.favSortOrder = state.favSortOrder === 'asc' ? 'desc' : 'asc';
+        renderFavSortSheet();
+        updateFavoritesSortUi();
+        updateFavoritesTrackList();
+        showProtoToast(`已切换为${getFavSortFullLabel()}`);
+        return;
+      }
+      state.favSortBy = sortBy;
+      state.favSortOrder = 'asc';
+      closeFavSortSheet();
+      updateFavoritesSortUi();
+      updateFavoritesTrackList();
+      showProtoToast(`已切换为${getFavSortFullLabel()}`);
+    }
+
+    function resetFavSortToManual() {
+      state.favSortBy = 'manual';
+      state.favSortOrder = 'asc';
+      updateFavoritesSortUi();
+      updateFavoritesTrackList();
+      showProtoToast('已恢复手动排序');
+    }
+
+    function updateFavoritesSortUi() {
+      const btn = document.getElementById('fav-sort-trigger');
+      const opt = getFavSortOption();
+      const isAuto = opt.id !== 'manual';
+      if (btn) {
+        btn.classList.toggle('active', isAuto);
+        btn.setAttribute('aria-label', `排序方式：${getFavSortFullLabel()}`);
+        btn.innerHTML = `${ICONS.sortLines(14)}<span>${opt.shortLabel}</span><span class="fav-sort-dir">${isAuto ? (state.favSortOrder === 'asc' ? '↑' : '↓') : '▾'}</span>`;
+      }
+      const meta = document.getElementById('fav-toolbar-meta');
+      if (meta) {
+        const html = favToolbarMetaHtml();
+        meta.innerHTML = html;
+        meta.hidden = !html;
+      }
+    }
+
+    function favToolbarMetaHtml() {
+      const cat = activeFavCategory();
+      const sorted = getSortedFavoriteTracks(cat);
+      const query = (state.favoritesSearchQuery || '').trim();
+      const filtered = filterTracksByQuery(sorted, query);
+      const isAuto = state.favSortBy !== 'manual';
+      if (!isAuto && !query) return '';
+      const leftText = query
+        ? `匹配 ${filtered.length} / ${sorted.length} 首${isAuto ? ` · ${getFavSortFullLabel()}` : ''}`
+        : `当前排序：${getFavSortFullLabel()}`;
+      return `<span>${leftText}</span>${isAuto ? `<button type="button" class="fav-sort-reset" onclick="resetFavSortToManual()">恢复手动</button>` : ''}`;
+    }
+
+    function onFavoritesScroll(scrollTop) {
+      const toolbar = document.getElementById('fav-sticky-toolbar');
+      if (!toolbar) return;
+      const scroller = toolbar.closest('.overlay-scroll');
+      const stuck = scroller
+        ? toolbar.getBoundingClientRect().top <= scroller.getBoundingClientRect().top + 1
+        : scrollTop > 96;
+      toolbar.classList.toggle('is-stuck', stuck && scrollTop > 4);
+    }
+
+    function handleFavoritesSearchInput(val) {
+      state.favoritesSearchQuery = val;
+      const clearBtn = document.getElementById('favorites-search-clear-btn');
+      if (clearBtn) clearBtn.hidden = !val;
+      updateFavoritesTrackList();
+      const meta = document.getElementById('fav-toolbar-meta');
+      if (meta) {
+        const html = favToolbarMetaHtml();
+        meta.innerHTML = html;
+        meta.hidden = !html;
+      }
+    }
+
+    function clearFavoritesSearch() {
+      state.favoritesSearchQuery = '';
+      const input = document.getElementById('favorites-filter-input');
+      const clearBtn = document.getElementById('favorites-search-clear-btn');
+      if (input) { input.value = ''; input.focus(); }
+      if (clearBtn) clearBtn.hidden = true;
+      updateFavoritesTrackList();
+      const meta = document.getElementById('fav-toolbar-meta');
+      if (meta) {
+        const html = favToolbarMetaHtml();
+        meta.innerHTML = html;
+        meta.hidden = !html;
+      }
+    }
+
     function favoritesTrackListHtml() {
       if (state.favTab === 'songlists') {
         const favPlaylists = state.viewState === 'empty' ? [] : PLAYLISTS.filter(p => state.favoriteSongListIds.includes(p.id));
@@ -7600,11 +8221,9 @@
         `).join('');
       }
       const cat = activeFavCategory();
-      const favTracks = state.viewState === 'empty' || !cat
-        ? []
-        : cat.trackIds.map(id => findTrackById(id)).filter(Boolean);
+      const sortedTracks = getSortedFavoriteTracks(cat);
       if (state.viewState === 'loading') return renderSkeletonRows(5);
-      if (favTracks.length === 0) {
+      if (sortedTracks.length === 0) {
         return `<div class="state-box" role="status">
             <div class="state-icon" aria-hidden="true">
               <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.2c-.3 0-.6-.1-.8-.3l-6.3-5.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.5 0l.6.6.6-.6a4.6 4.6 0 0 1 6.5 0 4.7 4.7 0 0 1 0 6.8l-6.3 5.9c-.2.2-.5.3-.8.3z"/></svg>
@@ -7613,7 +8232,7 @@
             <p class="state-desc">${cat?.isDefault ? '在全屏播放页点亮爱心，收藏的歌曲会出现在这里。' : '在全屏播放页长按爱心，即可将歌曲加入这个分组。'}</p>
           </div>`;
       }
-      const filtered = filterTracksByQuery(favTracks, state.favoritesSearchOpen ? state.favoritesSearchQuery : '');
+      const filtered = filterTracksByQuery(sortedTracks, state.favoritesSearchQuery);
       if (filtered.length === 0) {
         return filterEmptyHtml('没有找到匹配的收藏歌曲');
       }
@@ -7626,10 +8245,7 @@
     }
 
     function toggleFavoritesSearch() {
-      state.favoritesSearchOpen = !state.favoritesSearchOpen;
-      if (!state.favoritesSearchOpen) state.favoritesSearchQuery = '';
-      renderFavoritesOverlay();
-      if (state.favoritesSearchOpen) document.getElementById('favorites-filter-input')?.focus();
+      document.getElementById('favorites-filter-input')?.focus();
     }
 
     let feedbackLastSentAt = 0;
@@ -7796,9 +8412,14 @@
 
     function openFavoriteManagement() {
       const cat = activeFavCategory();
+      const isAutoSort = state.favSortBy !== 'manual';
       showActionDialog('管理曲目', `${cat.name} · ${cat.trackIds.length} 首`, '', `
         <button class="fav-choice" onclick="startFavoriteEdit('order')">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>调整曲目顺序
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>
+          <span class="fav-choice-copy">
+            <span>调整曲目顺序</span>
+            ${isAutoSort ? `<span class="fav-choice-sub">当前为「${getFavSortFullLabel()}」，进入后将切回手动排序</span>` : ''}
+          </span>
         </button>
         <button class="fav-choice fav-remove-choice" onclick="startFavoriteEdit('remove')">${ICONS.trashRounded}批量移除</button>`);
     }
@@ -7806,6 +8427,11 @@
     function startFavoriteEdit(mode) {
       closeDialog();
       const cat = activeFavCategory();
+      if (mode === 'order' && state.favSortBy !== 'manual') {
+        state.favSortBy = 'manual';
+        state.favSortOrder = 'asc';
+        showProtoToast('已切回手动排序，调整并保存后应用新顺序');
+      }
       favoriteEdit = { mode, categoryId: cat.id, ids: [...cat.trackIds], selected: new Set() };
       renderFavoritesOverlay();
     }
@@ -7900,7 +8526,8 @@
 
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
-      if (document.querySelector('#dialog-scrim.active #action-dialog-title')) closeDialog();
+      if (document.getElementById('fav-sort-scrim')?.classList.contains('active')) closeFavSortSheet();
+      else if (document.querySelector('#dialog-scrim.active #action-dialog-title')) closeDialog();
       else if (state.showFavoritesOverlay && favoriteEdit && !document.querySelector('.scrim.active') && !state.isFullPlayerOpen) finishFavoriteEdit();
     });
 
@@ -7932,27 +8559,29 @@
         return renderFavoriteEditor(el, cat);
       }
       favoriteEdit = null;
-      const favTracks = state.viewState === 'empty' || !cat
-        ? []
-        : cat.trackIds.map(id => findTrackById(id)).filter(Boolean);
+      const favTracks = getSortedFavoriteTracks(cat);
+      const sortOpt = getFavSortOption();
+      const isAutoSort = sortOpt.id !== 'manual';
+      const metaHtml = state.favTab === 'tracks' && favTracks.length > 0 && state.viewState === 'normal'
+        ? favToolbarMetaHtml()
+        : '';
 
       el.innerHTML = `
         <div class="top-nav-bar">
           <button class="icon-btn" onclick="closeFavoritesOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
           <span style="font-size:16px;font-weight:600;flex:1;">返回我的</span>
           <button class="icon-btn" onclick="openImportPlaylistDialog()" aria-label="导入外部歌单" title="导入外部歌单">${ICONS.importLink(19)}</button>
-          ${state.favTab === 'tracks' && favTracks.length > 0 ? `<button class="icon-btn" onclick="toggleFavoritesSearch()" aria-label="收藏内搜索" title="收藏内搜索">${ICONS.searchRounded(19)}</button>` : ''}
         </div>
-        <div class="overlay-scroll">
+        <div class="overlay-scroll" onscroll="onFavoritesScroll(this.scrollTop)">
           <div class="fav-heading">
             <h2 class="page-title">我的收藏</h2>
             ${state.favTab === 'tracks' && favTracks.length && state.viewState === 'normal' ? `
-              <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playCollection(activeFavCategory().trackIds)">${ICONS.playRounded(13)} 播放全部</button>
+              <button class="btn-primary-pill" style="height:36px;padding:0 16px;" onclick="playCollection(getSortedFavoriteTracks(activeFavCategory()).map(t => t.id))">${ICONS.playRounded(13)} 播放全部</button>
               <button class="text-action-btn" onclick="openFavoriteManagement()">管理</button>` : ''}
           </div>
           <div class="fav-chip-row" style="margin-bottom:10px;">
             <button class="fav-chip ${state.favTab === 'tracks' ? 'selected' : ''}" onclick="state.favTab='tracks';renderFavoritesOverlay()">歌曲</button>
-            <button class="fav-chip ${state.favTab === 'songlists' ? 'selected' : ''}" onclick="state.favTab='songlists';state.favoritesSearchOpen=false;state.favoritesSearchQuery='';renderFavoritesOverlay()">歌单 (${state.favoriteSongListIds.length})</button>
+            <button class="fav-chip ${state.favTab === 'songlists' ? 'selected' : ''}" onclick="state.favTab='songlists';state.favoritesSearchQuery='';renderFavoritesOverlay()">歌单 (${state.favoriteSongListIds.length})</button>
           </div>
           ${state.favTab === 'tracks' ? `
             <div class="group-strip">
@@ -7965,12 +8594,18 @@
               <button class="icon-btn" onclick="openGroupMenu()" aria-label="管理分组" title="管理分组">${ICONS.groups}</button>
             </div>
           ` : ''}
-          ${state.favTab === 'tracks' && state.favoritesSearchOpen ? `
-            <div class="inline-filter-bar">
-              ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
-              <input id="favorites-filter-input" type="text" value="${escapeHtml(state.favoritesSearchQuery)}" placeholder="搜索当前分组内的歌名、歌手或专辑..." oninput="this.nextElementSibling.hidden=!this.value;state.favoritesSearchQuery=this.value;updateFavoritesTrackList()" />
-              <button ${state.favoritesSearchQuery ? '' : 'hidden'} class="icon-btn" onclick="state.favoritesSearchQuery='';renderFavoritesOverlay();document.getElementById('favorites-filter-input')?.focus()" aria-label="清空搜索">${ICONS.closeRounded}</button>
+          ${state.favTab === 'tracks' && favTracks.length > 0 && state.viewState === 'normal' ? `
+            <div id="fav-sticky-toolbar" class="fav-sticky-toolbar">
+              <div class="pinned-search-bar">
+                ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
+                <input id="favorites-filter-input" type="text" value="${escapeHtml(state.favoritesSearchQuery)}" placeholder="搜索歌名、歌手或专辑" aria-label="搜索当前分组歌曲" oninput="handleFavoritesSearchInput(this.value)" onkeydown="if(event.key==='Escape'){clearFavoritesSearch();this.blur();}" />
+                <button id="favorites-search-clear-btn" type="button" class="pinned-search-clear" ${state.favoritesSearchQuery ? '' : 'hidden'} onclick="clearFavoritesSearch()" aria-label="清空搜索">${ICONS.closeRounded}</button>
+              </div>
+              <button id="fav-sort-trigger" type="button" class="fav-sort-btn ${isAutoSort ? 'active' : ''}" onclick="openFavSortSheet()" aria-label="排序方式：${getFavSortFullLabel()}" title="排序方式">
+                ${ICONS.sortLines(14)}<span>${sortOpt.shortLabel}</span><span class="fav-sort-dir">${isAutoSort ? (state.favSortOrder === 'asc' ? '↑' : '↓') : '▾'}</span>
+              </button>
             </div>
+            <div id="fav-toolbar-meta" class="fav-toolbar-meta" ${metaHtml ? '' : 'hidden'}>${metaHtml}</div>
           ` : ''}
           <div id="favorites-track-list">${favoritesTrackListHtml()}</div>
           <div class="detail-scroll-spacer"></div>
@@ -9762,12 +10397,21 @@
       sharedBadgeCleanup = cleanup;
     }
 
+    function resetDetailSearchState() {
+      state.detailSearchOpen = true;
+      state.detailSearchQuery = '';
+      state.detailSearchAutoCollapsed = false;
+      state.detailSearchManualCollapse = false;
+      state.detailSearchManualOpen = false;
+    }
+
     function openDetail(id) {
       const playlist = PLAYLISTS.find(p => p.id === id) || PLAYLISTS[0];
       const sourceCover = document.querySelector(`[data-playlist-cover="${playlist.id}"]`);
       const sourceTitle = document.querySelector(`[data-playlist-title="${playlist.id}"]`);
       const sourceBadge = document.querySelector(`[data-playlist-playcount="${playlist.id}"]`);
       const cardRadius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
+      resetDetailSearchState();
       state.selectedDetailPlaylist = { ...playlist, platform: state.platformPlaylist };
       syncChromeVisibility();
       requestPlaylistDetail();
@@ -9785,6 +10429,7 @@
         || SEARCH_DEMO_PLAYLISTS.find(p => p.id === id)
         || SEARCH_DEMO_PLAYLISTS[0];
       const sourceCover = document.querySelector(`[data-search-playlist-cover="${playlist.id}"]`);
+      resetDetailSearchState();
       state.selectedDetailPlaylist = { ...playlist, platform: getPlatformDisplayName(playlist.platform) };
       syncChromeVisibility();
       requestPlaylistDetail();
@@ -9804,8 +10449,7 @@
       const isSearchCover = Boolean(toCover?.hasAttribute('data-search-playlist-cover'));
       const cardRadius = isSearchCover ? 12 : (state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18);
       state.selectedDetailPlaylist = null;
-      state.detailSearchOpen = false;
-      state.detailSearchQuery = '';
+      resetDetailSearchState();
       syncChromeVisibility();
       if (playlist && fromCover && toCover) {
         runSharedRectFlip(fromCover, toCover, 0, cardRadius, playlist.grad, 220, () => {});
@@ -9815,6 +10459,7 @@
 
     function openFavoritesOverlay() { state.showFavoritesOverlay = true; syncChromeVisibility(); renderFavoritesOverlay(); }
     function closeFavoritesOverlay() {
+      closeFavSortSheet();
       state.showFavoritesOverlay = false;
       state.favoritesSearchOpen = false;
       state.favoritesSearchQuery = '';

@@ -18,6 +18,24 @@ class DomainModelsTest {
     }
 
     @Test
+    fun `旧显示偏好缺省收藏排序字段默认回退手动升序且可持久化`() {
+        val old = Json.decodeFromString<DisplayPreferences>("""{"playlistColumns":3}""")
+        assertEquals(FavoriteSortBy.MANUAL, old.favoriteSortBy)
+        assertEquals(FavoriteSortOrder.ASC, old.favoriteSortOrder)
+        val updated = old.copy(
+            favoriteSortBy = FavoriteSortBy.ARTIST,
+            favoriteSortOrder = FavoriteSortOrder.DESC
+        )
+        assertEquals(updated, Json.decodeFromString<DisplayPreferences>(Json.encodeToString(updated)))
+        // 手动排序遇到异常 DESC 时 normalized 必须归一回 ASC
+        val abnormalManual = DisplayPreferences(
+            favoriteSortBy = FavoriteSortBy.MANUAL,
+            favoriteSortOrder = FavoriteSortOrder.DESC
+        ).normalized()
+        assertEquals(FavoriteSortOrder.ASC, abnormalManual.favoriteSortOrder)
+    }
+
+    @Test
     fun `音乐平台与音质枚举解析`() {
         assertEquals(MusicPlatform.KW, MusicPlatform.fromId("KW"))
         assertEquals(MusicPlatform.WY, MusicPlatform.fromId(" wy "))

@@ -28,6 +28,36 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-24 收藏多维排序 + 收藏吸顶搜索 + 歌单详情默认展开与上滑收起（Android Compose 同步与对抗式审查闭环）
+
+- **收藏多维排序模型与跨平台排序引擎**：
+  - [FavoriteModels.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/FavoriteModels.kt)、[DisplayPreferences.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/DisplayPreferences.kt)、[UserPreferencesStorage.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/storage/UserPreferencesStorage.kt) 与 [AndroidUserPreferencesStorage.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/storage/AndroidUserPreferencesStorage.kt)：新增 `FavoriteSortBy`（手动/歌名/歌手/专辑）与 `FavoriteSortOrder`（升序/降序），向后兼容挂入 `DisplayPreferences`（`normalized()` 兜底 `MANUAL -> ASC`、存储 `Json` 开启 `coerceInputValues = true`、`updateDisplay` 无变更免写盘）。
+  - 新增 [FavoriteTrackSort.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoriteTrackSort.kt) 与 [FavoriteTrackSort.android.kt](../feature/mine/src/androidMain/kotlin/com/xmusic/feature/mine/FavoriteTrackSort.android.kt)：基于 `android.icu.text.Collator`（`zh-Hans-CN` + `PRIMARY` + `setNumericCollation(true)`，JVM 单测自动回退自然数 + `java.text.Collator`）预计算 `FavoriteTrackSortIndex`，翻转升降序零 `Collator` 重建；空主/次字段无论升降序始终沉底并稳定保序；超过 200 首自动切 `Dispatchers.Default` 异步构建索引防主线程掉帧。
+- **收藏页吸顶搜索与排序交互**：
+  - [XMusicIcons.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/icon/XMusicIcons.kt) 新增 `SortLines` 与 `AlbumDisc` 图标；新增 [FavoriteSortComponents.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoriteSortComponents.kt) 与更新 [FavoritesScreen.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoritesScreen.kt)、[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)：移除顶栏搜索按钮，改为 `LazyColumn` 0px 无缝 `stickyHeader` 吸顶工具栏（38dp 胶囊搜索栏 + 排序胶囊按钮，分隔线与聚焦边框在 Draw 阶段延迟读取零滚动重组）+ 元信息条（「恢复手动」）+ `ModalBottomSheet` 排序抽屉（二次点击翻转升降序并在抽屉内即时反馈）；吸顶态切排序锚定 `stickyHeader` 防乱跳；非手动排序进入「调整曲目顺序」自动切回手动并提示；过滤态「播放匹配」与单曲点击队列一致；预计算 `categoryCountByTrack` O(1) 查表。
+- **歌单详情默认展开搜索与上滑自动收起**：
+  - [SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt)、[SongListViewModel.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListViewModel.kt)、[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 与 [MainActivity.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt)：顶栏圆角搜索胶囊默认展开且不抢焦点，上滑 `> 120dp`（无词且未聚焦、非滚动后手动展开）自动平滑收起为右侧放大镜露出歌单标题，滑回 `<= 40dp` 自动恢复；抽离 `DetailSearchPill` 通过 `Modifier.layout` / `drawWithContent` / `graphicsLayer` 延迟读值实现 260ms 动画零帧重组；`DetailPlayAllBar` 支持「播放匹配 (N)」、`匹配 M / N 首`、吸顶底线与窄屏防挤压，单曲点播与播放匹配共享过滤队列；系统返回键仅在搜索活跃态拦截，静默默认展开态一键返回。
+- **独立对抗式审查闭环（0 P0 + 8 P1 + 4 P2 全部修复）**：
+  - 闭环修复 `searchFocused` 残留致返回键死锁与重试后搜索栏卡死、聚焦上滑失焦后不收起、两页过滤队列不一致、收藏吸顶 4dp 露缝、吸顶切排序追随旧 key 乱跳、抽屉内 Snackbar 被遮挡、动画未延迟读值、48dp 热区与大字号/窄屏防裁切、大列表后台排序、快切歌单重置 `listState` 与加载中 `×` 保护、切分组清搜索词及持久化归一化。
+- **验证与状态**：新增 [FavoriteTrackSortTest.kt](../feature/mine/src/commonTest/kotlin/com/xmusic/feature/mine/FavoriteTrackSortTest.kt)（5 项）并扩充 [DomainModelsTest.kt](../core/model/src/commonTest/kotlin/com/xmusic/core/model/DomainModelsTest.kt)；`.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（395 tasks，零新增警告）。未提交、未安装真机。
+
+### 2026-12-24 Sentry 用户反馈第一批 P0 修复（XMUSIC-7 / XMUSIC-8 #2）与第二批 H5 原型（XMUSIC-8 #1 / #3）（双线对抗式审查闭环）
+
+- **第一批 P0 修复（纯代码与单测，已完成独立对抗式审查，0 P0 + 3 P1 + 2 P2 全部修复）**：
+  - **同名异歌手歌词错配（XMUSIC-7）**：
+    - [TrackSourceMatcher.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/TrackSourceMatcher.kt)：`matchScore` 新增 `allowSingerMismatch: Boolean = false`，双方均有歌手且 `singerScore == 0` 时默认拦截返回 `-1`（歌词匹配/逐字升级严禁零歌手分命中，保留未知歌手兜底）；换源场景仅在剥离 `(Single)`/`- Single`/`(单曲)`/`- EP` 后缀后的非单曲同名专辑完全一致且时长差 `≤ 3s` 时允许跨语种艺名兜底。
+    - [DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt)：`findLyricFromOtherPlatforms` 启用 `strictDurationFilter = true, allowSingerMismatch = false`，移除 `+10` 逐字平台暴力加分，改为按 `score` 降序 → 逐字平台同分倾斜 → 时长差升序排序。
+    - 补充 [TrackSourceMatcherTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/TrackSourceMatcherTest.kt) 与 [DefaultMusicSourceRepositoryTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/DefaultMusicSourceRepositoryTest.kt) 回归单测（含四海foresea vs 连诗雅《水星逆行》、单曲后缀防绕过、同歌手高分优先于逐字低分等）。
+  - **手动换源“点击后似乎没换”（XMUSIC-8 #2）**：
+    - [Playback.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/Playback.kt)、[PlaybackSessionState.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackSessionState.kt)、[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 与 [FullPlayerScreen.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/FullPlayerScreen.kt)：新增 `PlaybackState.activeSourcePlatform`，全路径（含换源解析等待期 `preserveSwitchedFlag = previous != null` 防闪烁、失败回滚、预置切项、系统恢复、选回原曲不误标 `isSourceSwitched`）准确同步，顶部胶囊改为展示实际播放平台名。
+    - [AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) 与 [PlayerViewModel.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerViewModel.kt)：抽取 `extractPlayableScriptPlatforms`（校验 `musicUrl` 能力），手动换源候选按当前脚本实际可播放平台剪枝；修复 `PLAYING && error != null` 回滚时进度心跳秒清错误条的问题；[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 补齐 `sourceSwitchRevision` Toast 消费与非播放页错误 Toast 兜底。
+    - 补充 [AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt) 与 [PlayerViewModelTest.kt](../feature/player/src/commonTest/kotlin/com/xmusic/feature/player/PlayerViewModelTest.kt) 回归单测。
+  - **门禁验证**：`.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过。
+- **第二批 P1 体验需求 H5 原型（仅改动 [docs/ui-prototype/index.html](ui-prototype/index.html)，已完成独立对抗式审查，0 P0 + 3 P1 + 1 P2 全部修复，待用户确认后同步 Compose）**：
+  - **收藏分组多维度排序（XMUSIC-8 #1）**：新增吸顶工具栏排序胶囊按钮与底部抽屉，支持「手动排序（默认）/ 按歌曲名称 / 按歌手名称 / 按专辑名称」及升/降序切换（`zh-Hans-CN` 拼音/数字排序、空字段升降序稳定沉底、吸顶态跨维度切换局部刷新不跳顶、非手动排序进入调整顺序自动切回手动并提示）。
+  - **歌单/收藏内部搜索框体验（XMUSIC-8 #3）**：收藏分组采用 `38px` 圆角胶囊搜索栏 0px 无缝吸顶；歌单详情页恢复原顶栏可向左展开的圆角胶囊搜索按钮，默认展开但不抢焦点，列表上滑超 `120px`（无搜索词且未聚焦）自动平滑收起为右侧放大镜以展示歌单标题，滑回 `<= 40px`（非用户主动关闭）自动恢复默认展开，任意位置点击放大镜均可展开并筛选，吸顶「播放全部 / 播放匹配 (N)」条紧贴 `top: 84px`。无头 Edge 浅色/深色及 320px~390px 窄屏实测 0 报错。
+- **当前状态**：未提交、未安装真机；待用户确认 H5 原型后可同步 Compose 并一并验证。
+
 ### 2026-12-24 酷狗 KRC 原生逐字歌词解析与跨平台逐字歌词优先热升级（含对抗式审查闭环）
 
 - **前置提交**：上一阶段 M1「播放音效与听感增强 + 全屏播放页 5 槽位重构」已原子提交至 `main`（`383347c`）。
