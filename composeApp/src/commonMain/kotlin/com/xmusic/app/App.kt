@@ -143,6 +143,7 @@ import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SourceScreen
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -517,6 +518,20 @@ fun App(
             LocalPlaybackWaveVisible provides isAppForeground
         ) {
         SharedTransitionLayout {
+            val sharedTransitionActive = isTransitionActive
+            // 转场结束后按共享元素 API 约定卸下底层歌单卡片的隐藏锚点，复位匹配状态；
+            // 否则详情页封面会被持久匹配锁死在转场期的旧 bounds 上，展开/收起简介时高度动画触发
+            // matchParentSize 居中位移，导致封面图片上下跳动。
+            var detailCoverTransitionSettled by remember { mutableStateOf(false) }
+            val detailActive = detailState.songList != null
+            LaunchedEffect(detailActive, sharedTransitionActive) {
+                if (!detailActive) {
+                    detailCoverTransitionSettled = false
+                } else if (!sharedTransitionActive) {
+                    delay(32L)
+                    detailCoverTransitionSettled = true
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -580,19 +595,23 @@ fun App(
                                                     } else {
                                                         val itemKey = "${item.platform.id}_${item.id}"
                                                         val isMatchedDetailCover = isDetailActive && itemKey == activeDetailCoverKey
-                                                        Modifier.sharedElementWithCallerManagedVisibility(
-                                                            sharedContentState = rememberSharedContentState(
-                                                                key = "playlist_cover_$itemKey"
-                                                            ),
-                                                            visible = !isMatchedDetailCover,
-                                                            boundsTransform = { _, _ ->
-                                                                tween(
-                                                                    durationMillis = 230,
-                                                                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                                                )
-                                                            },
-                                                            zIndexInOverlay = 0f
-                                                        )
+                                                        if (isMatchedDetailCover && detailCoverTransitionSettled) {
+                                                            Modifier
+                                                        } else {
+                                                            Modifier.sharedElementWithCallerManagedVisibility(
+                                                                sharedContentState = rememberSharedContentState(
+                                                                    key = "playlist_cover_$itemKey"
+                                                                ),
+                                                                visible = !isMatchedDetailCover,
+                                                                boundsTransform = { _, _ ->
+                                                                    tween(
+                                                                        durationMillis = 230,
+                                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+                                                                    )
+                                                                },
+                                                                zIndexInOverlay = 0f
+                                                            )
+                                                        }
                                                     }
                                                 },
                                                 onSelectPlatform = { platform ->
