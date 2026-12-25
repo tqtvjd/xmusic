@@ -42,6 +42,7 @@ import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
+import com.xmusic.core.designsystem.component.XMusicPlayAllButton
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
 import com.xmusic.core.designsystem.component.XMusicTrackRow
@@ -161,20 +162,7 @@ fun LeaderboardScreen(
                     }
                     if (state.tracks.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(12.dp))
-                        Button(
-                            onClick = onPlayAll,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                            modifier = Modifier.height(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = XMusicIcons.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        XMusicPlayAllButton(onClick = onPlayAll)
                     }
                 }
             }

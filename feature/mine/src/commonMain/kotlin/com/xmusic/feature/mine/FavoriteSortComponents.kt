@@ -17,13 +17,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,54 +29,42 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.FavoriteSortBy
 import com.xmusic.core.model.FavoriteSortOrder
 
 /**
- * 收藏分组吸顶工具栏：左侧 38dp 视觉高度圆角胶囊搜索栏 + 右侧多维排序胶囊按钮。
- * 吸顶分隔线与聚焦边框颜色均在 Draw 阶段（`drawBehind` / `drawWithContent`）延迟读取，
- * 确保滚动与聚焦过渡期间零不必要重组；交互触控热区满足 48dp 无障碍最小尺寸，大字号自适应不裁切。
+ * 收藏页吸顶工具栏：左侧复用公共 [XMusicInlineSearchBar] 圆角胶囊搜索栏，
+ * 歌曲 Tab 下右侧附带多维排序胶囊按钮（歌单 Tab 可隐藏排序按钮）。
+ * 吸顶分隔线在 Draw 阶段延迟读取，确保滚动期间零不必要重组。
  */
 @Composable
 internal fun FavoriteStickyToolbar(
     query: String,
+    placeholder: String,
     sortBy: FavoriteSortBy,
     sortOrder: FavoriteSortOrder,
     isStuck: Boolean,
+    showSortButton: Boolean = true,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
     onOpenSortSheet: () -> Unit,
@@ -92,20 +76,6 @@ internal fun FavoriteStickyToolbar(
         targetValue = if (isStuck) colors.outlineVariant else Color.Transparent,
         animationSpec = tween(durationMillis = 180),
         label = "favStickyDivider"
-    )
-    var searchFocused by remember { mutableStateOf(false) }
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-
-    val searchBgColorState = animateColorAsState(
-        targetValue = if (searchFocused) colors.surface else colors.surfaceContainer,
-        animationSpec = tween(durationMillis = 160),
-        label = "favSearchBg"
-    )
-    val searchBorderColorState = animateColorAsState(
-        targetValue = if (searchFocused) colors.primary else Color.Transparent,
-        animationSpec = tween(durationMillis = 160),
-        label = "favSearchBorder"
     )
     val sortBgColor = if (isAutoSort) colors.primaryContainer else colors.surfaceContainer
     val sortContentColor = if (isAutoSort) colors.onPrimaryContainer else colors.onSurface
@@ -146,150 +116,75 @@ internal fun FavoriteStickyToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 左侧圆角胶囊搜索栏（视觉 38dp，大字号自动撑高，聚焦边框在 Draw 阶段延迟绘制）
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 38.dp)
-                .clip(CircleShape)
-                .drawBehind { drawRect(searchBgColorState.value) }
-                .drawWithContent {
-                    drawContent()
-                    val borderColor = searchBorderColorState.value
-                    if (borderColor.alpha > 0f) {
-                        val strokePx = 1.5.dp.toPx()
-                        val half = strokePx / 2f
-                        val radius = size.height / 2f
-                        drawRoundRect(
-                            color = borderColor,
-                            topLeft = Offset(half, half),
-                            size = Size(size.width - strokePx, size.height - strokePx),
-                            cornerRadius = CornerRadius(radius, radius),
-                            style = Stroke(width = strokePx)
-                        )
-                    }
-                }
-                .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = XMusicIcons.Search,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
+        XMusicInlineSearchBar(
+            query = query,
+            placeholder = placeholder,
+            onQueryChange = onQueryChange,
+            onClear = onClearQuery,
+            accessibilityLabel = placeholder,
+            modifier = Modifier.weight(1f)
+        )
+
+        if (showSortButton) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.CenterStart
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenSortSheet)
+                    .semantics { contentDescription = sortAccessibilityLabel },
+                contentAlignment = Alignment.Center
             ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "搜索歌名、歌手或专辑",
-                        fontSize = 13.sp,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontSize = 13.sp,
-                        color = colors.onSurface
-                    ),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { searchFocused = it.isFocused }
-                        .semantics { contentDescription = "搜索当前分组歌曲" }
-                )
-            }
-            if (query.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .sizeIn(minWidth = 44.dp, minHeight = 38.dp)
+                        .heightIn(min = 38.dp)
                         .clip(CircleShape)
-                        .clickable(role = Role.Button) {
-                            onClearQuery()
-                            focusRequester.requestFocus()
-                        }
-                        .semantics { contentDescription = "清空搜索" },
-                    contentAlignment = Alignment.Center
+                        .background(sortBgColor)
+                        .border(1.dp, sortBorderColor, CircleShape)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = XMusicIcons.Close,
+                        imageVector = XMusicIcons.SortLines,
                         contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
+                        tint = sortContentColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = sortBy.shortLabel,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sortContentColor,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = dirIndicator,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = sortContentColor.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
-            }
-        }
-
-        // 右侧排序胶囊按钮：外层保证 >= 48dp 最小触控热区，内层保持 38dp 轻盈视觉（大字号自动撑高）
-        Box(
-            modifier = Modifier
-                .heightIn(min = 48.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onOpenSortSheet)
-                .semantics { contentDescription = sortAccessibilityLabel },
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 38.dp)
-                    .clip(CircleShape)
-                    .background(sortBgColor)
-                    .border(1.dp, sortBorderColor, CircleShape)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = XMusicIcons.SortLines,
-                    contentDescription = null,
-                    tint = sortContentColor,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = sortBy.shortLabel,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sortContentColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Text(
-                    text = dirIndicator,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sortContentColor.copy(alpha = 0.9f),
-                    maxLines = 1,
-                    softWrap = false
-                )
             }
         }
     }
 }
 
 /**
- * 收藏工具栏下方元信息提示条：展示匹配数 / 当前排序维度，并在自动排序时提供「恢复手动」快捷入口。
+ * 收藏工具栏下方元信息提示条：展示当前范围匹配数 / 排序状态，并在需要时提供「恢复手动」快捷入口。
  */
 @Composable
 internal fun FavoriteToolbarMetaRow(
+    scopeName: String,
     query: String,
     filteredCount: Int,
     totalCount: Int,
     sortBy: FavoriteSortBy,
     sortOrder: FavoriteSortOrder,
+    showInlineReset: Boolean,
+    unitLabel: String = "首",
     onResetManual: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -299,7 +194,8 @@ internal fun FavoriteToolbarMetaRow(
 
     val fullLabel = sortBy.fullLabel(sortOrder)
     val leftText = if (hasQuery) {
-        "匹配 $filteredCount / $totalCount 首" + if (isAutoSort) " · $fullLabel" else ""
+        "$scopeName · 匹配 $filteredCount / $totalCount $unitLabel" +
+            if (isAutoSort) " · $fullLabel" else ""
     } else {
         "当前排序：$fullLabel"
     }
@@ -321,7 +217,7 @@ internal fun FavoriteToolbarMetaRow(
                 .weight(1f)
                 .padding(vertical = 4.dp)
         )
-        if (isAutoSort) {
+        if (showInlineReset) {
             Spacer(modifier = Modifier.width(8.dp))
             TextButton(
                 onClick = onResetManual,

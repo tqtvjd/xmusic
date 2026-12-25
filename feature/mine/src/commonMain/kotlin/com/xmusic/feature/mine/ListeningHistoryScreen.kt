@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.XMusicClearDialog
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicPlayAllButton
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -143,20 +144,7 @@ fun ListeningHistoryScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         if (historyTracks.isNotEmpty()) {
-                            Button(
-                                onClick = onPlayAll,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                modifier = Modifier.height(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = XMusicIcons.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            XMusicPlayAllButton(onClick = onPlayAll)
                         }
                     }
                 }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +39,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,10 +79,34 @@ internal fun resolveUniqueFavoriteCategoryName(
 }
 
 /**
- * 收藏分组单选居中弹窗（对齐 H5 原型 fav-picker-dialog）：
- * - 打开时未收藏默认预选「默认收藏」，已收藏则预选其当前所属分组；
- * - 支持直接点击「+ 新建」以「XXX的歌」快捷新建（重名自动追加「（2）」递增后缀）并自动单选；
- * - 确定后将歌曲保存到当前选中的单一分组。
+ * 计算收藏分组多选弹窗的初始选中集合：
+ * - 歌曲已在任意分组中收藏时，回显其全部所属分组；
+ * - 歌曲尚未收藏时，默认预选「默认收藏」（若无则选首个分组）。
+ */
+internal fun initialFavoriteCategorySelection(
+    track: Track,
+    categories: List<FavoriteCategory>
+): Set<String> {
+    val existing = categories
+        .filter { cat -> cat.tracks.any { it.platform == track.platform && it.id == track.id } }
+        .map { it.id }
+        .toSet()
+    if (existing.isNotEmpty()) return existing
+    val fallback = categories.firstOrNull { it.isDefault }?.id ?: categories.firstOrNull()?.id
+    return setOfNotNull(fallback)
+}
+
+/** 切换多选集合中某个分组的勾选状态。 */
+internal fun toggleFavoriteCategorySelection(
+    current: Set<String>,
+    categoryId: String
+): Set<String> = if (categoryId in current) current - categoryId else current + categoryId
+
+/**
+ * 收藏分组多选居中弹窗（对齐 H5 原型 fav-picker-dialog）：
+ * - 打开时已收藏回显其全部所属分组，未收藏默认预选「默认收藏」；
+ * - 支持多选勾选与取消勾选（取消勾选可从对应分组移除，全部取消可移除全部收藏）；
+ * - 支持直接点击「+ 新建」以「XXX的歌」快捷新建（重名自动追加「（2）」递增后缀）并自动追加勾选。
  */
 @Composable
 fun FavoriteCategoryPickerSheet(
@@ -87,18 +116,37 @@ fun FavoriteCategoryPickerSheet(
     onApplyCategories: (Set<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val initialSelectedId = remember(track.id, track.platform, categories) {
-        val existing = categories
-            .firstOrNull { cat -> cat.tracks.any { it.platform == track.platform && it.id == track.id } }
-            ?.id
-        existing
-            ?: categories.firstOrNull { it.isDefault }?.id
-            ?: categories.firstOrNull()?.id
+    val validCategoryIds = remember(categories) {
+        categories.mapTo(HashSet()) { it.id }
     }
-    var selectedId by remember(initialSelectedId) { mutableStateOf(initialSelectedId) }
+    val existingIds = remember(track.id, track.platform, categories) {
+        categories
+            .filter { cat -> cat.tracks.any { it.platform == track.platform && it.id == track.id } }
+            .map { it.id }
+            .toSet()
+    }
+    val initialSelectedIds = remember(track.id, track.platform, categories) {
+        initialFavoriteCategorySelection(track, categories)
+    }
+    var selectedIds by remember(track.id, track.platform) { mutableStateOf(initialSelectedIds) }
+    val validSelectedIds = remember(selectedIds, validCategoryIds) {
+        selectedIds.intersect(validCategoryIds)
+    }
     var newCategoryName by remember { mutableStateOf("") }
     var inputFocused by remember { mutableStateOf(false) }
     val defaultPlaceholder = remember(track.artist) { defaultArtistCategoryBaseName(track) }
+    fun submitNewCategory() {
+        val rawBase = newCategoryName.trim().ifEmpty { defaultPlaceholder }
+        val uniqueName = resolveUniqueFavoriteCategoryName(
+            rawName = rawBase,
+            existingNames = categories.map { it.name }
+        )
+        val created = onCreateCategory(uniqueName)
+        if (created != null) {
+            selectedIds = validSelectedIds + created.id
+            newCategoryName = ""
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -180,7 +228,14 @@ fun FavoriteCategoryPickerSheet(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "支持多选分组，取消勾选可从对应分组移除",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
                     modifier = Modifier
@@ -189,8 +244,9 @@ fun FavoriteCategoryPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     items(categories, key = { it.id }) { category ->
-                        val checked = category.id == selectedId
+                        val checked = category.id in validSelectedIds
                         val rowShape = RoundedCornerShape(12.dp)
+                        val checkShape = RoundedCornerShape(5.dp)
                         val rowBg = if (checked) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
@@ -208,14 +264,17 @@ fun FavoriteCategoryPickerSheet(
                                         Modifier
                                     }
                                 )
-                                .clickable(role = Role.RadioButton) { selectedId = category.id }
+                                .clickable(role = Role.Checkbox) {
+                                    selectedIds = toggleFavoriteCategorySelection(validSelectedIds, category.id)
+                                }
+                                .semantics { this.selected = checked }
                                 .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(18.dp)
-                                    .clip(CircleShape)
+                                    .clip(checkShape)
                                     .background(
                                         if (checked) MaterialTheme.colorScheme.primary else Color.Transparent
                                     )
@@ -226,7 +285,7 @@ fun FavoriteCategoryPickerSheet(
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                                         },
-                                        shape = CircleShape
+                                        shape = checkShape
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -280,7 +339,7 @@ fun FavoriteCategoryPickerSheet(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(40.dp)
+                            .heightIn(min = 40.dp)
                             .clip(inputShape)
                             .background(MaterialTheme.colorScheme.surfaceContainer)
                             .then(
@@ -290,7 +349,7 @@ fun FavoriteCategoryPickerSheet(
                                     Modifier
                                 }
                             )
-                            .padding(horizontal = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         if (newCategoryName.isEmpty()) {
@@ -311,6 +370,8 @@ fun FavoriteCategoryPickerSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submitNewCategory() }),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onFocusChanged { inputFocused = it.isFocused }
@@ -319,34 +380,43 @@ fun FavoriteCategoryPickerSheet(
 
                     Box(
                         modifier = Modifier
-                            .height(40.dp)
+                            .heightIn(min = 40.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable {
-                                val rawBase = newCategoryName.trim().ifEmpty { defaultPlaceholder }
-                                val uniqueName = resolveUniqueFavoriteCategoryName(
-                                    rawName = rawBase,
-                                    existingNames = categories.map { it.name }
-                                )
-                                val created = onCreateCategory(uniqueName)
-                                if (created != null) {
-                                    selectedId = created.id
-                                    newCategoryName = ""
-                                }
-                            }
-                            .padding(horizontal = 14.dp),
+                            .clickable(role = Role.Button, onClick = ::submitNewCategory)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "+ 新建",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                val isClearingAll = existingIds.isNotEmpty() && validSelectedIds.isEmpty()
+                val confirmEnabled = isClearingAll || validSelectedIds.isNotEmpty()
+                val confirmLabel = when {
+                    isClearingAll -> "移除收藏"
+                    validSelectedIds.isNotEmpty() -> "确定 (${validSelectedIds.size})"
+                    else -> "确定"
+                }
+                val confirmBg = when {
+                    !confirmEnabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                    isClearingAll -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val confirmFg = if (isClearingAll) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -355,37 +425,41 @@ fun FavoriteCategoryPickerSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 38.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 18.dp),
+                            .clickable(role = Role.Button, onClick = onDismiss)
+                            .padding(horizontal = 18.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "取消",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .height(38.dp)
+                            .heightIn(min = 38.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .clickable {
-                                onApplyCategories(setOfNotNull(selectedId))
+                            .background(confirmBg)
+                            .clickable(enabled = confirmEnabled, role = Role.Button) {
+                                onApplyCategories(validSelectedIds)
                                 onDismiss()
                             }
-                            .padding(horizontal = 22.dp),
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "确定",
+                            text = confirmLabel,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary
+                            color = confirmFg,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

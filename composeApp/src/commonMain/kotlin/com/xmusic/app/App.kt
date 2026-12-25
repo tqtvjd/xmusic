@@ -99,6 +99,7 @@ import com.xmusic.feature.settings.AgreementDocumentScreen
 import com.xmusic.feature.settings.AgreementGateScreen
 import com.xmusic.feature.mine.FavoriteCategoryPickerSheet
 import com.xmusic.feature.mine.FavoritesScreen
+import com.xmusic.feature.mine.buildAllFavoriteTracks
 import com.xmusic.feature.mine.ImportPlaylistDialog
 import com.xmusic.feature.mine.ListeningHistoryScreen
 import com.xmusic.feature.sync.LocalBackupScreen
@@ -648,7 +649,9 @@ fun App(
                                             MainTab.MINE -> MineScreen(
                                                 listState = mineList,
                                                 onOpenSearch = openSearch,
-                                                favoriteCount = favoriteTracks.size,
+                                                favoriteCount = remember(favoriteCategories) {
+                                                    buildAllFavoriteTracks(favoriteCategories).size
+                                                },
                                                 songListCount = favoriteSongLists.size,
                                                 categories = favoriteCategories,
                                                 historyTracks = listeningHistory,

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,26 +65,23 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicPlayAllButton
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.XMusicTrackSkeletonList
@@ -204,14 +203,23 @@ fun SongListDetailScreen(
     val defaultHeroHeightPx = remember(heroMinHeight, density) {
         with(density) { heroMinHeight.roundToPx() }
     }
-    val topBarInsetPx = remember(statusBarTop, density) {
-        with(density) { (statusBarTop + 48.dp + 20.dp).roundToPx() }
+    val topBarBottomPx = remember(statusBarTop, density) {
+        with(density) { (statusBarTop + 48.dp).roundToPx() }
     }
-    val stickyInsetPx = remember(statusBarTop, density) {
-        with(density) { (statusBarTop + 48.dp - 2.dp).roundToPx() }
+    val sheetOverlapPx = remember(density) {
+        with(density) { 16.dp.roundToPx() }
     }
-    val minThresholdPx = remember(density) {
-        with(density) { 120.dp.roundToPx() }
+    val minSheetTravelPx = remember(density) {
+        with(density) { 120.dp.toPx() }
+    }
+    val minFadeSpanPx = remember(density) {
+        with(density) { 140.dp.toPx() }
+    }
+    val fadeEndMarginPx = remember(density) {
+        with(density) { 6.dp.toPx() }
+    }
+    val minRadiusSpanPx = remember(density) {
+        with(density) { 48.dp.toPx() }
     }
     val collapseThresholdPx = remember(density) {
         with(density) { 120.dp.roundToPx() }
@@ -219,6 +227,9 @@ fun SongListDetailScreen(
     val restoreThresholdPx = remember(density) {
         with(density) { 40.dp.roundToPx() }
     }
+    // 简介展开态提升至外层：底层固定封面负责渲染与测量，滚动占位层承接按钮点击，避免滚动层拦截触控。
+    var descExpanded by remember(detailKey) { mutableStateOf(false) }
+    var canExpandDesc by remember(detailKey, info?.description) { mutableStateOf(false) }
     // 保留 State 对象并在 derivedStateOf 内延迟读取，避免简介展开动画期间每帧触发整页重组。
     val measuredHeroHeightState = remember(detailKey) { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
@@ -228,18 +239,63 @@ fun SongListDetailScreen(
             listState.scrollToItem(0)
         }
     }
-    val scrolled by remember(listState, defaultHeroHeightPx, topBarInsetPx, minThresholdPx) {
+    // 面板顶部从 (heroH - 16dp) 滑至顶栏底边 (topBarBottomPx) 的总行程
+    val sheetTravelPxState = remember(defaultHeroHeightPx, sheetOverlapPx, topBarBottomPx, minSheetTravelPx) {
         derivedStateOf {
             val heroH = measuredHeroHeightState.intValue.takeIf { it > 0 } ?: defaultHeroHeightPx
-            val threshold = (heroH - topBarInsetPx).coerceAtLeast(minThresholdPx)
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold
+            (heroH - sheetOverlapPx - topBarBottomPx).toFloat().coerceAtLeast(minSheetTravelPx)
         }
     }
-    val showStickyPlayAll by remember(listState, defaultHeroHeightPx, stickyInsetPx, minThresholdPx) {
+    // 顶栏纯色背景随滑动距离连续淡入：上滑约 10% 行程即提前开始渐现，并在整段行程内平滑过渡至 100% 不透明。
+    val topBarScrollProgressState = remember(listState, sheetTravelPxState, minFadeSpanPx, fadeEndMarginPx) {
         derivedStateOf {
-            val heroH = measuredHeroHeightState.intValue.takeIf { it > 0 } ?: defaultHeroHeightPx
-            val threshold = (heroH - stickyInsetPx).coerceAtLeast(minThresholdPx)
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                val travel = sheetTravelPxState.value
+                val fadeStart = travel * 0.10f
+                val fadeEnd = (travel - fadeEndMarginPx).coerceAtLeast(fadeStart + minFadeSpanPx)
+                ((listState.firstVisibleItemScrollOffset - fadeStart) / (fadeEnd - fadeStart))
+                    .coerceIn(0f, 1f)
+            }
+        }
+    }
+    // 底层固定封面信息随面板上滑柔和淡暗（0f -> 1f），增强遮盖景深感。
+    val heroDimProgressState = remember(listState, sheetTravelPxState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / sheetTravelPxState.value).coerceIn(0f, 1f)
+            }
+        }
+    }
+    // 内容面板顶部圆角在后半程接近顶栏时从 20dp 平滑归零至 0dp，彻底杜绝圆角顶撞/拼接标题栏。
+    val sheetCornerRadiusDpState = remember(listState, sheetTravelPxState, minRadiusSpanPx) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) {
+                0f
+            } else {
+                val travel = sheetTravelPxState.value
+                val start = travel * 0.62f
+                val span = (travel * 0.38f).coerceAtLeast(minRadiusSpanPx)
+                val t = ((listState.firstVisibleItemScrollOffset - start) / span).coerceIn(0f, 1f)
+                20f * (1f - t)
+            }
+        }
+    }
+    val scrolled by remember(topBarScrollProgressState) {
+        derivedStateOf { topBarScrollProgressState.value >= 0.55f }
+    }
+    // 直接对比列表内 actions 项的真实屏幕偏移与顶栏底边像素，实现 0px 错位无缝吸顶接管。
+    val showStickyPlayAll by remember(listState, topBarBottomPx) {
+        derivedStateOf {
+            val actionsItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "actions" }
+            if (actionsItem != null) {
+                actionsItem.offset <= topBarBottomPx
+            } else {
+                listState.firstVisibleItemIndex >= 2
+            }
         }
     }
     val isPastCollapse by remember(listState, collapseThresholdPx) {
@@ -292,8 +348,14 @@ fun SongListDetailScreen(
         onDispose { onImmersiveStatusBarChange(false) }
     }
 
+    val sheetBackgroundColor = MaterialTheme.colorScheme.background
+    val heroSpacerHeightDp = with(density) {
+        val heroH = measuredHeroHeightState.intValue.takeIf { it > 0 } ?: defaultHeroHeightPx
+        (heroH - sheetOverlapPx).coerceAtLeast(0).toDp()
+    }
+
     Surface(
-        color = MaterialTheme.colorScheme.background,
+        color = sheetBackgroundColor,
         modifier = modifier.fillMaxSize()
     ) {
         Box(
@@ -301,27 +363,60 @@ fun SongListDetailScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
+            // Layer 1：固定沉浸封面底层（不随列表上滑，由下方圆角内容面板整体上滑慢慢遮盖）
+            if (info != null) {
+                DetailImmersiveHero(
+                    info = info,
+                    heroMinHeight = heroMinHeight,
+                    statusBarTop = statusBarTop,
+                    revealed = heroRevealed,
+                    descExpanded = descExpanded,
+                    canExpandDesc = canExpandDesc,
+                    heroDimProgressState = heroDimProgressState,
+                    coverModifier = coverModifier,
+                    overlayLayerModifier = overlayLayerModifier,
+                    onCanExpandDescChange = { canExpandDesc = it },
+                    onHeightMeasured = { heightPx ->
+                        if (heightPx > 0 && heightPx != measuredHeroHeightState.intValue) {
+                            measuredHeroHeightState.intValue = heightPx
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+
+            // Layer 2：透明滚动层（顶部留出透明封面视窗，下方为整体上滑的实底圆角内容面板）
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                contentPadding = PaddingValues(bottom = 0.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (info != null) {
-                    item(key = "hero", contentType = "hero") {
-                        DetailImmersiveHero(
-                            info = info,
-                            heroMinHeight = heroMinHeight,
-                            statusBarTop = statusBarTop,
-                            revealed = heroRevealed,
-                            coverModifier = coverModifier,
-                            overlayLayerModifier = overlayLayerModifier,
-                            onHeightMeasured = { heightPx ->
-                                if (heightPx > 0 && heightPx != measuredHeroHeightState.intValue) {
-                                    measuredHeroHeightState.intValue = heightPx
-                                }
+                    item(key = "hero_spacer", contentType = "hero_spacer") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(heroSpacerHeightDp)
+                        ) {
+                            // 仅在顶部未滚动遮盖时提供透明点击热区，视觉按钮固定在底层封面内并随面板上滑自然被遮盖。
+                            if (canExpandDesc) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 4.dp)
+                                        .size(width = 72.dp, height = 48.dp)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            role = Role.Button
+                                        ) { descExpanded = !descExpanded }
+                                        .semantics {
+                                            contentDescription = if (descExpanded) "收起歌单简介" else "展开全部歌单简介"
+                                        }
+                                )
                             }
-                        )
+                        }
                     }
 
                     item(key = "actions", contentType = "actions") {
@@ -329,10 +424,12 @@ fun SongListDetailScreen(
                             totalCount = state.tracks.size,
                             filteredCount = filteredTracks.size,
                             hasQuery = hasSearchQuery,
-                            visible = transitionSettled && state.tracks.isNotEmpty() && !showStickyPlayAll,
+                            visible = transitionSettled && state.tracks.isNotEmpty(),
                             animateEntrance = true,
                             isStuck = false,
-                            topPadding = 0.dp,
+                            topPadding = 12.dp,
+                            bottomPadding = 8.dp,
+                            topCornerRadiusDpState = sheetCornerRadiusDpState,
                             onPlayAll = { if (filteredTracks.isNotEmpty()) onPlayAll(filteredTracks) }
                         )
                     }
@@ -340,40 +437,66 @@ fun SongListDetailScreen(
 
                 if (!transitionSettled) {
                     item(key = "transition_placeholder", contentType = "placeholder") {
-                        Spacer(modifier = Modifier.height(240.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp)
+                                .background(sheetBackgroundColor)
+                        )
                     }
                 } else if (state.isLoading) {
                     item(key = "loading", contentType = "loading") {
-                        XMusicTrackSkeletonList(
-                            count = 6,
-                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(sheetBackgroundColor)
+                                .padding(horizontal = XMusicSpacing.lg)
+                        ) {
+                            XMusicTrackSkeletonList(count = 6)
+                        }
                     }
                 } else if (state.errorMessage != null) {
                     item(key = "error", contentType = "error") {
-                        Column(modifier = Modifier.padding(horizontal = XMusicSpacing.lg)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(sheetBackgroundColor)
+                                .padding(horizontal = XMusicSpacing.lg)
+                        ) {
                             XMusicRequestErrorState(title = "歌单曲目加载失败", onRetry = onRetry)
                         }
                     }
                 } else if (state.tracks.isEmpty()) {
                     item(key = "empty", contentType = "empty") {
-                        XMusicEmptyState(
-                            icon = XMusicIcons.TrackList,
-                            title = "歌单暂无曲目",
-                            description = "可以返回歌单广场查看其他歌单。",
-                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(sheetBackgroundColor)
+                                .padding(horizontal = XMusicSpacing.lg)
+                        ) {
+                            XMusicEmptyState(
+                                icon = XMusicIcons.TrackList,
+                                title = "歌单暂无曲目",
+                                description = "可以返回歌单广场查看其他歌单。"
+                            )
+                        }
                     }
                 } else if (filteredTracks.isEmpty()) {
                     item(key = "filter_empty", contentType = "empty") {
-                        XMusicEmptyState(
-                            icon = XMusicIcons.Search,
-                            title = "没有找到匹配的歌曲",
-                            description = "试试其他歌名、歌手或专辑关键词。",
-                            actionText = "清空搜索",
-                            onAction = { searchQuery = "" },
-                            modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(sheetBackgroundColor)
+                                .padding(horizontal = XMusicSpacing.lg)
+                        ) {
+                            XMusicEmptyState(
+                                icon = XMusicIcons.Search,
+                                title = "没有找到匹配的歌曲",
+                                description = "试试其他歌名、歌手或专辑关键词。",
+                                actionText = "清空搜索",
+                                onAction = { searchQuery = "" }
+                            )
+                        }
                     }
                 } else {
                     itemsIndexed(
@@ -381,25 +504,40 @@ fun SongListDetailScreen(
                         key = { idx, t -> "${t.platform.id}_${t.id}_$idx" },
                         contentType = { _, _ -> "track" }
                     ) { index, track ->
-                        XMusicTrackRow(
-                            track = track,
-                            index = index + 1,
-                            playback = rowPlayback,
-                            onClick = { onTrackClick(track, filteredTracks) },
-                            onAddToQueue = { onAddToQueue(track) },
-                            onPlayNext = { onPlayNext(track) },
-                            onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
-                            onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
-                            favoriteCategoryCount = favoriteCountProvider(track),
+                        Box(
                             modifier = Modifier
-                                .padding(horizontal = XMusicSpacing.lg)
-                                .graphicsLayer { alpha = listContentAlphaState.value }
-                        )
+                                .fillMaxWidth()
+                                .background(sheetBackgroundColor)
+                                .padding(horizontal = XMusicSpacing.lg, vertical = 1.dp)
+                        ) {
+                            XMusicTrackRow(
+                                track = track,
+                                index = index + 1,
+                                playback = rowPlayback,
+                                onClick = { onTrackClick(track, filteredTracks) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onPlayNext = { onPlayNext(track) },
+                                onManageFavorite = onManageFavorite?.let { callback -> { callback(track) } },
+                                onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
+                                favoriteCategoryCount = favoriteCountProvider(track),
+                                modifier = Modifier.graphicsLayer { alpha = listContentAlphaState.value }
+                            )
+                        }
                     }
+                }
+
+                // 实底尾部垫片：曲目较少时保证下方纯色底完整兜底，绝不透出底层固定封面
+                item(key = "sheet_bottom_pad", contentType = "spacer") {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(bottomContentPadding + 160.dp)
+                            .background(sheetBackgroundColor)
+                    )
                 }
             }
 
-            // 顶栏 + 滚动吸顶播放全部栏（位于最上层，绝不遮挡首屏封面且自然避让状态栏）
+            // Layer 3：顶栏 + 滚动吸顶播放全部栏（永远位于最顶层，面板圆角绝不盖住标题栏）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -408,6 +546,7 @@ fun SongListDetailScreen(
                 DetailImmersiveTopBar(
                     title = info?.name.orEmpty(),
                     revealed = heroRevealed,
+                    scrollProgressState = topBarScrollProgressState,
                     scrolled = scrolled,
                     showSearch = showSearch,
                     canOpenSearch = state.tracks.isNotEmpty(),
@@ -456,6 +595,9 @@ fun SongListDetailScreen(
                         visible = true,
                         animateEntrance = false,
                         isStuck = true,
+                        topPadding = 12.dp,
+                        bottomPadding = 8.dp,
+                        topCornerRadiusDpState = null,
                         onPlayAll = { if (filteredTracks.isNotEmpty()) onPlayAll(filteredTracks) }
                     )
                 }
@@ -470,21 +612,19 @@ private fun DetailImmersiveHero(
     heroMinHeight: Dp,
     statusBarTop: Dp,
     revealed: Boolean,
+    descExpanded: Boolean,
+    canExpandDesc: Boolean,
+    heroDimProgressState: androidx.compose.runtime.State<Float>,
     coverModifier: Modifier,
     overlayLayerModifier: (Float) -> Modifier,
-    onHeightMeasured: (Int) -> Unit
+    onCanExpandDescChange: (Boolean) -> Unit,
+    onHeightMeasured: (Int) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val playCountText = formatPlayCount(info.playCount)
     val density = LocalDensity.current
     val firstTierSlidePx = remember(density) { with(density) { 12.dp.toPx() } }
     val secondTierSlidePx = remember(density) { with(density) { 14.dp.toPx() } }
-    var descExpanded by remember(info.platform, info.id) { mutableStateOf(false) }
-    var canExpandDesc by remember(info.platform, info.id, info.description) { mutableStateOf(false) }
-    val arrowRotationState = animateFloatAsState(
-        targetValue = if (descExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "detailDescArrowRotation"
-    )
     // 暗幕、两梯队文案均位于封面 Overlay 之上实时淡入，严格还原 H5 柔和渐现与轻盈上浮节奏。
     val scrimAlphaState = animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,
@@ -513,27 +653,25 @@ private fun DetailImmersiveHero(
     )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = heroMinHeight)
             .onSizeChanged { onHeightMeasured(it.height) }
     ) {
-        // Layer 0：随暗幕柔和渐现的深色底，底部自带 20dp 内凹圆角裁切，展开超长简介后自然补充底部区域
+        // Layer 0：随暗幕柔和渐现的深色底，展开超长简介后自然补充底部区域
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .clip(DETAIL_HERO_BOTTOM_ARCH_SHAPE)
                 .graphicsLayer { alpha = scrimAlphaState.value }
                 .background(Color(0xFF0A0C10))
         )
 
-        // Layer 1：宽度适配、顶边对齐状态栏的全宽封面；底部直接内凹裁切出 20dp 透明圆角，
-        // 从转场第 0ms 起即天生呈现圆角，无需外部白色圆角条遮盖，彻底杜绝直角变圆角与交叉遮挡。
+        // Layer 1：宽度适配、顶边对齐状态栏的全宽固定封面；由上层圆角内容面板自然遮盖，零拼接感。
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .then(coverModifier)
-                .clip(DETAIL_HERO_BOTTOM_ARCH_SHAPE)
+                .clip(RectangleShape)
         ) {
             XMusicCoverImage(
                 coverUrl = info.coverUrl,
@@ -550,12 +688,12 @@ private fun DetailImmersiveHero(
             )
         }
 
-        // Layer 2：仅在标题及以下区域柔和渐现的底部暗幕（标题以上 0..32% 完全通透无遮罩），同享 20dp 内凹圆角裁切
+        // Layer 2：底部暗幕（标题以上 0..32% 完全通透无遮罩）
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .then(overlayLayerModifier(2f))
-                .clip(DETAIL_HERO_BOTTOM_ARCH_SHAPE)
+                .clip(RectangleShape)
         ) {
             Box(
                 modifier = Modifier
@@ -567,18 +705,19 @@ private fun DetailImmersiveHero(
             )
         }
 
-        // Layer 3：顶部锚定文案区（展开/收起副标题时，上方胶囊、标题、作者与前 4 行简介均纹丝不动）
+        // Layer 3：顶部锚定文案区（随面板上滑柔和淡暗，增强纵深遮盖感）
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
                 .heightIn(min = heroMinHeight)
                 .then(overlayLayerModifier(2.5f))
+                .graphicsLayer { alpha = 1f - 0.55f * heroDimProgressState.value }
                 .padding(
                     start = XMusicSpacing.lg,
                     end = XMusicSpacing.lg,
                     top = statusBarTop + 96.dp,
-                    bottom = if (canExpandDesc) 22.dp else 30.dp
+                    bottom = if (canExpandDesc) 18.dp else 26.dp
                 ),
             verticalArrangement = Arrangement.Top
         ) {
@@ -701,7 +840,7 @@ private fun DetailImmersiveHero(
                             if (!descExpanded) {
                                 val overflow = result.hasVisualOverflow
                                 if (canExpandDesc != overflow) {
-                                    canExpandDesc = overflow
+                                    onCanExpandDescChange(overflow)
                                 }
                             }
                         },
@@ -712,36 +851,10 @@ private fun DetailImmersiveHero(
                             )
                     )
                     if (canExpandDesc) {
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) { descExpanded = !descExpanded }
-                                .semantics {
-                                    contentDescription = if (descExpanded) "收起歌单简介" else "展开全部歌单简介"
-                                }
-                                .padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .height(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x610C0E12))
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = XMusicIcons.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.90f),
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .graphicsLayer { rotationZ = arrowRotationState.value }
-                                )
-                            }
-                        }
+                        DetailDescToggleVisual(
+                            expanded = descExpanded,
+                            revealed = revealed
+                        )
                     }
                 }
             }
@@ -750,9 +863,54 @@ private fun DetailImmersiveHero(
 }
 
 @Composable
+private fun DetailDescToggleVisual(
+    expanded: Boolean,
+    revealed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val arrowRotationState = animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "detailDescArrowRotation"
+    )
+    val revealAlphaState = animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, delayMillis = 170, easing = DETAIL_EMPHASIZED_EASING),
+        label = "detailDescToggleAlpha"
+    )
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer { alpha = revealAlphaState.value }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(22.dp)
+                .clip(CircleShape)
+                .background(Color(0x610C0E12))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = XMusicIcons.KeyboardArrowDown,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.90f),
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer { rotationZ = arrowRotationState.value }
+            )
+        }
+    }
+}
+
+@Composable
 private fun DetailImmersiveTopBar(
     title: String,
     revealed: Boolean,
+    scrollProgressState: androidx.compose.runtime.State<Float>,
     scrolled: Boolean,
     showSearch: Boolean,
     canOpenSearch: Boolean,
@@ -782,35 +940,30 @@ private fun DetailImmersiveTopBar(
         animationSpec = tween(durationMillis = 300, delayMillis = 220, easing = DETAIL_EMPHASIZED_EASING),
         label = "detailTopBarOffsetY"
     )
-    val barBgState = animateColorAsState(
-        targetValue = if (scrolled) colors.background else Color.Transparent,
-        animationSpec = tween(200),
-        label = "detailTopBarBg"
+    val searchClosedAlphaState = animateFloatAsState(
+        targetValue = if (searchOpen) 0f else 1f,
+        animationSpec = tween(180),
+        label = "detailNavTitleSearchGate"
     )
-    val navTitleAlphaState = animateFloatAsState(
-        targetValue = if (scrolled && !searchOpen) 1f else 0f,
-        animationSpec = tween(200),
-        label = "detailNavTitleAlpha"
-    )
-    val iconBadgeColorState = animateColorAsState(
-        targetValue = if (scrolled) Color.Transparent else Color(0x4D0C0E12),
-        animationSpec = tween(200),
-        label = "detailIconBadgeBg"
-    )
-    val iconTint = if (scrolled) colors.onSurface else Color.White
-    val favTint = when {
-        isFavorite && scrolled -> colors.primary
-        isFavorite -> Color(0xFFFF6B7A)
-        scrolled -> colors.onSurfaceVariant
-        else -> Color.White
+    val scrollProgress = scrollProgressState.value
+    val iconTint = lerp(Color.White, colors.onSurface, scrollProgress)
+    val favTint = if (isFavorite) {
+        lerp(Color(0xFFFF6B7A), colors.primary, scrollProgress)
+    } else {
+        lerp(Color.White, colors.onSurfaceVariant, scrollProgress)
     }
 
-    // 静态外层容器承载实底背景与 Overlay 层级（不随入场位移，避免极速滚动露缝）；内部内容行执行自上而下轻盈淡入。
+    // 静态外层容器承载跟随滑动距离渐现的实底背景与 Overlay 层级；Draw 阶段读取进度避免多余布局。
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(overlayModifier)
-            .drawBehind { drawRect(barBgState.value) }
+            .drawBehind {
+                val p = scrollProgressState.value
+                if (p > 0.001f) {
+                    drawRect(colors.background.copy(alpha = p))
+                }
+            }
             .statusBarsPadding()
     ) {
         Row(
@@ -829,7 +982,12 @@ private fun DetailImmersiveTopBar(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .drawBehind { drawRect(iconBadgeColorState.value) },
+                        .drawBehind {
+                            val badgeAlpha = 0.30f * (1f - scrollProgressState.value)
+                            if (badgeAlpha > 0.005f) {
+                                drawRect(Color(0xFF0C0E12).copy(alpha = badgeAlpha))
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -856,7 +1014,10 @@ private fun DetailImmersiveTopBar(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 4.dp, end = 44.dp)
-                        .graphicsLayer { alpha = navTitleAlphaState.value }
+                        .graphicsLayer {
+                            val scrollReveal = ((scrollProgressState.value - 0.50f) / 0.50f).coerceIn(0f, 1f)
+                            alpha = scrollReveal * searchClosedAlphaState.value
+                        }
                 )
 
                 if (showSearch) {
@@ -881,7 +1042,12 @@ private fun DetailImmersiveTopBar(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .drawBehind { drawRect(iconBadgeColorState.value) },
+                            .drawBehind {
+                                val badgeAlpha = 0.30f * (1f - scrollProgressState.value)
+                                if (badgeAlpha > 0.005f) {
+                                    drawRect(Color(0xFF0C0E12).copy(alpha = badgeAlpha))
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1132,12 +1298,15 @@ private fun DetailPlayAllBar(
     visible: Boolean,
     animateEntrance: Boolean = false,
     isStuck: Boolean = false,
-    topPadding: Dp = 10.dp,
+    topPadding: Dp = 12.dp,
+    bottomPadding: Dp = 8.dp,
+    topCornerRadiusDpState: androidx.compose.runtime.State<Float>? = null,
     onPlayAll: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val slideOffsetPx = remember(density) { with(density) { 6.dp.toPx() } }
+    val sheetBgPath = remember { Path() }
     var shown by remember(animateEntrance) { mutableStateOf(!animateEntrance && visible) }
     LaunchedEffect(visible, animateEntrance) {
         shown = visible
@@ -1166,8 +1335,26 @@ private fun DetailPlayAllBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.background)
             .drawBehind {
+                val radiusPx = (topCornerRadiusDpState?.value ?: 0f).dp.toPx()
+                if (radiusPx > 0.5f) {
+                    sheetBgPath.rewind()
+                    sheetBgPath.addRoundRect(
+                        RoundRect(
+                            left = 0f,
+                            top = 0f,
+                            right = size.width,
+                            bottom = size.height,
+                            topLeftCornerRadius = CornerRadius(radiusPx, radiusPx),
+                            topRightCornerRadius = CornerRadius(radiusPx, radiusPx),
+                            bottomRightCornerRadius = CornerRadius.Zero,
+                            bottomLeftCornerRadius = CornerRadius.Zero
+                        )
+                    )
+                    drawPath(sheetBgPath, color = colors.background)
+                } else {
+                    drawRect(colors.background)
+                }
                 if (isStuck) {
                     val strokePx = 1.dp.toPx()
                     drawLine(
@@ -1182,37 +1369,21 @@ private fun DetailPlayAllBar(
                 start = XMusicSpacing.lg,
                 end = XMusicSpacing.lg,
                 top = topPadding,
-                bottom = 10.dp
+                bottom = bottomPadding
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (visible) {
-            Button(
+            XMusicPlayAllButton(
+                label = playLabel,
                 onClick = onPlayAll,
                 enabled = filteredCount > 0,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .graphicsLayer {
-                        alpha = barAlphaState.value
-                        translationY = barOffsetYState.value
-                    }
-            ) {
-                Icon(
-                    imageVector = XMusicIcons.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = playLabel,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+                modifier = Modifier.graphicsLayer {
+                    alpha = barAlphaState.value
+                    translationY = barOffsetYState.value
+                }
+            )
             Text(
                 text = countLabel,
                 style = MaterialTheme.typography.bodySmall,
@@ -1228,49 +1399,12 @@ private fun DetailPlayAllBar(
                     }
             )
         } else {
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(36.dp))
         }
     }
 }
 
 private val DETAIL_EMPHASIZED_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-/**
- * 顶部沉浸式封面底部的透明内凹圆角形状：
- * 在底边向内裁切出半径为 [cornerRadius] 的圆角拱形，使下方列表背景自然呈现圆角卡片效果，
- * 且在共享封面飞行第 0ms 起即自带圆角，彻底避免“先直角后切圆角”与列表背景交叉遮挡。
- */
-private class HeroBottomArchShape(private val cornerRadius: Dp) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val r = with(density) { cornerRadius.toPx() }
-            .coerceAtMost(size.width / 2f)
-            .coerceAtMost(size.height / 2f)
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(w, 0f)
-            lineTo(w, h)
-            arcTo(
-                rect = Rect(left = w - 2f * r, top = h - r, right = w, bottom = h + r),
-                startAngleDegrees = 0f,
-                sweepAngleDegrees = -90f,
-                forceMoveTo = false
-            )
-            lineTo(r, h - r)
-            arcTo(
-                rect = Rect(left = 0f, top = h - r, right = 2f * r, bottom = h + r),
-                startAngleDegrees = 270f,
-                sweepAngleDegrees = -90f,
-                forceMoveTo = false
-            )
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}
-
-private val DETAIL_HERO_BOTTOM_ARCH_SHAPE = HeroBottomArchShape(20.dp)
 
 private val DETAIL_HERO_SCRIM_BRUSH = Brush.verticalGradient(
     0.00f to Color.Transparent,
