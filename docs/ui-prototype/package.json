@@ -1,0 +1,15 @@
+{
+  "name": "xmusic-ui-prototype",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "XMusic UI 交互原型（Vite + 原生 JS/CSS 模块化工程）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}

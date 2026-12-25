@@ -26,3 +26,7 @@ _reference/
 .trae/
 CLAUDE.md
 .claude/
+
+# H5 原型 Vite 依赖与构建产物
+docs/ui-prototype/node_modules/
+docs/ui-prototype/dist/

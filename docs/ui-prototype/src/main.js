@@ -1,0 +1,28 @@
+// 公有样式（保持与原单文件一致的级联顺序）
+import './styles/tokens.css';
+import './styles/console.css';
+import './styles/shell.css';
+import './styles/components.css';
+
+// 公有数据、状态与组件
+import './state/mock/tracks.js';
+import './state/mock/lyrics.js';
+import './state/store.js';
+import './components/icons.js';
+import './components/common.js';
+import './components/Gallery.js';
+
+// 独立页面模块（各页面内部自动引入各自独有的 .css）
+import './pages/discover/discover.js';
+import './pages/songlist-detail/songlist-detail.js';
+import './pages/leaderboard/leaderboard.js';
+import './pages/search/search.js';
+import './pages/mine/mine.js';
+import './pages/favorites/favorites.js';
+import './pages/settings/settings.js';
+import './pages/player/audio-effects.js';
+import './pages/player/player.js';
+import './pages/player/lyrics.js';
+
+// 路由与原型初始化启动
+import './state/router.js';

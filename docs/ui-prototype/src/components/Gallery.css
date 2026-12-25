@@ -1,0 +1,599 @@
+/* ============================================================
+   组件画廊（所有规则严格限定在 #overlay-gallery 作用域内）
+   ============================================================ */
+#overlay-gallery {
+  z-index: 25;
+  background: var(--color-bg);
+}
+
+#overlay-gallery .gallery-topbar {
+  padding: 6px 10px 6px 4px;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-outline-variant);
+  background: var(--color-bg);
+}
+
+#overlay-gallery .gallery-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+#overlay-gallery .gallery-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+
+#overlay-gallery .gallery-sub {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--color-on-surface-variant);
+  margin-top: 1px;
+}
+
+#overlay-gallery .gallery-theme-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+  flex-shrink: 0;
+}
+
+#overlay-gallery .gallery-theme-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+#overlay-gallery .gallery-theme-btn.active {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+#overlay-gallery .gallery-scroll {
+  padding: 12px var(--space-lg) 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#overlay-gallery .gallery-section {
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#overlay-gallery .gallery-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#overlay-gallery .gallery-section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+
+#overlay-gallery .gallery-compose-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--color-on-surface-variant);
+  background: var(--color-surface-container);
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  white-space: nowrap;
+}
+
+#overlay-gallery .gallery-case-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-on-surface-variant);
+  margin-bottom: 6px;
+}
+
+#overlay-gallery .gallery-row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#overlay-gallery .gallery-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#overlay-gallery .gallery-play-all-compact {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+#overlay-gallery .gallery-token-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#overlay-gallery .gallery-token-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  border: 1px solid var(--color-outline-variant);
+  min-width: 0;
+}
+
+#overlay-gallery .gallery-token-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  border: 1px solid var(--color-outline-variant);
+}
+
+#overlay-gallery .gallery-token-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+#overlay-gallery .gallery-token-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#overlay-gallery .gallery-token-var {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--color-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+#overlay-gallery .gallery-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#overlay-gallery .gallery-track-list .track-row {
+  margin: 0 -4px;
+  padding: 8px 6px;
+}
+
+#overlay-gallery .gallery-divider {
+  height: 1px;
+  background: var(--color-outline-variant);
+  margin: 2px 0;
+}
+
+#overlay-gallery .gallery-empty-card {
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  border: 1px dashed var(--color-outline-variant);
+}
+
+#overlay-gallery .gallery-skeleton-card {
+  padding: 2px 6px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+#overlay-gallery .gallery-action-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 顶部分类筛选 Tab */
+#overlay-gallery .gallery-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px var(--space-lg);
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-outline-variant);
+  flex-shrink: 0;
+}
+#overlay-gallery .gallery-cat-bar::-webkit-scrollbar { display: none; }
+#overlay-gallery .gallery-cat-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+#overlay-gallery .gallery-cat-btn.active {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border-color: var(--color-primary);
+}
+
+/* 通用按钮与分类漏斗示例 */
+#overlay-gallery .gallery-tag-pill {
+  position: relative;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+#overlay-gallery .gallery-tag-pill.active {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+#overlay-gallery .gallery-tag-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  border: 1px solid var(--color-surface);
+}
+#overlay-gallery .gallery-tag-split {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+}
+#overlay-gallery .gallery-tag-split-name {
+  padding: 0 6px 0 11px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#overlay-gallery .gallery-tag-split-clear {
+  width: 26px;
+  height: 100%;
+  border: none;
+  border-left: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* 封面图规格 */
+#overlay-gallery .gallery-cover-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#overlay-gallery .gallery-cover-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+#overlay-gallery .gallery-cover-item span {
+  font-size: 11px;
+  color: var(--color-on-surface-variant);
+}
+#overlay-gallery .gallery-playlist-cover {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-md);
+}
+#overlay-gallery .gallery-vinyl-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 5px solid #1C1E25;
+  box-shadow: 0 0 0 1.5px var(--color-outline-variant);
+}
+
+/* 收藏分段胶囊（对齐 #overlay-favorites .fav-segmented） */
+#overlay-gallery .gallery-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+  align-self: flex-start;
+}
+#overlay-gallery .gallery-seg-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-on-surface-variant);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+#overlay-gallery .gallery-seg-btn.active {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* 平台选择器与尖角浮层 */
+#overlay-gallery .gallery-platform-demo {
+  position: relative;
+  display: inline-block;
+}
+#overlay-gallery .gallery-platform-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  background: transparent;
+}
+#overlay-gallery .gallery-platform-popup {
+  position: relative;
+  z-index: 27;
+  margin-top: 8px;
+  width: 240px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--floating-surface, var(--color-surface));
+  border: 1px solid var(--color-outline-variant);
+  box-shadow: var(--popup-shadow, 0 8px 24px rgb(0 0 0 / 12%));
+}
+#overlay-gallery .gallery-platform-popup::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 24px;
+  width: 11px;
+  height: 11px;
+  background: inherit;
+  border-top: 1px solid var(--color-outline-variant);
+  border-left: 1px solid var(--color-outline-variant);
+  transform: rotate(45deg);
+}
+#overlay-gallery .gallery-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+#overlay-gallery .gallery-platform-opt {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+#overlay-gallery .gallery-platform-opt.active {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border-color: var(--color-primary);
+}
+
+/* 表单与设置行控件 */
+#overlay-gallery .gallery-settings-card {
+  background: var(--color-bg);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+#overlay-gallery .gallery-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+#overlay-gallery .gallery-settings-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--color-surface-container);
+  color: var(--color-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+#overlay-gallery .gallery-settings-divider {
+  height: 1px;
+  background: var(--color-outline-variant);
+  margin: 0 12px;
+}
+#overlay-gallery .gallery-quality-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+#overlay-gallery .gallery-quality-card {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-outline-variant);
+  background: var(--color-bg);
+  color: var(--color-on-surface);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+#overlay-gallery .gallery-quality-card.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+#overlay-gallery .gallery-quality-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+#overlay-gallery .gallery-quality-sub {
+  font-size: 11px;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+
+/* 局部错误条与网络状态横幅 */
+#overlay-gallery .gallery-cached-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-error-container, color-mix(in srgb, var(--color-error) 14%, transparent));
+  color: var(--color-on-error-container, var(--color-error));
+  font-size: 12.5px;
+  font-weight: 500;
+}
+#overlay-gallery .gallery-net-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  font-weight: 600;
+}
+#overlay-gallery .gallery-net-banner.offline {
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface-variant);
+}
+#overlay-gallery .gallery-net-banner.portal {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+/* 画廊内置 BottomSheet（100% 作用域隔离，零污染全局 #tag-sheet） */
+#overlay-gallery .gallery-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgb(0 0 0 / 42%);
+  display: flex;
+  align-items: flex-end;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
+#overlay-gallery .gallery-sheet-scrim.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.2s ease, visibility 0s;
+}
+#overlay-gallery .gallery-sheet {
+  width: 100%;
+  background: var(--color-surface);
+  border-radius: 24px 24px 0 0;
+  padding: 10px 18px 22px;
+  transform: translateY(100%);
+  transition: transform 0.24s var(--ease-emphasized);
+}
+#overlay-gallery .gallery-sheet-scrim.active .gallery-sheet {
+  transform: translateY(0);
+}
+#overlay-gallery .gallery-sheet-head {
+  margin: 6px 0 12px;
+}
+#overlay-gallery .gallery-sheet-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--color-on-surface);
+}
+#overlay-gallery .gallery-sheet-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--color-on-surface-variant);
+}
+#overlay-gallery .gallery-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#overlay-gallery .gallery-sheet-option {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1.5px solid transparent;
+  border-radius: 16px;
+  background: var(--color-surface-container);
+  color: var(--color-on-surface);
+  text-align: left;
+  cursor: pointer;
+}
+#overlay-gallery .gallery-sheet-option.selected {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
+}
+#overlay-gallery .gallery-sheet-option-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+#overlay-gallery .gallery-sheet-option-sub {
+  font-size: 12px;
+  color: var(--color-on-surface-variant);
+}
+#overlay-gallery .gallery-sheet-option.selected .gallery-sheet-option-sub {
+  color: var(--color-on-primary-container);
+  opacity: 0.85;
+}

@@ -1,0 +1,204 @@
+/* ============================================================
+   XMusic Design Tokens — 视觉设计真源
+   与 Compose core:designsystem (theme/XMusicColors.kt, XMusicTheme.kt,
+   XMusicTokens.kt, XMusicShadows.kt, XMusicTypography.kt) 及
+   docs/UI_DESIGN_SPEC.md 1:1 对齐
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   1. 色彩令牌 — 浅色模式 (Light)
+      对应 Compose: xMusicPresetColorScheme(ThemePreset.CORAL, darkTheme = false)
+   ------------------------------------------------------------ */
+:root, [data-theme="light"] {
+  /* 背景与表面阶梯 (Surface Hierarchy) */
+  --color-bg: #F1F2F6;                        /* ↔ ColorScheme.background (0xFFF1F2F6) */
+  --color-surface: #FFFFFF;                   /* ↔ ColorScheme.surface / surfaceContainerLowest (0xFFFFFFFF) */
+  --color-surface-container: #E7E9F0;         /* ↔ ColorScheme.surfaceContainer / surfaceContainerLow (0xFFE7E9F0) */
+  --color-surface-container-high: #DFE2EB;    /* ↔ ColorScheme.surfaceContainerHigh (0xFFDFE2EB) */
+  --color-surface-container-highest: #D6DAE6; /* ↔ ColorScheme.surfaceContainerHighest (0xFFD6DAE6) */
+
+  /* 品牌主色 (Accent — 默认珊瑚红 CORAL) */
+  --color-primary: #FA2D48;                   /* ↔ ColorScheme.primary (0xFFFA2D48) */
+  --color-on-primary: #FFFFFF;                /* ↔ ColorScheme.onPrimary (0xFFFFFFFF) */
+  --color-primary-container: #FFE4E8;         /* ↔ ColorScheme.primaryContainer (0xFFFFE4E8) */
+  --color-on-primary-container: #8C0D22;      /* ↔ ColorScheme.onPrimaryContainer (0xFF8C0D22) */
+  --color-primary-glow: rgba(250, 45, 72, 0.22); /* ↔ primary.copy(alpha = 0.22f) 氛围光晕 */
+
+  /* 文字与分隔线 (Content & Outline) */
+  --color-on-surface: #121316;                /* ↔ ColorScheme.onSurface / onBackground (0xFF121316) */
+  --color-on-surface-variant: #646773;        /* ↔ ColorScheme.onSurfaceVariant (0xFF646773) */
+  --color-outline-variant: rgba(18, 19, 22, 0.08); /* ↔ ColorScheme.outlineVariant (0x14121316) */
+
+  /* 语义状态色 (Error & Overlay) */
+  --color-error: #D93025;                     /* ↔ ColorScheme.error (0xFFD93025) */
+  --color-on-error: #FFFFFF;                  /* ↔ ColorScheme.onError (0xFFFFFFFF) */
+  --color-error-container: #FDECEA;           /* ↔ ColorScheme.errorContainer (0xFFFDECEA) */
+  --color-on-error-container: #8C1D18;        /* ↔ ColorScheme.onErrorContainer (0xFF8C1D18) */
+  --color-scrim: rgba(18, 19, 22, 0.42);      /* ↔ Modal Scrim 遮罩 */
+  --color-glass: rgba(255, 255, 255, 0.86);   /* ↔ 底部导航/迷你条磨砂玻璃底 */
+  --color-glass-dark-badge: rgba(18, 19, 22, 0.56); /* ↔ 封面角标半透明暗底 */
+  --color-ring-track: rgba(18, 19, 22, 0.14); /* ↔ 迷你播放条进度环轨道 */
+
+  /* 投影层级 (Elevation & Shadows — 对应 XMusicShadows.kt) */
+  --shadow-mine-card: 0 1px 3px rgba(18, 19, 22, .05), 0 4px 12px -3px rgba(18, 19, 22, .12);
+  --shadow-nav: 0 -8px 24px rgba(18, 19, 22, 0.12);
+  --shadow-card: 0 8px 20px rgba(18, 19, 22, 0.16), 0 2px 5px rgba(18, 19, 22, 0.10);
+  --shadow-track-cover: 0 3px 10px rgba(18, 19, 22, 0.18), 0 1px 3px rgba(18, 19, 22, 0.10);
+  --shadow-cover: 0 18px 40px rgba(18, 19, 22, 0.22);
+
+  /* 骨架屏 (Skeleton Shimmer) */
+  --skeleton-base: #E8E9EF;
+  --skeleton-shine: #F4F5F8;
+}
+
+/* ------------------------------------------------------------
+   2. 色彩令牌 — 深色模式 (Dark)
+      对应 Compose: xMusicPresetColorScheme(ThemePreset.CORAL, darkTheme = true)
+   ------------------------------------------------------------ */
+[data-theme="dark"] {
+  --color-bg: #111215;                        /* ↔ ColorScheme.background (0xFF111215) */
+  --color-surface: #1A1B20;                   /* ↔ ColorScheme.surface (0xFF1A1B20) */
+  --color-surface-container: #22242B;         /* ↔ ColorScheme.surfaceContainer / surfaceContainerLow (0xFF22242B) */
+  --color-surface-container-high: #2C2F38;    /* ↔ ColorScheme.surfaceContainerHigh (0xFF2C2F38) */
+  --color-surface-container-highest: #353844; /* ↔ ColorScheme.surfaceContainerHighest (0xFF353844) */
+
+  --color-primary: #FF4D67;                   /* ↔ ColorScheme.primary (0xFFFF4D67) */
+  --color-on-primary: #1A0408;                /* ↔ ColorScheme.onPrimary (0xFF1A0408) */
+  --color-primary-container: #4A1420;         /* ↔ ColorScheme.primaryContainer (0xFF4A1420) */
+  --color-on-primary-container: #FFD9DF;      /* ↔ ColorScheme.onPrimaryContainer (0xFFFFD9DF) */
+  --color-primary-glow: rgba(255, 77, 103, 0.24); /* ↔ primary.copy(alpha = 0.24f) */
+
+  --color-on-surface: #F4F5F8;                /* ↔ ColorScheme.onSurface / onBackground (0xFFF4F5F8) */
+  --color-on-surface-variant: #9EA2B0;        /* ↔ ColorScheme.onSurfaceVariant (0xFF9EA2B0) */
+  --color-outline-variant: rgba(255, 255, 255, 0.09); /* ↔ ColorScheme.outlineVariant (0x17FFFFFF) */
+
+  --color-error: #FF6B6B;                     /* ↔ ColorScheme.error (0xFFFF6B6B) */
+  --color-on-error: #2B0707;                  /* ↔ ColorScheme.onError (0xFF2B0707) */
+  --color-error-container: #471A1C;           /* ↔ ColorScheme.errorContainer (0xFF471A1C) */
+  --color-on-error-container: #FFDAD6;        /* ↔ ColorScheme.onErrorContainer (0xFFFFDAD6) */
+  --color-scrim: rgba(0, 0, 0, 0.62);
+  --color-glass: rgba(26, 27, 32, 0.88);
+  --color-glass-dark-badge: rgba(17, 18, 21, 0.68);
+  --color-ring-track: rgba(255, 255, 255, 0.16);
+
+  --shadow-mine-card: 0 3px 10px -2px rgba(0, 0, 0, .28);
+  --shadow-nav: 0 -8px 26px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 10px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-track-cover: 0 4px 12px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.30);
+  --shadow-cover: 0 22px 48px rgba(0, 0, 0, 0.55);
+
+  --skeleton-base: #22242B;
+  --skeleton-shine: #2C2F38;
+}
+
+/* ------------------------------------------------------------
+   3. 色彩令牌 — 纯黑模式 (AMOLED)
+      对应 Compose: XMusicTheme(themeMode = ThemeMode.AMOLED)
+   ------------------------------------------------------------ */
+[data-theme="amoled"] {
+  --color-bg: #000000;                        /* ↔ ColorScheme.background (0xFF000000) */
+  --color-surface: #0A0B0D;                   /* ↔ ColorScheme.surface / surfaceContainerLow (0xFF0A0B0D) */
+  --color-surface-container: #14161A;         /* ↔ ColorScheme.surfaceContainer (0xFF14161A) */
+  --color-surface-container-high: #1E2128;    /* ↔ ColorScheme.surfaceContainerHigh (0xFF1E2128) */
+  --color-surface-container-highest: #282B34; /* ↔ ColorScheme.surfaceContainerHighest (0xFF282B34) */
+
+  --color-primary: #FF4D67;                   /* ↔ ColorScheme.primary (0xFFFF4D67) */
+  --color-on-primary: #1A0408;                /* ↔ ColorScheme.onPrimary (0xFF1A0408) */
+  --color-primary-container: #4A1420;         /* ↔ ColorScheme.primaryContainer (0xFF4A1420) */
+  --color-on-primary-container: #FFD9DF;      /* ↔ ColorScheme.onPrimaryContainer (0xFFFFD9DF) */
+  --color-primary-glow: rgba(255, 77, 103, 0.24);
+
+  --color-on-surface: #F4F5F8;                /* ↔ ColorScheme.onSurface (0xFFF4F5F8) */
+  --color-on-surface-variant: #9EA2B0;        /* ↔ ColorScheme.onSurfaceVariant (0xFF9EA2B0) */
+  --color-outline-variant: rgba(255, 255, 255, 0.10);
+
+  --color-error: #FF6B6B;                     /* ↔ ColorScheme.error (0xFFFF6B6B) */
+  --color-on-error: #2B0707;                  /* ↔ ColorScheme.onError (0xFF2B0707) */
+  --color-error-container: #471A1C;           /* ↔ ColorScheme.errorContainer (0xFF471A1C) */
+  --color-on-error-container: #FFDAD6;        /* ↔ ColorScheme.onErrorContainer (0xFFFFDAD6) */
+  --color-scrim: rgba(0, 0, 0, 0.74);
+  --color-glass: rgba(0, 0, 0, 0.90);
+  --color-glass-dark-badge: rgba(0, 0, 0, 0.78);
+  --color-ring-track: rgba(255, 255, 255, 0.16);
+
+  --shadow-mine-card: 0 3px 10px -2px rgba(0, 0, 0, .28);
+  --shadow-nav: 0 -8px 26px rgba(0, 0, 0, 0.72);
+  --shadow-card: 0 10px 24px rgba(0, 0, 0, 0.68), 0 2px 6px rgba(0, 0, 0, 0.50);
+  --shadow-track-cover: 0 4px 12px rgba(0, 0, 0, 0.65), 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-cover: 0 22px 48px rgba(0, 0, 0, 0.75);
+
+  --skeleton-base: #14161A;
+  --skeleton-shine: #1E2128;
+}
+
+/* ------------------------------------------------------------
+   4. 间距、圆角、字阶、预设色板与动效令牌
+      对应 Compose: XMusicSpacing / XMusicRadius / XMusicTypography /
+      ThemePreset.swatchColor() / Motion Easing
+   ------------------------------------------------------------ */
+:root {
+  /* 间距阶梯 — 4dp 网格 (↔ XMusicSpacing) */
+  --space-xs: 4px;   /* ↔ XMusicSpacing.xs (4.dp) */
+  --space-sm: 8px;   /* ↔ XMusicSpacing.sm (8.dp) */
+  --space-md: 12px;  /* ↔ XMusicSpacing.md (12.dp) */
+  --space-lg: 16px;  /* ↔ XMusicSpacing.lg (16.dp) */
+  --space-xl: 20px;  /* ↔ XMusicSpacing.xl (20.dp) */
+  --space-2xl: 24px; /* ↔ XMusicSpacing.xxl (24.dp) */
+
+  /* 圆角阶梯 (↔ XMusicRadius) */
+  --radius-xs: 6px;    /* ↔ XMusicRadius.xs (6.dp) */
+  --radius-sm: 10px;   /* ↔ XMusicRadius.sm (10.dp) */
+  --radius-md: 14px;   /* ↔ XMusicRadius.md (14.dp) */
+  --radius-lg: 20px;   /* ↔ XMusicRadius.lg (20.dp) */
+  --radius-full: 999px;/* ↔ XMusicRadius.full (999.dp) */
+
+  /* 6 套主流主题预设代表色 (↔ ThemePreset.swatchColor()) */
+  --preset-coral: #FA2D48;      /* ↔ ThemePreset.CORAL */
+  --preset-blue: #007AFF;       /* ↔ ThemePreset.BLUE */
+  --preset-emerald: #10B981;    /* ↔ ThemePreset.EMERALD */
+  --preset-violet: #7C3AED;     /* ↔ ThemePreset.VIOLET */
+  --preset-amber: #F97316;      /* ↔ ThemePreset.AMBER */
+  --preset-monochrome: #18181B; /* ↔ ThemePreset.MONOCHROME */
+
+  /* 排版字阶语义令牌 (↔ XMusicTypography) */
+  --type-headline-md-size: 28px;   /* ↔ XMusicTypography.headlineMedium (28.sp / 34.sp / Bold) */
+  --type-headline-md-lh: 34px;
+  --type-headline-sm-size: 24px;   /* ↔ XMusicTypography.headlineSmall (24.sp / 30.sp / Bold) */
+  --type-headline-sm-lh: 30px;
+  --type-title-lg-size: 18px;      /* ↔ XMusicTypography.titleLarge (18.sp / 24.sp / SemiBold) */
+  --type-title-lg-lh: 24px;
+  --type-title-md-size: 16px;      /* ↔ XMusicTypography.titleMedium (16.sp / 22.sp / SemiBold) */
+  --type-title-md-lh: 22px;
+  --type-title-sm-size: 14px;      /* ↔ XMusicTypography.titleSmall (14.sp / 19.sp / SemiBold) */
+  --type-title-sm-lh: 19px;
+  --type-body-lg-size: 15px;       /* ↔ XMusicTypography.bodyLarge (15.sp / 20.sp / Medium) */
+  --type-body-lg-lh: 20px;
+  --type-body-md-size: 14px;       /* ↔ XMusicTypography.bodyMedium (14.sp / 20.sp / Normal) */
+  --type-body-md-lh: 20px;
+  --type-body-sm-size: 12px;       /* ↔ XMusicTypography.bodySmall (12.sp / 16.sp / Normal) */
+  --type-body-sm-lh: 16px;
+  --type-label-md-size: 11px;      /* ↔ XMusicTypography.labelMedium (11.sp / 14.sp / SemiBold) */
+  --type-label-md-lh: 14px;
+  --type-label-sm-size: 10px;      /* ↔ XMusicTypography.labelSmall (10.sp / 12.sp / Bold) */
+  --type-label-sm-lh: 12px;
+
+  /* 动效缓动曲线 (Motion Easing) */
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* 全局字体栈 */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+}
+
+/* ------------------------------------------------------------
+   5. 基础重置 (Base Reset)
+   ------------------------------------------------------------ */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background: #1B1D22;
+  color: #E8EAF0;
+  min-height: 100vh;
+}

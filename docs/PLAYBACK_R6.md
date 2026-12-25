@@ -1,6 +1,6 @@
 # R6 播放稳定性验收契约
 
-依据 [播放设计](PLAYBACK_REFACTOR_DESIGN.md) 第 195、207、211、221、256 行和[产品流程](ui-prototype/playback-product-flow.html)的加载定位规则，保留[复审原始证据](playback-reaudit/)。
+依据 [播放设计](PLAYBACK_REFACTOR_DESIGN.md) 第 195、207、211、221、256 行和[产品流程](ui-prototype/standalone/playback-product-flow.html)的加载定位规则，保留[复审原始证据](playback-reaudit/)。
 
 - P01 切项期间最后一次定位属于目标条目。旧引擎不接收该定位，切入或超时重建都要使用最新位置。编辑队列时保留仍存在的目标。
 - P02 以会话收到开关和实际装载的顺序为准。关闭先到则撤销未消费替代项，迟到切入时按原条目重建。引擎先推进且实例相符则保留播放，不能仅凭偏好值已写入判失败。原复审时序归入后者。

@@ -2,7 +2,7 @@
 
 ![播放模块架构图](PLAYBACK_ARCHITECTURE.png)
 
-[放大矢量图](PLAYBACK_ARCHITECTURE.svg) · [已确认的播放流程](ui-prototype/playback-lifecycle.html) · [切歌演示](ui-prototype/playback-product-flow.html) · [缺陷与复现条件](PLAYBACK_ARCHITECTURE_REVIEW.md)
+[放大矢量图](PLAYBACK_ARCHITECTURE.svg) · [已确认的播放流程](ui-prototype/standalone/playback-lifecycle.html) · [切歌演示](ui-prototype/standalone/playback-product-flow.html) · [缺陷与复现条件](PLAYBACK_ARCHITECTURE_REVIEW.md)
 
 **状态**　已确认的实施设计，基线 `9677e09`。本文描述目标行为和迁移方式，尚未实施。产品流程与四项补充建议已确认。开关如何影响进行中的请求、失败如何分类、模块如何拆分是本次设计建议。
 

@@ -1,0 +1,505 @@
+/* ============================================================
+   设置 / 显示设置 / 后台保护 / 音源管理 / WebDAV / 本地备份 / 协议页
+   作用域：设置相关 Overlay 组 + 独立弹窗作用域（#dialog-card）
+   ============================================================ */
+
+/* 首次启动许可协议页全屏容器 */
+.first-launch {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background:
+    radial-gradient(circle at 50% 0%, var(--color-primary-glow), transparent 56%),
+    var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  padding: 52px 22px 22px;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.26s var(--ease-standard), visibility 0s linear 0.26s;
+}
+.first-launch.active {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition: opacity 0.26s var(--ease-standard), visibility 0s;
+}
+
+/* 设置二级/三级页及协议页统一作用域 */
+#overlay-settings,
+#overlay-display,
+#overlay-bg-protection,
+#overlay-source,
+#overlay-webdav,
+#overlay-local-backup,
+#overlay-agreement,
+#first-launch {
+  .group-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-primary);
+    margin: 16px 0 8px 4px;
+  }
+  .settings-card + .group-label { margin-top: 24px; }
+  .settings-card {
+    background: var(--color-surface);
+    border-radius: var(--radius-md);
+    border: 1px solid transparent;
+    overflow: hidden;
+  }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+  }
+  .settings-row:hover { background: var(--color-surface-container); }
+  .settings-icon-box {
+    width: 32px;
+    height: 32px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-on-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .settings-divider { height: 1px; background: var(--color-outline-variant); margin: 0 16px 0 62px; opacity: .65; }
+  button.settings-row {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    font: inherit;
+  }
+  .settings-switch-row { padding-block: 10px; }
+  .settings-row-copy { flex: 1; min-width: 0; }
+  .settings-row-copy > span { display: block; }
+  .settings-row .track-sub {
+    white-space: normal;
+    line-height: 17px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 2px;
+  }
+
+  /* WebDAV 同步表单 */
+  .webdav-form { display: grid; gap: 12px; margin: 0; padding: 16px; min-width: 0; border: 0; }
+  .sync-title { display:flex; align-items:center; gap:10px; justify-content:space-between; margin:4px 0 16px; }
+  .sync-title .source-load-status { flex:none; padding:6px 10px; background:var(--color-surface); border-radius:999px; }
+  .webdav-field { position:relative; min-width:0; }
+  .webdav-field label {
+    position:absolute; top:8px; left:14px; font-size:12px;
+    color:var(--color-on-surface-variant); cursor:text;
+  }
+  .webdav-field:focus-within label { color:var(--color-primary); }
+  .webdav-field input {
+    width:100%; height:60px; padding:22px 14px 4px;
+    background:var(--color-surface-container); border:0; border-radius:14px;
+    color:var(--color-on-surface); font:inherit; font-size:15px;
+  }
+  .webdav-field input:focus { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+  .webdav-field input::placeholder { font-size: 14px; }
+  .webdav-field input[name="password"] { padding-right: 48px; }
+  .webdav-field .icon-btn { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); }
+  .webdav-script-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 14px; }
+  .webdav-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+  .webdav-actions button { justify-content: center; gap: 6px; min-height: 40px; padding: 0 8px; font-size: 14px; }
+  .webdav-actions button svg { flex-shrink: 0; }
+  .webdav-actions button:first-child { grid-column: 1 / -1; }
+  .webdav-actions .webdav-outlined { border: 1px solid var(--color-outline-variant); background: transparent; color: var(--color-primary); }
+  .webdav-notice {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+    font-size: 14px;
+  }
+  .webdav-notice.error { background: var(--color-surface); color: var(--color-error); border: 1px solid currentColor; }
+  #webdav-credential-recovery p { margin: 0; font-size: 12px; line-height: 1.45; }
+  #webdav-save-credentials {
+    display: inline-flex; align-items: center; min-height: 44px;
+    border: 0; padding: 0; background: transparent; cursor: pointer;
+  }
+  #webdav-save-credentials .btn-tonal-pill { height: 28px; padding: 0 10px; font-size: 12px; }
+
+  /* 显示设置专属控件 */
+  .display-card {
+    padding: 16px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    border: 1px solid transparent;
+    margin-bottom: 12px;
+  }
+
+  /* 首次启动许可协议页 / 关于页协议文档 */
+  .agreement-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-bottom: 14px;
+  }
+  .agreement-app-name {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    color: var(--color-on-surface);
+  }
+  .agreement-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--color-on-surface);
+  }
+  .agreement-sub {
+    max-width: 300px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--color-on-surface-variant);
+  }
+  .agreement-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding: 2px;
+  }
+  .agreement-scroll::-webkit-scrollbar { display: none; }
+  .agreement-doc {
+    background: var(--color-surface);
+    border: 1px solid transparent;
+    border-radius: 20px;
+    padding: 18px 16px 20px;
+  }
+  .agreement-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .agreement-tag {
+    padding: 4px 9px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary-container);
+    color: var(--color-on-primary-container);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .agreement-paragraph {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--color-on-surface);
+  }
+  .agreement-section-title {
+    margin: 16px 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--color-primary);
+  }
+  .agreement-list {
+    margin: 0;
+    padding-left: 16px;
+  }
+  .agreement-list li {
+    margin-bottom: 5px;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--color-on-surface);
+  }
+  .agreement-meta {
+    margin: 16px 0 0;
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--color-on-surface-variant);
+  }
+  .first-launch-actions {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 14px;
+  }
+  .agreement-primary-btn {
+    height: 48px;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 24px var(--color-primary-glow);
+  }
+  .agreement-primary-btn:active { transform: scale(0.985); }
+  .agreement-text-btn {
+    height: 40px;
+    border: none;
+    background: transparent;
+    color: var(--color-on-surface-variant);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .agreement-exit {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 0 24px;
+  }
+  .agreement-exit-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--color-on-surface);
+  }
+  .agreement-exit-desc {
+    max-width: 280px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--color-on-surface-variant);
+  }
+}
+
+#overlay-webdav {
+  .settings-card { margin-bottom:12px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+}
+
+/* ============================================================
+   顶层弹窗与跨页组件（挂载在 #dialog-card 或发现/榜单顶栏，不属于设置页内部）
+   ============================================================ */
+
+/* 播放前音源引导弹窗（#dialog-card） */
+.source-guide-dialog {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+
+  .source-guide-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 14px;
+    background: var(--color-primary-container);
+    color: var(--color-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .source-guide-title {
+    margin: 12px 0 0;
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 700;
+    color: var(--color-on-surface);
+  }
+  .source-guide-desc {
+    margin: 7px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--color-on-surface-variant);
+  }
+  .source-guide-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+  }
+  .source-guide-path {
+    font-size: 11px;
+    color: var(--color-on-surface-variant);
+  }
+}
+
+/* 通用设置弹窗控件（#dialog-card & 各设置页共用） */
+.settings-dialog-title { margin: 0 0 12px; font-size: 18px; }
+.settings-caption { margin: 0; font-size: 12px; line-height: 1.5; color: var(--color-on-surface-variant); }
+.settings-dialog-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 10px;
+  background: var(--color-surface-container);
+}
+.settings-dialog-option:has(input:checked) { background: var(--color-surface); box-shadow: inset 0 0 0 1.5px var(--color-primary); }
+.settings-dialog-option input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-primary); }
+.settings-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.settings-dialog-action {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.settings-dialog-action:hover { background: var(--color-surface-container); }
+.settings-dialog-action:disabled { opacity: 0.35; cursor: default; }
+.settings-dialog-action.update-primary { background:var(--color-primary); color:var(--color-on-primary); }
+.autostart-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 0;
+  line-height: 20px;
+}
+.autostart-link svg { display: block; }
+
+/* 版本更新弹窗（#dialog-card） */
+.update-prompt {
+  max-height: min(76vh, 660px);
+  overflow-y:auto;
+
+  h3 { outline:none; margin-bottom:4px; }
+  .update-explanation { font-size:14px; line-height:1.65; margin:14px 0 10px; }
+  .update-notes {
+    list-style:none;
+    margin:14px 0 12px;
+    padding:2px 6px 2px 0;
+    max-height:236px;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    font-size:14px;
+    line-height:1.6;
+    color:var(--color-on-surface);
+    scrollbar-width:thin;
+  }
+  .update-notes li {
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+  }
+  .update-notes li::before {
+    content:'';
+    flex:0 0 5px;
+    width:5px;
+    height:5px;
+    border-radius:50%;
+    background:var(--color-primary);
+    margin-top:9px;
+  }
+  .update-note-text {
+    flex:1;
+    min-width:0;
+    word-break:break-word;
+  }
+  .update-verified { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-on-surface-variant); }
+  .update-verified svg, .update-route svg { color:var(--color-primary); }
+  .update-label { font-size:13px; font-weight:600; margin:18px 0 7px; }
+  #update-routes { border:1px solid var(--color-outline-variant); border-radius:16px; overflow:hidden; }
+  .update-route { display:flex; width:100%; padding:10px 14px; align-items:center; justify-content:space-between; border:0; font:inherit; font-size:14px; text-align:left; color:inherit; background:transparent; cursor:pointer; }
+  .update-route:focus-visible { outline:2px solid var(--color-primary); outline-offset:-3px; }
+  .update-route:hover { background:var(--color-surface-container); }
+  .update-route[aria-pressed=true], .update-route[aria-expanded] { background:var(--color-primary-container); color:var(--color-on-primary-container); }
+  .update-route small { font-size:11px; font-weight:600; margin-left:4px; }
+  .update-route .settings-caption { display:block; margin-top:2px; }
+  #route-hint { margin-top:8px; }
+  .update-actions { flex-wrap:wrap; align-items:center; gap:0; }
+  .update-actions button:first-child { margin-right:auto; padding:0 4px; color:var(--color-on-surface-variant); }
+}
+
+/* 平台选择 Popup（锚定发现/榜单右上角胶囊下方） */
+.platform-popup-wrap {
+  position: relative;
+  z-index: 20;
+}
+.platform-popup-menu {
+  top: calc(100% + 8px);
+  right: 0;
+  --anchor-x: calc(100% - 28px);
+  width: min(264px, calc(100vw - 40px));
+  z-index: 22;
+}
+.platform-popup-menu .search-source-option { padding-inline: 10px; }
+
+/* 卡片式偏好音质与缓存选择弹窗（#dialog-card） */
+.quality-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quality-option-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: var(--color-surface-container);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.quality-option-card:active { transform: scale(0.98); }
+.quality-option-card.active {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 .5px var(--color-primary);
+}
+.quality-option-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-on-surface);
+}
+.quality-option-card.active .quality-option-title {
+  color: var(--color-on-primary-container);
+}
+.quality-option-desc {
+  font-size: 11px;
+  color: var(--color-on-surface-variant);
+  margin-top: 2px;
+}
+
+.cache-dialog-close { position: absolute; top: 14px; right: 14px; }
+.cache-usage { display: flex; align-items: baseline; gap: 8px; }
+.cache-usage strong { font-size: 14px; color: var(--color-on-surface); }
+.cache-option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 0;
+
+  .quality-option-card {
+    position: relative;
+    min-height: 50px;
+    padding: 10px 12px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .quality-option-title { white-space: nowrap; }
+  input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+  .quality-option-card:has(input:focus-visible) {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .search-source-check { flex-shrink: 0; }
+}
+.cache-clear-action { display: inline-flex; align-items: center; gap: 6px; }

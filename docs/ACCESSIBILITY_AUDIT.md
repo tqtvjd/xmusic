@@ -25,7 +25,7 @@
 
 本阶段完成源码审查。上述设备步骤均待执行。若只有模拟器，可先补大字和窄屏截图，真实设备与桌面启动器的朗读、焦点及触控区域保留待验。后续 UI 修复逐项提交 HTML 原型，经确认后同步实现。
 
-补验记录：Android 9 隔离 Debug 包在有效宽度 320 dp、字号 1.6 倍下，协议正文可滚动至底部版本信息，同意和拒绝按钮全程可见。本轮仅观察布局和滚动，按钮激活和 TalkBack 待验。本地截图为 `build/a11y-firstlaunch-initial.png`、`build/a11y-firstlaunch-end.png`。播放进度及播放模式的 [HTML 交互原型](ui-prototype/playback-accessibility.html)通过浏览器语义树与键盘验证，待用户确认后同步 Android。
+补验记录：Android 9 隔离 Debug 包在有效宽度 320 dp、字号 1.6 倍下，协议正文可滚动至底部版本信息，同意和拒绝按钮全程可见。本轮仅观察布局和滚动，按钮激活和 TalkBack 待验。本地截图为 `build/a11y-firstlaunch-initial.png`、`build/a11y-firstlaunch-end.png`。播放进度及播放模式的 [HTML 交互原型](ui-prototype/standalone/playback-accessibility.html)通过浏览器语义树与键盘验证，待用户确认后同步 Android。
 
 ## 播放控件 HTML 自动复验
 

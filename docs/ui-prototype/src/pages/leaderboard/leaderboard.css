@@ -1,0 +1,58 @@
+/* ============================================================
+   排行榜页面 Leaderboard
+   作用域：#screen-leaderboard（页面主体） + .board-sheet（全部榜单抽屉）
+   ============================================================ */
+#screen-leaderboard {
+  .board-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .board-nav .unified-tab-scroll { flex: 1; min-width: 0; overscroll-behavior-x: contain; }
+  .board-nav .unified-tab-track { width: max-content; }
+  .board-nav.has-right .unified-tab-scroll {
+    -webkit-mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(to right, black 0, black calc(100% - 18px), transparent 100%);
+  }
+  .board-nav.has-left .unified-tab-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, black 18px, black 100%);
+    mask-image: linear-gradient(to right, transparent 0, black 18px, black 100%);
+  }
+  .board-nav.has-left.has-right .unified-tab-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, black 18px, black calc(100% - 18px), transparent 100%);
+  }
+  .board-nav .tag-filter-btn { flex: none; gap: 6px; color: var(--color-on-surface); }
+  .board-summary > button { flex-shrink: 0; }
+  #board-play-all[hidden], #board-all[hidden] { display: none; }
+  .board-summary {
+    margin: 12px 0 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    border: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+}
+
+/* 全部榜单抽屉（顶层 #board-scrim > .sheet.board-sheet，不属于 #screen-leaderboard） */
+.board-sheet {
+  &.sheet { max-height: 86%; }
+  .board-sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .board-sheet-head h3 { margin: 0; font-size: 19px; }
+  .board-sheet-head span { color: var(--color-on-surface-variant); font-size: 12px; }
+  .board-sheet-head button { margin-left: auto; }
+  .sheet-scroll { overscroll-behavior: contain; }
+  .board-group h4 { font-size: 13px; color: var(--color-on-surface-variant); margin: 16px 0 9px; }
+  .board-group-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .board-choice {
+    min-height: 42px; padding: 6px; border: 0; border-radius: 12px;
+    font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere;
+    background: var(--color-surface-container); color: var(--color-on-surface); cursor: pointer;
+  }
+  .board-choice:hover { background: var(--color-surface-container-high); }
+  .board-choice[aria-pressed="true"] {
+    background: var(--color-surface); color: var(--color-on-primary-container); font-weight: 700;
+    box-shadow: inset 0 0 0 1.5px var(--color-primary);
+  }
+  .board-choice:focus-visible { outline: 2px solid var(--color-on-surface); outline-offset: -3px; }
+}

@@ -1,0 +1,96 @@
+import { registerGlobals } from '../core/registry.js';
+import { ICONS } from './icons.js';
+import { COVER_GRADIENTS, playlistArt } from '../state/mock/tracks.js';
+import { state } from '../state/store.js';
+import { escapeHtml } from '../core/utils.js';
+
+/**
+ * 封面占位图渲染（对应 Compose XMusicCoverImage）
+ */
+function coverHtml(gradIdx, cls, extra = '') {
+  const art = ['playlist-cover', 'search-playlist-cover', 'detail-hero-cover'].includes(cls)
+    ? playlistArt[gradIdx] : COVER_GRADIENTS[gradIdx % COVER_GRADIENTS.length];
+  return `
+    <div class="cover ${cls}" style="background:${art};">
+      <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+      ${extra}
+    </div>
+  `;
+}
+
+/**
+ * 超长截断演示态文本拼接辅助
+ */
+function maybeLong(text, suffix = '（超长标题自适应单行/双行省略号截断效果验证文本示例）') {
+  return state.viewState === 'long' ? text + suffix : text;
+}
+
+/**
+ * 本地曲目按歌名、歌手、专辑不区分大小写过滤（对应 Compose filterTracksLocally）
+ */
+function filterTracksByQuery(tracks, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return tracks;
+  return tracks.filter(t =>
+    (t.name || '').toLowerCase().includes(q) ||
+    (t.artist || '').toLowerCase().includes(q) ||
+    (t.album || '').toLowerCase().includes(q)
+  );
+}
+
+/**
+ * 标准歌曲列表行渲染（对应 Compose XMusicTrackRow）
+ */
+function trackRowHtml(track, index, showCover = false, highlightTop3 = false, extraTag = '') {
+  const isPlaying = track.id === state.currentTrackId;
+  const badgeCls = track.quality === 'HQ' ? 'quality-badge neutral' : 'quality-badge';
+  return `
+    <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playTrack('${track.id}')">
+      ${showCover
+        ? coverHtml(track.grad, 'track-cover', '')
+        : `<div class="track-index ${highlightTop3 && index < 3 ? 'top3' : ''}">${isPlaying ? ICONS.playRounded(13) : index + 1}</div>`
+      }
+      <div class="track-meta">
+        <div class="track-title">${maybeLong(track.name)}</div>
+        <div class="track-sub-row">
+          <span class="${badgeCls}">${track.quality}</span>
+          <span class="track-sub">${maybeLong(track.artist + ' · ' + track.album, ' - 专辑名称截断测试')}${extraTag ? `<span class="fav-group-tag">${escapeHtml(extraTag)}</span>` : ''}</span>
+        </div>
+      </div>
+      <button class="icon-btn" onclick="event.stopPropagation(); openTrackMoreSheet('${track.id}', this)" aria-label="更多操作" title="更多操作">
+        ${ICONS.moreVert}
+      </button>
+    </div>
+  `;
+}
+
+/**
+ * 歌曲列表骨架屏占位行
+ */
+function renderSkeletonRows(count = 6) {
+  return Array.from({ length: count }).map(() => `
+    <div style="display:flex;align-items:center;gap:12px;padding:10px 0;">
+      <div class="skeleton" style="width:44px;height:44px;border-radius:10px;flex-shrink:0;"></div>
+      <div style="flex:1;">
+        <div class="skeleton" style="height:14px;width:62%;margin-bottom:8px;"></div>
+        <div class="skeleton" style="height:11px;width:40%;"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+registerGlobals({
+  coverHtml,
+  maybeLong,
+  filterTracksByQuery,
+  trackRowHtml,
+  renderSkeletonRows,
+});
+
+export {
+  coverHtml,
+  maybeLong,
+  filterTracksByQuery,
+  trackRowHtml,
+  renderSkeletonRows,
+};

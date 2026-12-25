@@ -1,0 +1,133 @@
+/* ============================================================
+   歌单广场 (支持 2 / 3 / 4 列自适应)
+   作用域：#screen-playlist（页面主体） + #tag-sheet（标签筛选抽屉）
+   ============================================================ */
+
+/* 跨页复用筛选按钮（发现页 #screen-playlist 与排行榜 #screen-leaderboard 共用） */
+.tag-filter-btn {
+  position: relative;
+  height: var(--category-height);
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: var(--color-surface-container);
+  color: var(--color-on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.tag-filter-btn:hover { background: var(--color-surface-container-high); color: var(--color-on-surface); }
+.tag-filter-btn.active {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+/* 歌单标签筛选抽屉（顶层 #tag-sheet-scrim > #tag-sheet） */
+#tag-sheet {
+  .tag-section-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-on-surface-variant);
+    margin: 12px 0 8px;
+  }
+  .tag-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+/* 发现页主体作用域 */
+#screen-playlist {
+  .filter-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: var(--radius-full);
+    background: var(--color-surface-container);
+  }
+  .seg-item {
+    height: 28px;
+    padding: 0 14px;
+    border-radius: var(--radius-full);
+    border: none;
+    background: transparent;
+    color: var(--color-on-surface-variant);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .seg-item.active {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    box-shadow: 0 3px 10px var(--color-primary-glow);
+  }
+
+  .playlist-grid { display: grid; }
+  .playlist-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .playlist-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .playlist-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+
+  .playlist-card { cursor: pointer; }
+  .playlist-cover { width: 100%; aspect-ratio: 1 / 1; border: none; box-shadow: var(--shadow-card); }
+  .cols-2 .playlist-cover { border-radius: 18px; }
+  .cols-3 .playlist-cover { border-radius: 14px; }
+  .cols-4 .playlist-cover { border-radius: 12px; }
+
+  .play-count-badge {
+    position: absolute;
+    bottom: 7px;
+    left: 7px;
+    width: auto;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(16, 18, 22, 0.46);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    color: #FFFFFF;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .cols-3 .play-count-badge { font-size: 10px; line-height: 12px; bottom: 6px; left: 6px; padding: 1.5px 5px; gap: 2.5px; }
+  .cols-4 .play-count-badge { font-size: 9px; line-height: 11px; bottom: 5px; left: 5px; padding: 1px 4px; gap: 2px; }
+
+  .playlist-name {
+    margin-top: 7px;
+    font-weight: 600;
+    color: var(--color-on-surface);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .cols-2 .playlist-name { font-size: 14px; line-height: 19px; }
+  .cols-3 .playlist-name { font-size: 13px; line-height: 17px; margin-top: 6px; }
+  .cols-4 .playlist-name { font-size: 11.5px; line-height: 15px; margin-top: 5px; }
+
+  .playlist-author {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cols-3 .playlist-author, .cols-4 .playlist-author { display: none; }
+}

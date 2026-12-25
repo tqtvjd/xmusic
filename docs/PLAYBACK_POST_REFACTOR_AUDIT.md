@@ -1,6 +1,6 @@
 # 播放模块重构复审
 
-审查基准为 `ea9760c`，重构前对照为 `9677e09`。依据[完整产品流程 01–08](ui-prototype/playback-lifecycle.html)、[切歌交互](ui-prototype/playback-product-flow.html)和[重构设计 §1–5](PLAYBACK_REFACTOR_DESIGN.md)。行号均对应已提交版本。未合入工作区中另行开发的音频卸载修改，未装机。
+审查基准为 `ea9760c`，重构前对照为 `9677e09`。依据[完整产品流程 01–08](ui-prototype/standalone/playback-lifecycle.html)、[切歌交互](ui-prototype/standalone/playback-product-flow.html)和[重构设计 §1–5](PLAYBACK_REFACTOR_DESIGN.md)。行号均对应已提交版本。未合入工作区中另行开发的音频卸载修改，未装机。
 
 ## 整改复验记录
 

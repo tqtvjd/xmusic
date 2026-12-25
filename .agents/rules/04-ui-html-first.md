@@ -1,8 +1,9 @@
 # UI 原型先行约束规范（HTML-First）
 
 ## 1. 唯一 UI 原型源
-- 本仓库的唯一 UI 原型真源位于 `docs/ui-prototype/`（当前为单文件 `docs/ui-prototype/index.html`，后续如拆分为多页面或抽取样式表，也必须全部保留在该目录下）。
+- 本仓库的唯一 UI 原型真源位于 `docs/ui-prototype/`（已采用 Vite + 原生 JS/CSS 模块化结构，入口为 `docs/ui-prototype/index.html`，公有样式与组件位于 `src/styles/`、`src/components/`，各独立页面位于 `src/pages/<页面名>/`，独立专题页归档于 `standalone/`，详见 `docs/ui-prototype/README.md`）。
 - Compose（以及未来扩展的 iOS / Desktop 等其它端）的视觉样式、布局结构、配色、圆角、间距与交互流程，均须以 `docs/ui-prototype/` 为准。
+- 本地预览执行 `npm --prefix docs/ui-prototype run dev`，修改后应执行 `npm --prefix docs/ui-prototype run build` 校验模块导入与语法。
 
 ## 2. 标准开发流程
 1. **先改 HTML 原型**：任何涉及视觉、布局、交互、配色、字体、图标或文案的 UI 改动，必须先在 `docs/ui-prototype/` 中完成原型更新。

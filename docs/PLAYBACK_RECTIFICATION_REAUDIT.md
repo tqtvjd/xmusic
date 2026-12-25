@@ -34,7 +34,7 @@
 | 提交链 | `9677e09` → `9af7a5f`、`299d923`、`93cec7e`、`6d5b112`、`67f7dbc` |
 | 工作区未提交改动（播放线） | `core/player` 的 `DefaultAudioPlayerController.kt`、`TrackResolver.kt`、`PrefetchManager.kt`、`PlaybackPlugins.kt`、`RecoveryPolicy.kt`、`Media3AudioPlayerEngine.kt`、`XMusicPlaybackService.kt`、`SessionTargetPlayer.kt`、`AndroidAudioDurationProber.kt`；`core/source` 的脚本解析器；`composeApp` 的 `AppModule.kt`、`PlaybackWidgetProvider.kt` |
 | 工作区未提交改动（其他线） | 省电/音频卸载线（`XMusicApplication.kt`、`App.kt`、`UserPreferencesStorage.kt`、`AudioOffloadSession.kt`、`SettingsScreen.kt` 等），与播放整改无功能冲突，本次保留原样 |
-| 对照文档 | `docs/PLAYBACK_REFACTOR_DESIGN.md`、`docs/PLAYBACK_POST_REFACTOR_AUDIT.md`、`docs/ui-prototype/playback-lifecycle.html`、`docs/ui-prototype/playback-product-flow.html`、`docs/PLAYBACK_R6.md`、`docs/PLAYBACK_R61.md`、`docs/PLAYBACK_R6_DEVICE.md`、`docs/PLAYBACK_BACKGROUND_VERIFY.md`、`docs/STATUS.md`、`docs/DECISIONS.md`、`docs/HANDOFF.md`、`.agents/rules/` |
+| 对照文档 | `docs/PLAYBACK_REFACTOR_DESIGN.md`、`docs/PLAYBACK_POST_REFACTOR_AUDIT.md`、`docs/ui-prototype/standalone/playback-lifecycle.html`、`docs/ui-prototype/standalone/playback-product-flow.html`、`docs/PLAYBACK_R6.md`、`docs/PLAYBACK_R61.md`、`docs/PLAYBACK_R6_DEVICE.md`、`docs/PLAYBACK_BACKGROUND_VERIFY.md`、`docs/STATUS.md`、`docs/DECISIONS.md`、`docs/HANDOFF.md`、`.agents/rules/` |
 | 环境 | Windows / PowerShell 7，Gradle 离线模式，JVM 单元测试；**未执行 adb、真机、模拟器、系统媒体面板、桌面小组件的真机操作** |
 
 关于「产品流程 4.1～4.7 节」：仓库内的设计文档第 4 节只有 4.1、4.2 两个小节，原型 HTML 中也没有以 4.1～4.7 编号的章节。本报告按产品流程文档中的规则分组还原为 7 组（见 2.1），逐组对照代码与测试验收。
