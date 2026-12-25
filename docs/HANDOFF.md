@@ -28,6 +28,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-25 准备 v1.3.2 发布
+
+- 将「我的收藏」全部收藏跨分组搜索/新版排版/多选分组弹窗/公共组件统一与「歌单详情」固定封面圆角面板升级原子提交至 `main`（`80d9da9`），并还原无关的 `.github/workflows/release.yml` 换行符状态。
+- 更新无标签构建回退版本为 `1.3.2`，补齐[用户更新说明](releases/v1.3.2.md)和[技术日志](releases/v1.3.2-tech.md)。
+- 指定 `XMUSIC_RELEASE_VERSION_NAME=1.3.2` 运行三项门禁全部通过（395 个任务），Debug 包元数据为 `1.3.2` / `10302999`（24,529,864 字节）；复验各平台在线接口契约测试 60 通过 / 0 失败 / 2 跳过。
+- 本次仅准备本地提交和附注标签 `v1.3.2`。推送 `main` 与 `v1.3.2` 标签会触发 GitHub Actions 签名发布。
+
 ### 2026-12-25 「我的收藏」全部收藏跨分组搜索、新版排版、多选分组弹窗与公共组件统一（H5 + Compose 同步及对抗式审查闭环）
 
 - **H5 原型确认与微调**（[docs/ui-prototype/index.html](ui-prototype/index.html)）：
