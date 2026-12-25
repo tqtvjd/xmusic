@@ -79,15 +79,16 @@ internal class SentryNonFatalQuotaGuard(
             "LxScriptSession"
         )
 
-        /** 按简单类名识别常见外部网络超时/HTTP 错误及 Media3 音源直链播放失败，避免模块耦合。 */
+        /** 按简单类名识别常见外部网络超时/HTTP 错误及 Media3 外部音源直链/容器解析失败，保留内部解码器故障可上报。 */
         private val NOISE_CLASS_NAMES = setOf(
             "HttpRequestTimeoutException",
             "ConnectTimeoutException",
             "ClientRequestException",
             "ServerResponseException",
             "ResponseException",
-            "PlaybackException",
-            "ExoPlaybackException"
+            "HttpDataSourceException",
+            "InvalidResponseCodeException",
+            "UnrecognizedInputFormatException"
         )
 
         fun isNoiseThrowable(throwable: Throwable, isCrashed: Boolean): Boolean {
@@ -101,7 +102,7 @@ internal class SentryNonFatalQuotaGuard(
                     current is SocketTimeoutException ||
                     current is ConnectException ||
                     current is SSLException ||
-                    current::class.java.simpleName in NOISE_CLASS_NAMES
+                    matchesNoiseHierarchy(current::class.java)
                 ) {
                     return true
                 }
@@ -110,6 +111,19 @@ internal class SentryNonFatalQuotaGuard(
                 }
                 current = current.cause
                 depth++
+            }
+            return false
+        }
+
+        private fun matchesNoiseHierarchy(clazz: Class<*>): Boolean {
+            var type: Class<*>? = clazz
+            var hops = 0
+            while (type != null && type != Throwable::class.java && type != Any::class.java && hops < 6) {
+                if (type.simpleName in NOISE_CLASS_NAMES) {
+                    return true
+                }
+                type = type.superclass
+                hops++
             }
             return false
         }

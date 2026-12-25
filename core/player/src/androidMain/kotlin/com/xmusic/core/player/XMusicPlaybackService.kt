@@ -93,10 +93,7 @@ class XMusicPlaybackService : MediaLibraryService() {
         super.onCreate()
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
-                reportServiceError(
-                    "系统禁止后台启动媒体前台服务，已拦截避免闪退",
-                    IllegalStateException("ForegroundServiceStartNotAllowedException in XMusicPlaybackService")
-                )
+                recordForegroundRestriction("系统禁止后台启动媒体前台服务，已拦截避免闪退")
                 runCatching { host.widgetStartupFailure?.invoke() }
             }
         })
@@ -521,8 +518,11 @@ class XMusicPlaybackService : MediaLibraryService() {
 
     @OptIn(UnstableApi::class)
     private fun resolveResumeMediaItems(): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        if (Build.VERSION.SDK_INT >= 35 && !beginResumeForeground()) {
-            return Futures.immediateFailedFuture(IllegalStateException("系统暂未允许后台恢复播放"))
+        val recentProvider = host.recentTrack
+        if (host.resumptionProvider == null || (recentProvider != null && recentProvider.invoke() == null)) {
+            finishResumeForeground()
+            if (!isPlaybackOngoing && mediaSession?.player?.currentMediaItem == null) stopSelf()
+            return Futures.immediateFailedFuture(IllegalStateException("没有可恢复的播放内容"))
         }
         val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
         val job = serviceScope.launch {
@@ -624,7 +624,11 @@ class XMusicPlaybackService : MediaLibraryService() {
                 startForeground(RESUME_NOTIFICATION_ID, notification)
             }
         } catch (error: IllegalStateException) {
-            reportServiceError("系统限制了后台恢复播放", error)
+            if (isForegroundStartRestricted(error)) {
+                recordForegroundRestriction("系统限制了后台恢复播放", error)
+            } else {
+                reportServiceError("系统限制了后台恢复播放", error)
+            }
             return false
         } catch (error: SecurityException) {
             reportServiceError("缺少前台媒体播放权限或系统限制", error)
@@ -653,7 +657,11 @@ class XMusicPlaybackService : MediaLibraryService() {
         try {
             super.onUpdateNotification(session, startInForegroundRequired)
         } catch (error: IllegalStateException) {
-            reportServiceError("更新媒体前台通知受系统限制", error)
+            if (isForegroundStartRestricted(error)) {
+                recordForegroundRestriction("更新媒体前台通知受系统限制", error)
+            } else {
+                reportServiceError("更新媒体前台通知受系统限制", error)
+            }
             runCatching { host.widgetStartupFailure?.invoke() }
             return
         } catch (error: SecurityException) {
@@ -683,7 +691,11 @@ class XMusicPlaybackService : MediaLibraryService() {
             try {
                 onUpdateNotification(session, true)
             } catch (error: IllegalStateException) {
-                reportServiceError("系统限制了恢复播放时启动前台服务", error)
+                if (isForegroundStartRestricted(error)) {
+                    recordForegroundRestriction("系统限制了恢复播放时启动前台服务", error)
+                } else {
+                    reportServiceError("系统限制了恢复播放时启动前台服务", error)
+                }
                 return
             } catch (error: SecurityException) {
                 reportServiceError("缺少前台媒体播放权限，取消恢复播放", error)
@@ -702,6 +714,19 @@ class XMusicPlaybackService : MediaLibraryService() {
         }.onFailure { error ->
             reportServiceError("更新通知栏收藏按钮失败", error)
         }
+    }
+
+    private fun isForegroundStartRestricted(error: Throwable): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            error is android.app.ForegroundServiceStartNotAllowedException
+
+    private fun recordForegroundRestriction(message: String, throwable: Throwable? = null) {
+        if (throwable != null) {
+            Log.w("XMusicPlaybackService", message, throwable)
+        } else {
+            Log.w("XMusicPlaybackService", message)
+        }
+        host.crashReporter.recordBreadcrumb("XMusicPlaybackService", message)
     }
 
     private fun reportServiceError(message: String, throwable: Throwable) {

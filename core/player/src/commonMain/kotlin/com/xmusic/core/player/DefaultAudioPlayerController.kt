@@ -11,6 +11,7 @@ import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.NetworkTransport
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackMode
+import com.xmusic.core.model.PlaybackErrorKind
 import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 
 private const val TAG = "DefaultAudioPlayerCtrl"
@@ -38,6 +40,13 @@ private const val CAPTIVE_PORTAL_INTERRUPTED_MESSAGE: String = "当前 Wi-Fi 需
 private const val NO_INTERNET_INTERRUPTED_MESSAGE: String = "网络已连接但无法访问互联网，请检查网络设置"
 /** 离线防抖窗口（800ms）内提前出现的网络报错，若 3 秒内确认断网则自动升级为待续播状态。 */
 private const val RECENT_NETWORK_ERROR_GRACE_MS: Long = 3_000L
+
+/** 重试前需要同步清理的本地脏缓存目标，避免与新流读取产生并发竞态。 */
+internal data class EvictCacheTarget(
+    val trackId: String,
+    val platformId: String,
+    val qualityKey: String
+)
 
 /** 一次曲目装载请求：由各播控入口组合参数，装载流程只消费该结构。 */
 internal data class LoadRequest(
@@ -52,7 +61,11 @@ internal data class LoadRequest(
     val alternativesOnly: Boolean = false,
     val excludedPlatforms: Set<MusicPlatform> = emptySet(),
     /** 非空时表示弱网临时降级请求，仅严格按列表（由低到高）解析更低音质，失败无损回滚原音频。 */
-    val strictQualityCandidates: List<AudioQuality>? = null
+    val strictQualityCandidates: List<AudioQuality>? = null,
+    /** 容器/格式解码失败重试时的单向降级候选列表（由高到低），严格不反跳回已失败音质。 */
+    val fallbackQualityCandidates: List<AudioQuality>? = null,
+    /** 解析/开新流前必须先完成清理的脏缓存目标。 */
+    val cacheToEvict: EvictCacheTarget? = null
 )
 
 /**
@@ -533,13 +546,44 @@ class DefaultAudioPlayerController(
                 failPlayback(offlineError, preservePositionMs = currentPos)
                 if (live.playAfterResolve) armPendingNetworkRecovery(currentPos)
             } else if (recovery.mayRetry(live.playAfterResolve, live.manualSelection != null)) {
+                val active = live.activeResource
+                val errorKind = (engineState.error as? AppError.PlaybackError)?.kind ?: PlaybackErrorKind.GENERIC
+                var cacheToEvict: EvictCacheTarget? = null
+                if (active != null &&
+                    (errorKind == PlaybackErrorKind.HTTP_FORBIDDEN || errorKind == PlaybackErrorKind.UNSUPPORTED_FORMAT)
+                ) {
+                    val activeTrack = active.track
+                    val activeQuality = targetQualityOf(active.target)
+                    invalidateUrl(activeTrack)
+                    queueManager.currentTrack?.let { current ->
+                        if (current.id != activeTrack.id || current.platform != activeTrack.platform) {
+                            invalidateUrl(current)
+                        }
+                    }
+                    cacheToEvict = EvictCacheTarget(activeTrack.id, activeTrack.platform.id, activeQuality.lxKey)
+                }
+                val fallbackQualities = if (errorKind == PlaybackErrorKind.UNSUPPORTED_FORMAT && active != null) {
+                    targetQualityOf(active.target).lowerQualitiesAscending().reversed().takeIf { it.isNotEmpty() }
+                } else null
+                val excludeSwitchedForbidden = errorKind == PlaybackErrorKind.HTTP_FORBIDDEN &&
+                    active != null &&
+                    live.isCurrentTrackSwitched &&
+                    live.manualSelection == null &&
+                    resolver.plugin.begin() != null
+                if (excludeSwitchedForbidden) {
+                    live.excludePlatform(active.track.platform)
+                }
                 loadAndPlayCurrentTrack(LoadRequest(
                     startPositionMs = currentPos,
                     playWhenReady = live.playAfterResolve,
                     resumeFailurePositionMs = resumePosition,
                     selected = live.manualSelection,
                     retried = true,
-                    onlineOnly = true
+                    onlineOnly = true,
+                    alternativesOnly = excludeSwitchedForbidden,
+                    excludedPlatforms = if (excludeSwitchedForbidden) live.excludedPlatforms else emptySet(),
+                    fallbackQualityCandidates = fallbackQualities,
+                    cacheToEvict = cacheToEvict
                 ))
             } else if (live.manualSelection != null) {
                 restoreOrFail(engineState.error ?: AppError.PlaybackError("手选来源解码失败"), engineState.positionMs)
@@ -1544,7 +1588,8 @@ class DefaultAudioPlayerController(
         onlineOnly = onlineOnly,
         alternativesOnly = alternativesOnly,
         excludedPlatforms = excludedPlatforms,
-        strictQualityCandidates = strictQualityCandidates
+        strictQualityCandidates = strictQualityCandidates,
+        fallbackQualityCandidates = fallbackQualityCandidates
     )
 
     private fun loadAndPlayCurrentTrack(request: LoadRequest) {
@@ -1760,19 +1805,28 @@ class DefaultAudioPlayerController(
         }
 
         resolveJob = scope.launch {
+            request.cacheToEvict?.let { target ->
+                withTimeoutOrNull(1_000L) {
+                    runCatching {
+                        audioCacheManager?.evictTrackCache(target.trackId, target.platformId, target.qualityKey)
+                    }
+                }
+            }
             val readyNext = claimed?.await()?.takeIf { it.eligible() }
             val result = readyNext ?: resolver.resolve(track, quality, auto = selected == null,
                 selected = selected ?: track, onlineOnly = request.onlineOnly, alternativesOnly = request.alternativesOnly,
                 position = { live.pendingRestorePositionMs ?: safeStartMs },
                 excludedPlatforms = request.excludedPlatforms,
                 allowQualityFallback = allowQualityFallback,
-                strictQualityCandidates = request.strictQualityCandidates)
+                strictQualityCandidates = request.strictQualityCandidates ?: request.fallbackQualityCandidates)
             ensureActive()
             session.dispatch {
                 if (token != requestId) return@dispatch
                 val position = live.pendingRestorePositionMs ?: safeStartMs
                 // 在途请求跨网或策略变化后，沿用最新断点和播放意图，禁止旧网络流进入引擎。
-                if (request.strictQualityCandidates == null && quality != currentRequestQuality() &&
+                if (request.strictQualityCandidates == null &&
+                    request.fallbackQualityCandidates == null &&
+                    quality != currentRequestQuality() &&
                     networkStatus?.value?.isOnline == true
                 ) {
                     loadAndPlayCurrentTrack(request.reload(position, preserveSwitchedFlag = request.preserveSwitchedFlag))

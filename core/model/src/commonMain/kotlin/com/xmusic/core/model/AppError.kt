@@ -1,6 +1,15 @@
 package com.xmusic.core.model
 
 /**
+ * 底层播放器运行时错误分类，用于驱动音质降级、缓存清理与换源兜底。
+ */
+enum class PlaybackErrorKind {
+    GENERIC,
+    HTTP_FORBIDDEN,
+    UNSUPPORTED_FORMAT
+}
+
+/**
  * 统一业务异常模型，禁止空 catch 吞异常。
  */
 sealed class AppError(
@@ -45,7 +54,8 @@ sealed class AppError(
 
     data class PlaybackError(
         override val message: String,
-        override val cause: Throwable? = null
+        override val cause: Throwable? = null,
+        val kind: PlaybackErrorKind = PlaybackErrorKind.GENERIC
     ) : AppError(message, cause)
 
     data class Unknown(

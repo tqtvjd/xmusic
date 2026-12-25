@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -18,6 +19,7 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackClockAnchor
+import com.xmusic.core.model.PlaybackErrorKind
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -182,12 +184,17 @@ class Media3AudioPlayerEngine(
         override fun onPlayerError(error: PlaybackException) {
             if (owner !== mediaController || isReleased.get()) return
             if (owner.currentMediaItem?.mediaId != expectedMediaId || owner.playerError == null) return
-            logger.e(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
+            val errorKind = classifyPlaybackError(error)
+            if (isExternalSourcePlaybackError(error)) {
+                logger.w(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
+            } else {
+                logger.e(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
+            }
             stopProgressPolling()
             _engineState.update {
                 it.copy(
                     status = PlaybackStatus.ERROR,
-                    error = AppError.PlaybackError(error.message ?: "音频播放失败", error)
+                    error = AppError.PlaybackError(error.message ?: "音频播放失败", error, kind = errorKind)
                 )
             }
         }
@@ -706,4 +713,38 @@ class Media3AudioPlayerEngine(
         progressPollingJob?.cancel()
         progressPollingJob = null
     }
+}
+
+internal fun isExternalSourcePlaybackError(error: PlaybackException): Boolean =
+    isExternalSourcePlaybackErrorCode(error.errorCode)
+
+internal fun isExternalSourcePlaybackErrorCode(errorCode: Int): Boolean =
+    errorCode in 2000..3999
+
+internal fun classifyPlaybackError(error: PlaybackException): PlaybackErrorKind =
+    classifyPlaybackErrorCode(error.errorCode, extractHttpStatusCode(error.cause))
+
+internal fun classifyPlaybackErrorCode(errorCode: Int, httpStatusCode: Int? = null): PlaybackErrorKind {
+    if (errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+        errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+    ) {
+        return PlaybackErrorKind.UNSUPPORTED_FORMAT
+    }
+    if (errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && httpStatusCode == 403) {
+        return PlaybackErrorKind.HTTP_FORBIDDEN
+    }
+    return PlaybackErrorKind.GENERIC
+}
+
+private fun extractHttpStatusCode(rootCause: Throwable?): Int? {
+    var cause: Throwable? = rootCause
+    var depth = 0
+    while (cause != null && depth < 6) {
+        if (cause is HttpDataSource.InvalidResponseCodeException) {
+            return cause.responseCode
+        }
+        cause = cause.cause
+        depth++
+    }
+    return null
 }

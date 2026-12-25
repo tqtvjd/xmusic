@@ -8,20 +8,29 @@ import kotlin.test.assertTrue
 
 class SentryNonFatalQuotaGuardTest {
 
-    private class PlaybackException(msg: String) : RuntimeException(msg)
+    private open class HttpDataSourceException(msg: String) : RuntimeException(msg)
+    private class ObfuscatedHttpSubclass(msg: String) : HttpDataSourceException(msg)
+    private class UnrecognizedInputFormatException(msg: String) : RuntimeException(msg)
+    private class DecoderInitException(msg: String) : RuntimeException(msg)
     private class HttpRequestTimeoutException(msg: String) : RuntimeException(msg)
 
     @Test
-    fun `外部网络、脚本与直链播放失败降级不消耗配额`() {
+    fun `外部网络、脚本与外部音源播放失败降级不消耗配额，内部解码器异常保留上报`() {
         val guard = SentryNonFatalQuotaGuard(maxPerSession = 5)
 
         assertFalse(guard.shouldCapture(IllegalStateException("script err"), "QuickJsLxScriptEngine"))
         assertFalse(guard.shouldCapture(IllegalStateException("ktor err"), "KtorNetworkHttpClient"))
         assertFalse(guard.shouldCapture(IllegalStateException("close err"), "LxScriptSession"))
-        assertFalse(guard.shouldCapture(PlaybackException("403 forbidden"), "Media3AudioEngine"))
+        assertFalse(guard.shouldCapture(HttpDataSourceException("403 forbidden"), "Media3AudioEngine"))
+        // 即使子类名被混淆，沿父类链仍可识别 HttpDataSourceException
+        assertFalse(guard.shouldCapture(ObfuscatedHttpSubclass("403 subclass"), "Media3AudioEngine"))
+        assertFalse(guard.shouldCapture(RuntimeException("wrapped", UnrecognizedInputFormatException("bad container")), "Media3AudioEngine"))
         assertFalse(guard.shouldCapture(HttpRequestTimeoutException("timeout"), "SongListRepo"))
         assertFalse(guard.shouldCapture(UnknownHostException("offline"), "UpdateViewModel"))
         assertFalse(guard.shouldCapture(SocketTimeoutException("slow"), "UpdateViewModel"))
+
+        // 内部解码器故障不被误伤，仍可上报 Sentry
+        assertTrue(guard.shouldCapture(DecoderInitException("decoder failed"), "Media3AudioEngine"))
 
         // 真正崩溃场景不受噪音过滤影响
         assertFalse(SentryNonFatalQuotaGuard.isNoiseThrowable(UnknownHostException("crash"), isCrashed = true))

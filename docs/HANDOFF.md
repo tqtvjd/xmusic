@@ -31,6 +31,23 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-25 修复 Sentry 生产错误报告（XMUSIC-6 / XMUSIC-4 / XMUSIC-A）及对抗式审查闭环
+
+- **方案一：修复 Sentry 噪音过滤 R8 混淆失效与日志精准分级**（[SentryCrashReporter.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/diagnostics/SentryCrashReporter.kt)、[proguard-rules.pro](../composeApp/proguard-rules.pro)、[Media3AudioPlayerEngine.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/Media3AudioPlayerEngine.kt)）：
+  - `SentryNonFatalQuotaGuard` 改为沿父类链匹配噪音异常，并将 `NOISE_CLASS_NAMES` 精准收口为外部网络与 Media3 外部数据源/容器解析异常（`HttpDataSourceException`、`InvalidResponseCodeException`、`UnrecognizedInputFormatException`），在 `proguard-rules.pro` 中以 `-keepnames` 保护对应类名，防止 Release R8 混淆导致守卫失效，同时保留 4000+ 内部解码器/音频轨道故障可正常上报。
+  - `Media3AudioPlayerEngine.onPlayerError` 按错误码区分日志级别：2000..3999 外部源 I/O 与容器解析错误降级为 `logger.w`（记入本地诊断与 Breadcrumb），4000+ 内部解码器/音频输出故障保留 `logger.e`。
+- **方案二：重构 Android 15/16 后台恢复前台服务策略**（[XMusicPlaybackService.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt)）：
+  - `resolveResumeMediaItems()` 移除入口处 API 35 强行 `beginResumeForeground()` 的逻辑，改为先校验是否存在可恢复曲目（`resumptionProvider != null` 且已注入 `recentTrack` 时非空），无内容时早退并及时执行 `finishResumeForeground()` 与 `stopSelf()`，由 Media3 在真正起播时统一走 `onUpdateNotification` 晋升前台。
+  - `beginResumeForeground()`、`onUpdateNotification()`、`resumeInForeground()` 与 `Listener.onForegroundServiceStartNotAllowedException()` 中将 API 31+ 系统后台限制（`ForegroundServiceStartNotAllowedException`）降级为 `Log.w` + Breadcrumb，避免开机/强停后反复上报 Error。
+- **方案三：补齐容器不支持单向降级与 403 换源兜底**（[AppError.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/AppError.kt)、[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt)）：
+  - 为 `AppError.PlaybackError` 新增 `PlaybackErrorKind`（`GENERIC` / `HTTP_FORBIDDEN` / `UNSUPPORTED_FORMAT`）。
+  - 发生 `UNSUPPORTED_FORMAT` 重试时，通过 `fallbackQualityCandidates` 复用 `TrackResolver` 严格单向降级路径（由高到低跳过已失败高音质），绝不反跳回原失败音质；发生 `HTTP_FORBIDDEN` 时，若当前为已换源备选平台且开启自动换源，则排除该平台直接切换下一可用源；原平台 403 则刷新直链重连。
+  - 重试前通过 `LoadRequest.cacheToEvict` 在 `resolveJob` 内**同步等待** `evictTrackCache` 完成（1 秒超时保护）后再发起解析，消除异步清理与新流读取的并发竞态。
+- **独立对抗式审查闭环（0 P0 + 2 P1 + 4 P2 全部修复）**：
+  - **[P1]** 修复异步 `evictTrackCache` 与同步 `loadAndPlayCurrentTrack` 竞态；修复 `UNSUPPORTED_FORMAT` 降级经 `fallbackOrder()` 反跳回原失败音质的问题。
+  - **[P2]** 修复 `ACTION_MEDIA_BUTTON` 触发无恢复曲目早退时遗漏 `finishResumeForeground()`/`stopSelf()` 的临时通知空挂问题；兼容仅注入 `resumptionProvider` 场景；精简 `NOISE_CLASS_NAMES` 避免吞掉 4000+ 内部解码器异常；补齐不反跳、evict 严格时序、唯一备选平台 403 收口等单测。
+- **验证与状态**：新增 [Media3PlaybackErrorClassificationTest.kt](../core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/Media3PlaybackErrorClassificationTest.kt)（4 项）、[PlaybackErrorRecoveryTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackErrorRecoveryTest.kt)（6 项）并扩展 [SentryNonFatalQuotaGuardTest.kt](../composeApp/src/androidUnitTest/kotlin/com/xmusic/app/diagnostics/SentryNonFatalQuotaGuardTest.kt)。运行 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全绿（395 tasks，8 类架构红线全部通过）；当前修改尚未提交。
+
 ### 2026-12-25 移除 Claude 入口文件并加入 Git 忽略名单
 
 - 删除仓库中的 `CLAUDE.md`，在 [.gitignore](../.gitignore) 中追加忽略 `CLAUDE.md` 与 `.claude/`，并同步更新 [AGENTS.md](../AGENTS.md) 入口列表与本文件顶部说明；项目开源协议维持 Apache-2.0 不变。

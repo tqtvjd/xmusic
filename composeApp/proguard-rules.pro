@@ -25,6 +25,16 @@
 # 保活 QuickJS JNI 绑定（避免跨边界反射/原生回调丢失）
 -keep class com.dokar.quickjs.** { *; }
 
+# 保留 SentryNonFatalQuotaGuard 按类名过滤的外部网络/播放噪音异常名，防止 Release R8 混淆导致守卫失效
+-keepnames class androidx.media3.datasource.HttpDataSource$HttpDataSourceException
+-keepnames class androidx.media3.datasource.HttpDataSource$InvalidResponseCodeException
+-keepnames class androidx.media3.exoplayer.source.UnrecognizedInputFormatException
+-keepnames class io.ktor.client.plugins.HttpRequestTimeoutException
+-keepnames class io.ktor.client.network.sockets.ConnectTimeoutException
+-keepnames class io.ktor.client.plugins.ResponseException
+-keepnames class io.ktor.client.plugins.ClientRequestException
+-keepnames class io.ktor.client.plugins.ServerResponseException
+
 # Release 构建剥离调试日志调用（保留 w / e）
 -assumenosideeffects class android.util.Log {
     public static int v(...);
