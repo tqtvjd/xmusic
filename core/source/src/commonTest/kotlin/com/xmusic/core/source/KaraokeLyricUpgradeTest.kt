@@ -106,6 +106,95 @@ class KaraokeLyricUpgradeTest {
     }
 
     @Test
+    fun 跨平台逐字升级存在固定前奏偏差时应自动平移对齐原平台时间轴() = runTest {
+        val kwTrack = Track(
+            id = "kw_align",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KW,
+            songMid = "kw_align"
+        )
+        val wyCandidate = Track(
+            id = "wy_align",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_500L,
+            platform = MusicPlatform.WY,
+            songMid = "wy_align"
+        )
+        val kwLrc = LrcParser.parse(
+            """
+            [00:10.00]故事的小黄花
+            [00:14.00]从出生那年就飘着
+            [00:18.00]童年的荡秋千
+            """.trimIndent()
+        )
+        // 网易云逐字歌词整体比原平台晚 600ms
+        val shiftedYrc = KaraokeLyricParser.parseYrc(
+            """
+            [10600,3000](10600,500,0)故事(11100,500,0)的小黄花
+            [14600,3500](14600,600,0)从出生(15200,800,0)那年就飘着
+            [18600,3000](18600,500,0)童年的(19100,700,0)荡秋千
+            """.trimIndent()
+        )!!
+
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(
+                StubMetadataProvider(MusicPlatform.KW, lyric = kwLrc),
+                StubMetadataProvider(MusicPlatform.WY, searchTracks = listOf(wyCandidate), lyric = shiftedYrc)
+            ),
+            scriptEngine = NoOpScriptEngine()
+        )
+
+        val result = repo.getLyric(kwTrack)
+        assertTrue(result is AppResult.Success)
+        assertTrue(result.data.isWordByWord)
+        val firstLine = result.data.lines[0]
+        assertEquals(10_000L, firstLine.timeMs, "行起点应自动前移 600ms 对齐原平台")
+        assertEquals(13_000L, firstLine.endTimeMs, "行终点应同步前移 600ms")
+        assertEquals(10_000L, firstLine.words[0].startMs, "逐字起点应同步前移 600ms")
+        assertEquals(10_500L, firstLine.words[1].startMs)
+    }
+
+    @Test
+    fun 跨平台偏差小于刚性阈值或残差抖动过大时保留精准逐字原轴不强行拉偏() = runTest {
+        val kwTrack = Track(
+            id = "kw_no_shift",
+            name = "晴天",
+            artist = "周杰伦",
+            durationMs = 269_000L,
+            platform = MusicPlatform.KW,
+            songMid = "kw_no_shift"
+        )
+        val wyCandidate = kwTrack.copy(id = "wy_no_shift", songMid = "wy_no_shift", platform = MusicPlatform.WY)
+        val kwLrc = LrcParser.parse(
+            """
+            [00:10.00]故事的小黄花
+            [00:14.00]从出生那年就飘着
+            [00:18.00]童年的荡秋千
+            """.trimIndent()
+        )
+        // 仅差 150ms（属于人工 LRC 常见打轴误差），应升级逐字但不拉偏原 YRC 时间戳
+        val slightYrc = KaraokeLyricParser.parseYrc(
+            """
+            [10150,3000](10150,500,0)故事(10650,500,0)的小黄花
+            [14150,3500](14150,600,0)从出生(14750,800,0)那年就飘着
+            [18150,3000](18150,500,0)童年的(18650,700,0)荡秋千
+            """.trimIndent()
+        )!!
+
+        val aligned = KaraokeLyricUpgradeMatcher.alignKaraokeUpgrade(
+            targetTrack = kwTrack,
+            primaryLyric = kwLrc,
+            candidateTrack = wyCandidate,
+            candidateLyric = slightYrc
+        )
+        assertNotNull(aligned)
+        assertEquals(10_150L, aligned.lines[0].timeMs, "小幅偏差不应被粗糙 LRC 拉偏")
+    }
+
+    @Test
     fun 跨平台时间轴偏移过大或时长差超限时拦截升级保留原词() = runTest {
         val kwTrack = Track(
             id = "kw_2",

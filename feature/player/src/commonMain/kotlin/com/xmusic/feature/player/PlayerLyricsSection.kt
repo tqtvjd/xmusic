@@ -30,6 +30,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextLayoutResult
 import com.xmusic.core.player.LyricTimeline
+import com.xmusic.core.player.findActiveLyricIndex
 import com.xmusic.core.player.formatLyricOffset
 import com.xmusic.core.player.lyricOffsetKey
 import androidx.compose.ui.layout.boundsInWindow
@@ -63,6 +65,8 @@ import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -120,44 +124,166 @@ fun PlayerLyricsSection(
     val showLyricTranslation = displayStyle.showTranslation
     val showLyricRomaji = displayStyle.showRomaji
     val foregroundVisible = LocalPlaybackWaveVisible.current
-    val activeLine = lyricLines.getOrNull(activeLyricIndex)
-    val activeLineHasWords = activeLine?.hasWordTimings == true
-    val karaokeSungCharsState = remember(track.lyricOffsetKey(), activeLyricIndex) {
+    val trackKey = track.lyricOffsetKey()
+    val liveActiveIndexState = remember(trackKey) { mutableIntStateOf(activeLyricIndex) }
+    val pendingSeekState = remember(trackKey) { PendingLyricSeekHolder() }
+    val pauseSyncState = remember(trackKey) { PauseSyncSnapshotHolder(activeLyricIndex, positionMs) }
+    val karaokeSungCharsState = remember(trackKey) {
+        val initialPos = if (isPlaying) estimatedPositionProvider() else positionMs
+        val initialIdx = if (isPlaying && lyricLines.isNotEmpty()) {
+            findActiveLyricIndex(lyricLines, initialPos, lyricOffsetMs)
+        } else {
+            activeLyricIndex
+        }
+        val initialLine = lyricLines.getOrNull(initialIdx)
         mutableFloatStateOf(
-            if (activeLineHasWords) {
-                val initialPos = if (isPlaying) estimatedPositionProvider() else positionMs
+            if (initialLine?.hasWordTimings == true) {
                 LyricTimeline(lyricOffsetMs)
-                    .resolveLineProgress(lyricLines, activeLyricIndex, initialPos)
+                    .resolveLineProgress(lyricLines, initialIdx, initialPos)
                     .sungCharCount
             } else {
-                activeLine?.text?.length?.toFloat() ?: 0f
+                initialLine?.text?.length?.toFloat() ?: 0f
             }
         )
     }
-    // 暂停态下拖动进度条或点击跳转时，立即按最新 positionMs 刷新逐字进度
-    LaunchedEffect(selected, isPlaying, positionMs, activeLyricIndex, lyricOffsetMs, activeLineHasWords) {
-        if (!selected || !activeLineHasWords || isPlaying) return@LaunchedEffect
-        karaokeSungCharsState.floatValue = LyricTimeline(lyricOffsetMs)
-            .resolveLineProgress(lyricLines, activeLyricIndex, positionMs)
-            .sungCharCount
-    }
-    // 仅在应用前台、全屏歌词可见、正在播放且当前高亮行包含逐字时间轴时运行 60fps 本地插值，零无效功耗
-    LaunchedEffect(selected, foregroundVisible, isPlaying, activeLyricIndex, lyricOffsetMs, lyricLines, activeLineHasWords) {
-        if (!selected || !foregroundVisible || !activeLineHasWords) return@LaunchedEffect
-        val timeline = LyricTimeline(lyricOffsetMs)
-        fun sampleOnce() {
-            val posMs = estimatedPositionProvider()
-            karaokeSungCharsState.floatValue = timeline
-                .resolveLineProgress(lyricLines, activeLyricIndex, posMs)
+    // 调整歌词偏移或曲目歌词重新加载时，清除点击跳转临时接管并同步最新行号
+    LaunchedEffect(trackKey, lyricOffsetMs, lyricLines) {
+        pendingSeekState.clear()
+        val pos = if (isPlaying) estimatedPositionProvider() else positionMs
+        val syncedIdx = if (selected && foregroundVisible && isPlaying && lyricLines.isNotEmpty()) {
+            findActiveLyricIndex(lyricLines, pos, lyricOffsetMs)
+        } else {
+            activeLyricIndex
+        }
+        liveActiveIndexState.intValue = syncedIdx
+        pauseSyncState.update(activeLyricIndex, positionMs)
+        val line = lyricLines.getOrNull(syncedIdx)
+        karaokeSungCharsState.floatValue = if (line?.hasWordTimings == true) {
+            LyricTimeline(lyricOffsetMs)
+                .resolveLineProgress(lyricLines, syncedIdx, pos)
                 .sungCharCount
-        }
-        sampleOnce()
-        if (!isPlaying) return@LaunchedEffect
-        while (true) {
-            withFrameMillis { sampleOnce() }
+        } else {
+            line?.text?.length?.toFloat() ?: 0f
         }
     }
-    val onSeekToLyricLine = callbacks.onSeekToLyricLine
+    // 非播放态（暂停/缓冲）下：仅当上游 positionMs 或 activeLyricIndex 真实推进时同步，
+    // 避免播放态刚切行后 500ms 内点暂停或缓冲瞬间回退到上游滞后的旧行号。
+    LaunchedEffect(selected, isPlaying, positionMs, activeLyricIndex, lyricOffsetMs, lyricLines) {
+        if (isPlaying) {
+            pauseSyncState.update(activeLyricIndex, positionMs)
+            return@LaunchedEffect
+        }
+        val upstreamChanged = activeLyricIndex != pauseSyncState.lastUpstreamActiveIndex ||
+            positionMs != pauseSyncState.lastUpstreamPositionMs
+        pauseSyncState.update(activeLyricIndex, positionMs)
+        if (!upstreamChanged && liveActiveIndexState.intValue in lyricLines.indices) {
+            // 刚从播放切到暂停/缓冲且上游快照尚未到达，保持当前实时位置不回退
+            val currentIdx = liveActiveIndexState.intValue
+            val line = lyricLines.getOrNull(currentIdx)
+            if (line?.hasWordTimings == true) {
+                karaokeSungCharsState.floatValue = LyricTimeline(lyricOffsetMs)
+                    .resolveLineProgress(lyricLines, currentIdx, estimatedPositionProvider())
+                    .sungCharCount
+            }
+            return@LaunchedEffect
+        }
+        pendingSeekState.clear()
+        liveActiveIndexState.intValue = activeLyricIndex
+        val line = lyricLines.getOrNull(activeLyricIndex)
+        karaokeSungCharsState.floatValue = if (line?.hasWordTimings == true) {
+            LyricTimeline(lyricOffsetMs)
+                .resolveLineProgress(lyricLines, activeLyricIndex, positionMs)
+                .sungCharCount
+        } else {
+            line?.text?.length?.toFloat() ?: 0f
+        }
+    }
+    // 混合调度帧循环：逐字演唱活跃区间内以 60/120fps 满帧驱动染色；
+    // 普通逐行 LRC、前奏、间奏或行间停顿期精准休眠至下一事件前，兼顾 ≤16ms 切行精度与极低功耗。
+    LaunchedEffect(selected, foregroundVisible, isPlaying, lyricOffsetMs, lyricLines, trackKey) {
+        if (!selected || !foregroundVisible || !isPlaying || lyricLines.isEmpty()) return@LaunchedEffect
+        val timeline = LyricTimeline(lyricOffsetMs)
+        fun sampleFrame(frameTimeMs: Long): Long {
+            val posMs = estimatedPositionProvider()
+            val resolvedIdx = findActiveLyricIndex(lyricLines, posMs, lyricOffsetMs)
+            val pinnedIdx = pendingSeekState.targetIndex
+            val effectiveIdx = if (pinnedIdx != null) {
+                if (pendingSeekState.deadlineFrameMs == 0L && frameTimeMs > 0L) {
+                    pendingSeekState.deadlineFrameMs = frameTimeMs + PENDING_SEEK_HOLD_MS
+                }
+                val arrivedNearTarget = abs(posMs - pendingSeekState.targetPositionMs) <= PENDING_SEEK_ARRIVAL_TOLERANCE_MS
+                val timedOut = frameTimeMs > 0L &&
+                    pendingSeekState.deadlineFrameMs > 0L &&
+                    frameTimeMs >= pendingSeekState.deadlineFrameMs
+                if (arrivedNearTarget || timedOut) {
+                    pendingSeekState.clear()
+                    resolvedIdx
+                } else {
+                    pinnedIdx
+                }
+            } else {
+                resolvedIdx
+            }
+            if (liveActiveIndexState.intValue != effectiveIdx) {
+                liveActiveIndexState.intValue = effectiveIdx
+            }
+            val line = lyricLines.getOrNull(effectiveIdx)
+            val holdingSeek = pendingSeekState.targetIndex != null
+            karaokeSungCharsState.floatValue = if (line?.hasWordTimings == true) {
+                if (holdingSeek) {
+                    0f
+                } else {
+                    timeline.resolveLineProgress(lyricLines, effectiveIdx, posMs).sungCharCount
+                }
+            } else {
+                line?.text?.length?.toFloat() ?: 0f
+            }
+            if (holdingSeek) return 0L
+
+            val lookupMs = timeline.lookupPositionMs(posMs)
+            if (line?.hasWordTimings == true) {
+                val firstStart = line.words.first().startMs
+                val lastEnd = line.words.last().endMs
+                if (lookupMs in (firstStart - FRAME_PREWAKE_MS)..(lastEnd + FRAME_PREWAKE_MS)) {
+                    return 0L
+                }
+                val nextEventMs = if (lookupMs < firstStart) {
+                    firstStart
+                } else {
+                    lyricLines.getOrNull(effectiveIdx + 1)?.timeMs
+                }
+                return computeIdleSleepMs(nextEventMs, lookupMs)
+            }
+            val nextLineMs = lyricLines.getOrNull(effectiveIdx + 1)?.timeMs
+            return computeIdleSleepMs(nextLineMs, lookupMs)
+        }
+        var nextSleepMs = sampleFrame(frameTimeMs = 0L)
+        while (true) {
+            if (nextSleepMs <= 0L) {
+                withFrameMillis { frameTimeMs ->
+                    nextSleepMs = sampleFrame(frameTimeMs)
+                }
+            } else {
+                delay(nextSleepMs)
+                nextSleepMs = sampleFrame(frameTimeMs = 0L)
+            }
+        }
+    }
+    val effectiveActiveIndex = if (selected && lyricLines.isNotEmpty()) {
+        liveActiveIndexState.intValue
+    } else {
+        activeLyricIndex
+    }
+    val onSeekToLyricLine: (Int) -> Unit = { index ->
+        if (index in lyricLines.indices) {
+            val clickedLine = lyricLines[index]
+            val targetPosMs = LyricTimeline(lyricOffsetMs).seekPositionMs(clickedLine.timeMs)
+            pendingSeekState.pin(index, targetPosMs)
+            liveActiveIndexState.intValue = index
+            karaokeSungCharsState.floatValue = if (clickedLine.hasWordTimings) 0f else clickedLine.text.length.toFloat()
+        }
+        callbacks.onSeekToLyricLine(index)
+    }
     val onNudgeLyricOffset = callbacks.onNudgeLyricOffset
     val onResetLyricOffset = callbacks.onResetLyricOffset
     val onSelectLyricTextAlign = callbacks.onSelectLyricTextAlign
@@ -167,7 +293,6 @@ fun PlayerLyricsSection(
     val onSwitchToVinyl = callbacks.onSwitchToVinyl
     val listState = rememberLazyListState()
     // 浮层绑定到打开时的曲目键：切歌当帧即失效，不会出现「浮层还开着、读数却已换成新曲目」的中间帧
-    val trackKey = track.lyricOffsetKey()
     var offsetPopupTrackKey by remember { mutableStateOf<String?>(null) }
     val showOffsetPopup = selected && offsetPopupTrackKey == trackKey
     var showAlignPopup by remember { mutableStateOf(false) }
@@ -192,10 +317,10 @@ fun PlayerLyricsSection(
         alignPopupTransition.targetState = showAlignPopup
     }
 
-    LaunchedEffect(selected, activeLyricIndex, lyricLines.size) {
-        if (selected && activeLyricIndex >= 0 && activeLyricIndex < lyricLines.size) {
+    LaunchedEffect(selected, effectiveActiveIndex, lyricLines.size) {
+        if (selected && effectiveActiveIndex >= 0 && effectiveActiveIndex < lyricLines.size) {
             listState.animateScrollToItem(
-                index = (activeLyricIndex - 2).coerceAtLeast(0)
+                index = (effectiveActiveIndex - 2).coerceAtLeast(0)
             )
         }
     }
@@ -345,7 +470,7 @@ fun PlayerLyricsSection(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         itemsIndexed(lyricLines) { index, line ->
-                            val isActive = index == activeLyricIndex
+                            val isActive = index == effectiveActiveIndex
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -547,6 +672,62 @@ private fun LyricBackToCoverButton(onClick: () -> Unit) {
     }
 }
 
+/** 点击歌词行等待播放器完成 seek 的最大保护时长（毫秒）。 */
+private const val PENDING_SEEK_HOLD_MS: Long = 600L
+
+/** 点击歌词行后判定播放器时钟已到达目标起点的容差（毫秒），防止同句重唱瞬间误解除接管。 */
+private const val PENDING_SEEK_ARRIVAL_TOLERANCE_MS: Long = 350L
+
+/** 距离逐字区间或下一行切入前的提前唤醒余量（毫秒，约 2 帧）。 */
+private const val FRAME_PREWAKE_MS: Long = 36L
+
+/** 非逐字活跃期（普通 LRC / 前奏 / 间奏）的最大休眠上限（毫秒），兼顾倍速切换与外部 seek 响应。 */
+private const val IDLE_MAX_SLEEP_MS: Long = 250L
+
+/**
+ * 计算非逐字活跃期距离下一次切行/起唱的安全休眠时长：
+ * 除以 2 兼容最高 2.0x 倍速播放，接近事件点前提前切回满帧采样。
+ */
+internal fun computeIdleSleepMs(nextEventMs: Long?, lookupMs: Long): Long {
+    if (nextEventMs == null) return IDLE_MAX_SLEEP_MS
+    val remaining = nextEventMs - lookupMs
+    if (remaining <= FRAME_PREWAKE_MS) return 0L
+    return ((remaining - FRAME_PREWAKE_MS) / 2L).coerceIn(16L, IDLE_MAX_SLEEP_MS)
+}
+
+/** 点击歌词行后的轻量临时接管句柄，防止异步 seek 生效前帧循环将高亮或进度回弹至旧位置。 */
+private class PendingLyricSeekHolder {
+    var targetIndex: Int? = null
+    var targetPositionMs: Long = 0L
+    var deadlineFrameMs: Long = 0L
+
+    fun pin(index: Int, targetPositionMs: Long) {
+        targetIndex = index
+        this.targetPositionMs = targetPositionMs
+        deadlineFrameMs = 0L
+    }
+
+    fun clear() {
+        targetIndex = null
+        targetPositionMs = 0L
+        deadlineFrameMs = 0L
+    }
+}
+
+/** 记录最近一次观测到的上游播控快照，避免刚暂停/缓冲时回退到尚未刷新的旧行号。 */
+private class PauseSyncSnapshotHolder(
+    var lastUpstreamActiveIndex: Int,
+    var lastUpstreamPositionMs: Long
+) {
+    fun update(activeIndex: Int, positionMs: Long) {
+        lastUpstreamActiveIndex = activeIndex
+        lastUpstreamPositionMs = positionMs
+    }
+}
+
+/** 持有同帧布局测量结果，使 `onTextLayout` 到 `drawWithContent` 零额外重组且首帧即可绘制高亮。 */
+private class TextLayoutHolder(var value: TextLayoutResult? = null)
+
 /**
  * 全屏播放页卡拉 OK 逐字染色文本：
  * 底层绘制未唱淡色，顶层在 `drawWithContent` 阶段按视觉行精确裁剪高亮色，
@@ -563,7 +744,7 @@ private fun KaraokeFullLyricText(
     sungCharCountProvider: () -> Float,
     modifier: Modifier = Modifier
 ) {
-    var layoutResult by remember(text, fontSize, textAlign) { mutableStateOf<TextLayoutResult?>(null) }
+    val layoutHolder = remember(text, fontSize, textAlign) { TextLayoutHolder() }
     Box(modifier = modifier) {
         Text(
             text = text,
@@ -572,7 +753,7 @@ private fun KaraokeFullLyricText(
             fontWeight = FontWeight.Bold,
             color = baseColor,
             textAlign = textAlign,
-            onTextLayout = { layoutResult = it },
+            onTextLayout = { layoutHolder.value = it },
             modifier = Modifier.fillMaxWidth()
         )
         Text(
@@ -585,7 +766,7 @@ private fun KaraokeFullLyricText(
             modifier = Modifier
                 .fillMaxWidth()
                 .drawWithContent {
-                    val layout = layoutResult ?: return@drawWithContent
+                    val layout = layoutHolder.value ?: return@drawWithContent
                     val sungChars = sungCharCountProvider()
                     if (sungChars <= 0f) return@drawWithContent
                     val textLen = text.length

@@ -103,4 +103,73 @@ class KaraokeLyricParserTest {
         assertEquals("Oh (baby) yeah", qrcLine.text)
         assertEquals(qrcLine.text, qrcLine.words.joinToString("") { it.text })
     }
+
+    @Test
+    fun parseKrcYrcAndQrcApplyHeaderOffsetTag() {
+        val krc = """
+            [offset:-500]
+            [1000,2000]<0,500,0>你<500,600,0>好
+        """.trimIndent()
+        val parsedKrc = KaraokeLyricParser.parseKrc(krc)
+        assertNotNull(parsedKrc)
+        val krcLine = parsedKrc.lines.single()
+        assertEquals(500L, krcLine.timeMs)
+        assertEquals(2_500L, krcLine.endTimeMs)
+        assertEquals(500L, krcLine.words[0].startMs)
+        assertEquals(1_000L, krcLine.words[1].startMs)
+
+        val yrc = """
+            [offset:+300]
+            [2000,1500](2000,500,0)星(2500,500,0)光
+        """.trimIndent()
+        val parsedYrc = KaraokeLyricParser.parseYrc(yrc)
+        assertNotNull(parsedYrc)
+        val yrcLine = parsedYrc.lines.single()
+        assertEquals(2_300L, yrcLine.timeMs)
+        assertEquals(3_800L, yrcLine.endTimeMs)
+        assertEquals(2_300L, yrcLine.words[0].startMs)
+        assertEquals(2_800L, yrcLine.words[1].startMs)
+
+        val qrc = """
+            [offset:-400]
+            [1000,1000]风(1000,400)铃(1400,600)
+        """.trimIndent()
+        val parsedQrc = KaraokeLyricParser.parseQrcText(qrc)
+        assertNotNull(parsedQrc)
+        val qrcLine = parsedQrc.lines.single()
+        assertEquals(600L, qrcLine.timeMs)
+        assertEquals(1_600L, qrcLine.endTimeMs)
+        assertEquals(600L, qrcLine.words[0].startMs)
+        assertEquals(1_000L, qrcLine.words[1].startMs)
+    }
+
+    @Test
+    fun parseNegativeOffsetClampsWordDurationAndPreservesUnshiftedAuxTracks() {
+        val krc = """
+            [offset:-500]
+            [200,900]<0,500,0>早<500,400,0>安
+        """.trimIndent()
+        val parsedKrc = KaraokeLyricParser.parseKrc(krc)
+        assertNotNull(parsedKrc)
+        val krcLine = parsedKrc.lines.single()
+        assertEquals(0L, krcLine.timeMs)
+        assertEquals(600L, krcLine.endTimeMs)
+        // 首词原为 [200, 700)，前移 500ms 后截断为 [0, 200)，与次词起点 200ms 严丝合缝不重叠
+        assertEquals(0L, krcLine.words[0].startMs)
+        assertEquals(200L, krcLine.words[0].durationMs)
+        assertEquals(200L, krcLine.words[1].startMs)
+        assertEquals(400L, krcLine.words[1].durationMs)
+
+        // 主 YRC 带 [offset:-500] 而译文轨道不带 [offset:] 时，译文仍应成功合并且最终时间戳已前移
+        val yrc = """
+            [offset:-500]
+            [12000,2000](12000,1000,0)星(13000,1000,0)光
+        """.trimIndent()
+        val trans = "[00:12.00]Starlight"
+        val parsedYrc = KaraokeLyricParser.parseYrc(yrc, rawTranslation = trans)
+        assertNotNull(parsedYrc)
+        val yrcLine = parsedYrc.lines.single()
+        assertEquals(11_500L, yrcLine.timeMs)
+        assertEquals("Starlight", yrcLine.translation)
+    }
 }

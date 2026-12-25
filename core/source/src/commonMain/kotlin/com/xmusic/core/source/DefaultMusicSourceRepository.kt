@@ -401,16 +401,17 @@ class DefaultMusicSourceRepository(
 
             for ((meta, lyricResult) in fetched.sortedByDescending { it.first.third }) {
                 val (provider, candidate, _) = meta
-                if (lyricResult is AppResult.Success &&
-                    KaraokeLyricUpgradeMatcher.isCompatibleKaraokeUpgrade(
+                if (lyricResult is AppResult.Success) {
+                    val aligned = KaraokeLyricUpgradeMatcher.alignKaraokeUpgrade(
                         targetTrack = track,
                         primaryLyric = primaryLyric,
                         candidateTrack = candidate,
                         candidateLyric = lyricResult.data
                     )
-                ) {
-                    logger.d(TAG, "歌词已静默升级为逐字卡拉 OK：${track.platform.id} -> ${provider.platform.id} (${track.name})")
-                    return@withTimeoutOrNull lyricResult
+                    if (aligned != null) {
+                        logger.d(TAG, "歌词已静默升级为逐字卡拉 OK：${track.platform.id} -> ${provider.platform.id} (${track.name})")
+                        return@withTimeoutOrNull AppResult.Success(aligned)
+                    }
                 }
             }
             null

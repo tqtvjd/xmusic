@@ -371,4 +371,17 @@ class LyricOffsetTest {
         assertEquals(-LYRIC_OFFSET_LIMIT_MS, store.offsetFor(track(id = "3", platform = MusicPlatform.TX)))
         assertEquals(2, store.all().size)
     }
+
+    @Test
+    fun `非逐字活跃期混合调度休眠兼顾最高倍速与临近切行提前唤醒`() {
+        // 无下一行（唱完末句）→ 250ms 低频兜底
+        assertEquals(250L, computeIdleSleepMs(nextEventMs = null, lookupMs = 10_000L))
+        // 临近切行（<= 36ms）→ 立即返回 0ms 切回满帧采样
+        assertEquals(0L, computeIdleSleepMs(nextEventMs = 10_030L, lookupMs = 10_000L))
+        assertEquals(0L, computeIdleSleepMs(nextEventMs = 9_990L, lookupMs = 10_000L))
+        // 距离下一行 236ms → (236 - 36) / 2 = 100ms（即使 2.0x 倍速也不会睡过切行点）
+        assertEquals(100L, computeIdleSleepMs(nextEventMs = 10_236L, lookupMs = 10_000L))
+        // 长间奏 10s → 钳制到 250ms 上限，保证响应倍速变化与外部 seek
+        assertEquals(250L, computeIdleSleepMs(nextEventMs = 20_000L, lookupMs = 10_000L))
+    }
 }

@@ -57,7 +57,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **对抗式审查闭环（0 P0 + 2 P1 + 3 P2 + 1 性能优化全部修复）**：
   - **[P1]** 修复点击当前同一行重唱时 `reachedTarget` 瞬间误解除接管导致的进度闪跳（改为按 `abs(posMs - targetPositionMs) <= 350ms` 判定）；修复切行后 500ms 内暂停/缓冲瞬间回退到上游滞后旧行号的闪烁（通过 `PauseSyncSnapshotHolder` 在上游快照未更新前保持当前实时行号）。
   - **[P2]** 修复负 `[offset]` 与负平移钳制到 0ms 时词元 `durationMs` 未同步截断导致词元重叠的问题；修复 `parseYrc`/`parseQrcText` 带 `[offset]` 而辅助轨道不带 `[offset]` 时译文/罗马音匹配丢失的问题；收紧跨平台升级自动平移刚性门槛。
-- **验证与状态**：新增 [KaraokeLyricParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricParserTest.kt)（`[offset]` 解析、负偏移词元截断与译文合并）、[KaraokeLyricUpgradeTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricUpgradeTest.kt)（刚性自动对齐与小幅偏差不拉偏）及 [LyricOffsetTest.kt](../feature/player/src/commonTest/kotlin/com/xmusic/feature/player/LyricOffsetTest.kt)（混合调度 `computeIdleSleepMs`）单测；执行 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（395 tasks，8 类架构红线全绿）；当前修改尚未提交。
+- **验证与状态**：新增 [KaraokeLyricParserTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricParserTest.kt)（`[offset]` 解析、负偏移词元截断与译文合并）、[KaraokeLyricUpgradeTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/KaraokeLyricUpgradeTest.kt)（刚性自动对齐与小幅偏差不拉偏）及 [LyricOffsetTest.kt](../feature/player/src/commonTest/kotlin/com/xmusic/feature/player/LyricOffsetTest.kt)（混合调度 `computeIdleSleepMs`）单测；执行 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（395 tasks，8 类架构红线全绿）；已提交至 `main`。
 
 ### 2026-12-25 修复 Sentry 生产错误报告（XMUSIC-6 / XMUSIC-4 / XMUSIC-A）及对抗式审查闭环
 

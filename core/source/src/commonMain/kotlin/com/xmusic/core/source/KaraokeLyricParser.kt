@@ -44,8 +44,50 @@ object KaraokeLyricParser {
     /** QQ QRC 词元时间标签：(startMs,durationMs) */
     private val qrcWordTagRegex = Regex("""\((\d+),(\d+)\)""")
 
+    /** 歌词头部全局偏移标签（与 LrcParser 语义保持一致）：[offset:±ms] */
+    private val offsetTagRegex = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
+
     /** 逐字行与 LRC 译文/罗马音行的匹配容差（YRC 起点与 LRC 常有几十毫秒偏差）。 */
     private const val AUX_LINE_MATCH_TOLERANCE_MS = 180L
+
+    private fun extractOffsetMs(raw: String): Long {
+        var offsetMs = 0L
+        for (rawLine in raw.lineSequence()) {
+            val match = offsetTagRegex.matchEntire(rawLine.trim()) ?: continue
+            offsetMs = match.groupValues[1].toLongOrNull() ?: 0L
+        }
+        return offsetMs
+    }
+
+    /**
+     * 平移单个词元起点；当负偏移导致起点早于 0ms 时，同步截断被裁掉的前段时长，避免与后续词元重叠。
+     */
+    private fun shiftWord(rawStartMs: Long, durationMs: Long, offsetMs: Long, text: String): LyricWord {
+        val shiftedStart = rawStartMs + offsetMs
+        return if (shiftedStart >= 0L) {
+            LyricWord(startMs = shiftedStart, durationMs = durationMs, text = text)
+        } else {
+            LyricWord(startMs = 0L, durationMs = (shiftedStart + durationMs).coerceAtLeast(0L), text = text)
+        }
+    }
+
+    private fun shiftLines(lines: List<LyricLine>, offsetMs: Long): List<LyricLine> {
+        if (offsetMs == 0L) return lines
+        return lines.map { line ->
+            val shiftedStart = (line.timeMs + offsetMs).coerceAtLeast(0L)
+            val shiftedEnd = line.endTimeMs?.let { (it + offsetMs).coerceAtLeast(shiftedStart) }
+            val shiftedWords = if (line.words.isEmpty()) {
+                emptyList()
+            } else {
+                line.words.map { w -> shiftWord(w.startMs, w.durationMs, offsetMs, w.text) }
+            }
+            line.copy(
+                timeMs = shiftedStart,
+                endTimeMs = shiftedEnd,
+                words = shiftedWords
+            )
+        }.sortedBy { it.timeMs }
+    }
 
     /**
      * 解析网易云 YRC 逐字歌词，并合并译文与罗马音轨道（支持主/备候选按解析非空回退）。
@@ -59,18 +101,28 @@ object KaraokeLyricParser {
         fallbackRomaji: String? = null
     ): LyricData? {
         if (rawYrc.isBlank()) return null
-        val mainLines = parseYrcLines(rawYrc)
-        if (mainLines.isEmpty()) return null
+        val mainOffsetMs = extractOffsetMs(rawYrc)
+        val rawMainLines = parseYrcLines(rawYrc, applyOffset = false)
+        if (rawMainLines.isEmpty()) return null
 
-        val transLines = resolveAuxTrack(rawTranslation, fallbackTranslation)
-        val romajiLines = resolveAuxTrack(rawRomaji, fallbackRomaji)
+        val (transLines, transHasOffset) = resolveAuxTrack(rawTranslation, fallbackTranslation)
+        val (romajiLines, romajiHasOffset) = resolveAuxTrack(rawRomaji, fallbackRomaji)
 
-        var merged = if (transLines.isNotEmpty()) {
-            mergeAuxLines(mainLines, transLines) { line, text -> line.copy(translation = text) }
-        } else {
-            mainLines
+        // 若辅助轨道本身不带 [offset:]，先在未偏移时间戳下对齐合并再统一应用主轨道偏移，避免整首译文/罗马音丢失。
+        var merged = rawMainLines
+        if (transLines.isNotEmpty() && !transHasOffset) {
+            merged = mergeAuxLines(merged, transLines) { line, text -> line.copy(translation = text) }
         }
-        if (romajiLines.isNotEmpty()) {
+        if (romajiLines.isNotEmpty() && !romajiHasOffset) {
+            merged = mergeAuxLines(merged, romajiLines) { line, text -> line.copy(romaji = text) }
+        }
+        if (mainOffsetMs != 0L) {
+            merged = shiftLines(merged, mainOffsetMs)
+        }
+        if (transLines.isNotEmpty() && transHasOffset) {
+            merged = mergeAuxLines(merged, transLines) { line, text -> line.copy(translation = text) }
+        }
+        if (romajiLines.isNotEmpty() && romajiHasOffset) {
             merged = mergeAuxLines(merged, romajiLines) { line, text -> line.copy(romaji = text) }
         }
 
@@ -90,17 +142,26 @@ object KaraokeLyricParser {
         rawRomaji: String? = null
     ): LyricData? {
         if (rawQrc.isBlank()) return null
-        val mainLines = parseQrcLines(rawQrc)
-        if (mainLines.isEmpty()) return null
+        val mainOffsetMs = extractOffsetMs(rawQrc)
+        val rawMainLines = parseQrcLines(rawQrc, applyOffset = false)
+        if (rawMainLines.isEmpty()) return null
 
-        val transLines = parseAuxTrack(rawTranslation)
-        val romajiLines = parseAuxTrack(rawRomaji)
-        var merged = if (transLines.isNotEmpty()) {
-            mergeAuxLines(mainLines, transLines) { line, text -> line.copy(translation = text) }
-        } else {
-            mainLines
+        val (transLines, transHasOffset) = parseAuxTrack(rawTranslation)
+        val (romajiLines, romajiHasOffset) = parseAuxTrack(rawRomaji)
+        var merged = rawMainLines
+        if (transLines.isNotEmpty() && !transHasOffset) {
+            merged = mergeAuxLines(merged, transLines) { line, text -> line.copy(translation = text) }
         }
-        if (romajiLines.isNotEmpty()) {
+        if (romajiLines.isNotEmpty() && !romajiHasOffset) {
+            merged = mergeAuxLines(merged, romajiLines) { line, text -> line.copy(romaji = text) }
+        }
+        if (mainOffsetMs != 0L) {
+            merged = shiftLines(merged, mainOffsetMs)
+        }
+        if (transLines.isNotEmpty() && transHasOffset) {
+            merged = mergeAuxLines(merged, transLines) { line, text -> line.copy(translation = text) }
+        }
+        if (romajiLines.isNotEmpty() && romajiHasOffset) {
             merged = mergeAuxLines(merged, romajiLines) { line, text -> line.copy(romaji = text) }
         }
         return LyricData(
@@ -132,6 +193,7 @@ object KaraokeLyricParser {
      */
     fun parseKrc(rawKrc: String): LyricData? {
         if (rawKrc.isBlank()) return null
+        val offsetMs = extractOffsetMs(rawKrc)
         var languageBase64: String? = null
         val mainLines = mutableListOf<LyricLine>()
 
@@ -154,16 +216,17 @@ object KaraokeLyricParser {
             val rawWords = mutableListOf<LyricWord>()
             for (i in tags.indices) {
                 val tag = tags[i]
-                val offsetMs = tag.groupValues[1].toLongOrNull() ?: continue
+                val wordOffsetMs = tag.groupValues[1].toLongOrNull() ?: continue
                 val wordDur = tag.groupValues[2].toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 val textStart = tag.range.last + 1
                 val textEnd = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
                 val wText = body.substring(textStart, textEnd)
                 if (wText.isEmpty()) continue
                 rawWords.add(
-                    LyricWord(
-                        startMs = lineStart + offsetMs,
+                    shiftWord(
+                        rawStartMs = lineStart + wordOffsetMs,
                         durationMs = wordDur,
+                        offsetMs = offsetMs,
                         text = wText
                     )
                 )
@@ -171,11 +234,13 @@ object KaraokeLyricParser {
             val words = trimWords(rawWords)
             if (words.isEmpty()) continue
             val fullText = words.joinToString(separator = "") { it.text }
+            val adjustedStart = (lineStart + offsetMs).coerceAtLeast(0L)
+            val adjustedEnd = (lineStart + lineDur + offsetMs).coerceAtLeast(adjustedStart)
             mainLines.add(
                 LyricLine(
-                    timeMs = lineStart,
+                    timeMs = adjustedStart,
                     text = fullText,
-                    endTimeMs = lineStart + lineDur,
+                    endTimeMs = adjustedEnd,
                     words = words
                 )
             )
@@ -261,7 +326,8 @@ object KaraokeLyricParser {
         return list
     }
 
-    private fun parseYrcLines(raw: String): List<LyricLine> {
+    private fun parseYrcLines(raw: String, applyOffset: Boolean = true): List<LyricLine> {
+        val offsetMs = if (applyOffset) extractOffsetMs(raw) else 0L
         val result = mutableListOf<LyricLine>()
         for (rawLine in raw.lineSequence()) {
             val trimmed = rawLine.trim()
@@ -284,17 +350,19 @@ object KaraokeLyricParser {
                 val textEnd = if (i + 1 < tags.size) tags[i + 1].range.first else body.length
                 val wText = body.substring(textStart, textEnd)
                 if (wText.isEmpty()) continue
-                rawWords.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
+                rawWords.add(shiftWord(rawStartMs = wStart, durationMs = wDur, offsetMs = offsetMs, text = wText))
             }
             val words = trimWords(rawWords)
             if (words.isEmpty()) continue
             val fullText = words.joinToString(separator = "") { it.text }
+            val adjustedStart = (lineStart + offsetMs).coerceAtLeast(0L)
+            val adjustedEnd = (lineStart + lineDur + offsetMs).coerceAtLeast(adjustedStart)
 
             result.add(
                 LyricLine(
-                    timeMs = lineStart,
+                    timeMs = adjustedStart,
                     text = fullText,
-                    endTimeMs = lineStart + lineDur,
+                    endTimeMs = adjustedEnd,
                     words = words
                 )
             )
@@ -302,7 +370,8 @@ object KaraokeLyricParser {
         return result.sortedBy { it.timeMs }
     }
 
-    private fun parseQrcLines(raw: String): List<LyricLine> {
+    private fun parseQrcLines(raw: String, applyOffset: Boolean = true): List<LyricLine> {
+        val offsetMs = if (applyOffset) extractOffsetMs(raw) else 0L
         val result = mutableListOf<LyricLine>()
         for (rawLine in raw.lineSequence()) {
             val trimmed = rawLine.trim()
@@ -324,17 +393,19 @@ object KaraokeLyricParser {
                 val wText = body.substring(textStart, tag.range.first)
                 textStart = tag.range.last + 1
                 if (wStart == null || wDur == null || wText.isEmpty()) continue
-                rawWords.add(LyricWord(startMs = wStart, durationMs = wDur, text = wText))
+                rawWords.add(shiftWord(rawStartMs = wStart, durationMs = wDur, offsetMs = offsetMs, text = wText))
             }
             val words = trimWords(rawWords)
             if (words.isEmpty()) continue
             val fullText = words.joinToString(separator = "") { it.text }
+            val adjustedStart = (lineStart + offsetMs).coerceAtLeast(0L)
+            val adjustedEnd = (lineStart + lineDur + offsetMs).coerceAtLeast(adjustedStart)
 
             result.add(
                 LyricLine(
-                    timeMs = lineStart,
+                    timeMs = adjustedStart,
                     text = fullText,
-                    endTimeMs = lineStart + lineDur,
+                    endTimeMs = adjustedEnd,
                     words = words
                 )
             )
@@ -342,20 +413,21 @@ object KaraokeLyricParser {
         return result.sortedBy { it.timeMs }
     }
 
-    private fun resolveAuxTrack(primary: String?, fallback: String?): List<LyricLine> {
+    private fun resolveAuxTrack(primary: String?, fallback: String?): Pair<List<LyricLine>, Boolean> {
         val first = parseAuxTrack(primary)
-        if (first.isNotEmpty()) return first
+        if (first.first.isNotEmpty()) return first
         return parseAuxTrack(fallback)
     }
 
-    /** 辅助轨道（译文/罗马音）既可能是标准 LRC，也可能是 YRC/QRC 格式，统一解析为 `(timeMs, text)`。 */
-    private fun parseAuxTrack(raw: String?): List<LyricLine> {
-        if (raw.isNullOrBlank()) return emptyList()
+    /** 辅助轨道（译文/罗马音）既可能是标准 LRC，也可能是 YRC/QRC 格式，统一解析并返回其是否自带 `[offset:]`。 */
+    private fun parseAuxTrack(raw: String?): Pair<List<LyricLine>, Boolean> {
+        if (raw.isNullOrBlank()) return emptyList<LyricLine>() to false
+        val hasOffset = extractOffsetMs(raw) != 0L
         val lrcLines = LrcParser.parse(raw).lines
-        if (lrcLines.isNotEmpty()) return lrcLines
+        if (lrcLines.isNotEmpty()) return lrcLines to hasOffset
         val yrcLines = parseYrcLines(raw)
-        if (yrcLines.isNotEmpty()) return yrcLines
-        return parseQrcLines(raw)
+        if (yrcLines.isNotEmpty()) return yrcLines to hasOffset
+        return parseQrcLines(raw) to hasOffset
     }
 
     private fun mergeAuxLines(
