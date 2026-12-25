@@ -1,6 +1,6 @@
 # AI / 开发者接力指南（HANDOFF）
 
-> 任何 AI 助手（Claude、Gemini、Copilot、Cursor、Codex 等）或新开发者接手本项目时，**先读本文件**，再按顺序阅读下列文档。每次结束工作前，**必须更新第 4 节「最近一次交接」**。
+> 任何 AI 助手（Gemini、Copilot、Cursor、Codex 等）或新开发者接手本项目时，**先读本文件**，再按顺序阅读下列文档。每次结束工作前，**必须更新第 4 节「最近一次交接」**。
 >
 > 本文件仅保留当前最新版本周期的热数据（目标控制在 200 行以内）；历史版本交接已按次版本无损归档至 [`docs/handoff-archive/`](handoff-archive/)，**新会话接手无需读取归档**，仅在排查特定历史版本问题时按需查阅。
 
@@ -30,6 +30,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - 发版归档：每次准备新版本时，将上一已发布版本的交接条目无损迁入 `docs/handoff-archive/v<major>.<minor>.md` 并更新下方归档索引（细则见 [01-workflow-and-git.md](../.agents/rules/01-workflow-and-git.md)）。
 
 ## 4. 最近一次交接
+
+### 2026-12-25 移除 Claude 入口文件并加入 Git 忽略名单
+
+- 删除仓库中的 `CLAUDE.md`，在 [.gitignore](../.gitignore) 中追加忽略 `CLAUDE.md` 与 `.claude/`，并同步更新 [AGENTS.md](../AGENTS.md) 入口列表与本文件顶部说明；项目开源协议维持 Apache-2.0 不变。
 
 ### 2026-12-25 按版本归档历史交接记录并固化规范
 
