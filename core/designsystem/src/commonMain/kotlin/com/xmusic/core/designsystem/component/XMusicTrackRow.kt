@@ -39,10 +39,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +66,7 @@ import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicShadows
 import com.xmusic.core.designsystem.theme.floatingSurface
+import com.xmusic.core.designsystem.theme.localizedCompactChar
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackStatus
@@ -97,6 +104,8 @@ fun XMusicTrackRow(
     index: Int? = null,
     showCover: Boolean = false,
     showPlatformBadge: Boolean = false,
+    showCoverPlatformBadge: Boolean = false,
+    removeFromCategoryLabel: String = "从当前分组移除",
     highlightTop3: Boolean = false,
     extraTag: String? = null,
     trailingContent: (@Composable () -> Unit)? = null,
@@ -142,6 +151,14 @@ fun XMusicTrackRow(
                     XMusicPlaybackWave(
                         active, WaveStyle.Cover,
                         Modifier.matchParentSize().clip(coverShape).background(Color.Black.copy(alpha = 0.4f))
+                    )
+                }
+                if (showCoverPlatformBadge) {
+                    XMusicCoverPlatformCornerBadge(
+                        platform = track.platform,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 4.dp, bottom = 3.dp)
                     )
                 }
             }
@@ -244,6 +261,7 @@ fun XMusicTrackRow(
                 onAddToQueue = onAddToQueue,
                 onManageFavorite = onManageFavorite,
                 onRemoveFromCategory = onRemoveFromCategory,
+                removeFromCategoryLabel = removeFromCategoryLabel,
                 onSwitchSource = onSwitchSource,
                 favoriteCategoryCount = favoriteCategoryCount
             )
@@ -260,6 +278,7 @@ private fun TrackMoreMenuButton(
     onAddToQueue: (() -> Unit)?,
     onManageFavorite: (() -> Unit)?,
     onRemoveFromCategory: (() -> Unit)?,
+    removeFromCategoryLabel: String,
     onSwitchSource: (() -> Unit)?,
     favoriteCategoryCount: Int
 ) {
@@ -311,7 +330,7 @@ private fun TrackMoreMenuButton(
             XMusicMenuItem(
                 icon = XMusicIcons.DeleteOutline,
                 iconTint = MaterialTheme.colorScheme.error,
-                label = "从当前分组移除",
+                label = removeFromCategoryLabel,
                 onClick = {
                     dismiss()
                     onRemoveFromCategory()
@@ -494,6 +513,53 @@ fun XMusicMenuItem(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * 封面左下角无背景单字平台角标：纯白粗体字搭配柔和外侧深色描边，对齐 H5 原型 `.cover-platform-badge`。
+ */
+@Composable
+fun XMusicCoverPlatformCornerBadge(
+    platform: MusicPlatform,
+    modifier: Modifier = Modifier
+) {
+    val label = platform.localizedCompactChar()
+    if (label.isEmpty()) return
+    val density = LocalDensity.current
+    val strokeWidthPx = with(density) { 1.5.dp.toPx() }
+    val shadowOffsetYPx = with(density) { 1.dp.toPx() }
+    val shadowBlurPx = with(density) { 2.dp.toPx() }
+    val clampedFontSp = (10f / density.fontScale.coerceAtLeast(1f) * density.fontScale.coerceIn(1f, 1.25f)).sp
+    Box(modifier = modifier.clearAndSetSemantics { }) {
+        Text(
+            text = label,
+            style = TextStyle(
+                fontSize = clampedFontSp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = clampedFontSp,
+                color = Color.Black.copy(alpha = 0.34f),
+                drawStyle = Stroke(width = strokeWidthPx, join = StrokeJoin.Round)
+            ),
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = label,
+            style = TextStyle(
+                fontSize = clampedFontSp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = clampedFontSp,
+                color = Color.White,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.32f),
+                    offset = Offset(0f, shadowOffsetYPx),
+                    blurRadius = shadowBlurPx
+                )
+            ),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

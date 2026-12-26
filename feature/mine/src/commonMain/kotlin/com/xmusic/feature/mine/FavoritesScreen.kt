@@ -34,8 +34,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -58,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,12 +78,14 @@ import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.favoriteTrackKey
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
+import com.xmusic.core.designsystem.component.XMusicCoverPlatformCornerBadge
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicMenuItem
 import com.xmusic.core.designsystem.component.XMusicMoreMenu
 import com.xmusic.core.designsystem.component.XMusicPlayAllButton
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
 import com.xmusic.core.designsystem.component.XMusicTabItem
+import com.xmusic.core.designsystem.component.XMusicTrackQualityBadge
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.filterTracksLocally
@@ -87,6 +93,7 @@ import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.XMusicCategoryDefaults
 import androidx.compose.foundation.layout.wrapContentHeight
+import com.xmusic.core.designsystem.theme.localizedName
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.SongListItem
@@ -119,6 +126,8 @@ fun FavoritesScreen(
     onRemoveFromCategory: (Track, String) -> Unit,
     onReorderCategoryTracks: (String, List<Track>) -> Boolean,
     onRemoveTracksFromCategory: (String, Set<FavoriteTrackKey>) -> Boolean,
+    onRemoveTracksFromAllCategories: (Set<FavoriteTrackKey>) -> Boolean = { false },
+    onRestoreTracksToCategories: (Map<String, List<Pair<Int, Track>>>) -> Boolean = { false },
     onOpenSongList: (SongListItem) -> Unit = {},
     onRemoveFavoriteSongList: (SongListItem) -> Unit = {},
     onOpenImportPlaylist: () -> Unit = {},
@@ -156,13 +165,33 @@ fun FavoritesScreen(
     var pendingStickTarget by remember { mutableStateOf<Pair<FavoriteSortBy, FavoriteSortOrder>?>(null) }
     var trackEdit by remember { mutableStateOf<FavoriteTrackEdit?>(null) }
     var confirmRemoval by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var multiGroupRemoveTarget by remember { mutableStateOf<FavoriteTrackRemovalSnapshot?>(null) }
+    var feedbackSeq by remember { mutableLongStateOf(0L) }
+    var notice by remember { mutableStateOf<FavoriteFeedback?>(null) }
     val feedback = remember { SnackbarHostState() }
-    LaunchedEffect(notice, trackEdit == null) {
-        if (trackEdit == null) notice?.let {
-            feedback.showSnackbar(it)
-            notice = null
+    LaunchedEffect(notice?.id, trackEdit == null) {
+        val current = notice ?: return@LaunchedEffect
+        if (trackEdit != null) return@LaunchedEffect
+        feedback.currentSnackbarData?.dismiss()
+        val result = try {
+            feedback.showSnackbar(
+                message = current.message,
+                actionLabel = if (current.undoAction != null) "撤销" else null,
+                duration = if (current.undoAction != null) SnackbarDuration.Long else SnackbarDuration.Short
+            )
+        } finally {
+            if (notice?.id == current.id) {
+                notice = null
+            }
         }
+        if (result == SnackbarResult.ActionPerformed) {
+            current.undoAction?.invoke()
+        }
+    }
+
+    fun postFeedback(message: String, undoAction: (() -> Unit)? = null) {
+        feedbackSeq += 1L
+        notice = FavoriteFeedback(id = feedbackSeq, message = message, undoAction = undoAction)
     }
     var searchQuery by remember { mutableStateOf("") }
     // 如果所选分组被删除，平滑回退到「全部」视图。
@@ -243,16 +272,62 @@ fun FavoritesScreen(
         }
     }
     val editingCategory = categories.firstOrNull { it.id == trackEdit?.categoryId }
-    val currentEdit = trackEdit.takeIf { editingCategory != null }
-    val availableSelection = remember(editingCategory) {
-        editingCategory?.tracks.orEmpty().map(Track::favoriteTrackKey).toSet()
+    val currentAllKeys = remember(allUniqueTracks) {
+        allUniqueTracks.mapTo(HashSet()) { it.favoriteTrackKey() }
     }
-    val selectedKeys = (currentEdit as? FavoriteTrackEdit.Selection)?.keys.orEmpty().intersect(availableSelection)
+    val currentEdit = when (val edit = trackEdit) {
+        is FavoriteTrackEdit.Dedupe -> {
+            val refreshedGroups = remember(edit.groups, allEntries) {
+                val entryByKey = allEntries.associateBy { it.track.favoriteTrackKey() }
+                edit.groups.mapNotNull { group ->
+                    val liveEntries = group.entries.mapNotNull { entryByKey[it.track.favoriteTrackKey()] }
+                    if (liveEntries.size < 2) null
+                    else group.copy(
+                        entries = liveEntries,
+                        recommendedKeepKey = pickRecommendedKeepKey(liveEntries)
+                    )
+                }
+            }
+            edit.copy(groups = refreshedGroups)
+        }
+        is FavoriteTrackEdit.Selection -> if (edit.isAllScope) {
+            val liveScoped = edit.scopedTracks?.filter { it.favoriteTrackKey() in currentAllKeys }
+            edit.copy(scopedTracks = liveScoped)
+        } else if (editingCategory != null) {
+            edit
+        } else {
+            null
+        }
+        is FavoriteTrackEdit.Order -> if (editingCategory != null) edit else null
+        null -> null
+    }
+    val availableSelection = remember(currentEdit, editingCategory, allUniqueTracks) {
+        when (currentEdit) {
+            is FavoriteTrackEdit.Selection -> if (currentEdit.isAllScope) {
+                (currentEdit.scopedTracks ?: allUniqueTracks).map(Track::favoriteTrackKey).toSet()
+            } else {
+                editingCategory?.tracks.orEmpty().map(Track::favoriteTrackKey).toSet()
+            }
+            is FavoriteTrackEdit.Dedupe -> currentEdit.groups
+                .flatMap { group -> group.entries.map { it.track.favoriteTrackKey() } }
+                .toSet()
+            else -> emptySet()
+        }
+    }
+    val selectedKeys = when (currentEdit) {
+        is FavoriteTrackEdit.Selection -> currentEdit.keys.intersect(availableSelection)
+        is FavoriteTrackEdit.Dedupe -> currentEdit.keys.intersect(availableSelection)
+        else -> emptySet()
+    }
 
-    fun finishEdit(message: String? = null) {
+    fun finishEdit(message: String? = null, undoAction: (() -> Unit)? = null) {
         trackEdit = null
         confirmRemoval = false
-        notice = message
+        if (message != null) {
+            postFeedback(message, undoAction)
+        } else {
+            notice = null
+        }
     }
 
     FavoriteTrackEditBackHandler(enabled = currentEdit != null) { finishEdit() }
@@ -288,6 +363,7 @@ fun FavoritesScreen(
                         text = when (currentEdit) {
                             is FavoriteTrackEdit.Order -> "调整曲目顺序"
                             is FavoriteTrackEdit.Selection -> "批量移除"
+                            is FavoriteTrackEdit.Dedupe -> "清理重复歌曲"
                             null -> "我的收藏"
                         },
                         style = MaterialTheme.typography.titleMedium.copy(
@@ -305,6 +381,11 @@ fun FavoritesScreen(
                             enabled = availableSelection.isNotEmpty(),
                             onClick = { trackEdit = currentEdit.selectAll(availableSelection) }
                         ) { Text(if (allSelected) "取消全选" else "全选") }
+                    }
+                    if (currentEdit is FavoriteTrackEdit.Dedupe) {
+                        TextButton(
+                            onClick = { trackEdit = currentEdit.smartSelectOrClear() }
+                        ) { Text(if (selectedKeys.isNotEmpty()) "清空选择" else "智能勾选") }
                     }
                     if (currentEdit == null) {
                         Spacer(modifier = Modifier.width(6.dp))
@@ -329,7 +410,7 @@ fun FavoritesScreen(
                         Spacer(modifier = Modifier.width(2.dp))
                         XMusicMoreMenu(
                             description = "更多收藏操作",
-                            itemCount = 3
+                            itemCount = 4
                         ) { dismiss ->
                             XMusicMenuItem(
                                 icon = XMusicIcons.ImportLink,
@@ -348,6 +429,20 @@ fun FavoritesScreen(
                                 }
                             )
                             XMusicMenuItem(
+                                icon = XMusicIcons.DeleteOutline,
+                                label = "清理重复歌曲",
+                                onClick = {
+                                    dismiss()
+                                    val groups = findDuplicateFavoriteGroups(categories)
+                                    if (groups.isEmpty()) {
+                                        postFeedback("收藏很整洁，未发现重复歌曲")
+                                    } else {
+                                        notice = null
+                                        trackEdit = FavoriteTrackEdit.Dedupe(groups = groups)
+                                    }
+                                }
+                            )
+                            XMusicMenuItem(
                                 icon = XMusicIcons.Add,
                                 label = "新建收藏分组",
                                 onClick = {
@@ -361,12 +456,34 @@ fun FavoritesScreen(
                 }
             }
 
-            if (currentEdit != null && editingCategory != null) {
+            if (currentEdit is FavoriteTrackEdit.Dedupe) {
+                FavoriteDedupeEditor(
+                    edit = currentEdit,
+                    selectedKeys = selectedKeys,
+                    notice = notice?.message,
+                    bottomContentPadding = bottomContentPadding,
+                    onSelect = { key, checked ->
+                        trackEdit = (trackEdit as? FavoriteTrackEdit.Dedupe)?.select(key, checked)
+                    },
+                    onPlayTrack = { track -> onTrackClick(track, listOf(track)) },
+                    onCancel = { finishEdit() },
+                    onRemove = { confirmRemoval = true }
+                )
+            } else if (currentEdit != null && (editingCategory != null || (currentEdit as? FavoriteTrackEdit.Selection)?.isAllScope == true)) {
+                val selectionEdit = currentEdit as? FavoriteTrackEdit.Selection
+                val isAllScopeEdit = selectionEdit?.isAllScope == true
+                val editorTracks = if (isAllScopeEdit) {
+                    selectionEdit.scopedTracks ?: allUniqueTracks
+                } else {
+                    editingCategory?.tracks.orEmpty()
+                }
                 FavoriteTrackEditor(
                     edit = currentEdit,
-                    category = editingCategory,
+                    categoryName = if (isAllScopeEdit) "全部收藏" else editingCategory?.name.orEmpty(),
+                    tracks = editorTracks,
+                    trackGroupBadges = if (isAllScopeEdit) trackGroupBadges else emptyMap(),
                     selectedKeys = selectedKeys,
-                    notice = notice,
+                    notice = notice?.message,
                     bottomContentPadding = bottomContentPadding,
                     onMove = { from, to ->
                         val order = trackEdit as? FavoriteTrackEdit.Order
@@ -384,7 +501,7 @@ fun FavoritesScreen(
                         val order = trackEdit as? FavoriteTrackEdit.Order
                         if (order != null) {
                             if (onReorderCategoryTracks(order.categoryId, order.draft)) finishEdit("已保存曲目顺序")
-                            else notice = "未能保存曲目顺序，请重试。"
+                            else postFeedback("未能保存曲目顺序，请重试。")
                         }
                     },
                     onRemove = { confirmRemoval = true }
@@ -557,17 +674,25 @@ fun FavoritesScreen(
                                     onPlayAll = { if (playableTracks.isNotEmpty()) onPlayAll(playableTracks) },
                                     onSwitchToAll = {
                                         selectedCategoryId = ALL_FAVORITES_CATEGORY_ID
-                                        notice = "已切换到全部收藏"
+                                        postFeedback("已切换到全部收藏")
                                     },
                                     onResetManual = {
                                         if (isToolbarStuck) {
                                             pendingStickTarget = FavoriteSortBy.MANUAL to FavoriteSortOrder.ASC
                                         }
                                         onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
-                                        notice = "已恢复手动排序"
+                                        postFeedback("已恢复手动排序")
                                     },
                                     onManageTracks = { showManageDialog = true },
-                                    onManageGroups = { showGroups = true }
+                                    onBatchRemoveAll = {
+                                        notice = null
+                                        trackEdit = FavoriteTrackEdit.Selection(
+                                            categoryId = ALL_FAVORITES_CATEGORY_ID,
+                                            isAllScope = true,
+                                            searchQuery = searchQuery.trim(),
+                                            scopedTracks = playableTracks
+                                        )
+                                    }
                                 )
                             }
 
@@ -580,13 +705,13 @@ fun FavoritesScreen(
                                         totalCount = sortedTracks.size,
                                         sortBy = sortBy,
                                         sortOrder = sortOrder,
-                                        showInlineReset = sortBy != FavoriteSortBy.MANUAL && extraMatchesInOtherCategories > 0,
+                                        showInlineReset = sortBy != FavoriteSortBy.MANUAL && (isAllSelected || extraMatchesInOtherCategories > 0),
                                         onResetManual = {
                                             if (isToolbarStuck) {
                                                 pendingStickTarget = FavoriteSortBy.MANUAL to FavoriteSortOrder.ASC
                                             }
                                             onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
-                                            notice = "已恢复手动排序"
+                                            postFeedback("已恢复手动排序")
                                         }
                                     )
                                 }
@@ -621,7 +746,7 @@ fun FavoritesScreen(
                                             actionText = "在全部收藏中查看 ($allCategorySearchHits 首)",
                                             onAction = {
                                                 selectedCategoryId = ALL_FAVORITES_CATEGORY_ID
-                                                notice = "已切换到全部收藏"
+                                                postFeedback("已切换到全部收藏")
                                             }
                                         )
                                         TextButton(
@@ -653,6 +778,8 @@ fun FavoritesScreen(
                             XMusicTrackRow(
                                 track = track,
                                 showCover = true,
+                                showCoverPlatformBadge = true,
+                                removeFromCategoryLabel = if (isAllSelected) "取消收藏" else "从当前分组移除",
                                 playback = rowPlayback,
                                 extraTag = if (isAllSelected) trackGroupBadges[trackKey] else null,
                                 onClick = { onTrackClick(track, playableTracks) },
@@ -660,9 +787,36 @@ fun FavoritesScreen(
                                 onAddToQueue = { onAddToQueue(track) },
                                 onManageFavorite = { onManageTrackCategories(track) },
                                 onRemoveFromCategory = if (isAllSelected) {
-                                    null
+                                    {
+                                        val snaps = captureTrackRemovalSnapshots(categories, setOf(trackKey))
+                                        val snapshot = snaps.firstOrNull()
+                                        if (snapshot != null && snapshot.placements.size <= 1) {
+                                            val restoration = buildRestorationMap(snaps)
+                                            if (onRemoveTracksFromAllCategories(setOf(trackKey))) {
+                                                val groupName = snapshot.placements.firstOrNull()?.categoryName ?: "收藏"
+                                                postFeedback("已从「$groupName」移除") {
+                                                    if (!onRestoreTracksToCategories(restoration)) {
+                                                        postFeedback("原分组已不存在，无法撤销")
+                                                    }
+                                                }
+                                            }
+                                        } else if (snapshot != null) {
+                                            multiGroupRemoveTarget = snapshot
+                                        }
+                                    }
                                 } else {
-                                    activeCategory?.let { cat -> { onRemoveFromCategory(track, cat.id) } }
+                                    activeCategory?.let { cat ->
+                                        {
+                                            val snap = captureSingleCategoryRemovalSnapshot(cat, trackKey)
+                                            val restoration = buildRestorationMap(listOfNotNull(snap))
+                                            onRemoveFromCategory(track, cat.id)
+                                            postFeedback("已从「${cat.name}」移除") {
+                                                if (!onRestoreTracksToCategories(restoration)) {
+                                                    postFeedback("原分组已不存在，无法撤销")
+                                                }
+                                            }
+                                        }
+                                    }
                                 },
                                 onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
                                 favoriteCategoryCount = catCount,
@@ -732,7 +886,7 @@ fun FavoritesScreen(
                         onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
                         showSortSheet = false
                         sortSheetFeedback = null
-                        notice = "已切换为手动排序"
+                        postFeedback("已切换为手动排序")
                     }
                     selected == sortBy -> {
                         val nextOrder = sortOrder.toggled()
@@ -745,7 +899,7 @@ fun FavoritesScreen(
                         onSortChange(selected, FavoriteSortOrder.ASC)
                         showSortSheet = false
                         sortSheetFeedback = null
-                        notice = "已切换为${selected.fullLabel(FavoriteSortOrder.ASC)}"
+                        postFeedback("已切换为${selected.fullLabel(FavoriteSortOrder.ASC)}")
                     }
                 }
             },
@@ -779,7 +933,7 @@ fun FavoritesScreen(
                     ) {
                         if (isAutoSort) {
                             onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
-                            notice = "已切回手动排序，调整并保存后应用新顺序"
+                            postFeedback("已切回手动排序，调整并保存后应用新顺序")
                         } else {
                             notice = null
                         }
@@ -799,16 +953,57 @@ fun FavoritesScreen(
         )
     }
 
-    if (confirmRemoval && currentEdit is FavoriteTrackEdit.Selection && editingCategory != null) {
+    if (confirmRemoval && currentEdit is FavoriteTrackEdit.Dedupe) {
+        val fullySelectedGroups = currentEdit.groups.count { group ->
+            group.entries.all { it.track.favoriteTrackKey() in selectedKeys }
+        }
+        val warningText = if (fullySelectedGroups > 0) {
+            "注意：有 $fullySelectedGroups 组重复歌曲已全部勾选，移除后将不再保留。"
+        } else {
+            "将从所有所属分组中取消收藏所选的重复歌曲。"
+        }
         AlertDialog(
             onDismissRequest = { confirmRemoval = false },
-            title = { Text("移除 ${selectedKeys.size} 首曲目？") },
+            title = { Text("移除 ${selectedKeys.size} 首重复歌曲？") },
+            text = { Text(warningText) },
+            confirmButton = {
+                Button(
+                    colors = removalColors(),
+                    enabled = selectedKeys.isNotEmpty(),
+                    onClick = {
+                        confirmRemoval = false
+                        val snaps = captureTrackRemovalSnapshots(categories, selectedKeys)
+                        val restoration = buildRestorationMap(snaps)
+                        val count = selectedKeys.size
+                        if (onRemoveTracksFromAllCategories(selectedKeys)) {
+                            finishEdit("已清理 $count 首重复歌曲") {
+                                if (!onRestoreTracksToCategories(restoration)) {
+                                    postFeedback("原分组已不存在，无法撤销")
+                                }
+                            }
+                        } else {
+                            postFeedback("未能移除曲目，请重试。")
+                        }
+                    }
+                ) { Text("移除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoval = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (confirmRemoval && currentEdit is FavoriteTrackEdit.Selection && (currentEdit.isAllScope || editingCategory != null)) {
+        val isAllScopeEdit = currentEdit.isAllScope
+        AlertDialog(
+            onDismissRequest = { confirmRemoval = false },
+            title = { Text(if (isAllScopeEdit) "取消收藏 ${selectedKeys.size} 首曲目？" else "移除 ${selectedKeys.size} 首曲目？") },
             text = {
                 Text(
-                    if (editingCategory.isDefault) {
-                        "将取消这些曲目的默认收藏。它们在其他分组中的收藏会保留。"
-                    } else {
-                        "将从「${editingCategory.name}」移除所选曲目。它们在其他分组中的收藏会保留。"
+                    when {
+                        isAllScopeEdit -> "将从所有所属分组中取消收藏所选的 ${selectedKeys.size} 首曲目。"
+                        editingCategory?.isDefault == true -> "将取消这些曲目的默认收藏。它们在其他分组中的收藏会保留。"
+                        else -> "将从「${editingCategory?.name.orEmpty()}」移除所选曲目。它们在其他分组中的收藏会保留。"
                     }
                 )
             },
@@ -818,16 +1013,82 @@ fun FavoritesScreen(
                     enabled = selectedKeys.isNotEmpty(),
                     onClick = {
                         confirmRemoval = false
-                        if (onRemoveTracksFromCategory(currentEdit.categoryId, selectedKeys)) {
-                            finishEdit("已从当前分组移除 ${selectedKeys.size} 首曲目")
-                        } else {
-                            notice = "未能移除曲目，请重试。"
+                        if (isAllScopeEdit) {
+                            val snaps = captureTrackRemovalSnapshots(categories, selectedKeys)
+                            val restoration = buildRestorationMap(snaps)
+                            val count = selectedKeys.size
+                            if (onRemoveTracksFromAllCategories(selectedKeys)) {
+                                finishEdit("已从全部收藏移除 $count 首曲目") {
+                                    if (!onRestoreTracksToCategories(restoration)) {
+                                        postFeedback("原分组已不存在，无法撤销")
+                                    }
+                                }
+                            } else {
+                                postFeedback("未能移除曲目，请重试。")
+                            }
+                        } else if (editingCategory != null) {
+                            val snaps = selectedKeys.mapNotNull { key ->
+                                captureSingleCategoryRemovalSnapshot(editingCategory, key)
+                            }
+                            val restoration = buildRestorationMap(snaps)
+                            val count = selectedKeys.size
+                            if (onRemoveTracksFromCategory(currentEdit.categoryId, selectedKeys)) {
+                                finishEdit("已从当前分组移除 $count 首曲目") {
+                                    if (!onRestoreTracksToCategories(restoration)) {
+                                        postFeedback("原分组已不存在，无法撤销")
+                                    }
+                                }
+                            } else {
+                                postFeedback("未能移除曲目，请重试。")
+                            }
                         }
                     }
                 ) { Text("移除") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemoval = false }) { Text("取消") }
+            }
+        )
+    }
+
+    multiGroupRemoveTarget?.let { target ->
+        val groupNames = target.placements.joinToString("、") { it.categoryName }
+        AlertDialog(
+            onDismissRequest = { multiGroupRemoveTarget = null },
+            title = { Text("移除收藏？") },
+            text = {
+                Text("《${target.track.name}》同时收藏在「$groupNames」等 ${target.placements.size} 个分组中，确定从全部收藏移除吗？")
+            },
+            confirmButton = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TextButton(onClick = {
+                        val track = target.track
+                        multiGroupRemoveTarget = null
+                        onManageTrackCategories(track)
+                    }) { Text("调整分组", maxLines = 1, softWrap = false) }
+                    Button(
+                        colors = removalColors(),
+                        onClick = {
+                            val restoration = buildRestorationMap(listOf(target))
+                            val trackKey = target.track.favoriteTrackKey()
+                            val count = target.placements.size
+                            multiGroupRemoveTarget = null
+                            if (onRemoveTracksFromAllCategories(setOf(trackKey))) {
+                                postFeedback("已从 $count 个分组移除收藏") {
+                                    if (!onRestoreTracksToCategories(restoration)) {
+                                        postFeedback("原分组已不存在，无法撤销")
+                                    }
+                                }
+                            }
+                        }
+                    ) { Text("全部移除", maxLines = 1, softWrap = false) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { multiGroupRemoveTarget = null }) { Text("取消") }
             }
         )
     }
@@ -982,7 +1243,9 @@ private fun ManageTrackChoice(
 @Composable
 private fun FavoriteTrackEditor(
     edit: FavoriteTrackEdit,
-    category: FavoriteCategory,
+    categoryName: String,
+    tracks: List<Track>,
+    trackGroupBadges: Map<FavoriteTrackKey, String>,
     selectedKeys: Set<FavoriteTrackKey>,
     notice: String?,
     bottomContentPadding: Dp,
@@ -993,15 +1256,24 @@ private fun FavoriteTrackEditor(
     onRemove: () -> Unit
 ) {
     val order = edit as? FavoriteTrackEdit.Order
-    val tracks = order?.draft ?: category.tracks
-    val rowKeys = remember(tracks) {
+    val selection = edit as? FavoriteTrackEdit.Selection
+    val isAllScope = selection?.isAllScope == true
+    val displayTracks = order?.draft ?: tracks
+    val rowKeys = remember(displayTracks) {
         val occurrences = mutableMapOf<FavoriteTrackKey, Int>()
-        tracks.map { track ->
+        displayTracks.map { track ->
             val key = track.favoriteTrackKey()
             val occurrence = occurrences[key] ?: 0
             occurrences[key] = occurrence + 1
             "${key.platform.id}:${key.id}:$occurrence"
         }
+    }
+    val captionText = when {
+        order != null -> "使用上移、下移按钮，保存后应用新顺序。"
+        isAllScope && selection.searchQuery.isNotEmpty() ->
+            "搜索「${selection.searchQuery}」匹配 ${displayTracks.size} 首 · 将从所有所属分组中取消收藏。"
+        isAllScope -> "将从所有所属分组中取消收藏。"
+        else -> "只从当前分组移除，其他分组中的收藏会保留。"
     }
     Column(
         modifier = Modifier.fillMaxSize()
@@ -1009,14 +1281,13 @@ private fun FavoriteTrackEditor(
             .padding(bottom = bottomContentPadding)
     ) {
         Text(
-            text = category.name,
+            text = categoryName,
             style = MaterialTheme.typography.headlineMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (order != null) "使用上移、下移按钮，保存后应用新顺序。"
-                else "只从当前分组移除，其他分组中的收藏会保留。",
+            text = captionText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
@@ -1025,23 +1296,24 @@ private fun FavoriteTrackEditor(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            itemsIndexed(tracks, key = { index, _ -> rowKeys[index] }) { index, track ->
+            itemsIndexed(displayTracks, key = { index, _ -> rowKeys[index] }) { index, track ->
                 val key = track.favoriteTrackKey()
                 FavoriteTrackEditRow(
                     track = track,
                     sorting = order != null,
                     selected = key in selectedKeys,
+                    groupBadge = trackGroupBadges[key],
                     canMoveUp = index > 0,
-                    canMoveDown = index < tracks.lastIndex,
+                    canMoveDown = index < displayTracks.lastIndex,
                     onSelect = { onSelect(key, it) },
                     onMoveUp = { onMove(index, index - 1) },
                     onMoveDown = { onMove(index, index + 1) }
                 )
             }
-            if (tracks.isEmpty()) {
+            if (displayTracks.isEmpty()) {
                 item(key = "track_editor_empty") {
                     Text(
-                        text = if (category.isDefault) "暂无收藏" else "该分组暂无歌曲",
+                        text = if (isAllScope) "暂无收藏" else "该分组暂无歌曲",
                         modifier = Modifier.padding(vertical = 16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1078,6 +1350,7 @@ private fun FavoriteTrackEditRow(
     track: Track,
     sorting: Boolean,
     selected: Boolean,
+    groupBadge: String?,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onSelect: (Boolean) -> Unit,
@@ -1085,7 +1358,12 @@ private fun FavoriteTrackEditRow(
     onMoveDown: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val trackLabel = "${track.name}，${track.artist}，${track.platform.displayName}"
+    val trackLabel = "${track.name}，${track.artist}，${track.platform.localizedName()}"
+    val subtitle = buildList {
+        add(track.artist)
+        if (track.album.isNotBlank()) add(track.album)
+        if (!groupBadge.isNullOrBlank()) add(groupBadge)
+    }.joinToString(" · ")
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (selected) scheme.primaryContainer else scheme.background
@@ -1103,19 +1381,27 @@ private fun FavoriteTrackEditRow(
                     Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.padding(end = 6.dp))
                 }
                 if (showArtwork) {
-                    XMusicCoverImage(
-                        coverUrl = track.coverUrl,
-                        contentDescription = null,
-                        shape = RoundedCornerShape(XMusicRadius.sm),
-                        placeholderIconSize = 20.dp,
-                        borderWidth = 0.dp,
-                        modifier = Modifier.size(44.dp)
-                    )
+                    Box {
+                        XMusicCoverImage(
+                            coverUrl = track.coverUrl,
+                            contentDescription = null,
+                            shape = RoundedCornerShape(XMusicRadius.sm),
+                            placeholderIconSize = 20.dp,
+                            borderWidth = 0.dp,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        XMusicCoverPlatformCornerBadge(
+                            platform = track.platform,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(start = 4.dp, bottom = 3.dp)
+                        )
+                    }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(text = track.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        text = "${track.artist} · ${track.platform.displayName}",
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                         maxLines = 2,
@@ -1138,6 +1424,229 @@ private fun FavoriteTrackEditRow(
                         Icon(XMusicIcons.KeyboardArrowDown, "下移$trackLabel")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteDedupeEditor(
+    edit: FavoriteTrackEdit.Dedupe,
+    selectedKeys: Set<FavoriteTrackKey>,
+    notice: String?,
+    bottomContentPadding: Dp,
+    onSelect: (FavoriteTrackKey, Boolean) -> Unit,
+    onPlayTrack: (Track) -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val totalCount = remember(edit.groups) { edit.groups.sumOf { it.entries.size } }
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = XMusicSpacing.lg)
+            .padding(bottom = bottomContentPadding)
+    ) {
+        Text(
+            text = "发现 ${edit.groups.size} 组疑似重复（共 $totalCount 首）",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface
+        )
+        Text(
+            text = "每组建议保留 1 首。点击封面可试听辨别版本，移除后将从所有所属分组取消收藏。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp, bottom = 14.dp)
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            itemsIndexed(edit.groups, key = { _, group -> group.key }) { _, group ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp)
+                                .padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${group.displayTitle} · ${group.displayArtist}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${group.entries.size} 首",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        group.entries.forEach { entry ->
+                            val track = entry.track
+                            val key = track.favoriteTrackKey()
+                            val checked = key in selectedKeys
+                            val isKeep = key == group.recommendedKeepKey
+                            val groupBadge = when {
+                                entry.categoryNames.isEmpty() -> ""
+                                entry.categoryNames.size == 1 -> entry.categoryNames.first()
+                                else -> "${entry.categoryNames.first()} 等${entry.categoryNames.size}个"
+                            }
+                            val durationText = formatTrackDuration(track.durationMs)
+                            val metaText = listOfNotNull(
+                                durationText.takeIf { it.isNotEmpty() },
+                                track.album.takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            val trackA11y = "${track.name}，${track.platform.localizedName()}"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (checked) colors.primaryContainer else Color.Transparent)
+                                    .toggleable(value = checked, role = Role.Checkbox) { onSelect(key, it) }
+                                    .semantics { contentDescription = "选择 $trackA11y" }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(XMusicRadius.sm))
+                                        .clickable(role = Role.Button, onClickLabel = "试听 ${track.name}") {
+                                            onPlayTrack(track)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box {
+                                        XMusicCoverImage(
+                                            coverUrl = track.coverUrl,
+                                            contentDescription = "试听 ${track.name}",
+                                            shape = RoundedCornerShape(XMusicRadius.sm),
+                                            placeholderIconSize = 20.dp,
+                                            borderWidth = 0.dp,
+                                            modifier = Modifier.size(46.dp)
+                                        )
+                                        XMusicCoverPlatformCornerBadge(
+                                            platform = track.platform,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(start = 4.dp, bottom = 3.dp)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = track.name,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                            color = if (checked) colors.onPrimaryContainer else colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (isKeep) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(colors.primary.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "建议保留",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.primary,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        XMusicTrackQualityBadge(qualities = track.availableQualities)
+                                        if (metaText.isNotEmpty()) {
+                                            Text(
+                                                text = metaText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                        }
+                                        if (groupBadge.isNotEmpty()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .widthIn(max = 108.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(colors.surface)
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = groupBadge,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        notice?.let { FavoriteNotice(it) }
+        HorizontalDivider(color = colors.outlineVariant)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
+                Text("取消", maxLines = 1, softWrap = false)
+            }
+            Button(
+                onClick = onRemove,
+                colors = removalColors(),
+                enabled = selectedKeys.isNotEmpty(),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (selectedKeys.isEmpty()) "移除所选" else "移除所选（${selectedKeys.size}）",
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1187,7 +1696,7 @@ private fun FavoriteSongListRow(
             Spacer(modifier = Modifier.height(3.dp))
             val meta = listOfNotNull(
                 item.platform.displayName,
-                item.author?.takeIf { it.isNotBlank() },
+                item.author.takeIf { it.isNotBlank() },
                 item.trackCount.takeIf { it > 0 }?.let { "${it}首" }
             ).joinToString(" · ")
             Text(
@@ -1224,7 +1733,7 @@ private fun FavoriteListActionBar(
     onSwitchToAll: () -> Unit,
     onResetManual: () -> Unit,
     onManageTracks: () -> Unit,
-    onManageGroups: () -> Unit
+    onBatchRemoveAll: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     FlowRow(
@@ -1270,6 +1779,23 @@ private fun FavoriteListActionBar(
                     }
                 }
             }
+            isAllSelected -> {
+                TextButton(
+                    enabled = playEnabled,
+                    onClick = onBatchRemoveAll,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = "批量移除",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (playEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.38f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
             isAutoSort -> {
                 TextButton(
                     onClick = onResetManual,
@@ -1286,7 +1812,7 @@ private fun FavoriteListActionBar(
                     )
                 }
             }
-            !isAllSelected -> {
+            else -> {
                 TextButton(
                     onClick = onManageTracks,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -1294,22 +1820,6 @@ private fun FavoriteListActionBar(
                 ) {
                     Text(
                         text = "整理",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            else -> {
-                TextButton(
-                    onClick = onManageGroups,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "管理分组",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.onSurfaceVariant,
@@ -1380,5 +1890,11 @@ private fun CategoryChip(
         )
     }
 }
+
+private data class FavoriteFeedback(
+    val id: Long,
+    val message: String,
+    val undoAction: (() -> Unit)? = null
+)
 
 private const val LARGE_FAVORITE_SORT_THRESHOLD = 200

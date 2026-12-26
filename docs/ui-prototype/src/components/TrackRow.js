@@ -39,15 +39,32 @@ function filterTracksByQuery(tracks, query) {
 }
 
 /**
+ * 封面左下角单字平台角标（对应 Compose XMusicTrackRow showPlatformBadge）
+ */
+function platformCornerBadgeHtml(platform) {
+  const ch = typeof getPlatformCompactChar === 'function' ? getPlatformCompactChar(platform) : '';
+  if (!ch) return '';
+  return `<span class="cover-platform-badge" aria-hidden="true">${escapeHtml(ch)}</span>`;
+}
+
+/**
  * 标准歌曲列表行渲染（对应 Compose XMusicTrackRow）
  */
-function trackRowHtml(track, index, showCover = false, highlightTop3 = false, extraTag = '') {
+function trackRowHtml(track, index, showCover = false, highlightTop3 = false, extraTag = '', options = {}) {
   const isPlaying = track.id === state.currentTrackId;
   const badgeCls = track.quality === 'HQ' ? 'quality-badge neutral' : 'quality-badge';
+  const showPlatformCorner = Boolean(options?.showPlatformCorner);
+  const favContext = options?.favContext || null;
+  const cornerBadge = showCover && showPlatformCorner && track.platform
+    ? platformCornerBadgeHtml(track.platform)
+    : '';
+  const moreArgs = favContext
+    ? `'${track.id}', this, '${favContext}'`
+    : `'${track.id}', this`;
   return `
     <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playTrack('${track.id}')">
       ${showCover
-        ? coverHtml(track.grad, 'track-cover', '')
+        ? coverHtml(track.grad, 'track-cover', cornerBadge)
         : `<div class="track-index ${highlightTop3 && index < 3 ? 'top3' : ''}">${isPlaying ? ICONS.playRounded(13) : index + 1}</div>`
       }
       <div class="track-meta">
@@ -57,7 +74,7 @@ function trackRowHtml(track, index, showCover = false, highlightTop3 = false, ex
           <span class="track-sub">${maybeLong(track.artist + ' · ' + track.album, ' - 专辑名称截断测试')}${extraTag ? `<span class="fav-group-tag">${escapeHtml(extraTag)}</span>` : ''}</span>
         </div>
       </div>
-      <button class="icon-btn" onclick="event.stopPropagation(); openTrackMoreSheet('${track.id}', this)" aria-label="更多操作" title="更多操作">
+      <button class="icon-btn" onclick="event.stopPropagation(); openTrackMoreSheet(${moreArgs})" aria-label="更多操作" title="更多操作">
         ${ICONS.moreVert}
       </button>
     </div>
@@ -83,6 +100,7 @@ registerGlobals({
   coverHtml,
   maybeLong,
   filterTracksByQuery,
+  platformCornerBadgeHtml,
   trackRowHtml,
   renderSkeletonRows,
 });
@@ -91,6 +109,7 @@ export {
   coverHtml,
   maybeLong,
   filterTracksByQuery,
+  platformCornerBadgeHtml,
   trackRowHtml,
   renderSkeletonRows,
 };

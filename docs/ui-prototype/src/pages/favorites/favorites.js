@@ -104,6 +104,10 @@ function openFavoritesMoreMenu(anchorEl) {
         ${ICONS.groups}
         <span>管理收藏分组</span>
       </button>
+      <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openFavoriteDedupe()">
+        ${ICONS.trashRounded}
+        <span>清理重复歌曲</span>
+      </button>
       <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openCreateFavCategoryDialog()">
         ${ICONS.plusRounded}
         <span>新建收藏分组</span>
@@ -131,11 +135,11 @@ function favListActionBarHtml() {
     <div class="fav-action-right">
       ${extraOther > 0
         ? `<button type="button" class="fav-cross-pill" onclick="switchToAllFavoritesKeepSearch()">其他分组 +${extraOther} · 搜全部</button>`
-        : isAuto
-          ? `<button type="button" class="fav-action-link primary" onclick="resetFavSortToManual()">恢复手动</button>`
-          : !isAllFavSelected()
-            ? `<button type="button" class="fav-action-link" onclick="openFavoriteManagement()">整理</button>`
-            : `<button type="button" class="fav-action-link" onclick="openGroupMenu()">管理分组</button>`}
+        : isAllFavSelected()
+          ? `<button type="button" class="fav-action-link" ${playable.length === 0 ? 'disabled' : ''} onclick="startAllFavoritesBatchRemove()">批量移除</button>`
+          : isAuto
+            ? `<button type="button" class="fav-action-link primary" onclick="resetFavSortToManual()">恢复手动</button>`
+            : `<button type="button" class="fav-action-link" onclick="openFavoriteManagement()">整理</button>`}
     </div>
   `;
 }
@@ -166,7 +170,11 @@ function favToolbarMetaHtml() {
   const leftText = query
     ? `${scopeName} · 匹配 ${filtered.length} / ${sorted.length} 首${isAuto ? ` · ${getFavSortFullLabel()}` : ''}`
     : `当前排序：${getFavSortFullLabel()}`;
-  const showInlineReset = isAuto && !isAllFavSelected() && query && countExtraMatchesInOtherFavCategories(query, cat) > 0;
+  const showInlineReset = isAuto && (
+    isAllFavSelected()
+      ? true
+      : (query && countExtraMatchesInOtherFavCategories(query, cat) > 0)
+  );
   return `<span>${leftText}</span>${showInlineReset ? `<button type="button" class="fav-sort-reset" onclick="resetFavSortToManual()">恢复手动</button>` : ''}`;
 }
 
@@ -281,7 +289,11 @@ function favoritesTrackListHtml() {
     </div>`;
   }
   const showGroupBadge = isAllFavSelected();
-  return filtered.map((t, i) => trackRowHtml(t, i, true, false, showGroupBadge ? getTrackFavGroupBadge(t.id) : '')).join('');
+  const rowOptions = {
+    showPlatformCorner: true,
+    favContext: showGroupBadge ? 'all' : 'category'
+  };
+  return filtered.map((t, i) => trackRowHtml(t, i, true, false, showGroupBadge ? getTrackFavGroupBadge(t.id) : '', rowOptions)).join('');
 }
 
 function updateFavoritesTrackList() {
@@ -300,7 +312,10 @@ function renderFavoritesOverlay() {
 
   const cat = activeFavCategory();
   const edit = getFavoriteEdit();
-  if (edit && cat && edit.categoryId === cat.id && state.viewState === 'normal') {
+  if (edit && edit.mode === 'dedupe' && state.viewState === 'normal') {
+    return renderFavoriteDedupe(el);
+  }
+  if (edit && (edit.scope === 'all' || (cat && edit.categoryId === cat.id)) && state.viewState === 'normal') {
     return renderFavoriteEditor(el, cat);
   }
   clearFavoriteEdit();

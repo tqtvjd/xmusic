@@ -87,10 +87,10 @@ const state = {
   webDavError: false,
   webDavCredentialsUnavailable: false,
   webDavPasswordVisible: false,
-  favoriteIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16', 'st17', 'st19', 'st20', 'st21'],
+  favoriteIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16', 'st17', 'st19', 'st20', 'st21', 'st23', 'st24'],
   favoriteCategories: [
-    { id: 'default', name: '默认收藏', isDefault: true, trackIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st9', 'st10', 'st12', 'st14', 'st15', 'st16', 'st21'] },
-    { id: 'cat_night', name: '深夜循环', isDefault: false, trackIds: ['t2', 't5', 't6', 'st8', 'st11', 'st13', 'st14'] },
+    { id: 'default', name: '默认收藏', isDefault: true, trackIds: ['t1', 't2', 't3', 't4', 't5', 't6', 'st7', 'st9', 'st10', 'st12', 'st14', 'st15', 'st16', 'st21', 'st24'] },
+    { id: 'cat_night', name: '深夜循环', isDefault: false, trackIds: ['t2', 't5', 't6', 'st8', 'st11', 'st13', 'st14', 'st23'] },
     { id: 'cat_work', name: '专注写码', isDefault: false, trackIds: ['t4', 't3', 'st9', 'st17', 'st19', 'st20'] }
   ],
   selectedFavCategoryId: '__all__',

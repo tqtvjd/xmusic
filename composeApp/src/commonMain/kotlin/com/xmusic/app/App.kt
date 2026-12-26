@@ -872,6 +872,8 @@ fun App(
                                     onRemoveFromCategory = userPrefsViewModel::removeTrackFromCategory,
                                     onReorderCategoryTracks = userPrefsViewModel::reorderCategoryTracks,
                                     onRemoveTracksFromCategory = userPrefsViewModel::removeTracksFromCategory,
+                                    onRemoveTracksFromAllCategories = userPrefsViewModel::removeTracksFromAllCategories,
+                                    onRestoreTracksToCategories = userPrefsViewModel::restoreTracksToCategories,
                                     onOpenSongList = { songList ->
                                         onShowFavoritesChange(false)
                                         songListViewModel.openDetail(songList)

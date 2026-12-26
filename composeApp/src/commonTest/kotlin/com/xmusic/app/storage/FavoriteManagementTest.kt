@@ -144,6 +144,36 @@ class FavoriteManagementTest {
         }
     }
 
+    @Test
+    fun `跨分组全部移除与撤销还原保持原有位置与幂等性`() {
+        val third = track("3", MusicPlatform.TX)
+        val storage = MemoryStorage(categories = listOf(
+            FavoriteCategory("default", "默认收藏", listOf(first, sameId, second), isDefault = true),
+            FavoriteCategory("custom", "自定义", listOf(second, sameId, third))
+        ))
+        val viewModel = UserPreferencesViewModel(storage)
+
+        // 模拟跨分组移除 sameId 和 second
+        val keysToRemove = setOf(sameId.favoriteTrackKey(), second.favoriteTrackKey())
+        assertTrue(viewModel.removeTracksFromAllCategories(keysToRemove))
+        assertEquals(listOf(first), viewModel.favoriteCategories.value[0].tracks)
+        assertEquals(listOf(third), viewModel.favoriteCategories.value[1].tracks)
+
+        // 撤销还原到原有下标
+        val restoration = mapOf(
+            "default" to listOf(1 to sameId, 2 to second),
+            "custom" to listOf(0 to second, 1 to sameId)
+        )
+        assertTrue(viewModel.restoreTracksToCategories(restoration))
+        assertEquals(listOf(first, sameId, second), viewModel.favoriteCategories.value[0].tracks)
+        assertEquals(listOf(second, sameId, third), viewModel.favoriteCategories.value[1].tracks)
+
+        // 重复还原保持幂等，不重复插入（无实际新增返回 false）
+        assertFalse(viewModel.restoreTracksToCategories(restoration))
+        assertEquals(listOf(first, sameId, second), viewModel.favoriteCategories.value[0].tracks)
+        assertEquals(listOf(second, sameId, third), viewModel.favoriteCategories.value[1].tracks)
+    }
+
     private fun track(id: String, platform: MusicPlatform = MusicPlatform.KW) =
         Track(id = id, songMid = id, name = "合成曲目 $id", artist = "本地验收", platform = platform)
 

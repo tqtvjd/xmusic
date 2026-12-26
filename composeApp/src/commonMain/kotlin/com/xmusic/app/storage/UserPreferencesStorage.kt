@@ -363,6 +363,47 @@ class UserPreferencesViewModel(
             current.filterNot { it.favoriteTrackKey() in keys }
         }
 
+    fun removeTracksFromAllCategories(keys: Set<FavoriteTrackKey>): Boolean {
+        if (keys.isEmpty()) return false
+        var anyChanged = false
+        val saved = updateCategories { categories ->
+            categories.map { category ->
+                val filtered = category.tracks.filterNot { it.favoriteTrackKey() in keys }
+                if (filtered.size == category.tracks.size) {
+                    category
+                } else {
+                    anyChanged = true
+                    category.copy(tracks = filtered)
+                }
+            }
+        }
+        return saved && anyChanged
+    }
+
+    fun restoreTracksToCategories(restorations: Map<String, List<Pair<Int, Track>>>): Boolean {
+        if (restorations.isEmpty()) return false
+        var anyInserted = false
+        val saved = updateCategories { categories ->
+            categories.map { category ->
+                val items = restorations[category.id].orEmpty()
+                if (items.isEmpty()) return@map category
+                val updated = category.tracks.toMutableList()
+                val existingKeys = updated.mapTo(HashSet()) { it.favoriteTrackKey() }
+                var catChanged = false
+                items.sortedBy { it.first }.forEach { (index, track) ->
+                    val key = track.favoriteTrackKey()
+                    if (existingKeys.add(key)) {
+                        updated.add(index.coerceIn(0, updated.size), track)
+                        catChanged = true
+                        anyInserted = true
+                    }
+                }
+                if (catChanged) category.copy(tracks = updated) else category
+            }
+        }
+        return saved && anyInserted
+    }
+
     internal fun reorderCategoryTracks(categoryId: String, orderedTracks: List<Track>): Boolean {
         val rank = orderedTracks.map(Track::favoriteTrackKey).distinct().withIndex()
             .associate { (index, key) -> key to index }

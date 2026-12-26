@@ -16,3 +16,11 @@ val LocalShowOriginalPlatformName = compositionLocalOf { false }
 fun MusicPlatform.localizedName(): String {
     return resolveDisplayName(LocalShowOriginalPlatformName.current)
 }
+
+/**
+ * 根据当前显示设置返回平台单字紧凑标识（如「蜗」/「我」）。
+ */
+@Composable
+fun MusicPlatform.localizedCompactChar(): String {
+    return resolveCompactChar(LocalShowOriginalPlatformName.current)
+}

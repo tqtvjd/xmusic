@@ -359,6 +359,8 @@
   .track-more-item:hover { background: var(--color-surface-container); }
   .track-more-item svg { color: var(--color-on-surface-variant); flex-shrink: 0; }
   .track-more-item.active-accent svg { color: var(--color-primary); }
+  .track-more-item.danger { color: var(--color-error); }
+  .track-more-item.danger svg { color: var(--color-error); }
 }
 
 /* 收藏分组芯片条与收藏歌单行（#overlay-favorites） */
@@ -708,6 +710,33 @@
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
 }
 .proto-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.proto-toast.has-action {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 14px;
+  max-width: calc(100% - 32px);
+}
+.proto-toast-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.proto-toast-action {
+  border: none;
+  background: transparent;
+  color: var(--color-primary-container);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.proto-toast-action:hover {
+  background: color-mix(in srgb, var(--color-surface) 14%, transparent);
+}
 
 /* ============================================================
    歌词偏移 Popup 浮层（位于 #lyric-offset-scrim / #lyric-align-scrim）

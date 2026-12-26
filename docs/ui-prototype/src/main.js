@@ -26,3 +26,8 @@ import './pages/player/lyrics.js';
 
 // 路由与原型初始化启动
 import './state/router.js';
+
+// 所有 CSS 与页面首屏 DOM 就绪后再解除加载遮罩，避免首帧 FOUC 闪烁
+requestAnimationFrame(() => {
+  document.documentElement.classList.remove('proto-loading');
+});

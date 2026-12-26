@@ -7,11 +7,26 @@ let trackMoreAnchorEl = null;
 /**
  * 打开歌曲行右侧「⋮」锚定更多菜单（对应 Compose XMusicMoreMenu）
  */
-function openTrackMoreSheet(id, anchorEl) {
+function openTrackMoreSheet(id, anchorEl, favContext = null) {
   const t = findTrackById(id);
   if (!t) return;
   const catIds = getTrackCategoryIds(t.id);
   const isFav = catIds.length > 0;
+  const removeItemHtml = favContext === 'category'
+    ? `
+      <button class="track-more-item danger" role="menuitem" onclick="closeTrackMoreSheet();removeTrackFromCurrentFavCategory('${t.id}')">
+        ${ICONS.trashRounded}
+        <span>从当前分组移除</span>
+      </button>
+    `
+    : favContext === 'all'
+      ? `
+      <button class="track-more-item danger" role="menuitem" onclick="closeTrackMoreSheet();requestRemoveTrackFromAllFavorites('${t.id}')">
+        ${ICONS.trashRounded}
+        <span>取消收藏</span>
+      </button>
+    `
+      : '';
   openAnchoredMenu(anchorEl, '歌曲操作', `
     <div class="track-more-list">
       <button class="track-more-item" role="menuitem" onclick="playNextInQueue('${t.id}');closeTrackMoreSheet()">
@@ -30,6 +45,7 @@ function openTrackMoreSheet(id, anchorEl) {
         ${ICONS.switchSourceAction}
         <span>换源播放</span>
       </button>
+      ${removeItemHtml}
     </div>
   `);
 }

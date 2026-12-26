@@ -31,6 +31,21 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-26 「我的收藏」全部视图删除/撤销、批量移除、清理重复歌曲与封面单字平台角标（H5 + Compose 同步及对抗式审查闭环）
+
+- **H5 原型先行更新与首帧加载修复**（[docs/ui-prototype/](ui-prototype/)）：
+  - 在 `docs/ui-prototype/src/styles/components.css`、`TrackRow.js`、`tracks.js` 新增无背景纯白粗体 + 柔和外侧深色描边的封面左下角单字平台角标（`.cover-platform-badge`，与 `MusicPlatform.resolveCompactChar` 对齐）；在 `Toast.js` 与 `player.css` 升级 `showProtoToast` 支持 4.5s 带「撤销」按钮的交互。
+  - 在 `AnchoredMenu.js`、`favorites.js`、`favorites-manage.js`、`favorites.css` 完成「全部视图单曲 `⋮` 取消收藏（单分组直删+撤销、多分组弹出确认并提供调整分组）」「全部视图批量移除（支持带搜索结果作用域）」「顶栏 `⋮` 清理重复歌曲（按归一化歌名/歌手扫描、建议保留推荐、智能勾选/清空、点击封面独立试听、移除后撤销）」。
+  - 在 `docs/ui-prototype/index.html` 与 `main.js` 增加内联 `proto-loading` 遮罩态，待 CSS 与路由初始化完成后再平滑显示主体，修复首页与刷新首帧 FOUC 闪烁。
+- **Compose 1:1 同步**：
+  - **设计系统**（[PlatformDisplayName.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/theme/PlatformDisplayName.kt)、[XMusicTrackRow.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicTrackRow.kt)）：新增 `MusicPlatform.localizedCompactChar()` 与 `XMusicCoverPlatformCornerBadge`（双层 `Text` 实现柔和描边、关闭冗余朗读、限制大字号放大），`XMusicTrackRow` 新增 `showCoverPlatformBadge` 与 `removeFromCategoryLabel` 参数。
+  - **逻辑与编辑状态**（[FavoriteDedupeHelper.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoriteDedupeHelper.kt)、[FavoriteTrackEdit.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoriteTrackEdit.kt)）：抽离纯 Kotlin 归一化去重扫描、音质与分组数优先推荐策略、跨分组位置快照/还原映射与时长格式化；扩展 `FavoriteTrackEdit.Selection`（`isAllScope` / `searchQuery` / `scopedTracks`）与 `FavoriteTrackEdit.Dedupe`。
+  - **存储与页面接线**（[UserPreferencesStorage.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/storage/UserPreferencesStorage.kt)、[App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt)、[FavoritesScreen.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/FavoritesScreen.kt)）：新增原子 `removeTracksFromAllCategories` 与幂等保序 `restoreTracksToCategories`；在 `FavoritesScreen` 完整同步单曲直删撤销、多分组确认弹窗、全部视图批量移除、顶栏「清理重复歌曲」与 `FavoriteDedupeEditor`。
+- **独立对抗式审查闭环（0 P0 + 3 P1 + 6 P2 全部修复）**：
+  - **[P1]** 补齐编辑态（全部视图批量移除 / 清理重复）对外部 `categories` 变更的实时过滤与刷新；`removeTracksFromAllCategories` / `restoreTracksToCategories` 无实际变更时返回 `false` 防止误报与无效撤销条；为 `FavoriteDedupeEditor` 补齐 `notice` 内联错误提示。
+  - **[P2]** 修复 H5 批量撤销未按分组下标升序排序导致的位置偏移并补充空曲目保护；Compose 端补充撤销失败提示、窄屏 `FlowRow` 弹窗按钮、封面试听 `48.dp` 热区、无障碍语义屏蔽及多层末尾括号正则归一化。
+- **验证与状态**：新增 [FavoriteDedupeHelperTest.kt](../feature/mine/src/commonTest/kotlin/com/xmusic/feature/mine/FavoriteDedupeHelperTest.kt)（5 项）并扩展 [FavoriteManagementTest.kt](../composeApp/src/commonTest/kotlin/com/xmusic/app/storage/FavoriteManagementTest.kt)（跨分组移除与幂等保序撤销）；执行 `npm --prefix docs/ui-prototype run build`（59 modules，477ms）与 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（395 tasks，8 类架构红线全绿）；已提交至 `main`。
+
 ### 2026-12-25 H5 原型工程化重构（Vite + 原生 JS/CSS 模块化拆分 + 进阶改造与对抗式审查闭环）
 
 - **工程化与目录重构**（[docs/ui-prototype/README.md](ui-prototype/README.md)、[package.json](ui-prototype/package.json)、[vite.config.js](ui-prototype/vite.config.js)）：

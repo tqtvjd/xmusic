@@ -1,11 +1,58 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" class="proto-loading">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>XMusic UI 重设计高保真原型（清爽流媒体极简风）</title>
+  <style id="proto-boot-style">
+    html.proto-loading body {
+      margin: 0;
+      background: #F5F6F9;
+      overflow: hidden;
+    }
+    .stage {
+      transition: opacity 0.14s ease;
+    }
+    html.proto-loading .stage {
+      opacity: 0;
+      visibility: hidden;
+    }
+    #proto-boot-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #F5F6F9;
+      color: #5C6270;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    html:not(.proto-loading) #proto-boot-loader {
+      display: none;
+    }
+    .proto-boot-spinner {
+      width: 26px;
+      height: 26px;
+      border: 2.5px solid rgba(0, 0, 0, 0.1);
+      border-top-color: #FA2D48;
+      border-radius: 50%;
+      animation: proto-boot-spin 0.75s linear infinite;
+    }
+    @keyframes proto-boot-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
 </head>
 <body>
+  <div id="proto-boot-loader" role="status" aria-live="polite">
+    <div class="proto-boot-spinner"></div>
+    <span>加载中…</span>
+  </div>
   <div class="stage">
     <!-- ==================== 412x915 手机视口 ==================== -->
     <div id="phone" class="phone-frame has-mini mini-visible">

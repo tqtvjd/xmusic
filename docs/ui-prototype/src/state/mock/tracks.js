@@ -105,7 +105,9 @@ const SEARCH_DEMO_TRACKS = [
   { id: 'st19', name: '最长的电影', artist: '周杰伦', album: '我很忙', quality: 'SQ', duration: '03:55', grad: 1, platform: '汽水音乐' },
   { id: 'st20', name: '蒲公英的约定', artist: '周杰伦', album: '我很忙', quality: '24bit', duration: '04:07', grad: 3, platform: 'QQ音乐' },
   { id: 'st21', name: '发如雪', artist: '周杰伦', album: '十一月的萧邦', quality: 'SQ', duration: '04:59', grad: 5, platform: '网易云音乐' },
-  { id: 'st22', name: '彩虹', artist: '周杰伦', album: '我很忙', quality: 'HQ', duration: '04:23', grad: 0, platform: '酷我音乐' }
+  { id: 'st22', name: '彩虹', artist: '周杰伦', album: '我很忙', quality: 'HQ', duration: '04:23', grad: 0, platform: '酷我音乐' },
+  { id: 'st23', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: '24bit', duration: '04:29', grad: 1, platform: 'QQ音乐' },
+  { id: 'st24', name: '稻香', artist: '周杰伦', album: '魔杰座', quality: 'HQ', duration: '03:43', grad: 4, platform: '酷我音乐' }
 ];
 
 /* 搜索分页演示歌单（3页：8 + 8 + 4 = 20个） */
@@ -153,9 +155,49 @@ const PLATFORM_ALIAS_MAP = {
   '汽水音乐': '小汽音乐'
 };
 
+const PLATFORM_COMPACT_ALIAS_MAP = {
+  '酷我音乐': '蜗',
+  '小蜗音乐': '蜗',
+  '网易云音乐': '云',
+  '小云音乐': '云',
+  'QQ音乐': '企',
+  '小企音乐': '企',
+  '酷狗音乐': '枸',
+  '小枸音乐': '枸',
+  '咪咕音乐': '咪',
+  '小咪音乐': '咪',
+  '汽水音乐': '汽',
+  '小汽音乐': '汽',
+  '本地': '本'
+};
+
+const PLATFORM_COMPACT_ORIGINAL_MAP = {
+  '酷我音乐': '我',
+  '小蜗音乐': '我',
+  '网易云音乐': '网',
+  '小云音乐': '网',
+  'QQ音乐': 'Q',
+  '小企音乐': 'Q',
+  '酷狗音乐': '狗',
+  '小枸音乐': '狗',
+  '咪咕音乐': '咪',
+  '小咪音乐': '咪',
+  '汽水音乐': '汽',
+  '小汽音乐': '汽',
+  '本地': '本'
+};
+
 function getPlatformDisplayName(name) {
   if (globalThis.state?.showOriginalPlatformName) return name;
   return PLATFORM_ALIAS_MAP[name] || name;
+}
+
+function getPlatformCompactChar(name) {
+  if (!name) return '';
+  const map = globalThis.state?.showOriginalPlatformName
+    ? PLATFORM_COMPACT_ORIGINAL_MAP
+    : PLATFORM_COMPACT_ALIAS_MAP;
+  return map[name] || name.charAt(0);
 }
 
 const PLATFORM_DISCOVER_CONFIG = {
@@ -374,6 +416,7 @@ registerGlobals({
   AGREEMENT_META,
   findTrackById,
   getPlatformDisplayName,
+  getPlatformCompactChar,
   agreementDocumentHtml,
 });
 
@@ -394,5 +437,6 @@ export {
   AGREEMENT_META,
   findTrackById,
   getPlatformDisplayName,
+  getPlatformCompactChar,
   agreementDocumentHtml,
 };
