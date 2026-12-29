@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XMusic · 无限旋律</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4f1;color:#211e22;font:15px system-ui,"Microsoft YaHei",sans-serif}main{max-width:940px;margin:auto;padding:5vw 16px}header,section,footer{display:flex;align-items:center;justify-content:space-between}h1{font-size:clamp(22px,4vw,36px);letter-spacing:-.04em}button{border:1px solid #ccc;border-radius:24px;padding:9px 15px;background:transparent;color:inherit;cursor:pointer}article{width:50%;text-align:center;padding:32px 0}section{background:white;border-radius:24px 24px 0 0}h2{font-size:16px;margin:22px 0 0}img{vertical-align:middle;max-width:100%;height:auto}footer{background:#201e25;color:#dfdce5;border-radius:0 0 24px 24px}footer article{display:grid;gap:22px}div{display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,22px)}small{width:36px;font:12px monospace}a{color:inherit}p{line-height:1.8}body.dark{background:#17161a;color:#fafafa}.dark section{background:#302f36}
+</style>
+<main>
+<header><h1>XMusic · 无限旋律</h1><button onclick="document.body.classList.toggle('dark')">切换明暗</button></header>
+<section></section><footer></footer>
+<p>下排按 CSS 像素显示圆形彩标和单色模拟。点击大图可下载对应 SVG。</p>
+<a href="xmusic-logo-o.png">查看四版概念稿 ↗</a>
+</main>
+<script>
+function icon(hub,mono,round,size){
+ const ink=mono?'#30233e':'white',bg=mono?'#ded2f4':'url(#red)'
+ const repeat=part=>[0,90,180,270].map(a=>'<g transform="rotate('+a+' 50 50)">'+part+'</g>').join('')
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+ <defs>
+ <linearGradient id="red" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#ff3049"/><stop offset=".5" stop-color="#e70c2d"/><stop offset="1" stop-color="#a40624"/></linearGradient>
+ <linearGradient id="silk" gradientUnits="userSpaceOnUse" x1="50" y1="37" x2="63" y2="24"><stop stop-color="#ec8b99"/><stop offset="1" stop-color="white"/></linearGradient>
+ </defs>
+ <rect width="100" height="100" rx="${round?50:23}" fill="${bg}"/>
+ <g fill="none" stroke="${ink}" stroke-width="10.5">
+ ${repeat('<path d="M50 37 L62 25 C76 11 89 24 75 38 L63 50 L50 63"/>')}
+ ${repeat('<path d="M50 37 L62 25 C76 11 89 24 75 38 L63 50" stroke="'+(mono?ink:'url(#silk)')+'"/>')}
+ ${repeat('<path d="M43 30 L57 44" stroke="'+(mono?'#ded2f4':'white')+'" stroke-width="'+(mono?13:10.5)+'"/><path d="M42 29 L58 45"/>')}
+ </g>
+ ${hub?'<circle cx="50" cy="50" r="6.6" fill="'+ink+'"/><circle cx="50" cy="50" r="5.4" fill="'+(mono?bg:'#d8092b')+'"/><circle cx="50" cy="50" r="1.65" fill="'+ink+'"/>':''}
+ </svg>`
+ const url='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)
+ const img='<img width="'+size+'" alt="'+(hub?'唱片轴心':'经典交织')+(mono?'单色':'彩色')+'" src="'+url+'">'
+ return round?img:'<a download="xmusic-'+(hub?'spindle':'weave')+'.svg" href="'+url+'">'+img+'</a>'
+}
+for(const hub of [false,true]){
+ document.querySelector('section').innerHTML+='<article>'+icon(hub,false,false,240)+'<h2>'+(hub?'O2 · 小轴心':'O1 · 经典交织')+'</h2></article>'
+ document.querySelector('footer').innerHTML+='<article>'+[48,32,24].map(s=>'<div><small>'+s+' px</small>'+icon(hub,false,true,s)+icon(hub,true,true,s)+'</div>').join('')+'</article>'
+}
+</script>
+</html>
