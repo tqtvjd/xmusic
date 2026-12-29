@@ -98,6 +98,25 @@
       <div class="bottom-dock">
         <div class="mini-player-wrap">
           <div id="mini-playback-notice" class="playback-notice" role="status" hidden></div>
+          <div id="mini-notes" aria-hidden="true"></div>
+          <div class="mini-texture" aria-hidden="true">
+            <svg viewBox="0 0 360 54" preserveAspectRatio="none" fill="none" stroke="currentColor">
+              <defs>
+                <path id="mini-ripple" d="M0 27q45 -28 90 0t90 0t90 0t90 0t90 0t90 0t90 0t90 0"/>
+              </defs>
+              <g>
+                <use href="#mini-ripple"/>
+                <use href="#mini-ripple" x="-12" y="3"/>
+                <use href="#mini-ripple" x="-24" y="6"/>
+                <use href="#mini-ripple" x="-36" y="9"/>
+              </g>
+              <g>
+                <use href="#mini-ripple" y="-4"/>
+                <use href="#mini-ripple" x="-16"/>
+                <use href="#mini-ripple" x="-32" y="4"/>
+              </g>
+            </svg>
+          </div>
           <div class="mini-player">
             <button type="button" class="mini-open" aria-label="打开全屏播放">
               <span id="mini-vinyl" class="mini-vinyl"></span>
@@ -520,6 +539,16 @@
       <div class="console-brand-row">
         <div id="console-active-logo"></div>
         <h1 class="console-title" style="margin:0;">XMusic UI 原型</h1>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">迷你播放器背景</span>
+        <div class="ctrl-pills" role="group" aria-label="迷你播放器背景">
+          <button class="ctrl-btn" data-texture="plain">原版纯色</button>
+          <button class="ctrl-btn" data-texture="vinyl">黑胶流光</button>
+          <button class="ctrl-btn" data-texture="wave">流动声波</button>
+          <button type="button" class="ctrl-btn" id="toggle-mini-notes" role="switch" aria-checked="false">飘动音符</button>
+        </div>
       </div>
 
       <div class="ctrl-group">

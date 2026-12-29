@@ -1,0 +1,115 @@
+/* 只裁切装饰层，保留唱片、通知和共享元素的原有边界。 */
+.mini-texture {
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  overflow:hidden;
+  pointer-events:none;
+  color:var(--mini-ink);
+  opacity:clamp(0, 1 - 3 * var(--dock-fold, 0), 1);
+  --motion:paused;
+}
+.mini-texture[data-mode="plain"],
+.mini-texture:not([data-mode="wave"]) svg,
+#phone.dock-split .mini-texture { display:none; }
+
+@media (prefers-reduced-motion:no-preference) {
+  #phone.mini-visible.is-playing:not(:has(#full-player.active)) .mini-texture { --motion:running; }
+}
+
+/* 唱片中心位于左内边距 7 + 1 和唱片半径 21 之和。 */
+.mini-texture[data-mode="vinyl"] {
+  mask-image:linear-gradient(90deg, #000 12%, transparent 53%);
+}
+.mini-texture[data-mode="vinyl"]::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:repeating-radial-gradient(circle at 29px 50%, currentColor 0 .8px, transparent 1.2px 4px);
+  opacity:.12;
+}
+.mini-texture[data-mode="vinyl"]::after {
+  content:"";
+  position:absolute;
+  width:360px;
+  height:360px;
+  left:-151px;
+  opacity:.13;
+  top:calc(50% - 180px);
+  background:repeating-conic-gradient(transparent 0deg, currentColor 12deg, transparent 30deg 90deg);
+  animation:mini-reflection 12s linear infinite var(--motion);
+}
+@keyframes mini-reflection { to { transform:rotate(1turn); } }
+
+.mini-texture[data-mode="wave"] svg {
+  width:100%;
+  height:100%;
+  mask-image:linear-gradient(90deg, transparent, #000 12%, #0008 25%, #000 52%, transparent 74%);
+}
+.mini-texture g {
+  opacity:.14;
+  animation:mini-ripple 10s linear infinite var(--motion);
+}
+.mini-texture g + g {
+  opacity:.09;
+  animation-duration:14s;
+  animation-direction:reverse;
+}
+@keyframes mini-ripple { to { transform:translateX(-180px); } }
+
+#toggle-mini-notes {
+  display:flex;
+  align-items:center;
+  gap:5px;
+}
+#toggle-mini-notes::after {
+  content:"";
+  width:21px;
+  height:12px;
+  border-radius:9px;
+  background:radial-gradient(circle at 6px 50%, white 4px, transparent 4.6px) #656b79;
+}
+#toggle-mini-notes[aria-checked="true"]::after {
+  background:radial-gradient(circle at 15px 50%, white 4px, transparent 4.6px) #169b76;
+}
+#mini-notes {
+  position:absolute;
+  left:29px;
+  top:4px;
+  pointer-events:none;
+  color:color-mix(in srgb, var(--music-mini) 76%, var(--scene-ink));
+}
+html[data-theme]:not([data-theme="light"]) #mini-notes { color:var(--music-accent); }
+#mini-notes svg {
+  position:absolute;
+  fill:currentColor;
+  filter:drop-shadow(0 1px 2px var(--scene-paper));
+}
+
+/* 窄窗口的独立预览只保留背景与音符控制。 */
+.texture-preview .phone-frame { height:min(915px, 100dvh - 40px); }
+@media (max-width:900px) {
+  .texture-preview .stage { padding:0; gap:0; flex-direction:column; align-items:center; }
+  .texture-preview .console {
+    display:block;
+    order:-1;
+    position:static;
+    width:min(100%, 412px);
+    height:52px;
+    padding:0;
+    border-radius:0;
+  }
+  .texture-preview .console > :not(:has([data-texture])),
+  .texture-preview .ctrl-group:has([data-texture]) .ctrl-label { display:none; }
+  .texture-preview .ctrl-group:has([data-texture]) {
+    display:grid;
+    place-items:center;
+    height:100%;
+    margin:0;
+    padding:0;
+  }
+  .texture-preview .phone-frame { height:min(915px, 100dvh - 52px); }
+}
+@media (max-width:360px) {
+  .texture-preview :is([data-texture], #toggle-mini-notes) { padding-inline:5px; }
+}

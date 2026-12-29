@@ -539,7 +539,30 @@ registerGlobals({
 
 // 独立演示入口使用已有的正常音源模拟，便于直接体验播放和唱针动画。
 if (previewParams.get('demoArt') === '1') setSourceDemo('ok');
-if (previewParams.get('preview') === 'spring-motion') {
+import { initMiniNotes } from '../pages/player/mini-notes.js';
+const textureOptions = document.querySelectorAll('button[data-texture]');
+const textureLayer = document.querySelector('.mini-texture');
+function selectTexture(mode) {
+  textureLayer.dataset.mode = mode;
+  textureOptions.forEach(button => {
+    const selected = button.dataset.texture === mode;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+textureOptions.forEach(button => {
+  button.addEventListener('click', () => selectTexture(button.dataset.texture));
+});
+const texturePreview = previewParams.get('preview') === 'mini-texture';
+document.documentElement.classList.toggle('texture-preview', texturePreview);
+selectTexture(texturePreview ? 'vinyl' : 'plain');
+initMiniNotes(texturePreview);
+function syncTextureVisibility() {
+  textureLayer.hidden = document.hidden;
+}
+document.addEventListener('visibilitychange', syncTextureVisibility);
+syncTextureVisibility();
+if (texturePreview || previewParams.get('preview') === 'spring-motion') {
   prepareMotionPreview();
   renderAll();
 }
