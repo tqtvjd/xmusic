@@ -13,6 +13,7 @@ const state = {
   playlistCols: 2,
   compactNav: false,
   showOriginalPlatformName: false,
+  showCommentEntry: true,
   lyricFontSize: 'normal', // small | normal | large
   showLyricTranslation: true,
   showLyricRomaji: false,
@@ -30,11 +31,8 @@ const state = {
   desktopLyricStyleOpen: false,
   desktopLyricPlaying: true,
   playbackSpeed: 1.0,
-  detailSearchOpen: true,
+  detailSearchOpen: false,
   detailSearchQuery: '',
-  detailSearchAutoCollapsed: false,
-  detailSearchManualCollapse: false,
-  detailSearchManualOpen: false,
   favoritesSearchOpen: false,
   favoritesSearchQuery: '',
   favSortBy: 'manual', // manual | title | artist | album
@@ -104,6 +102,10 @@ const state = {
   widgetAdded: false,
   showSettingsOverlay: false,
   showDisplayOverlay: false,
+  showSkinOverlay: false,
+  skinId: 'default',
+  skinName: '默认主题',
+  skinCoverRatio: 1,
   showBgProtectionOverlay: false,
   showAudioEffectsOverlay: false,
   audioEffectsFromPlayer: false,
@@ -163,6 +165,7 @@ function applyThemeTokens() {
     dynBtn.textContent = state.dynamicColor ? '动态取色：开' : '动态取色：关';
   }
   renderConsoleThemePills();
+  document.dispatchEvent(new Event('appearancechange'));
 }
 
 function renderConsoleThemePills() {

@@ -12,6 +12,7 @@ function openSourceActions(id, anchorEl) {
   openAnchoredMenu(anchorEl, source.name, `
     <div class="track-more-list">
       <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openSourceDiagnostics('${id}')">${lineIcon('M3 12h4l3-8 4 16 3-8h4')}诊断与日志</button>
+      <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openSourceUpdateAlertDialog('${id}')">${lineIcon('M12 16V4m0 0-4 4m4-4 4 4M4 20h16')}预览更新提示</button>
       <button class="track-more-item" role="menuitem" style="color:var(--color-error)" onclick="closeTrackMoreSheet();openDeleteSourceDialog('${id}')">${ICONS.trashRounded}删除脚本</button>
     </div>`);
 }
@@ -77,6 +78,31 @@ function renderSourceOverlay() {
 function previewLocalScript() {
   openImportDialog('从本地文件导入', '<p class="fav-caption">示例音源.js · 仅演示文件选择后的确认步骤，不读取或运行脚本。</p>',
     '导入并启用', () => activateDemoScript('file', '本地文件音源'));
+}
+
+function openSourceUpdateAlertDialog(sourceId) {
+  const target = SOURCES.find(s => s.id === sourceId);
+  if (!target) return;
+  const card = document.getElementById('dialog-card');
+  const demoLog = '1. 修复部分平台解析失效问题\n2. 优化高音质链接获取稳定性';
+  const demoUrl = 'https://example.com/lx-source-release';
+  card.innerHTML = `
+    <div role="dialog" aria-modal="true" aria-labelledby="source-update-alert-title" onkeydown="if(event.key === 'Escape') closeDialog()">
+      <h3 id="source-update-alert-title" class="settings-dialog-title">音源更新提示</h3>
+      <p class="settings-caption" style="margin-bottom:8px;">来自「${escapeHtml(target.name)}」</p>
+      <div class="settings-caption" style="max-height:180px;overflow:auto;white-space:pre-wrap;line-height:1.5;margin-bottom:8px;">${escapeHtml(demoLog)}</div>
+      <p class="settings-caption" style="font-size:12px;opacity:.78;word-break:break-all;">更新地址：${escapeHtml(demoUrl)}</p>
+      <div class="settings-dialog-actions">
+        <button type="button" class="settings-dialog-action" onclick="closeDialog()">稍后</button>
+        <button type="button" class="settings-dialog-action" id="confirm-open-source-update-btn">前往查看</button>
+      </div>
+    </div>`;
+  card.querySelector('#confirm-open-source-update-btn').onclick = () => {
+    closeDialog();
+    showProtoToast('已打开更新链接');
+  };
+  document.getElementById('dialog-scrim').classList.add('active');
+  card.querySelector('button').focus();
 }
 
 function openDeleteSourceDialog(sourceId) {
@@ -265,6 +291,7 @@ registerGlobals({
   openSourceActions,
   renderSourceOverlay,
   previewLocalScript,
+  openSourceUpdateAlertDialog,
   openDeleteSourceDialog,
   sampleSourceRuntime,
   sourceLoadStatusHtml,
@@ -285,6 +312,7 @@ export {
   openSourceActions,
   renderSourceOverlay,
   previewLocalScript,
+  openSourceUpdateAlertDialog,
   openDeleteSourceDialog,
   sampleSourceRuntime,
   sourceLoadStatusHtml,

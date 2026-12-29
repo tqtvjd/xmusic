@@ -1,18 +1,21 @@
 import { registerGlobals } from '../core/registry.js';
 import { ICONS } from './icons.js';
-import { COVER_GRADIENTS, playlistArt } from '../state/mock/tracks.js';
+import { COVER_GRADIENTS, playlistArt, trackPlaceholder } from '../state/mock/tracks.js';
 import { state } from '../state/store.js';
 import { escapeHtml } from '../core/utils.js';
 
 /**
  * 封面占位图渲染（对应 Compose XMusicCoverImage）
  */
-function coverHtml(gradIdx, cls, extra = '') {
-  const art = ['playlist-cover', 'search-playlist-cover', 'detail-hero-cover'].includes(cls)
+function coverHtml(gradIdx, cls, extra = '', track = null) {
+  const art = track ? track.demoCover || trackPlaceholder(track)
+    : ['playlist-cover', 'search-playlist-cover', 'detail-hero-cover'].includes(cls)
     ? playlistArt[gradIdx] : COVER_GRADIENTS[gradIdx % COVER_GRADIENTS.length];
   return `
-    <div class="cover ${cls}" style="background:${art};">
+    <div class="cover ${cls}" style="background:${escapeHtml(art)};">
+      ${track?.demoCover ? '' : `
       <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+      `}
       ${extra}
     </div>
   `;
@@ -64,8 +67,8 @@ function trackRowHtml(track, index, showCover = false, highlightTop3 = false, ex
   return `
     <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playTrack('${track.id}')">
       ${showCover
-        ? coverHtml(track.grad, 'track-cover', cornerBadge)
-        : `<div class="track-index ${highlightTop3 && index < 3 ? 'top3' : ''}">${isPlaying ? ICONS.playRounded(13) : index + 1}</div>`
+        ? coverHtml(track.grad, 'track-cover', cornerBadge, track)
+        : `<div class="track-index ${highlightTop3 && index < 3 ? 'top3' : ''}">${isPlaying && !highlightTop3 ? '<span class="queue-wave" role="img" aria-label="当前曲目"><i></i><i></i><i></i></span>' : index + 1}</div>`
       }
       <div class="track-meta">
         <div class="track-title">${maybeLong(track.name)}</div>
@@ -74,6 +77,7 @@ function trackRowHtml(track, index, showCover = false, highlightTop3 = false, ex
           <span class="track-sub">${maybeLong(track.artist + ' · ' + track.album, ' - 专辑名称截断测试')}${extraTag ? `<span class="fav-group-tag">${escapeHtml(extraTag)}</span>` : ''}</span>
         </div>
       </div>
+      ${highlightTop3 && isPlaying ? '<span class="queue-wave" role="img" aria-label="当前曲目"><i></i><i></i><i></i><i></i></span>' : ''}
       <button class="icon-btn" onclick="event.stopPropagation(); openTrackMoreSheet(${moreArgs})" aria-label="更多操作" title="更多操作">
         ${ICONS.moreVert}
       </button>

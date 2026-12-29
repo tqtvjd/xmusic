@@ -38,14 +38,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.festivalSelection
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.floatingSurface
-import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
-import com.xmusic.core.player.LYRIC_OFFSET_STEP_MS
-import com.xmusic.core.player.formatLyricOffset
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
+import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
+import com.xmusic.core.player.LYRIC_OFFSET_STEP_MS
+import com.xmusic.core.player.formatLyricOffset
 
 /**
  * 歌词显示浮层：整合对齐方式（左/中/右）、歌词字号（小/标准/大）与显示译文开关。
@@ -159,6 +161,7 @@ internal fun LyricDisplayPopup(
                             .weight(1f)
                             .height(34.dp)
                             .xmusicChoice(selected, RoundedCornerShape(10.dp), MaterialTheme.colorScheme)
+                            .festivalSelection(selected, RoundedCornerShape(10.dp))
                             .clickable(role = Role.RadioButton) { onSelectFontSize(size) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -167,7 +170,8 @@ internal fun LyricDisplayPopup(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (selected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                LocalFestivalSkin.current?.color("categorySelector.selectedText")
+                                    ?: MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },

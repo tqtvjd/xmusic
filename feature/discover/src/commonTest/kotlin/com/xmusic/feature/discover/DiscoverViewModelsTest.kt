@@ -29,6 +29,16 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoverViewModelsTest {
+    @Test
+    fun detailDescriptionHeightFollowsProgress() {
+        // 两行收起、八行展开，反向或中断时同一进度对应同一高度。
+        assertEquals(34, detailDescHeight(34, 136, 0f))
+        assertEquals(85, detailDescHeight(34, 136, .5f))
+        assertEquals(136, detailDescHeight(34, 136, 1f))
+        assertEquals(17, detailDescHeight(34, 17, 0f))
+        assertEquals(1024, detailDescHeight(34, 1024, 1f))
+    }
+
 
     private class FakeRepo : MusicSourceRepository {
         var boardFailure = false

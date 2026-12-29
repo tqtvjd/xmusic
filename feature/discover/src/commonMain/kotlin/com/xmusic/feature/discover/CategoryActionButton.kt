@@ -1,5 +1,7 @@
 package com.xmusic.feature.discover
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -57,8 +59,11 @@ internal fun CategoryActionButton(
 ) {
     val transition = updateTransition(label, label = "分类操作")
     val colors = MaterialTheme.colorScheme
+    val skin = LocalFestivalSkin.current
+    val selectedFill = if (label != null) skin?.brush("selected") else null
+    val selectedInk = skin?.color("categorySelector.selectedText") ?: colors.onPrimaryContainer
     val background = animateColorAsState(
-        if (label == null) colors.surfaceContainerHigh else colors.primaryContainer,
+        if (label == null) skin?.color("header.glass") ?: colors.surfaceContainerHigh else colors.primaryContainer,
         tween(categoryMotionMillis(label)),
         label = "分类操作底色"
     )
@@ -68,7 +73,15 @@ internal fun CategoryActionButton(
             // 圆底由触区独立绘制，避免收起时跟随离场内容一起被裁掉。
             .drawBehind {
                 inset(margin.toPx()) {
-                    drawRoundRect(background.value, cornerRadius = CornerRadius(size.height / 2))
+                    val radius = CornerRadius(size.height / 2)
+                    if (selectedFill != null) {
+                        drawRoundRect(selectedFill, cornerRadius = radius)
+                    } else {
+                        drawRoundRect(background.value, cornerRadius = radius)
+                        skin?.colorOrNull("header.outline")?.let { outline ->
+                            drawRoundRect(outline, cornerRadius = radius, style = Stroke(1.dp.toPx()))
+                        }
+                    }
                 }
             },
         contentAlignment = Alignment.CenterEnd
@@ -85,7 +98,7 @@ internal fun CategoryActionButton(
         ) { name ->
             if (name == null) {
                 Box(Modifier.size(XMusicCategoryDefaults.height), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                    Icon(icon, null, Modifier.size(18.dp), tint = skin?.color("header.foreground") ?: colors.onSurfaceVariant)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,16 +109,16 @@ internal fun CategoryActionButton(
                             .clearAndSetSemantics { },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.onPrimaryContainer,
+                        color = selectedInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Box(Modifier.width(ClearWidth), contentAlignment = Alignment.Center) {
                         Box(
                             Modifier.align(Alignment.CenterStart).size(1.dp, 12.dp)
-                                .drawBehind { drawRect(colors.onPrimaryContainer.copy(alpha = 0.2f)) }
+                                .drawBehind { drawRect(selectedInk.copy(alpha = 0.2f)) }
                         )
-                        Icon(XMusicIcons.Close, null, Modifier.size(16.dp), tint = colors.onPrimaryContainer)
+                        Icon(XMusicIcons.Close, null, Modifier.size(16.dp), tint = selectedInk)
                     }
                 }
             }

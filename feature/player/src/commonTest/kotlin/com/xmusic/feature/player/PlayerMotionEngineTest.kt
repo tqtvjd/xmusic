@@ -8,6 +8,46 @@ import kotlin.test.assertTrue
 
 class PlayerMotionEngineTest {
     @Test
+    fun `面板转场避让唱片播放键时间和进度线且反向不跳位`() {
+        assertEquals(0f, panelButtonTravel(0f))
+        assertEquals(1f, panelButtonTravel(1f))
+        assertEquals(1f, panelClearance(30f, 30f, 30f, 30f))
+        assertEquals(0f, panelClearance(0f, 30f, 30f, 30f))
+        assertEquals(0f, panelClearance(30f, 0f, 30f, 30f))
+        assertEquals(0f, panelClearance(30f, 30f, 0f, 30f))
+        assertEquals(0f, panelClearance(30f, 30f, 30f, 0f))
+        val path = (0..100).map { panelButtonTravel(it / 100f) }
+        assertTrue(path.zipWithNext().all { (a, b) -> b >= a && b - a < .04f })
+        assertEquals(path.reversed(), (100 downTo 0).map { panelButtonTravel(it / 100f) })
+    }
+
+    @Test
+    fun `三种停靠入口按各自时长往返并支持中途反向`() {
+        for ((origin, enter, exit) in listOf(
+            Triple(MiniOrigin.Bar, 400f, 340f),
+            Triple(MiniOrigin.Capsule, 420f, 360f),
+            Triple(MiniOrigin.Panel, 380f, 340f)
+        )) {
+            val engine = PlayerMotionEngine(PlayerPage.Mini)
+            engine.origin = origin
+            for ((target, ms) in listOf(PlayerPage.Cover to enter, PlayerPage.Mini to exit)) {
+                engine.moveTo(target)
+                engine.advance(ms - 1f)
+                assertTrue(engine.animating)
+                engine.advance(1f)
+                assertEquals(PlayerFrame(target.pose), engine.frame)
+            }
+            engine.moveTo(PlayerPage.Cover)
+            engine.advance(104f)
+            val before = engine.frame
+            engine.moveTo(PlayerPage.Mini)
+            assertEquals(before, engine.frame)
+            engine.advance(exit)
+            assertEquals(PlayerFrame(PlayerPage.Mini.pose), engine.frame)
+        }
+    }
+
+    @Test
     fun `唱臂在窄屏收小外旋角度且只在唱片到位后完全落针`() {
         assertEquals(-17f, tonearmAngle(340f, 0f, 1f))
         assertEquals(-20f, tonearmAngle(341f, 0f, 1f))
@@ -21,8 +61,8 @@ class PlayerMotionEngineTest {
     fun `六段转场按原型时长完成且歌手延后启动`() {
         val engine = PlayerMotionEngine(PlayerPage.Mini)
         val route = listOf(
-            PlayerPage.Cover to 420, PlayerPage.Lyrics to 380, PlayerPage.Mini to 320,
-            PlayerPage.Lyrics to 380, PlayerPage.Cover to 420, PlayerPage.Mini to 340
+            PlayerPage.Cover to 400, PlayerPage.Lyrics to 380, PlayerPage.Mini to 320,
+            PlayerPage.Lyrics to 360, PlayerPage.Cover to 420, PlayerPage.Mini to 340
         )
         for ((page, ms) in route) {
             val before = engine.frame

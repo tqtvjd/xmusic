@@ -4,9 +4,20 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.xmusic.core.model.ThemeMode
 import com.xmusic.core.model.ThemePreset
+
+/**
+ * 当前生效的外观模式（用于底层组件显式区分暗色与纯黑 AMOLED）。
+ */
+val LocalXMusicThemeMode = compositionLocalOf { ThemeMode.SYSTEM }
+
+/**
+ * 当前是否处于深色外观（含系统暗色与 AMOLED）。
+ */
+val LocalXMusicEffectiveDark = compositionLocalOf { false }
 
 /**
  * 获取当前平台配色方案；不支持动态取色或关闭动态取色时回退至指定主题色板。
@@ -27,6 +38,7 @@ fun XMusicTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = true,
     themePreset: ThemePreset = ThemePreset.CORAL,
+    skinId: String = "default",
     content: @Composable () -> Unit
 ) {
     val effectiveDark = when (themeMode) {
@@ -34,10 +46,11 @@ fun XMusicTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
+    val skin = LocalAvailableFestivalSkin.current?.takeIf { it.id == skinId }
     val baseScheme = platformColorScheme(
         darkTheme = effectiveDark,
-        dynamicColor = dynamicColor,
-        themePreset = themePreset
+        dynamicColor = dynamicColor && skin == null,
+        themePreset = if (skin == null) themePreset else ThemePreset.CORAL
     )
     val colorScheme = if (themeMode == ThemeMode.AMOLED) {
         baseScheme.copy(
@@ -53,9 +66,15 @@ fun XMusicTheme(
         baseScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = XMusicTypography,
-        content = content
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalFestivalSkin provides skin,
+        LocalXMusicThemeMode provides themeMode,
+        LocalXMusicEffectiveDark provides effectiveDark
+    ) {
+        MaterialTheme(
+            colorScheme = skin?.scheme(colorScheme, effectiveDark, themeMode == ThemeMode.AMOLED) ?: colorScheme,
+            typography = XMusicTypography,
+            content = content
+        )
+    }
 }

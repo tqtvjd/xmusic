@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.icon.XMusicIcons
 
@@ -59,8 +64,14 @@ fun XMusicEmptyState(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    iconBackground: Color = MaterialTheme.colorScheme.surfaceContainer
+    iconBackground: Color = MaterialTheme.colorScheme.surfaceContainer,
+    isError: Boolean = false
 ) {
+    val skin = LocalFestivalSkin.current
+    val emptyDecorUri = if (!isError) skin?.imageUri("emptyDecor") else null
+    val effectiveTint = if (!isError && skin != null) MaterialTheme.colorScheme.primary else iconTint
+    val effectiveBg = if (!isError && skin != null) MaterialTheme.colorScheme.primaryContainer else iconBackground
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -69,18 +80,35 @@ fun XMusicEmptyState(
     ) {
         if (icon != null) {
             Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(iconBackground),
+                modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(26.dp)
-                )
+                if (emptyDecorUri != null) {
+                    val platformContext = LocalPlatformContext.current
+                    val decorRequest = remember(emptyDecorUri, platformContext) {
+                        ImageRequest.Builder(platformContext).data(emptyDecorUri).build()
+                    }
+                    AsyncImage(
+                        model = decorRequest,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.width(164.dp).height(56.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(effectiveBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = effectiveTint,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
         }
@@ -125,7 +153,8 @@ fun XMusicRequestErrorState(
         actionText = "重试",
         onAction = onRetry,
         iconTint = colors.error,
-        iconBackground = lerp(colors.surface, colors.error, 0.1f)
+        iconBackground = lerp(colors.surface, colors.error, 0.1f),
+        isError = true
     )
 }
 

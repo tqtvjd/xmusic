@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 412 106" preserveAspectRatio="none">
+  <defs>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <path d="M0 0H22V22H0ZM0 11 11 0 22 11 11 22Z" stroke="#f88741" stroke-width="1" fill="none"/>
+    </pattern>
+    <g id="flower">
+      <path fill="#e85937" d="M0 0Q-15 -8 0 -25Q15 -8 0 0"/>
+      <path fill="#8a1323" d="M0 -3Q-6 -10 0 -19Q6 -10 0 -3"/>
+    </g>
+  </defs>
+  <circle cx="63" cy="62" r="61" fill="url(#grid)" stroke="#ed883a" stroke-width="3"/>
+  <circle cx="63" cy="62" r="56" fill="none" stroke="#ffd987"/>
+  <g transform="translate(63 62) scale(2.1)">
+    <use href="#flower"/><use href="#flower" transform="rotate(45)"/><use href="#flower" transform="rotate(90)"/><use href="#flower" transform="rotate(135)"/>
+    <use href="#flower" transform="rotate(180)"/><use href="#flower" transform="rotate(225)"/><use href="#flower" transform="rotate(270)"/><use href="#flower" transform="rotate(315)"/>
+  </g>
+  <path d="M328 0h84v106H279Z" fill="url(#grid)" opacity=".5"/>
+</svg>

@@ -1,5 +1,10 @@
 import { registerGlobals } from '../../core/registry.js';
 import { state } from '../../state/store.js';
+import { drawPulse, drawLanternLight } from './festival-effects.js';
+
+const playerHost = document.getElementById('phone');
+const limitedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const isSpring = () => playerHost.dataset.playerScene === 'spring';
 
 function syncCoverEffectsButton() {
   const btn = document.getElementById('fp-effects-btn');
@@ -52,7 +57,7 @@ function renderCoverEffectsPopover() {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
         <path d="M2 10q5-8 10 0t10 0M2 16q5-8 10 0t10 0"/>
       </svg>
-      <span>氛围背景音波</span>
+      <span>${isSpring() ? '暖光与金色律动' : '氛围背景音波'}</span>
       <input type="checkbox" ${ce.ambient ? 'checked' : ''} onchange="toggleCoverEffect('ambient')" />
     </label>
     <div class="fp-ep-divider"></div>
@@ -109,7 +114,9 @@ function drawWaveRingCanvas(canvas, t, gain) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  if (!state.coverEffects.ring || gain <= 0.005) return;
+  if (gain <= 0.005) return;
+  if (isSpring() && state.coverEffects.ambient) drawPulse(ctx, w, t, gain);
+  if (!state.coverEffects.ring) return;
   const style = getComputedStyle(document.documentElement);
   const primary = style.getPropertyValue('--color-primary').trim() || '#D9434F';
   const isDark = state.themeMode === 'dark';
@@ -163,6 +170,11 @@ function drawWaveBgCanvas(canvas, t, gain) {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, w, h);
   if (!state.coverEffects.ambient || gain <= 0.005) return;
+  if (isSpring()) {
+    ctx.globalAlpha = 1;
+    drawLanternLight(ctx, w, h, t, gain);
+    return;
+  }
   const style = getComputedStyle(document.documentElement);
   ctx.strokeStyle = style.getPropertyValue('--color-primary').trim() || '#D9434F';
   ctx.lineCap = 'round';
@@ -179,15 +191,30 @@ function drawWaveBgCanvas(canvas, t, gain) {
   }
 }
 
+function wavesActive() {
+  return !limitedMotion.matches && !document.hidden && state.isFullPlayerOpen &&
+    (!isSpring() || !document.getElementById('player-art').classList.contains('moving')) &&
+    typeof getPlayerPage === 'function' && getPlayerPage() === 'cover' && state.isPlaying &&
+    (state.coverEffects.ambient || state.coverEffects.ring);
+}
+limitedMotion.addEventListener('change', ensureWaveMotionLoop);
+document.addEventListener('visibilitychange', ensureWaveMotionLoop);
+document.addEventListener('skinpaint', syncCoverEffectsButton);
+
 function ensureWaveMotionLoop() {
   const bg = document.getElementById('fp-wave-bg');
   const ring = document.getElementById('fp-wave-ring');
-  const isCoverPage = typeof getPlayerPage === 'function' ? getPlayerPage() === 'cover' : false;
-  const shouldShow = state.isFullPlayerOpen &&
-    isCoverPage &&
-    state.isPlaying &&
-    (state.coverEffects.ambient || state.coverEffects.ring);
-  if (!shouldShow && waveGain <= 0.005) {
+  // 歌词模式下画布已隐藏，尺寸为零，直接清除上一帧，避免返回时闪现。
+  if (bg?.closest('.lyrics-mode')) {
+    if (waveMotionRaf) cancelAnimationFrame(waveMotionRaf);
+    waveMotionRaf = null;
+    waveGain = 0;
+    for (const canvas of [bg, ring]) {
+      if (canvas) canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+    }
+    return;
+  }
+  if (limitedMotion.matches || document.hidden || (!wavesActive() && waveGain <= 0.005)) {
     waveGain = 0;
     if (waveMotionRaf) {
       cancelAnimationFrame(waveMotionRaf);
@@ -202,10 +229,7 @@ function ensureWaveMotionLoop() {
   const tick = (now) => {
     const dt = Math.min(0.05, (now - waveLastTs) / 1000);
     waveLastTs = now;
-    const activeNow = state.isFullPlayerOpen &&
-      (typeof getPlayerPage === 'function' ? getPlayerPage() === 'cover' : false) &&
-      state.isPlaying &&
-      (state.coverEffects.ambient || state.coverEffects.ring);
+    const activeNow = wavesActive();
     const targetGain = activeNow ? 1 : 0;
     const step = dt * (activeNow ? 4.5 : 6.0);
     waveGain = targetGain > waveGain

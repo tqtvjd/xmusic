@@ -1,5 +1,9 @@
 package com.xmusic.core.designsystem.component
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -223,8 +227,10 @@ fun <T> XMusicSegmentedTabBar(
         )
     }
 
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val skin = LocalFestivalSkin.current
+    val selection = skin?.brush("selected") ?: SolidColor(MaterialTheme.colorScheme.primary)
+    val trackColor = skin?.color("header.glass") ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val outline = skin?.color("header.outline")
 
     Box(
         modifier = modifier
@@ -244,6 +250,13 @@ fun <T> XMusicSegmentedTabBar(
                         size = Size(size.width, height),
                         cornerRadius = CornerRadius(height / 2f)
                     )
+                    if (outline != null) {
+                        val edge = 1.dp.toPx()
+                        drawRoundRect(
+                            outline, Offset(edge / 2, (size.height - height + edge) / 2),
+                            Size(size.width - edge, height - edge), CornerRadius(height / 2), style = Stroke(edge)
+                        )
+                    }
                 }
                 .padding(horizontal = XMusicCategoryDefaults.horizontalInset)
         ) {
@@ -270,12 +283,9 @@ fun <T> XMusicSegmentedTabBar(
                     val height = XMusicCategoryDefaults.indicatorHeight.toPx()
                     val pillTop = (size.height - height) / 2f
                     val cornerRadius = CornerRadius(height / 2f)
-                    drawRoundRect(
-                        color = primaryColor,
-                        topLeft = Offset(currentOffsetPx, pillTop),
-                        size = Size(currentWidthPx, height),
-                        cornerRadius = cornerRadius
-                    )
+                    inset(currentOffsetPx, pillTop, size.width - currentOffsetPx - currentWidthPx, pillTop) {
+                        drawRoundRect(brush = selection, cornerRadius = cornerRadius)
+                    }
 
                     val shimmerProgress = shimmerState?.value ?: -1f
                     if (isLoading && shimmerProgress >= -0.6f) {
@@ -310,9 +320,9 @@ fun <T> XMusicSegmentedTabBar(
                     val selected = item.id == selectedId
                     val textColor by animateColorAsState(
                         targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onPrimary
+                            skin?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         animationSpec = tween(durationMillis = 80),
                         label = "tabTextColor"
@@ -338,10 +348,7 @@ fun <T> XMusicSegmentedTabBar(
                             )
                             .wrapContentHeight()
                             .height(XMusicCategoryDefaults.indicatorHeight)
-                            .background(
-                                color = if (selected && selectedBounds == null) primaryColor else Color.Transparent,
-                                shape = CircleShape
-                            )
+                            .then(if (selected && selectedBounds == null) Modifier.background(selection, CircleShape) else Modifier)
                             .padding(horizontal = itemPadding),
                         contentAlignment = Alignment.Center
                     ) {

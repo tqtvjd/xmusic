@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.model.CoverEffects
 
 @Composable
@@ -40,7 +41,7 @@ internal actual fun CoverEffectsButton(
 ) {
     val visible = remember { MutableTransitionState(false) }
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    val colors = MaterialTheme.colorScheme
+    val colors = playerColors()
     val enabled = effects.ring || effects.ambient
     Box(modifier.size(44.dp).onGloballyPositioned { bounds = it.boundsInWindow() }) {
         IconButton(
@@ -53,7 +54,14 @@ internal actual fun CoverEffectsButton(
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                EffectGlyph(Glyph.Sparkle, if (enabled) colors.primary else colors.onSurfaceVariant)
+                val skin = LocalFestivalSkin.current
+                val tint = when {
+                    skin == null -> if (enabled) colors.primary else colors.onSurfaceVariant
+                    visible.targetState -> colors.onPrimaryContainer
+                    enabled -> skin.colorOrNull("player.foreground") ?: colors.primary
+                    else -> skin.colorOrNull("player.accent") ?: colors.onSurfaceVariant
+                }
+                EffectGlyph(Glyph.Sparkle, tint)
             }
         }
         if (visible.targetState || visible.currentState) {

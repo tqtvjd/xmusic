@@ -1,4 +1,6 @@
 import './mine.css';
+import { homeScene } from '../../components/HomeScene.js';
+import { snowfall } from '../../components/Snowfall.js';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
 import { state } from '../../state/store.js';
@@ -10,65 +12,70 @@ function openLibraryGroup(id) {
 }
 
 const RECENT_LIMIT = 10;
+// 只展示当前列表里的真实条目，空列表保留功能图标。
+function shortcutArt(tracks, icon) {
+  return `<div class="library-tile-art" aria-hidden="true">
+    ${tracks.map(t => coverHtml(t.grad, 'library-sleeve', '', t)).join('')}
+    <span class="library-symbol">${icon}</span>
+  </div>`;
+}
+
 function renderMine() {
   const el = document.getElementById('screen-mine');
   const empty = state.viewState === 'empty';
   const history = empty ? [] : state.historyIds;
   const recent = history.slice(0, RECENT_LIMIT);
   const groups = empty ? [] : state.favoriteCategories;
-  const totalUniqueFavs = empty ? 0 : getAllFavoriteTrackEntries().length;
+  const favorites = empty ? [] : getAllFavoriteTrackEntries();
   el.innerHTML = `
+    <div class="mine-pinned">
+    <header class="home-head">
+      ${homeScene}
     <div class="page-header">
       <h2 class="page-title">我的</h2>
       ${searchLaunchButton()}
+      <span class="home-ornament" aria-hidden="true"></span>
       <button class="icon-btn" onclick="openFeedbackDialog()" aria-label="意见反馈" title="意见反馈">${ICONS.feedback}</button>
       <button class="icon-btn" onclick="openSettingsOverlay()" aria-label="设置" title="设置">${ICONS.settings}</button>
     </div>
+    </header>
     <div class="library-shortcuts">
       <button class="library-tile" onclick="openFavoritesOverlay(FAV_ALL_ID)">
-        <span class="library-tile-art" aria-hidden="true">
-          <svg width="38" height="36" viewBox="0 0 38 36" fill="currentColor">
-            <rect x="7" y="3" width="28" height="28" rx="8" opacity=".35" transform="rotate(12 21 17)"/>
-            <g transform="rotate(-8 16 19)"><rect x="2" y="5" width="28" height="28" rx="8"/>
-              <path fill="var(--color-surface)" d="M16 26s-8-4.7-8-10a4.5 4.5 0 0 1 8-2.5 4.5 4.5 0 0 1 8 2.5c0 5.3-8 10-8 10Z"/>
-            </g>
-          </svg>${ICONS.chevronRight}
-        </span><strong>我的收藏</strong>
-        <small>${totalUniqueFavs} 首歌曲 · ${empty ? 0 : state.favoriteSongListIds.length} 个歌单</small>
-      </button>
-      <button class="library-tile" onclick="openHistoryOverlay()">
-        <span class="library-tile-art" aria-hidden="true">
-          <svg width="38" height="36" viewBox="0 0 38 36" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
-            <path d="M3 16v5M35 15v7" opacity=".45"/><path d="M9 10v17M29 8v21" opacity=".7"/>
-            <path d="M15 5v27M22 12v13"/>
-          </svg>${ICONS.chevronRight}
-        </span><strong>试听记录</strong><small>${history.length} 首歌曲</small>
+        ${shortcutArt(favorites.slice(0, 2).map(entry => entry.track), ICONS.heartAction(true))}
+        <strong>我的收藏${ICONS.chevronRight}</strong>
+        <small>${favorites.length} 首歌曲 · ${empty ? 0 : state.favoriteSongListIds.length} 个歌单</small>
       </button>
     </div>
+    ${snowfall}
+    </div>
+    <div class="mine-content">
     <div class="library-heading">
-      <h3>收藏分组</h3>
+      <h3>收藏分组${groups.length ? `<small>${groups.length}</small>` : ''}</h3>
+      ${groups.length > 3 ? `<button class="text-action-btn library-layout" onclick="openGroupMenu()" aria-label="查看全部收藏分组">全部${ICONS.chevronRight}</button>` : ''}
       <button class="text-action-btn" onclick="openCreateFavCategoryDialog()">${ICONS.plusRounded} 新建分组</button>
     </div>
-    <div class="library-groups">
+    <div id="library-groups" class="library-groups">
       ${groups.map(group => {
-        const first = group.trackIds[0];
+        const first = group.trackIds.length ? findTrackById(group.trackIds[0]) : null;
         return `<button class="library-group" onclick="openLibraryGroup('${group.id}')">
-          ${first ? coverHtml(findTrackById(first).grad, 'library-art') : `<div class="library-art empty">${ICONS.heartAction(false)}</div>`}
-          <strong>${escapeHtml(group.name)}</strong><small>${group.trackIds.length} 首</small>
+          <div class="library-jacket">${first ? coverHtml(first.grad, 'library-art', '', first) : `<div class="library-art empty">${ICONS.heartAction(false)}</div>`}
+          <small>${group.trackIds.length} 首</small></div>
+          <strong>${escapeHtml(group.name)}</strong>
         </button>`;
       }).join('')}
     </div>
     ${groups.length ? '' : '<div class="library-empty">新建分组，整理喜欢的歌曲</div>'}
     <div class="library-heading">
-      <h3>最近播放</h3>
-      ${recent.length ? `<button class="text-action-btn" onclick="playCollection(state.historyIds.slice(0, ${RECENT_LIMIT}))">${ICONS.playRounded(14)} 播放全部</button>` : ''}
+      <h3><button class="recent-link" onclick="openHistoryOverlay()" aria-label="查看全部试听记录">最近播放<small>${history.length}</small>${ICONS.chevronRight}</button></h3>
+      ${recent.length ? `<button class="text-action-btn" onclick="playCollection(state.historyIds.slice())">${ICONS.playRounded(14)} 播放全部</button>` : ''}
     </div>
+    <div class="recent-panel">
     ${state.viewState === 'loading' ? renderSkeletonRows(3) : recent.length
       ? recent.map((id, index) => trackRowHtml(findTrackById(id), index, true)).join('')
       : `<div class="recent-empty">
           <svg width="144" height="72" viewBox="0 0 144 72" fill="none" aria-hidden="true">
             <ellipse cx="72" cy="67" rx="32" ry="3" fill="var(--color-on-surface)" opacity=".06"/>
-            <g stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".32">
+            <g class="empty-wave" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity=".32">
               <path d="M8 34v2m7-7v12m7-19v26m7-21v16m7-11v6M108 32v6m7-11v16m7-21v26m7-19v12m7-7v2"/>
             </g>
             <circle cx="72" cy="34" r="29" fill="var(--color-on-surface)" opacity=".12"/>
@@ -81,10 +88,10 @@ function renderMine() {
           </svg>
           听过的歌曲会显示在这里
         </div>`}
-    ${state.viewState !== 'loading' && history.length > RECENT_LIMIT
-      ? `<button class="recent-all" onclick="openHistoryOverlay()" aria-label="查看全部试听记录">查看全部${ICONS.chevronRight}</button>`
-      : ''}
+    </div>
+    </div>
     <div class="scroll-bottom-spacer"></div>`;
+
 }
 
 let feedbackLastSentAt = 0;
@@ -149,45 +156,75 @@ function submitFeedbackForm() {
   showProtoToast(diagCheck?.checked ? '反馈已提交（已附带脱敏日志），感谢建议' : '反馈已提交，感谢你的建议');
 }
 
+let historyQuery = '';
+
 function renderHistoryOverlay() {
   const el = document.getElementById('overlay-history');
   el.classList.toggle('active', state.showHistoryOverlay);
   if (!state.showHistoryOverlay) return;
 
-  const historyTracks = state.viewState === 'empty'
-    ? []
-    : state.historyIds.map(id => findTrackById(id)).filter(Boolean);
+  const tracks = state.viewState === 'empty' ? [] : state.historyIds.map(id => findTrackById(id)).filter(Boolean);
+  const ready = state.viewState !== 'loading' && tracks.length > 0;
   const body = state.viewState === 'loading' ? renderSkeletonRows(5)
-    : historyTracks.length === 0
-      ? `<div class="state-box" role="status">
+    : !ready ? `<div class="state-box" role="status">
           <div class="state-icon" aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14"/><path d="M12 8v4.2l2.8 1.8"/></svg>
           </div>
           <p class="state-title">暂无试听记录</p>
           <p class="state-desc">播放过的歌曲会自动记录在这里。</p>
         </div>`
-      : historyTracks.map((t, i) => trackRowHtml(t, i, true, false)).join('');
+    : `<div class="history-tools">
+        <div class="history-filter">
+          ${ICONS.searchRounded(17)}
+          <input class="search-input" type="search" aria-label="按歌名、歌手或专辑筛选试听记录" placeholder="歌名、歌手、专辑">
+          <button type="button" aria-label="清除筛选" hidden>${ICONS.closeRounded}</button>
+        </div>
+        <button class="play-all-pill">${ICONS.playRounded(13)} 播放全部</button>
+      </div>
+      <div class="history-summary" role="status"></div>
+      <div class="history-list"></div>`;
 
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeHistoryOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;flex:1;">返回我的</span>
-      ${historyTracks.length > 0 ? `<button class="text-action-btn" onclick="openClearHistoryDialog()">${ICONS.trashRounded}<span>清空</span></button>` : ''}
+      <h2 class="history-title">试听记录</h2>
+      ${ready ? `<button class="text-action-btn" onclick="openClearHistoryDialog()" aria-label="清空全部试听记录">${ICONS.trashRounded}<span>清空</span></button>` : ''}
     </div>
     <div class="overlay-scroll">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 14px;">
-        <h2 class="page-title">试听记录</h2>
-        ${historyTracks.length > 0 ? `<button class="play-all-pill" onclick="playCollection(state.historyIds)">${ICONS.playRounded(13)} 播放全部</button>` : ''}
-      </div>
       ${body}
       <div class="detail-scroll-spacer"></div>
     </div>
   `;
+  if (!ready) return;
+
+  const input = el.querySelector('input');
+  const clear = el.querySelector('.history-filter button');
+  const play = el.querySelector('.play-all-pill');
+  const list = el.querySelector('.history-list');
+  const summary = el.querySelector('.history-summary');
+  function updateResults() {
+    historyQuery = input.value;
+    const query = historyQuery.trim().toLowerCase();
+    const matches = tracks.filter(track => [track.name, track.artist, track.album]
+      .some(value => value?.toLowerCase().includes(query)));
+    clear.hidden = !historyQuery;
+    play.disabled = !matches.length;
+    play.lastChild.textContent = query ? ' 播放结果' : ' 播放全部';
+    play.onclick = () => playCollection(matches.map(track => track.id));
+    summary.textContent = query ? `找到 ${matches.length} 首 · 共 ${tracks.length} 首` : `最近听过 · ${tracks.length} 首`;
+    list.innerHTML = matches.length
+      ? matches.map((track, i) => trackRowHtml(track, i, true)).join('')
+      : '<p class="history-miss">没有匹配的歌曲，试试其他关键词</p>';
+  }
+  input.value = historyQuery;
+  input.oninput = updateResults;
+  clear.onclick = () => { input.value = ''; updateResults(); input.focus(); };
+  updateResults();
 }
 
-function openHistoryOverlay() { state.showHistoryOverlay = true; syncChromeVisibility(); renderHistoryOverlay(); }
+function openHistoryOverlay() { historyQuery = ''; state.showHistoryOverlay = true; syncChromeVisibility(); renderHistoryOverlay(); }
 function closeHistoryOverlay() { state.showHistoryOverlay = false; syncChromeVisibility(); renderHistoryOverlay(); }
-function clearHistory() { state.historyIds = []; renderAll(); }
+function clearHistory() { historyQuery = ''; state.historyIds = []; renderAll(); }
 
 function openClearHistoryDialog() {
   showActionDialog('清空试听记录？', '清空后无法恢复，不影响收藏和播放队列。',

@@ -1,4 +1,5 @@
 import './leaderboard.css';
+import { homeScene } from '../../components/HomeScene.js';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
 import { PLATFORM_DISCOVER_CONFIG, TRACKS } from '../../state/mock/tracks.js';
@@ -111,6 +112,9 @@ function chooseBoard(id) {
 function renderLeaderboardTracks() {
   const hasTracks = resultFeedback.leaderboard.status === 'normal';
   document.getElementById('board-play-all').hidden = !hasTracks;
+  document.getElementById('board-covers').innerHTML = hasTracks
+    ? TRACKS.slice(0, 3).map(track => coverHtml(track.grad, 'board-cover', '', track)).join('')
+    : '';
   document.getElementById('board-tracks').innerHTML = hasTracks
     ? cachedErrorHtml('leaderboard') + TRACKS.map((t, i) => trackRowHtml(t, i, false, true)).join('')
     : renderResultFeedback('leaderboard');
@@ -125,9 +129,12 @@ function renderLeaderboard() {
   state.selectedBoard = board.id;
 
   el.innerHTML = `
+    <header class="home-head">
+      ${homeScene}
     <div class="page-header">
       <h2 class="page-title">排行榜</h2>
       ${searchLaunchButton()}
+      <span class="home-ornament" aria-hidden="true"></span>
       ${platformPopupHtml('board', state.platformBoard)}
     </div>
     <div class="board-nav">
@@ -141,20 +148,26 @@ function renderLeaderboard() {
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/>
           <rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>
-        </svg>全部
+        </svg><span>全部</span>
       </button>
     </div>
+    </header>
     <div class="tab-content-anim">
       <div class="board-summary">
-        <div>
-          <div style="font-size:16px;font-weight:700;">${board.name}</div>
-          <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">${board.updated}</div>
+        <div id="board-covers" aria-hidden="true"></div>
+        <div class="board-sound" aria-hidden="true">
+          <svg viewBox="0 0 190 120" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M3 84v4m6-9v14m6-23v32m6-28v23m6-32v42m6-52v58m6-40v24m6-32v37m6-23v12m6-16v18m6-34v41m6-53v57m6-46v41m6-35v23m6-33v50"/>
+          </svg>
+          <div class="board-disc"><span></span></div>
         </div>
-        <button id="board-play-all" class="play-all-pill" onclick="playTrack('${TRACKS[0].id}')">${ICONS.playRounded(13)} 播放全部</button>
+        <h3>${board.name}</h3>
+        <small>${board.updated}</small>
+        <button id="board-play-all" class="play-all-pill" onclick="playCollection(TRACKS.map(track => track.id))">${ICONS.playRounded(13)} 播放全部</button>
       </div>
       <div id="board-tracks"></div>
     </div>
-    <div class="detail-scroll-spacer"></div>
+    <div class="scroll-bottom-spacer"></div>
   `;
   const nav = el.querySelector('.board-nav');
   const scroll = nav.querySelector('.unified-tab-scroll');

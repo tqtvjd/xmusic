@@ -56,11 +56,19 @@ const COVER_GRADIENTS = [
   'linear-gradient(135deg, #30CFD0 0%, #330867 100%)'
 ];
 
+// 同一曲目在列表、收藏分组和唱片中使用相同的占位图。已有封面保留原有绘制。
+const placeholderSlots = ['a', 'b', 'c', 'a', 'c', 'b'];
+export function trackPlaceholder(track) {
+  const index = track.grad % COVER_GRADIENTS.length;
+  const gradient = COVER_GRADIENTS[index];
+  return track.demoCover ? gradient : `var(--placeholder-${placeholderSlots[index]}, ${gradient})`;
+}
+
 // 使用本地几何纹理区分歌单，列表、详情与共享转场使用同一张封面。
 const playlistArt = [
   'linear-gradient(158deg,transparent 62%,#262548 62%),linear-gradient(205deg,transparent 62%,#504670 62%),radial-gradient(circle at 67% 43%,#fff0c6 0 12%,transparent 12.6%),linear-gradient(#433973,#ed8999 62%,#ffbf86)',
   'repeating-linear-gradient(0deg,transparent 0 4%,#30215b66 4% 5%) bottom/100% 38% no-repeat,radial-gradient(circle at 50% 57%,#ffb485 0 29%,transparent 30%),linear-gradient(135deg,#132852,#995aa2 56%,#fc7891)',
-  'radial-gradient(circle at 24% 26%, #ffffff 0 38%, transparent 72%), linear-gradient(135deg, #f7f9fc 0%, #eaf1f8 52%, #dce8f2 100%)',
+  'linear-gradient(155deg,transparent 65%,#294868 65%),linear-gradient(210deg,transparent 56%,#557aa0 56%),radial-gradient(circle at 34% 38%,#fff7d4 0 13%,transparent 14%),linear-gradient(160deg,#63a1c3,#e1e9dc 62%,#acc8d7)',
   'linear-gradient(145deg,transparent 60%,#183e36 60%),linear-gradient(215deg,transparent 58%,#477058 58%),radial-gradient(circle at 35% 40%,#fff1bc 0 13%,transparent 14%),linear-gradient(#8ebfbb,#ffe3a3)',
   'repeating-linear-gradient(120deg,#fc7345 0 3%,transparent 3% 10%) center/60% 60% no-repeat,linear-gradient(145deg,#17192e,#54304e)',
   'radial-gradient(circle,#261f2c 2%,#e89e5d 3% 14%,transparent 15%),repeating-radial-gradient(circle,#291d27 0 3%,#44333c 3% 4%) center/80% 80% no-repeat,linear-gradient(135deg,#952b32,#e87350)',
@@ -109,6 +117,32 @@ const SEARCH_DEMO_TRACKS = [
   { id: 'st23', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: '24bit', duration: '04:29', grad: 1, platform: 'QQ音乐' },
   { id: 'st24', name: '稻香', artist: '周杰伦', album: '魔杰座', quality: 'HQ', duration: '03:43', grad: 4, platform: '酷我音乐' }
 ];
+
+// 精修图演示数据独立于皮肤，换肤不改变任何业务封面。
+if (new URLSearchParams(location.search).get('demoArt') === '1') {
+  const examples = [
+    ['新春序曲 · 喜气洋洋', '听见年味', '328.6万'],
+    ['烟火里的华语金曲', '时光唱片', '186.2万'],
+    ['国风雅韵 · 春山可望', '山水之间', '92.7万'],
+    ['回家路上的民谣', '晚风电台', '76.5万'],
+    ['灯火人间', '年夜电台', '128.5万'],
+    ['红梅映雪', '冬日来信', '86.2万'],
+  ];
+  examples.forEach(([name, author, playCount], i) => {
+    playlistArt[i] = 'url(./demo-art/' + i + '.webp) center/cover';
+    Object.assign(PLAYLISTS[i], { name, author, playCount, desc:name + ' · ' + author });
+  });
+}
+
+// 曲目图片与主题无关。保留未配图曲目，demoArt=0 可单独检查整组缺图回退。
+if (new URLSearchParams(location.search).get('demoArt') !== '0') {
+  const covers = ['guitar', 2, 5, 1, 3, 4];
+  TRACKS.slice(0, covers.length).forEach((track, i) => {
+    const name = covers[i];
+    const coverSrc = './demo-art/' + name + '.webp';
+    Object.assign(track, { coverSrc, demoCover:'url("' + coverSrc + '") center/cover' });
+  });
+}
 
 /* 搜索分页演示歌单（3页：8 + 8 + 4 = 20个） */
 const SEARCH_DEMO_PLAYLISTS = [

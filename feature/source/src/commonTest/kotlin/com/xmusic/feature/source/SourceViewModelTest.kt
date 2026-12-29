@@ -7,6 +7,7 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.ScriptMeta
 import com.xmusic.core.model.ScriptSourceCapability
+import com.xmusic.core.model.ScriptUpdateAlert
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
@@ -41,6 +42,7 @@ class SourceViewModelTest {
         override var diagnostics = LxScriptDiagnostics()
             private set
         override val diagnosticsUpdates = MutableSharedFlow<LxScriptDiagnostics>(replay = 1)
+        override val updateAlerts = MutableSharedFlow<ScriptUpdateAlert>(extraBufferCapacity = 4)
 
         fun report(snapshot: LxScriptDiagnostics, current: Boolean = true) {
             if (current) diagnostics = snapshot
@@ -352,5 +354,47 @@ class SourceViewModelTest {
         runCurrent()
         assertEquals(saved.id, vm.state.value.activeScriptId)
         assertEquals(SourceLoadStatus.READY, vm.state.value.diagnosticFor(saved.id).loadStatus)
+    }
+
+    @Test
+    fun `收到脚本 updateAlert 时展示弹窗并在切源、删除或手动关闭后清理`() = runTest {
+        val engine = FakeEngine()
+        val storage = InMemoryScriptStorage()
+        val s1 = ScriptMeta(id = "s1", name = "源一")
+        val s2 = ScriptMeta(id = "s2", name = "源二")
+        storage.save(s1)
+        storage.save(s2)
+        storage.setActiveScriptId(s1.id)
+
+        val vm = SourceViewModel(engine, FakeHttpClient(""), storage, backgroundScope)
+        runCurrent()
+        assertTrue(vm.restoreSavedScriptsSuspend())
+        runCurrent()
+
+        val alert1 = ScriptUpdateAlert(scriptId = "s1", scriptName = "源一", log = "v1.1 更新日志", updateUrl = "https://example.com/1")
+        assertTrue(engine.updateAlerts.tryEmit(alert1))
+        runCurrent()
+        assertEquals(alert1, vm.state.value.pendingUpdateAlert)
+
+        // 手动关闭弹窗
+        vm.dismissUpdateAlert()
+        assertNull(vm.state.value.pendingUpdateAlert)
+
+        // 再次收到后切换至另一脚本，旧弹窗应被清理
+        assertTrue(engine.updateAlerts.tryEmit(alert1))
+        runCurrent()
+        assertEquals(alert1, vm.state.value.pendingUpdateAlert)
+        vm.activateScript(s2.id)
+        runCurrent()
+        assertNull(vm.state.value.pendingUpdateAlert)
+
+        // 收到当前脚本 s2 的弹窗后删除 s2，弹窗同步清理
+        val alert2 = ScriptUpdateAlert(scriptId = "s2", scriptName = "源二", log = "v2.0")
+        assertTrue(engine.updateAlerts.tryEmit(alert2))
+        runCurrent()
+        assertEquals(alert2, vm.state.value.pendingUpdateAlert)
+        vm.deleteScript(s2.id)
+        runCurrent()
+        assertNull(vm.state.value.pendingUpdateAlert)
     }
 }

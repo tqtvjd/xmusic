@@ -3,8 +3,10 @@ package com.xmusic.app
 import com.xmusic.core.designsystem.component.XMusicResultDialog
 import com.xmusic.core.network.NetworkMonitor
 import androidx.compose.runtime.key
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.layout.WindowInsets
@@ -12,16 +14,30 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.util.lerp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -29,12 +45,22 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.SkinGradient
+import com.xmusic.core.designsystem.theme.SkinRepository
+import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
+import com.xmusic.core.designsystem.theme.rememberDockTokens
+import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +76,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import com.xmusic.core.designsystem.theme.skinStatusBarsPadding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +135,7 @@ import com.xmusic.feature.mine.UserFeedbackDialog
 import com.xmusic.feature.mine.UserFeedbackUiState
 import com.xmusic.feature.mine.FEEDBACK_MESSAGE_MIN_LENGTH
 import com.xmusic.feature.settings.SettingsScreen
+import com.xmusic.feature.settings.SkinSettingsScreen
 import com.xmusic.feature.settings.UpdateUiState
 import com.xmusic.feature.settings.UpdateViewModel
 import com.xmusic.feature.sync.WebDavSettingsScreen
@@ -131,19 +159,25 @@ import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListDetailScreen
 import com.xmusic.feature.discover.SongListScreen
 import com.xmusic.feature.discover.SongListViewModel
+import com.xmusic.feature.player.CommentBottomSheet
+import com.xmusic.feature.player.DockControlPanel
 import com.xmusic.feature.player.FullPlayerScreen
 import com.xmusic.feature.player.MiniPlayerBar
+import com.xmusic.feature.player.PlayerFade
 import com.xmusic.feature.player.PlayerTransitionHost
 import com.xmusic.feature.player.PlayQueueSheet
 import com.xmusic.feature.player.PlaybackErrorBar
 import com.xmusic.feature.player.PlaybackSourceGuideDialog
 import com.xmusic.feature.player.PlayerViewModel
+import com.xmusic.feature.player.TrackCommentViewModel
 import com.xmusic.feature.player.SwitchSourceDialog
 import com.xmusic.feature.player.formatFriendlyError
 import com.xmusic.feature.search.SearchScreen
 import com.xmusic.feature.search.SearchViewModel
+import com.xmusic.feature.source.ScriptUpdateAlertDialog
 import com.xmusic.feature.source.SourceScreen
 import com.xmusic.feature.source.SourceViewModel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -157,7 +191,6 @@ private enum class MainTab(val title: String, val icon: ImageVector) {
 /**
  * XMusic 跨平台根界面：三栏导航（发现/排行榜/我的）和全局搜索+ 黑胶悬浮迷你条 + 全屏黑胶播放页共享元素转场。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(
     isAppForeground: Boolean = true,
@@ -177,6 +210,8 @@ fun App(
     onPickBackupFile: ((ByteArray?) -> Unit) -> Unit = {},
     onSaveBackupFile: (fileName: String, bytes: ByteArray, onResult: (Boolean?) -> Unit) -> Unit = { _, _, cb -> cb(null) },
     showFullPlayer: Boolean = false,
+    dockPanelExpanded: Boolean = false,
+    onDockPanelExpandedChange: (Boolean) -> Unit = {},
     allowAutoPlayOnLaunch: Boolean = true,
     onPlaybackControllerReady: (AudioPlayerController) -> Unit = {},
     onShowFullPlayerChange: (Boolean) -> Unit = {},
@@ -190,6 +225,8 @@ fun App(
     onShowSettingsChange: (Boolean) -> Unit = {},
     showDisplaySettings: Boolean = false,
     onShowDisplaySettingsChange: (Boolean) -> Unit = {},
+    showSkinSettings: Boolean = false,
+    onShowSkinSettingsChange: (Boolean) -> Unit = {},
     showBackgroundProtection: Boolean = false,
     onShowBackgroundProtectionChange: (Boolean) -> Unit = {},
     showAudioEffects: Boolean = false,
@@ -205,9 +242,10 @@ fun App(
     onShowAgreementDocumentChange: (Boolean) -> Unit = {},
     detailSearchCloseSignal: Int = 0,
     onDetailSearchBackInterceptChange: (Boolean) -> Unit = {},
-    onForceDarkStatusBarChange: (Boolean) -> Unit = {},
+    onDetailLightIconsChange: (Boolean?) -> Unit = {},
     appVersionName: String? = null,
     updateDialog: @Composable (UpdateUiState, () -> Unit, () -> Unit, (UpdateRoute) -> Unit, () -> Unit) -> Unit,
+    onOpenExternalUrl: (String) -> Unit = {},
     onExitApp: () -> Unit = {}
 ) {
     val userPrefsStorage: UserPreferencesStorage = koinInject()
@@ -224,7 +262,8 @@ fun App(
         XMusicTheme(
             themeMode = initialDisplayPrefs.themeMode,
             dynamicColor = initialDisplayPrefs.dynamicColorEnabled,
-            themePreset = initialDisplayPrefs.themePreset
+            themePreset = initialDisplayPrefs.themePreset,
+            skinId = initialDisplayPrefs.skinId
         ) {
             AgreementGateScreen(
                 onAccept = {
@@ -243,12 +282,26 @@ fun App(
     val updateState by updates.state.collectAsState()
     LaunchedEffect(updates) { updates.check(manual = false) }
     val userPrefsViewModel: UserPreferencesViewModel = koinInject()
+    val skinRepository: SkinRepository = koinInject()
+    val skinEntries by skinRepository.entries.collectAsState()
+    val skinInstallStates by skinRepository.installStates.collectAsState()
+    val skinLocalPreviewUris by skinRepository.localPreviewUris.collectAsState()
+    val skinMissingHint by skinRepository.missingSkinHint.collectAsState()
+    val skinIsOffline by skinRepository.isOffline.collectAsState()
     val displayPrefs by userPrefsViewModel.displayPreferences.collectAsState()
+
+    LaunchedEffect(displayPrefs.skinId) {
+        skinRepository.syncDesiredSkin(displayPrefs.skinId)
+    }
+    LaunchedEffect(showSkinSettings) {
+        if (showSkinSettings) skinRepository.refreshIndex()
+    }
     val songListViewModel: SongListViewModel = koinInject()
     val leaderboardViewModel: LeaderboardViewModel = koinInject()
     val sourceViewModel: SourceViewModel = koinInject()
     val searchViewModel: SearchViewModel = koinInject()
     val playerViewModel: PlayerViewModel = koinInject()
+    val commentViewModel: TrackCommentViewModel = koinInject()
     val playerController: AudioPlayerController = koinInject()
     val audioPlayerEngine: AudioPlayerEngine = koinInject()
     val controls: PlaybackControls = koinInject()
@@ -340,6 +393,7 @@ fun App(
         onShowHistoryChange(false)
         onShowSearchChange(false)
         onShowDisplaySettingsChange(false)
+        onShowSkinSettingsChange(false)
         onShowBackgroundProtectionChange(false)
         onShowWebDavSettingsChange(false)
         onShowLocalBackupChange(false)
@@ -397,6 +451,7 @@ fun App(
         showHistory ||
         showSettings ||
         showDisplaySettings ||
+        showSkinSettings ||
         showBackgroundProtection ||
         showAudioEffects ||
         showSourceManager ||
@@ -404,14 +459,11 @@ fun App(
         showLocalBackup ||
         showAgreementDocument
     val hasOverlay = detailState.songList != null || hasMainSubOverlay || showSearch
-    LaunchedEffect(detailImmersiveStatusBar, detailState.songList, showFullPlayer, hasMainSubOverlay) {
-        onForceDarkStatusBarChange(
-            detailImmersiveStatusBar &&
-                detailState.songList != null &&
-                !showFullPlayer &&
-                !hasMainSubOverlay
-        )
-    }
+    // 详情吸顶后使用内容背景的明暗，离开时交还给皮肤的首页顶栏策略。
+    val detailLightIcons = if (detailState.songList != null && !showFullPlayer && !hasMainSubOverlay) {
+        detailImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
+    } else null
+    LaunchedEffect(detailLightIcons) { onDetailLightIconsChange(detailLightIcons) }
     LaunchedEffect(detailState.songList?.id, detailState.songList?.platform) {
         if (detailState.songList == null) {
             onDetailSearchBackInterceptChange(false)
@@ -432,12 +484,40 @@ fun App(
     val showMiniBar = currentTrack != null && !searchKeyboardVisible &&
         !showSettings &&
         !showDisplaySettings &&
+        !showSkinSettings &&
         !showBackgroundProtection &&
         !showAudioEffects &&
         !showSourceManager &&
         !showWebDavSettings &&
         !showLocalBackup &&
         !showAgreementDocument
+    val compactDockSplit = displayPrefs.compactNavigationBar && showMiniBar && !hasOverlay
+
+    LaunchedEffect(
+        displayPrefs.compactNavigationBar,
+        showMiniBar,
+        hasOverlay,
+        showFullPlayer,
+        showQueueSheet,
+        switchSourceState.targetTrack,
+        categoryPickerTrack,
+        showPlaybackSourceGuide
+    ) {
+        if (
+            !displayPrefs.compactNavigationBar ||
+            !showMiniBar ||
+            hasOverlay ||
+            showQueueSheet ||
+            switchSourceState.targetTrack != null ||
+            categoryPickerTrack != null ||
+            showPlaybackSourceGuide
+        ) {
+            if (dockPanelExpanded && !showFullPlayer) onDockPanelExpandedChange(false)
+        }
+    }
+    LaunchedEffect(currentTab) {
+        if (dockPanelExpanded) onDockPanelExpandedChange(false)
+    }
 
     val networkStatus by networkMonitor.status.collectAsState()
     var lastNetworkAvailability by remember { mutableStateOf(networkStatus.availability) }
@@ -472,8 +552,12 @@ fun App(
         }
     }
 
-    val tabBottomPadding = 76.dp
-    val overlayBottomPadding = 96.dp
+    val tabBottomPadding = when {
+        compactDockSplit -> 92.dp
+        showMiniBar -> 136.dp
+        else -> 84.dp
+    }
+    val overlayBottomPadding = if (showMiniBar) 92.dp else 24.dp
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var cachedDetailState by remember { mutableStateOf(detailState) }
@@ -507,42 +591,45 @@ fun App(
     XMusicTheme(
         themeMode = displayPrefs.themeMode,
         dynamicColor = displayPrefs.dynamicColorEnabled,
-        themePreset = displayPrefs.themePreset
+        themePreset = displayPrefs.themePreset,
+        skinId = displayPrefs.skinId
     ) {
         if (updateState.prompt != null || updateState.invalidSignature) {
             updateDialog(updateState, updates::dismiss, updates::skip, updates::selectRoute) {
                 updates.check(manual = true)
+            }
+        } else {
+            sourceState.pendingUpdateAlert?.let { scriptAlert ->
+                ScriptUpdateAlertDialog(
+                    alert = scriptAlert,
+                    onDismiss = sourceViewModel::dismissUpdateAlert,
+                    onOpenUrl = { url ->
+                        sourceViewModel.dismissUpdateAlert()
+                        onOpenExternalUrl(url)
+                    }
+                )
             }
         }
         CompositionLocalProvider(
             LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName,
             LocalPlaybackWaveVisible provides isAppForeground
         ) {
-        SharedTransitionLayout {
-            val sharedTransitionActive = isTransitionActive
-            // 转场结束后按共享元素 API 约定卸下底层歌单卡片的隐藏锚点，复位匹配状态；
-            // 否则详情页封面会被持久匹配锁死在转场期的旧 bounds 上，展开/收起简介时高度动画触发
-            // matchParentSize 居中位移，导致封面图片上下跳动。
-            var detailCoverTransitionSettled by remember { mutableStateOf(false) }
-            val detailActive = detailState.songList != null
-            LaunchedEffect(detailActive, sharedTransitionActive) {
-                if (!detailActive) {
-                    detailCoverTransitionSettled = false
-                } else if (!sharedTransitionActive) {
-                    delay(32L)
-                    detailCoverTransitionSettled = true
-                }
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background)
             ) {
+                val dockRouteProgress = remember { Animatable(if (hasOverlay) 1f else 0f) }
                 PlayerTransitionHost(
                     playback = playerState.playback,
                     expanded = showFullPlayer && currentTrack != null,
                     lyrics = playerState.showLyrics,
                     miniVisible = showMiniBar,
+                    compactDockSplit = compactDockSplit,
+                    compactFold = if (displayPrefs.compactNavigationBar && showMiniBar) {
+                        { 1f - dockRouteProgress.value }
+                    } else null,
+                    dockPanelExpanded = dockPanelExpanded,
                     onExpandedChange = onShowFullPlayerChange,
                     home = { motion ->
                         val isDetailActive = detailState.songList != null
@@ -550,265 +637,354 @@ fun App(
                             banner = homeNetworkBanner(networkStatus.availability, isDetailActive, hasMainSubOverlay),
                             onOpenCaptivePortal = onOpenCaptivePortalSettings
                         ) {
+                            val detailHostBoundsHolder = remember { object { var rect: Rect = Rect.Zero } }
+                            var detailAnchor by remember { mutableStateOf<DetailContainerAnchor?>(null) }
+                            var detailMounted by remember { mutableStateOf(false) }
+                            var detailClosing by remember { mutableStateOf(false) }
+                            var detailScrolledFar by remember { mutableStateOf(false) }
+                            var detailTransitionActive by remember { mutableStateOf(false) }
+                            val routeEasing = remember { CubicBezierEasing(0.32f, 0.08f, 0.18f, 1f) }
+                            val detailRouteProgress = remember { Animatable(0f) }
+                            val detailDensity = LocalDensity.current
+                            val activeDetailKey = detailState.songList?.let { "${it.platform.id}_${it.id}" }
+                            var dockBoundsRect by remember { mutableStateOf(Rect.Zero) }
+
+                            LaunchedEffect(hasOverlay) {
+                                val duration = when {
+                                    isDetailActive -> 320
+                                    detailMounted || detailClosing -> if (detailScrolledFar) 220 else 300
+                                    else -> 280
+                                }
+                                val remaining = if (hasOverlay) 1f - dockRouteProgress.value else dockRouteProgress.value
+                                dockRouteProgress.animateTo(
+                                    targetValue = if (hasOverlay) 1f else 0f,
+                                    animationSpec = tween(durationMillis = (duration * remaining).toInt().coerceAtLeast(1), easing = routeEasing)
+                                )
+                            }
+
+                            // 列表向下滚动超过 24dp 时自动收起精简控制面板（对齐 H5 dock-panel.js）。
+                            LaunchedEffect(dockPanelExpanded, currentTab) {
+                                if (!dockPanelExpanded) return@LaunchedEffect
+                                val thresholdPx = with(detailDensity) { 24.dp.toPx() }
+                                var minPos = Int.MAX_VALUE
+                                snapshotFlow {
+                                    when (currentTab) {
+                                        MainTab.DISCOVER -> songListGridState.firstVisibleItemIndex to songListGridState.firstVisibleItemScrollOffset
+                                        MainTab.LEADERBOARD -> boardList.firstVisibleItemIndex to boardList.firstVisibleItemScrollOffset
+                                        MainTab.MINE -> mineList.firstVisibleItemIndex to mineList.firstVisibleItemScrollOffset
+                                    }
+                                }.collect { (idx, offset) ->
+                                    val approxPos = idx * 10000 + offset
+                                    if (minPos == Int.MAX_VALUE || approxPos < minPos) {
+                                        minPos = approxPos
+                                    } else if (idx > 0 && minPos < 10000 || approxPos - minPos > thresholdPx) {
+                                        onDockPanelExpandedChange(false)
+                                    }
+                                }
+                            }
+
+                            LaunchedEffect(isDetailActive, activeDetailKey) {
+                                if (isDetailActive) {
+                                    val wasMounted = detailMounted
+                                    detailClosing = false
+                                    detailScrolledFar = false
+                                    detailMounted = true
+                                    detailTransitionActive = true
+                                    coroutineScope {
+                                        if (!wasMounted) {
+                                            detailRouteProgress.snapTo(0f)
+                                        }
+                                        val openDuration = (320f * (1f - detailRouteProgress.value))
+                                            .toInt()
+                                            .coerceAtLeast(40)
+                                        launch {
+                                            detailRouteProgress.animateTo(
+                                                targetValue = 1f,
+                                                animationSpec = tween(
+                                                    durationMillis = openDuration,
+                                                    easing = routeEasing
+                                                )
+                                            )
+                                        }
+                                        launch {
+                                            delay(220L)
+                                            detailTransitionActive = false
+                                        }
+                                    }
+                                } else if (detailMounted) {
+                                    detailClosing = true
+                                    detailTransitionActive = false
+                                    val closeDuration = ((if (detailScrolledFar) 220f else 300f) * detailRouteProgress.value)
+                                        .toInt()
+                                        .coerceAtLeast(40)
+                                    detailRouteProgress.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = tween(
+                                            durationMillis = closeDuration,
+                                            easing = routeEasing
+                                        )
+                                    )
+                                    detailMounted = false
+                                    detailClosing = false
+                                    detailAnchor = null
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { detailHostBoundsHolder.rect = it.boundsInRoot() }
+                                    .pointerInput(dockPanelExpanded, compactDockSplit) {
+                                        if (!dockPanelExpanded || !compactDockSplit) return@pointerInput
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                val down = event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                                                if (down != null) {
+                                                    val globalPos = detailHostBoundsHolder.rect.topLeft + down.position
+                                                    if (!dockBoundsRect.contains(globalPos)) {
+                                                        onDockPanelExpandedChange(false)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                            ) {
                             // 1. 主界面常驻保活：进出歌单详情页时不销毁重建主 Tab 树，消除返回时的长帧掉帧。
                             val activeDetail = if (isDetailActive) detailState else cachedDetailState
-                            val activeDetailCoverKey = activeDetail.songList?.let { "${it.platform.id}_${it.id}" }
 
-                            // 主 Tab 内容区与底部导航栏纵向隔离（列表严格在 Tab 外，绝不穿透）
-                            Column(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(if (isDetailActive) Modifier.clearAndSetSemantics { } else Modifier)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                ) {
-                                    AnimatedContent(
-                                        targetState = currentTab,
-                                        transitionSpec = {
-                                            (fadeIn(tween(220, easing = LinearOutSlowInEasing)) +
-                                                slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { 18 })
-                                                .togetherWith(fadeOut(tween(160)))
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .statusBarsPadding()
-                                            .then(if (searchMounted) Modifier.clearAndSetSemantics { } else Modifier)
-                                            .graphicsLayer {
-                                                alpha = 1f - FastOutSlowInEasing.transform(
-                                                    (searchProgress.value / 0.55f).coerceIn(0f, 1f)
-                                                )
-                                            },
-                                        label = "mainTabContent"
-                                    ) { tab ->
-                                        when (tab) {
-                                            MainTab.DISCOVER -> SongListScreen(
-                                                onOpenSearch = openSearch,
-                                                state = songListState,
-                                                columns = displayPrefs.playlistColumns,
-                                                bottomContentPadding = tabBottomPadding,
-                                                gridState = songListGridState,
-                                                coverModifierProvider = { item ->
-                                                    if (searchMounted || hasMainSubOverlay) {
-                                                        Modifier
-                                                    } else {
-                                                        val itemKey = "${item.platform.id}_${item.id}"
-                                                        val isMatchedDetailCover = isDetailActive && itemKey == activeDetailCoverKey
-                                                        if (isMatchedDetailCover && detailCoverTransitionSettled) {
-                                                            Modifier
-                                                        } else {
-                                                            Modifier.sharedElementWithCallerManagedVisibility(
-                                                                sharedContentState = rememberSharedContentState(
-                                                                    key = "playlist_cover_$itemKey"
-                                                                ),
-                                                                visible = !isMatchedDetailCover,
-                                                                boundsTransform = { _, _ ->
-                                                                    tween(
-                                                                        durationMillis = 230,
-                                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                                                    )
-                                                                },
-                                                                zIndexInOverlay = 0f
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                                onSelectPlatform = { platform ->
-                                                    userPrefsViewModel.setLastSongListPlatform(platform)
-                                                    songListViewModel.selectPlatform(platform)
-                                                },
-                                                onSelectSort = songListViewModel::selectSort,
-                                                onSelectSortId = songListViewModel::selectSortId,
-                                                onSelectTag = songListViewModel::selectTag,
-                                                onRefresh = songListViewModel::refresh,
-                                                onLoadMore = songListViewModel::loadMore,
-                                                onOpenDetail = songListViewModel::openDetail
-                                            )
-                                            MainTab.LEADERBOARD -> LeaderboardScreen(
-                                                listState = boardList,
-                                                onOpenSearch = openSearch,
-                                                state = leaderboardState,
-                                                rowPlayback = rowPlayback,
-                                                bottomContentPadding = tabBottomPadding,
-                                                onSelectPlatform = { platform ->
-                                                    userPrefsViewModel.setLastLeaderboardPlatform(platform)
-                                                    leaderboardViewModel.selectPlatform(platform)
-                                                },
-                                                onSelectBoard = leaderboardViewModel::selectBoard,
-                                                onRefresh = leaderboardViewModel::refresh,
-                                                onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
-                                                onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
-                                                onAddToQueue = leaderboardViewModel::addToQueue,
-                                                onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                                onManageFavorite = { track -> categoryPickerTrack = track },
-                                                onSwitchSource = playerViewModel::openSwitchSource,
-                                                favoriteCountProvider = favoriteCountProvider
-                                            )
-                                            MainTab.MINE -> MineScreen(
-                                                listState = mineList,
-                                                onOpenSearch = openSearch,
-                                                favoriteCount = remember(favoriteCategories) {
-                                                    buildAllFavoriteTracks(favoriteCategories).size
-                                                },
-                                                songListCount = favoriteSongLists.size,
-                                                categories = favoriteCategories,
-                                                historyTracks = listeningHistory,
-                                                rowPlayback = rowPlayback,
-                                                onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
-                                                onAddToQueue = playerController::addToQueue,
-                                                onPlayNext = { playerViewModel.insertNext(it) },
-                                                onManageFavorite = { categoryPickerTrack = it },
-                                                onSwitchSource = playerViewModel::openSwitchSource,
-                                                favoriteCountProvider = favoriteCountProvider,
-                                                bottomContentPadding = tabBottomPadding,
-                                                onOpenFavorites = { id, create ->
-                                                    mineGroupId = id
-                                                    createMineGroup = create
-                                                    onShowFavoritesChange(true)
-                                                },
-                                                onOpenHistory = { onShowHistoryChange(true) },
-                                                onOpenFeedback = {
-                                                    feedbackUiState = feedbackUiState.copy(
-                                                        visible = true,
-                                                        errorMessage = null
-                                                    )
-                                                },
-                                                onOpenSettings = { onShowSettingsChange(true) }
+                                        .fillMaxSize()
+                                        .then(if (searchMounted) Modifier.clearAndSetSemantics { } else Modifier)
+                                        .graphicsLayer {
+                                            alpha = 1f - FastOutSlowInEasing.transform(
+                                                (searchProgress.value / 0.55f).coerceIn(0f, 1f)
                                             )
                                         }
-                                    }
-
-                                    if (searchMounted) {
-                                        SearchScreen(
-                                            modifier = Modifier.statusBarsPadding().imePadding().navigationBarsPadding(),
-                                            state = searchState,
-                                            rowPlayback = rowPlayback,
-                                            bottomContentPadding = if (showMiniBar) 92.dp else 24.dp,
-                                            origin = searchCenter,
-                                            progress = { searchProgress.value },
-                                            requestInput = requestSearchInput && showSearch,
-                                            onInputRequested = { requestSearchInput = false },
-                                            onBack = { onShowSearchChange(false) },
-                                            songListState = searchSongs,
-                                            playlistListState = searchPlaylists,
-                                            onKeywordChange = { keyword ->
-                                                searchViewModel.onKeywordChange(keyword)
-                                                if (!searchState.showHistory) searchViewModel.showHistory()
-                                            },
-                                            onClearHistory = searchViewModel::clearHistory,
-                                            onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
-                                            onSearchHistoryEntry = { entry ->
-                                                searchViewModel.searchHistoryEntry(entry)
-                                                userPrefsViewModel.setLastSearchPlatform(entry.platform)
-                                            },
-                                            onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
-                                            onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
-                                            onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
-                                            onSelectSuggestion = searchViewModel::onSelectSuggestion,
-                                            onFillSuggestion = searchViewModel::onFillSuggestion,
+                                ) {
+                                    when (currentTab) {
+                                        MainTab.DISCOVER -> SongListScreen(
+                                            onOpenSearch = openSearch,
+                                            state = songListState,
+                                            columns = displayPrefs.playlistColumns,
+                                            bottomContentPadding = tabBottomPadding,
+                                            gridState = songListGridState,
                                             onSelectPlatform = { platform ->
-                                                userPrefsViewModel.setLastSearchPlatform(platform)
-                                                searchViewModel.onSelectPlatform(platform)
+                                                userPrefsViewModel.setLastSongListPlatform(platform)
+                                                songListViewModel.selectPlatform(platform)
                                             },
-                                            onSelectCategory = searchViewModel::onSelectCategory,
-                                            onSearch = searchViewModel::search,
-                                            onRetrySearch = {
-                                                searchViewModel.retrySearch()
-                                                userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
+                                            onSelectSort = songListViewModel::selectSort,
+                                            onSelectSortId = songListViewModel::selectSortId,
+                                            onSelectTag = songListViewModel::selectTag,
+                                            onRefresh = songListViewModel::refresh,
+                                            onLoadMore = songListViewModel::loadMore,
+                                            onOpenDetail = { item ->
+                                                detailAnchor = null
+                                                songListViewModel.openDetail(item)
                                             },
-                                            onLoadMore = searchViewModel::loadMore,
-                                            onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
-                                            onAddToQueue = searchViewModel::onAddToQueue,
+                                            onChangeColumns = userPrefsViewModel::setPlaylistColumns,
+                                            onOpenDetailWithBounds = { item, cardBounds, coverBounds, corner ->
+                                                detailAnchor = DetailContainerAnchor(
+                                                    openBounds = cardBounds,
+                                                    closeBounds = coverBounds,
+                                                    cornerRadius = corner
+                                                )
+                                                songListViewModel.openDetail(item)
+                                            }
+                                        )
+                                        MainTab.LEADERBOARD -> LeaderboardScreen(
+                                            listState = boardList,
+                                            onOpenSearch = openSearch,
+                                            state = leaderboardState,
+                                            rowPlayback = rowPlayback,
+                                            bottomContentPadding = tabBottomPadding,
+                                            onSelectPlatform = { platform ->
+                                                userPrefsViewModel.setLastLeaderboardPlatform(platform)
+                                                leaderboardViewModel.selectPlatform(platform)
+                                            },
+                                            onSelectBoard = leaderboardViewModel::selectBoard,
+                                            onRefresh = leaderboardViewModel::refresh,
+                                            onPlayAll = { playWithSource(leaderboardViewModel::playAll) },
+                                            onTrackClick = { track -> playWithSource { leaderboardViewModel.playTrack(track) } },
+                                            onAddToQueue = leaderboardViewModel::addToQueue,
                                             onPlayNext = { track -> playerViewModel.insertNext(track) },
                                             onManageFavorite = { track -> categoryPickerTrack = track },
                                             onSwitchSource = playerViewModel::openSwitchSource,
-                                            favoriteCountProvider = favoriteCountProvider,
-                                            onPlaylistClick = songListViewModel::openDetail
+                                            favoriteCountProvider = favoriteCountProvider
                                         )
-                                        if (!showSearch) {
-                                            // 收起期间阻止透明控件误触下层列表。
-                                            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
-                                        }
-                                    }
-
-                                    if (!hasMainSubOverlay && !searchMounted) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .fillMaxWidth()
-                                                .height(8.dp)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        colors = listOf(
-                                                            Color.Transparent,
-                                                            Color.Black.copy(alpha = 0.09f)
-                                                        )
-                                                    )
+                                        MainTab.MINE -> MineScreen(
+                                            listState = mineList,
+                                            onOpenSearch = openSearch,
+                                            favoriteCount = remember(favoriteCategories) {
+                                                buildAllFavoriteTracks(favoriteCategories).size
+                                            },
+                                            songListCount = favoriteSongLists.size,
+                                            categories = favoriteCategories,
+                                            historyTracks = listeningHistory,
+                                            rowPlayback = rowPlayback,
+                                            onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
+                                            onAddToQueue = playerController::addToQueue,
+                                            onPlayNext = { playerViewModel.insertNext(it) },
+                                            onManageFavorite = { categoryPickerTrack = it },
+                                            onSwitchSource = playerViewModel::openSwitchSource,
+                                            favoriteCountProvider = favoriteCountProvider,
+                                            favoriteCoverUrls = remember(favoriteCategories) {
+                                                buildAllFavoriteTracks(favoriteCategories).take(2).map { it.coverUrl }
+                                            },
+                                            bottomContentPadding = tabBottomPadding,
+                                            onOpenFavorites = { id, create ->
+                                                mineGroupId = id
+                                                createMineGroup = create
+                                                onShowFavoritesChange(true)
+                                            },
+                                            onOpenHistory = { onShowHistoryChange(true) },
+                                            onOpenFeedback = {
+                                                feedbackUiState = feedbackUiState.copy(
+                                                    visible = true,
+                                                    errorMessage = null
                                                 )
+                                            },
+                                            onOpenSettings = { onShowSettingsChange(true) }
                                         )
                                     }
                                 }
 
-                                AnimatedVisibility(
-                                    visible = !hasMainSubOverlay && !showSearch,
-                                    enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
-                                        fadeIn(tween(200)),
-                                    exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
-                                        fadeOut(tween(180))
-                                ) {
-                                    XMusicBottomNavBar(
-                                        currentTab = currentTab,
-                                        compact = displayPrefs.compactNavigationBar,
-                                        onSelectTab = { if (!searchMounted) currentTab = it }
+                                if (searchMounted) {
+                                    SearchScreen(
+                                        modifier = Modifier.skinStatusBarsPadding().imePadding().navigationBarsPadding(),
+                                        state = searchState,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = if (showMiniBar) 92.dp else 24.dp,
+                                        origin = searchCenter,
+                                        progress = { searchProgress.value },
+                                        requestInput = requestSearchInput && showSearch,
+                                        onInputRequested = { requestSearchInput = false },
+                                        onBack = { onShowSearchChange(false) },
+                                        songListState = searchSongs,
+                                        playlistListState = searchPlaylists,
+                                        onKeywordChange = { keyword ->
+                                            searchViewModel.onKeywordChange(keyword)
+                                            if (!searchState.showHistory) searchViewModel.showHistory()
+                                        },
+                                        onClearHistory = searchViewModel::clearHistory,
+                                        onRemoveHistoryEntry = searchViewModel::removeHistoryEntry,
+                                        onSearchHistoryEntry = { entry ->
+                                            searchViewModel.searchHistoryEntry(entry)
+                                            userPrefsViewModel.setLastSearchPlatform(entry.platform)
+                                        },
+                                        onLoadHotKeywords = { searchViewModel.ensureHotKeywordsLoaded() },
+                                        onRefreshHotKeywords = { searchViewModel.ensureHotKeywordsLoaded(forceRefresh = true) },
+                                        onSelectHotKeyword = searchViewModel::onSelectHotKeyword,
+                                        onSelectSuggestion = searchViewModel::onSelectSuggestion,
+                                        onFillSuggestion = searchViewModel::onFillSuggestion,
+                                        onSelectPlatform = { platform ->
+                                            userPrefsViewModel.setLastSearchPlatform(platform)
+                                            searchViewModel.onSelectPlatform(platform)
+                                        },
+                                        onSelectCategory = searchViewModel::onSelectCategory,
+                                        onSearch = searchViewModel::search,
+                                        onRetrySearch = {
+                                            searchViewModel.retrySearch()
+                                            userPrefsViewModel.setLastSearchPlatform(searchViewModel.state.value.selectedPlatform)
+                                        },
+                                        onLoadMore = searchViewModel::loadMore,
+                                        onTrackClick = { track -> playWithSource { searchViewModel.onTrackClick(track) } },
+                                        onAddToQueue = searchViewModel::onAddToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                        favoriteCountProvider = favoriteCountProvider,
+                                        onPlaylistClick = { item ->
+                                            detailAnchor = null
+                                            songListViewModel.openDetail(item)
+                                        },
+                                        onPlaylistClickWithBounds = { item, coverBounds, corner ->
+                                            detailAnchor = DetailContainerAnchor(
+                                                openBounds = coverBounds,
+                                                closeBounds = coverBounds,
+                                                cornerRadius = corner
+                                            )
+                                            songListViewModel.openDetail(item)
+                                        }
                                     )
+                                    if (!showSearch) {
+                                        // 收起期间阻止透明控件误触下层列表。
+                                        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+                                    }
                                 }
                             }
 
-                            // 2. 歌单详情页叠加层（保留封面共享元素双向转场，退出淡出与 230ms 退场飞行同频）
-                            AnimatedVisibility(
-                                visible = isDetailActive,
-                                enter = fadeIn(tween(180, easing = LinearOutSlowInEasing)),
-                                exit = fadeOut(tween(230, easing = LinearOutSlowInEasing)),
-                                label = "playlistDetailOverlay"
-                            ) {
-                                val detailTransitionScope = this@AnimatedVisibility
+                            // 2. 歌单详情页叠加层（双向 Container Transform 卡片容器展开与收拢）
+                            if (detailMounted) {
                                 val detailInfo = activeDetail.songList
                                 val isFavList = favoriteSongLists.any {
                                     detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
                                 }
-                                Box(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val progress = detailRouteProgress.value
+                                            val hostRect = detailHostBoundsHolder.rect
+                                            val anchor = detailAnchor
+                                            val sourceBounds = if (detailClosing) anchor?.closeBounds else anchor?.openBounds
+                                            if (
+                                                anchor != null &&
+                                                sourceBounds != null &&
+                                                sourceBounds.width > 0f &&
+                                                hostRect.width > 0f &&
+                                                !(detailClosing && detailScrolledFar)
+                                            ) {
+                                                val targetScale = (sourceBounds.width / hostRect.width).coerceIn(0.15f, 1f)
+                                                val targetDx = sourceBounds.left - hostRect.left
+                                                val targetDy = sourceBounds.top - hostRect.top
+                                                val visibleH = sourceBounds.height / targetScale
+                                                val targetClipBottom = (hostRect.height - visibleH).coerceAtLeast(0f)
+                                                val targetRadiusPx = with(detailDensity) { anchor.cornerRadius.toPx() } / targetScale
+
+                                                val curScale = lerp(targetScale, 1f, progress)
+                                                val curDx = lerp(targetDx, 0f, progress)
+                                                val curDy = lerp(targetDy, 0f, progress)
+                                                val curClipBottom = lerp(targetClipBottom, 0f, progress)
+                                                val curRadius = lerp(targetRadiusPx, 0f, progress)
+
+                                                transformOrigin = TransformOrigin(0f, 0f)
+                                                scaleX = curScale
+                                                scaleY = curScale
+                                                translationX = curDx
+                                                translationY = curDy
+                                                alpha = (progress * 4f).coerceIn(0f, 1f)
+                                                if (curClipBottom > 0.5f || curRadius > 0.5f) {
+                                                    shape = DetailContainerClipShape(curClipBottom, curRadius)
+                                                    clip = true
+                                                } else {
+                                                    clip = false
+                                                }
+                                            } else {
+                                                val curScale = lerp(0.96f, 1f, progress)
+                                                transformOrigin = TransformOrigin.Center
+                                                scaleX = curScale
+                                                scaleY = curScale
+                                                alpha = progress
+                                                clip = false
+                                            }
+                                        }
+                                ) {
                                     SongListDetailScreen(
                                         state = activeDetail,
                                         rowPlayback = rowPlayback,
                                         bottomContentPadding = overlayBottomPadding,
                                         closeSearchSignal = detailSearchCloseSignal,
                                         onSearchBackInterceptChange = onDetailSearchBackInterceptChange,
-                                        coverModifier = if (detailInfo != null) {
-                                            Modifier.sharedElement(
-                                                sharedContentState = rememberSharedContentState(
-                                                    key = "playlist_cover_${detailInfo.platform.id}_${detailInfo.id}"
-                                                ),
-                                                animatedVisibilityScope = detailTransitionScope,
-                                                boundsTransform = { _, _ ->
-                                                    tween(
-                                                        durationMillis = 250,
-                                                        easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-                                                    )
-                                                },
-                                                zIndexInOverlay = 0f
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
-                                        overlayLayerModifier = { zIndex ->
-                                            Modifier.renderInSharedTransitionScopeOverlay(
-                                                renderInOverlay = { isTransitionActive && isDetailActive },
-                                                zIndexInOverlay = zIndex
-                                            )
-                                        },
-                                        isSharedTransitionActive = isTransitionActive && isDetailActive,
+                                        isClosing = detailClosing,
+                                        isSharedTransitionActive = detailTransitionActive,
+                                        onScrolledFarChange = { detailScrolledFar = it },
                                         isFavoriteSongList = isFavList,
                                         onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
                                         onImmersiveStatusBarChange = { immersive ->
@@ -826,11 +1002,11 @@ fun App(
                                         onSwitchSource = playerViewModel::openSwitchSource,
                                         favoriteCountProvider = favoriteCountProvider
                                     )
-                                    if (!isDetailActive) {
-                                        // 退场淡出期间拦截触摸，防止误点正在消失的详情页曲目或按钮。
-                                        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
-                                    }
                                 }
+                            }
+                            if (detailClosing) {
+                                // 退场缩拢期间在宿主根层全屏拦截触摸，防止误点外部露出的发现页卡片触发半路闪现。
+                                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } })
                             }
 
                             // 3. 二级全屏页：我的收藏
@@ -875,6 +1051,7 @@ fun App(
                                     onRemoveTracksFromAllCategories = userPrefsViewModel::removeTracksFromAllCategories,
                                     onRestoreTracksToCategories = userPrefsViewModel::restoreTracksToCategories,
                                     onOpenSongList = { songList ->
+                                        detailAnchor = null
                                         onShowFavoritesChange(false)
                                         songListViewModel.openDetail(songList)
                                     },
@@ -902,12 +1079,22 @@ fun App(
                                             playWithSource { playerController.playQueue(listeningHistory, 0) }
                                         }
                                     },
+                                    onPlayTracks = { tracks ->
+                                        if (tracks.isNotEmpty()) {
+                                            playWithSource { playerController.playQueue(tracks, 0) }
+                                        }
+                                    },
                                     onClearHistory = userPrefsViewModel::clearListeningHistory,
                                     onTrackClick = { track ->
                                         val idx = listeningHistory.indexOfFirst {
                                             it.platform == track.platform && it.id == track.id
                                         }.coerceAtLeast(0)
                                         playWithSource { playerController.playQueue(listeningHistory, idx) }
+                                    },
+                                    onTrackClickInQueue = { queue, index ->
+                                        if (queue.isNotEmpty()) {
+                                            playWithSource { playerController.playQueue(queue, index) }
+                                        }
                                     },
                                     onAddToQueue = playerController::addToQueue,
                                     onPlayNext = { track -> playerViewModel.insertNext(track) },
@@ -949,6 +1136,7 @@ fun App(
                                     webDavConfigured = webDavState.config.isConfigured,
                                     onBack = { onShowSettingsChange(false) },
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
+                                    onOpenSkinSettings = { onShowSkinSettingsChange(true) },
                                     onOpenSourceManager = { onShowSourceManagerChange(true) },
                                     onSelectQuality = playerViewModel::setPreferredQuality,
                                     onSelectMobileNetworkQuality = userPrefsViewModel::setMobileNetworkQuality,
@@ -994,9 +1182,33 @@ fun App(
                                     onSelectColumns = userPrefsViewModel::setPlaylistColumns,
                                     onToggleCompactNav = userPrefsViewModel::setCompactNavigationBar,
                                     onToggleShowOriginalPlatformName = userPrefsViewModel::setShowOriginalPlatformName,
+                                    onToggleShowCommentEntry = userPrefsViewModel::setShowCommentEntry,
                                     onSelectThemeMode = userPrefsViewModel::setThemeMode,
                                     onToggleDynamicColor = userPrefsViewModel::setDynamicColorEnabled,
                                     onSelectThemePreset = userPrefsViewModel::setThemePreset
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showSkinSettings,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                SkinSettingsScreen(
+                                    onBack = { onShowSkinSettingsChange(false) },
+                                    onSelect = { id -> appScope.launch { skinRepository.selectSkin(id) } },
+                                    entries = skinEntries,
+                                    installStates = skinInstallStates,
+                                    localPreviewUris = skinLocalPreviewUris,
+                                    missingSkinHint = skinMissingHint,
+                                    isOffline = skinIsOffline,
+                                    onDownload = { id -> appScope.launch { skinRepository.downloadSkin(id) } },
+                                    onCancelDownload = { id -> appScope.launch { skinRepository.cancelDownload(id) } },
+                                    onUpdate = { id -> appScope.launch { skinRepository.updateSkin(id) } },
+                                    onDelete = { id -> appScope.launch { skinRepository.deleteSkin(id) } },
+                                    onDismissMissingHint = skinRepository::dismissMissingSkinHint
                                 )
                             }
 
@@ -1124,40 +1336,231 @@ fun App(
                                     onBack = { onShowAgreementDocumentChange(false) }
                                 )
                             }
-
-                            // 7. 底部悬浮黑胶胶囊（单实例悬浮，位于底栏上方或手势安全区上方）
-                            val targetMiniBottomOffset = when {
-                                hasOverlay -> 12.dp
-                                displayPrefs.compactNavigationBar -> 54.dp
-                                else -> 64.dp
                             }
-                            val miniBottomOffset by animateDpAsState(
-                                targetValue = targetMiniBottomOffset,
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                                label = "miniBarBottomOffset"
-                            )
-                            AnimatedVisibility(
-                                visible = showMiniBar,
-                                enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
-                                    fadeIn(tween(220)),
-                                exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { it } +
-                                    fadeOut(tween(180)),
+
+                            // 7. 底部渐变托底、外部点击收起与悬浮 Dock（普通 54dp 胶囊+无底板三项导航 / 精简双胶囊+上方控制面板）
+                            val showBottomScrim = !hasOverlay || showMiniBar
+                            if (showBottomScrim) {
+                                val targetScrimHeight = when {
+                                    compactDockSplit -> 84.dp
+                                    !hasOverlay && showMiniBar -> 148.dp
+                                    hasOverlay && showMiniBar -> 84.dp
+                                    else -> 96.dp
+                                }
+                                val scrimHeight by animateDpAsState(
+                                    targetValue = targetScrimHeight,
+                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                    label = "dockBottomScrimHeight"
+                                )
+                                val bg = MaterialTheme.colorScheme.background
+                                val scrimBrush = remember(bg) {
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.32f to bg.copy(alpha = 0.55f),
+                                        0.58f to bg
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .background(scrimBrush)
+                                        .navigationBarsPadding()
+                                        .height(scrimHeight)
+                                )
+                            }
+
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
-                                    .padding(bottom = miniBottomOffset)
+                                    .padding(bottom = 10.dp)
+                                    .onGloballyPositioned { dockBoundsRect = it.boundsInRoot() },
+                                contentAlignment = Alignment.BottomCenter
                             ) {
-                                Box {
-                                    MiniPlayerBar(
-                                        playback = playerState.playback,
-                                        transition = motion,
-                                        onOpenFullPlayer = { onShowFullPlayerChange(true) },
-                                        onTogglePlayPause = togglePlayback,
-                                        onSkipToNext = skipToNext,
-                                        onOpenQueue = { showQueueSheet = true }
-                                    )
-                                    PlaybackErrorBar(playerState.playbackNotice, Modifier.padding(horizontal = 14.dp))
+                                val dockShowLeftNav by remember {
+                                    derivedStateOf { dockRouteProgress.value < 0.99f }
+                                }
+                                val navInteractive by remember(hasOverlay) {
+                                    derivedStateOf { !hasOverlay && dockRouteProgress.value <= 0.08f }
+                                }
+                                if (displayPrefs.compactNavigationBar && showMiniBar) {
+                                    val activeTrack = currentTrack
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        PlaybackErrorBar(
+                                            playerState.playbackNotice,
+                                            Modifier.padding(bottom = 8.dp)
+                                        )
+                                        AnimatedVisibility(
+                                            visible = dockPanelExpanded && compactDockSplit,
+                                            enter = scaleIn(
+                                                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                                initialScale = 0.90f,
+                                                transformOrigin = TransformOrigin(0.86f, 1f)
+                                            ) + fadeIn(tween(140)),
+                                            exit = scaleOut(
+                                                animationSpec = tween(if (hasOverlay) 170 else 220, easing = FastOutSlowInEasing),
+                                                targetScale = 0.91f,
+                                                transformOrigin = TransformOrigin(0.86f, 1f)
+                                            ) + fadeOut(tween(120)),
+                                            modifier = Modifier
+                                                .padding(bottom = 8.dp)
+                                                .then(motion.fade(PlayerFade.DockShell))
+                                        ) {
+                                            DockControlPanel(
+                                                playback = playerState.playback,
+                                                isFavorite = favoriteCategories.containsDefaultFavorite(activeTrack),
+                                                transition = motion,
+                                                surfaceAnchorActive = dockPanelExpanded && compactDockSplit,
+                                                onOpenFullPlayer = { onShowFullPlayerChange(true) },
+                                                onToggleFavorite = {
+                                                    controls.toggleFavorite(activeTrack)
+                                                },
+                                                onSkipToPrevious = {
+                                                    playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) }
+                                                },
+                                                onSkipToNext = skipToNext,
+                                                onOpenQueue = {
+                                                    onDockPanelExpandedChange(false)
+                                                    showQueueSheet = true
+                                                },
+                                                onSeekTo = controls::seekTo,
+                                                onDismiss = { onDockPanelExpandedChange(false) }
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            if (dockShowLeftNav) {
+                                                CompactGlassNavCapsule(
+                                                    currentTab = currentTab,
+                                                    enabled = navInteractive,
+                                                    onSelectTab = { if (!searchMounted) currentTab = it },
+                                                    modifier = Modifier
+                                                        .align(Alignment.CenterStart)
+                                                        .then(motion.fade(PlayerFade.DockNav))
+                                                        .clipToBounds()
+                                                        .layout { measurable, constraints ->
+                                                            val fold = (1f - dockRouteProgress.value).coerceIn(0f, 1f)
+                                                            val gapPx = 106.dp.roundToPx()
+                                                            val fullNavW = (constraints.maxWidth - gapPx).coerceAtLeast(0)
+                                                            val clippedW = (fullNavW * minOf(1f, fold / 0.92f)).toInt()
+                                                            if (clippedW <= 2 || fullNavW <= 0) {
+                                                                layout(0, 0) {}
+                                                            } else {
+                                                                val placeable = measurable.measure(
+                                                                    constraints.copy(minWidth = fullNavW, maxWidth = fullNavW)
+                                                                )
+                                                                layout(clippedW, placeable.height) {
+                                                                    placeable.placeRelative(0, 0)
+                                                                }
+                                                            }
+                                                        }
+                                                        .graphicsLayer {
+                                                            val fold = (1f - dockRouteProgress.value).coerceIn(0f, 1f)
+                                                            val s = minOf(1f, fold / 0.92f)
+                                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                                            scaleX = s
+                                                            scaleY = s
+                                                            alpha = ((fold - 0.64f) / 0.28f).coerceIn(0f, 1f)
+                                                        }
+                                                )
+                                            }
+                                            MiniPlayerBar(
+                                                playback = playerState.playback,
+                                                transition = motion,
+                                                onOpenFullPlayer = { onShowFullPlayerChange(true) },
+                                                onTogglePlayPause = togglePlayback,
+                                                onSkipToNext = skipToNext,
+                                                onOpenQueue = { showQueueSheet = true },
+                                                compactFoldProvider = { (1f - dockRouteProgress.value).coerceIn(0f, 1f) },
+                                                panelExpanded = dockPanelExpanded && compactDockSplit,
+                                                onTogglePanel = { onDockPanelExpandedChange(!dockPanelExpanded) },
+                                                horizontalPadding = 0.dp,
+                                                modifier = Modifier.then(motion.fade(PlayerFade.DockShell))
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        AnimatedVisibility(
+                                            visible = showMiniBar,
+                                            enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                                fadeIn(tween(220)),
+                                            exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { it } +
+                                                fadeOut(tween(180)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .then(motion.fade(PlayerFade.DockShell))
+                                        ) {
+                                            Box {
+                                                MiniPlayerBar(
+                                                    playback = playerState.playback,
+                                                    transition = motion,
+                                                    onOpenFullPlayer = { onShowFullPlayerChange(true) },
+                                                    onTogglePlayPause = togglePlayback,
+                                                    onSkipToNext = skipToNext,
+                                                    onOpenQueue = { showQueueSheet = true }
+                                                )
+                                                PlaybackErrorBar(
+                                                    playerState.playbackNotice,
+                                                    Modifier.padding(horizontal = 16.dp)
+                                                )
+                                            }
+                                        }
+                                        if (dockShowLeftNav) {
+                                            val navRouteModifier = Modifier
+                                                .then(motion.fade(PlayerFade.DockNav))
+                                                .layout { measurable, constraints ->
+                                                    val p = dockRouteProgress.value.coerceIn(0f, 1f)
+                                                    val placeable = measurable.measure(constraints)
+                                                    val h = (placeable.height * (1f - p)).toInt()
+                                                    if (h <= 0) {
+                                                        layout(0, 0) {}
+                                                    } else {
+                                                        layout(placeable.width, h) {
+                                                            placeable.placeRelative(0, 0)
+                                                        }
+                                                    }
+                                                }
+                                                .graphicsLayer {
+                                                    val p = dockRouteProgress.value.coerceIn(0f, 1f)
+                                                    alpha = (1f - 1.65f * p).coerceIn(0f, 1f)
+                                                    translationY = minOf(15.dp.toPx(), 34.dp.toPx() * p)
+                                                }
+                                            if (displayPrefs.compactNavigationBar) {
+                                                CompactGlassNavCapsule(
+                                                    currentTab = currentTab,
+                                                    enabled = navInteractive,
+                                                    onSelectTab = { if (!searchMounted) currentTab = it },
+                                                    modifier = navRouteModifier
+                                                        .padding(horizontal = 16.dp)
+                                                        .widthIn(max = 360.dp)
+                                                        .fillMaxWidth()
+                                                )
+                                            } else {
+                                                XMusicStandardNavBar(
+                                                    currentTab = currentTab,
+                                                    enabled = navInteractive,
+                                                    onSelectTab = { if (!searchMounted) currentTab = it },
+                                                    modifier = navRouteModifier
+                                                        .padding(top = if (showMiniBar) 7.dp else 0.dp)
+                                                        .widthIn(max = 360.dp)
+                                                        .fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1188,6 +1591,7 @@ fun App(
                             bluetoothLyricEnabled = displayPrefs.bluetoothLyricEnabled,
                             audioEffectsEnabled = playbackPrefs.audioEffects.isAnyEnabled,
                             showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
+                            showCommentEntry = displayPrefs.showCommentEntry,
                             coverEffects = displayPrefs.coverEffects,
                             onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
                             onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
@@ -1208,6 +1612,7 @@ fun App(
                             onRetryLyric = playerViewModel::retryLoadLyric,
                             onToggleFavorite = controls::toggleFavorite,
                             onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
+                            onOpenComments = { track -> commentViewModel.open(track) },
                             onOpenQueue = { showQueueSheet = true }
                         )
                     }
@@ -1239,6 +1644,26 @@ fun App(
                         },
                         onRemoveIndex = playerViewModel::removeQueueIndex,
                         onClearQueue = playerViewModel::clearQueue
+                    )
+                }
+
+                val commentTrackKey = currentTrack?.let { "${it.platform.id}:${it.id}" }
+                LaunchedEffect(commentTrackKey) {
+                    commentViewModel.onCurrentTrackChanged(currentTrack)
+                }
+                val commentState by commentViewModel.state.collectAsState()
+                if (commentState.isOpen) {
+                    CommentBottomSheet(
+                        state = commentState,
+                        showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
+                        onDismiss = commentViewModel::close,
+                        onSelectSort = commentViewModel::selectSort,
+                        onSyncCurrentTrack = commentViewModel::syncToCurrentTrack,
+                        onRefresh = commentViewModel::refresh,
+                        onLoadMore = commentViewModel::loadMore,
+                        onToggleRepliesExpanded = commentViewModel::toggleRepliesExpanded,
+                        onCollapseReplies = commentViewModel::collapseReplies,
+                        onShowMessage = onShowToast
                     )
                 }
 
@@ -1364,70 +1789,136 @@ fun App(
                 )
             }
         }
+    }
+}
+
+/**
+ * 普通模式无底板三项底部导航栏（对应 H5 V5 `.bottom-nav-row`）。
+ */
+@Composable
+private fun XMusicStandardNavBar(
+    currentTab: MainTab,
+    enabled: Boolean = true,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dockTokens = rememberDockTokens()
+    Row(
+        modifier = modifier
+            .height(52.dp)
+            .padding(horizontal = 8.dp)
+            .then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        MainTab.entries.forEach { tab ->
+            val selected = currentTab == tab
+            val contentColor = if (selected) {
+                dockTokens.accent
+            } else {
+                dockTokens.ink.copy(alpha = 0.72f)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelectTab(tab) }
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = tab.title,
+                    tint = contentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = tab.title,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
 
+/**
+ * 精简模式 56dp 玻璃圆角导航胶囊（对应 H5 V5 `#phone.compact-nav .bottom-nav`）。
+ */
 @Composable
-private fun XMusicBottomNavBar(
+private fun CompactGlassNavCapsule(
     currentTab: MainTab,
-    compact: Boolean,
-    onSelectTab: (MainTab) -> Unit
+    enabled: Boolean = true,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val dockTokens = rememberDockTokens()
+    val capsuleShape = RoundedCornerShape(28.dp)
+    val capsuleBrush = remember(dockTokens) {
+        SkinGradient(
+            listOf(dockTokens.tint.compositeOver(dockTokens.surface), dockTokens.surface),
+            115.0
+        )
+    }
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 18.dp,
-                ambientColor = Color.Black.copy(alpha = 0.28f),
-                spotColor = Color.Black.copy(alpha = 0.34f)
-            )
+        shape = capsuleShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, dockTokens.line),
+        modifier = modifier
+            .height(56.dp)
+            .then(if (enabled) Modifier else Modifier.clearAndSetSemantics {})
+            .xmusicFloatingShadow(capsuleShape, XMusicFloatingLevel.MiniBar)
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .height(if (compact) 46.dp else 56.dp),
+                .fillMaxSize()
+                .background(capsuleBrush)
+                .padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = currentTab == tab
                 val contentColor = if (selected) {
-                    MaterialTheme.colorScheme.primary
+                    dockTokens.accent
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    dockTokens.ink.copy(alpha = 0.72f)
                 }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clickable(
+                            enabled = enabled,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = { onSelectTab(tab) }
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
                 ) {
-                    if (!compact) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.title,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.title,
+                        tint = contentColor,
+                        modifier = Modifier.size(21.dp)
+                    )
                     Text(
                         text = tab.title,
-                        fontSize = if (compact) 15.sp else 11.sp,
-                        lineHeight = if (compact) 20.sp else 14.sp,
-                        fontWeight = when {
-                            compact && selected -> FontWeight.Bold
-                            compact -> FontWeight.Medium
-                            else -> FontWeight.SemiBold
-                        },
-                        color = contentColor
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1453,7 +1944,7 @@ private fun NetworkBannerLayout(
     onOpenCaptivePortal: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Column(Modifier.fillMaxSize().then(if (banner != null) Modifier.statusBarsPadding() else Modifier)) {
+    Column(Modifier.fillMaxSize().then(if (banner != null) Modifier.skinStatusBarsPadding() else Modifier)) {
         AnimatedContent(
             targetState = banner,
             transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
@@ -1551,5 +2042,37 @@ private fun NetworkStatusBanner(
                 .height(1.dp)
                 .background(dividerColor)
         )
+    }
+}
+
+private data class DetailContainerAnchor(
+    val openBounds: Rect,
+    val closeBounds: Rect,
+    val cornerRadius: Dp
+)
+
+private class DetailContainerClipShape(
+    private val clipBottomPx: Float,
+    private val cornerRadiusPx: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val visibleHeight = (size.height - clipBottomPx).coerceAtLeast(1f)
+        return if (cornerRadiusPx > 0.5f) {
+            Outline.Rounded(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = visibleHeight,
+                    cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+                )
+            )
+        } else {
+            Outline.Rectangle(Rect(0f, 0f, size.width, visibleHeight))
+        }
     }
 }

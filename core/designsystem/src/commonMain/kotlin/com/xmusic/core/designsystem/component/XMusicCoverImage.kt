@@ -21,6 +21,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 
 /**
  * 统一封面图片组件：自带圆角裁剪、无图音符占位与 1.dp 防融底微描边。
@@ -37,9 +38,30 @@ fun XMusicCoverImage(
     borderWidth: Dp = 1.dp,
     enableCrossfade: Boolean = true,
     memoryCacheKey: String? = null,
-    placeholderMemoryCacheKey: String? = null
+    placeholderMemoryCacheKey: String? = null,
+    placeholderSeed: String? = contentDescription,
+    crossfadeMillis: Int = 300
 ) {
     val platformContext = LocalPlatformContext.current
+    val skin = LocalFestivalSkin.current
+    val effectiveUrl = remember(coverUrl, skin, placeholderSeed) {
+        if (!coverUrl.isNullOrBlank()) {
+            coverUrl
+        } else if (skin != null) {
+            val slots = listOfNotNull(
+                skin.imageUri("coverA"),
+                skin.imageUri("coverB"),
+                skin.imageUri("coverC")
+            )
+            if (slots.isEmpty()) null
+            else {
+                val idx = ((placeholderSeed ?: "").hashCode() and Int.MAX_VALUE) % slots.size
+                slots[idx]
+            }
+        } else {
+            null
+        }
+    }
     val borderModifier = if (borderWidth > 0.dp) {
         Modifier.border(
             width = borderWidth,
@@ -63,12 +85,12 @@ fun XMusicCoverImage(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier.size(placeholderIconSize)
         )
-        if (!coverUrl.isNullOrBlank()) {
-            val imageRequest = remember(coverUrl, platformContext, enableCrossfade, memoryCacheKey, placeholderMemoryCacheKey) {
+        if (!effectiveUrl.isNullOrBlank()) {
+            val imageRequest = remember(effectiveUrl, platformContext, enableCrossfade, crossfadeMillis, memoryCacheKey, placeholderMemoryCacheKey) {
                 ImageRequest.Builder(platformContext)
-                    .data(coverUrl)
+                    .data(effectiveUrl)
                     .apply {
-                        if (enableCrossfade) crossfade(300) else crossfade(false)
+                        if (enableCrossfade) crossfade(crossfadeMillis) else crossfade(false)
                         if (!memoryCacheKey.isNullOrBlank()) memoryCacheKey(memoryCacheKey)
                         if (!placeholderMemoryCacheKey.isNullOrBlank()) {
                             placeholderMemoryCacheKey(placeholderMemoryCacheKey)

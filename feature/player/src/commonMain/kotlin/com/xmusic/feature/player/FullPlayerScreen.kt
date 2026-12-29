@@ -1,6 +1,7 @@
 package com.xmusic.feature.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -24,14 +25,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,7 +44,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
@@ -65,19 +65,23 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.component.WaveStyle
+import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
+import com.xmusic.core.designsystem.component.festivalSelection
+import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.usesCoverPalette
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
-import com.xmusic.core.model.Track
 import com.xmusic.core.model.PlaybackStatus
-import com.xmusic.core.designsystem.component.WaveStyle
-import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+import com.xmusic.core.model.Track
 import com.xmusic.core.player.SleepTimerPreset
 import com.xmusic.core.player.SleepTimerState
 
@@ -109,6 +113,7 @@ fun FullPlayerScreen(
     bluetoothLyricEnabled: Boolean = false,
     audioEffectsEnabled: Boolean = false,
     showOriginalPlatformName: Boolean = false,
+    showCommentEntry: Boolean = true,
     coverEffects: CoverEffects,
     onCoverEffectsChange: (CoverEffects) -> Unit,
     onSelectLyricTextAlign: (LyricTextAlign) -> Unit = {},
@@ -129,36 +134,46 @@ fun FullPlayerScreen(
     onRetryLyric: () -> Unit = {},
     onToggleFavorite: (Track) -> Unit = {},
     onOpenFavoriteCategories: (Track) -> Unit = {},
+    onOpenComments: (Track) -> Unit = {},
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val skin = LocalFestivalSkin.current
+    val ink = playerColors()
     val playback = state.playback
     val track = playback.currentTrack ?: return
+    val lyricDimAlpha by animateFloatAsState(
+        targetValue = if (state.showLyrics && skin.usesCoverPalette("player")) 0.27f else 0f,
+        animationSpec = tween(240),
+        label = "fp_lyric_dim"
+    )
     var showQualityDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     val sleepTimerStatus = sleepTimerState.displayStatus()
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                        MaterialTheme.colorScheme.background
+    Box(modifier = modifier.fillMaxSize()) {
+        // 只裁切两层背景，避免移动中的文字、时间和播控被曲面边缘截断。
+        Box(Modifier.matchParentSize().then(transition.surfaceWindow)) {
+            Box(Modifier.matchParentSize().then(playerBackground(mini = true)))
+            Box(
+                Modifier.matchParentSize()
+                    .then(transition.fade(PlayerFade.SurfaceDepth))
+                    .then(playerBackground(mini = false))
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    if (lyricDimAlpha > 0f) drawRect(Color.Black.copy(alpha = lyricDimAlpha))
+                }
+                if (!state.showLyrics && coverEffects.ambient) {
+                    XMusicPlaybackWave(
+                        active = playback.status == PlaybackStatus.PLAYING,
+                        style = WaveStyle.Background,
+                        modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Wave))
+                            .alpha(if (skin == null) 1f else .48f)
                     )
-                )
-            )
-    ) {
-        if (!state.showLyrics && coverEffects.ambient) {
-            XMusicPlaybackWave(
-                active = playback.status == PlaybackStatus.PLAYING,
-                style = WaveStyle.Background,
-                modifier = Modifier.matchParentSize()
-            )
+                }
+            }
         }
         Column(
             modifier = Modifier.fillMaxSize()
@@ -171,16 +186,15 @@ fun FullPlayerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .then(transition.drag)
-                    .then(transition.fade(PlayerFade.Toolbar)),
+                    .then(transition.drag),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onCollapse) {
+                IconButton(onClick = onCollapse, modifier = transition.fade(PlayerFade.Toolbar)) {
                     Icon(
                         imageVector = XMusicIcons.KeyboardArrowDown,
                         contentDescription = "收起播放页",
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = ink.onSurface,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -193,7 +207,7 @@ fun FullPlayerScreen(
                     activePlatform.resolveDisplayName(showOriginalPlatformName)
                 }
                 Box(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).then(transition.fade(PlayerFade.Toolbar)),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Surface(
@@ -204,19 +218,27 @@ fun FullPlayerScreen(
                             .clip(CircleShape)
                             .clickable { onOpenSwitchSource(track) }
                     ) {
+                        // 32dp 的玻璃胶囊位于 48dp 点击区内。
+                        val glassBg = skin?.colorOrNull("header.glass")
+                        val glassOutline = skin?.colorOrNull("header.outline")
+                        val pill = if (glassBg == null) Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        else Modifier.padding(vertical = 8.dp)
+                            .background(glassBg, CircleShape)
+                            .let { if (glassOutline != null) it.border(1.dp, glassOutline, CircleShape) else it }
+                            .padding(horizontal = 10.dp)
                         Row(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            modifier = pill,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (skin == null) 6.dp else 4.dp)
                         ) {
                             Text(
                                 text = sourceLabel,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (switched) {
-                                    MaterialTheme.colorScheme.primary
+                                    ink.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurface
+                                    ink.onSurface
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -226,9 +248,9 @@ fun FullPlayerScreen(
                                 imageVector = XMusicIcons.SwitchSource,
                                 contentDescription = "换源播放",
                                 tint = if (switched) {
-                                    MaterialTheme.colorScheme.primary
+                                    ink.primary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurface
+                                    ink.onSurface
                                 },
                                 modifier = Modifier.size(18.dp)
                             )
@@ -244,12 +266,17 @@ fun FullPlayerScreen(
                         AnimatedFavoriteHeartButton(
                             isFavorite = isFavorite,
                             enableGhostFloat = false,
+                            modifier = transition.panelTarget(
+                                PlayerSlot.PanelFavorite, PlayerSlot.LyricFavorite, PlayerFade.Toolbar
+                            ),
                             onClick = { onToggleFavorite(track) },
                             onLongClick = { onOpenFavoriteCategories(track) }
                         )
                     }
                 }
             }
+
+            if (skin != null) Spacer(Modifier.size(0.dp).then(transition.anchor(PlayerSlot.ToolbarEdge)))
 
             // 中央主舞台：黑胶唱盘态 <-> 歌词态平滑切换
             Box(
@@ -376,6 +403,14 @@ fun FullPlayerScreen(
                                 active = sleepTimerState.isActive,
                                 onClick = { showSleepTimerDialog = true }
                             )
+                            if (showCommentEntry) {
+                                PlayerTopBarIconButton(
+                                    icon = XMusicIcons.Comment,
+                                    contentDescription = "歌曲评论",
+                                    active = false,
+                                    onClick = { onOpenComments(track) }
+                                )
+                            }
                             PlayerTopBarIconButton(
                                 icon = XMusicIcons.MoreVert,
                                 contentDescription = "更多操作",
@@ -557,7 +592,7 @@ private fun PlayerTopBarIconButton(
     active: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colors = playerColors()
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -569,7 +604,11 @@ private fun PlayerTopBarIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) colors.primary else colors.onSurface,
+            tint = when {
+                LocalFestivalSkin.current != null -> if (active) colors.onSurface else colors.onSurfaceVariant
+                active -> colors.primary
+                else -> colors.onSurface
+            },
             modifier = Modifier.size(19.dp)
         )
     }
@@ -583,7 +622,12 @@ private fun AudioEffectsToolbarButton(
     active: Boolean,
     onClick: () -> Unit
 ) {
-    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val colors = playerColors()
+    val tint = when {
+        LocalFestivalSkin.current != null -> if (active) colors.onSurface else colors.onSurfaceVariant
+        active -> colors.primary
+        else -> colors.onSurface
+    }
     Box(
         modifier = Modifier
             .size(44.dp)
@@ -730,7 +774,7 @@ private fun WeakNetworkQualityHintBar(
 
 @Composable
 private fun BorderedQualityBadgeButton(label: String, onClick: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.onSurface
+    val tint = LocalFestivalSkin.current?.color("player.accent") ?: playerColors().onSurface
     Box(
         modifier = Modifier
             .size(44.dp)
@@ -897,7 +941,7 @@ private fun PlayerMoreGridTile(
         MaterialTheme.colorScheme.surfaceVariant
     }
     val contentTint = if (active) {
-        MaterialTheme.colorScheme.onPrimaryContainer
+        LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
@@ -914,7 +958,10 @@ private fun PlayerMoreGridTile(
             color = containerColor,
             modifier = Modifier.size(52.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.festivalSelection(active, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
                 iconContent(contentTint)
             }
         }

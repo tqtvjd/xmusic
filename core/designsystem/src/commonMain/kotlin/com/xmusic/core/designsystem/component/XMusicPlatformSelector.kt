@@ -1,5 +1,6 @@
 package com.xmusic.core.designsystem.component
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -81,6 +82,7 @@ fun XMusicPlatformSelector(
         label = "platformArrowRotation"
     )
     val density = LocalDensity.current
+    val skin = LocalFestivalSkin.current
     val triggerHeight = 40.dp
     val offsetYPx = with(density) { triggerHeight.roundToPx() }
     // Popup 窗口按内容裁切，内容里要留出阴影空间；锚点偏移回补同样的距离，卡片位置保持不变
@@ -91,6 +93,7 @@ fun XMusicPlatformSelector(
             modifier = Modifier
                 .height(triggerHeight)
                 .clip(CircleShape)
+                .festivalGlass(CircleShape)
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -99,7 +102,7 @@ fun XMusicPlatformSelector(
                 text = selectedPlatform.localizedName(),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false
             )
@@ -107,7 +110,7 @@ fun XMusicPlatformSelector(
             Icon(
                 imageVector = XMusicIcons.KeyboardArrowDown,
                 contentDescription = "切换平台",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .size(14.dp)
                     .graphicsLayer { rotationZ = arrowRotation }
@@ -220,6 +223,7 @@ fun <T> XMusicPlatformPopupGrid(
                                         .weight(1f)
                                         .height(40.dp)
                                         .xmusicChoice(selected, cardShape, MaterialTheme.colorScheme)
+                                        .festivalSelection(selected, cardShape)
                                         .clickable { onSelect(id) }
                                         .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -230,7 +234,7 @@ fun <T> XMusicPlatformPopupGrid(
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                            LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },

@@ -1,7 +1,8 @@
 import './songlist-detail.css';
+import { snowfall } from '../../components/Snowfall.js';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
-import { PLAYLISTS, SEARCH_DEMO_PLAYLISTS, SEARCH_DEMO_TRACKS, TRACKS, playlistArt } from '../../state/mock/tracks.js';
+import { PLAYLISTS, SEARCH_DEMO_PLAYLISTS, SEARCH_DEMO_TRACKS, playlistArt } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
 
 let detailTransitionTimer = null;
@@ -27,15 +28,27 @@ function requestPlaylistDetail(retry = false) {
 }
 
 function getDetailTracks() {
-  return [...TRACKS, ...SEARCH_DEMO_TRACKS.slice(0, 14)];
+  return SEARCH_DEMO_TRACKS.slice(0, 20);
+}
+
+// 时长不完整时只显示首数，避免把部分曲目的时长显示为总时长。
+function detailTrackSummary(tracks, filtered) {
+  if (state.detailSearchQuery.trim()) return `匹配 ${filtered.length} / ${tracks.length} 首`;
+  const count = `共 ${tracks.length} 首`;
+  if (!tracks.every(t => /^\d+:[0-5]\d$/.test(t.duration))) return count;
+  const seconds = tracks.reduce((sum, track) => {
+    const [m, s] = track.duration.split(':').map(Number);
+    return sum + m * 60 + s;
+  }, 0);
+  return `${count}<span class="detail-duration"> · 约 ${Math.max(1, Math.round(seconds / 60))} 分钟</span>`;
 }
 
 function detailStickyHeaderHtml(tracks, animate = false) {
   const filtered = filterTracksByQuery(tracks, state.detailSearchQuery);
   const hasQuery = Boolean((state.detailSearchQuery || '').trim());
   const enterCls = animate ? 'detail-actions-enter' : '';
-  const countText = hasQuery ? `匹配 ${filtered.length} / ${tracks.length} 首` : `共 ${tracks.length} 首`;
-  const playLabel = hasQuery ? `播放匹配 (${filtered.length})` : `播放全部 (${tracks.length})`;
+  const countText = detailTrackSummary(tracks, filtered);
+  const playLabel = hasQuery ? '播放匹配' : '播放全部';
   return `
     <button id="detail-play-all-btn" class="play-all-pill ${enterCls}" ${filtered.length === 0 ? 'disabled' : ''} onclick="playDetailAll()">${ICONS.playRounded(13)} ${playLabel}</button>
     <span id="detail-track-count" class="detail-sticky-count ${enterCls}">${countText}</span>
@@ -80,6 +93,7 @@ function setDetailSearchOpen(next, { auto = false, focus = false, clearQuery = f
   const trigger = document.getElementById('detail-search-btn');
   if (bar) bar.classList.toggle('search-open', next);
   if (trigger) trigger.setAttribute('aria-expanded', String(next));
+  if (bar) bar.classList.toggle('has-filter', Boolean(state.detailSearchQuery.trim()) && !clearQuery);
   if (!next) {
     if (clearQuery) {
       state.detailSearchQuery = '';
@@ -88,7 +102,7 @@ function setDetailSearchOpen(next, { auto = false, focus = false, clearQuery = f
     }
     if (input && !auto) input.blur();
   } else if (focus && input) {
-    setTimeout(() => input.focus(), 80);
+    input.focus();
   }
 }
 
@@ -99,11 +113,12 @@ function onDetailScroll(scrollTop) {
   // 面板顶部从 (heroH - 16) 滑到顶栏底边 (84px) 的总行程
   const sheetTravel = Math.max(120, heroH - 100);
   // 顶栏背景提前出现（上滑 ~10% 行程即开始），并在整段行程内拉长平滑渐现
-  const fadeStart = Math.round(sheetTravel * 0.10);
-  const fadeEnd = Math.max(fadeStart + 140, sheetTravel - 8);
+  const reading = hero?.classList.contains('reading');
+  const fadeStart = reading ? 0 : Math.round(sheetTravel * 0.10);
+  const fadeEnd = reading ? 40 : Math.max(fadeStart + 140, sheetTravel - 8);
   const progress = Math.max(0, Math.min(1, (scrollTop - fadeStart) / (fadeEnd - fadeStart)));
   // 底层固定封面信息随面板上滑柔和淡暗，增强纵深遮盖感
-  const heroDim = Math.max(0, Math.min(1, scrollTop / sheetTravel));
+  const heroDim = reading ? 0 : Math.max(0, Math.min(1, scrollTop / sheetTravel));
   // 面板顶部圆角在后半程接近顶栏时平滑从 20px 归零到 0px，杜绝圆角顶撞/拼接标题栏
   const radiusProgress = Math.max(0, Math.min(1, (scrollTop - sheetTravel * 0.62) / Math.max(48, sheetTravel * 0.38)));
   const sheetRadius = (20 * (1 - radiusProgress)).toFixed(1);
@@ -122,24 +137,7 @@ function onDetailScroll(scrollTop) {
   document.getElementById('detail-sticky-actions')?.classList.toggle('is-stuck', stuck);
   document.getElementById('phone')?.classList.toggle('detail-scrolled', scrolled);
 
-  const collapseThreshold = 120;
-  const restoreThreshold = 40;
-  const input = document.getElementById('detail-filter-input');
-  const hasQuery = Boolean((state.detailSearchQuery || '').trim());
-  const isFocused = Boolean(input && document.activeElement === input);
 
-  if (scrollTop > collapseThreshold) {
-    if (state.detailSearchOpen && !hasQuery && !isFocused && !state.detailSearchManualOpen) {
-      state.detailSearchAutoCollapsed = true;
-      setDetailSearchOpen(false, { auto: true });
-    }
-  } else if (scrollTop <= restoreThreshold) {
-    state.detailSearchManualOpen = false;
-    if (state.detailSearchAutoCollapsed && !state.detailSearchManualCollapse && !state.detailSearchOpen) {
-      state.detailSearchAutoCollapsed = false;
-      setDetailSearchOpen(true, { auto: true, focus: false });
-    }
-  }
 }
 
 function detailTrackListHtml() {
@@ -165,49 +163,38 @@ function updateDetailTrackList() {
   const tracks = getDetailTracks();
   if (resultFeedback.detail.status !== 'normal') return;
   const hasQuery = Boolean((state.detailSearchQuery || '').trim());
-  const filteredCount = filterTracksByQuery(tracks, state.detailSearchQuery).length;
+  const filtered = filterTracksByQuery(tracks, state.detailSearchQuery);
   const countEl = document.getElementById('detail-track-count');
   if (countEl) {
-    countEl.textContent = hasQuery ? `匹配 ${filteredCount} / ${tracks.length} 首` : `共 ${tracks.length} 首`;
+    countEl.innerHTML = detailTrackSummary(tracks, filtered);
   }
   const playBtn = document.getElementById('detail-play-all-btn');
   if (playBtn) {
-    playBtn.disabled = filteredCount === 0;
-    playBtn.innerHTML = `${ICONS.playRounded(13)} ${hasQuery ? `播放匹配 (${filteredCount})` : `播放全部 (${tracks.length})`}`;
+    playBtn.disabled = filtered.length === 0;
+    playBtn.innerHTML = `${ICONS.playRounded(13)} ${hasQuery ? '播放匹配' : '播放全部'}`;
   }
 }
 
 function handleDetailSearchInput(val) {
   state.detailSearchQuery = val;
+  document.getElementById('detail-top-bar')?.classList.toggle('has-filter', Boolean(val.trim()));
   updateDetailTrackList();
 }
 
 function handleDetailSearchClear() {
   const input = document.getElementById('detail-filter-input');
   if (state.detailSearchQuery) {
-    state.detailSearchQuery = '';
     if (input) { input.value = ''; input.focus(); }
-    updateDetailTrackList();
+    handleDetailSearchInput('');
   } else {
     toggleDetailSearch(false);
   }
 }
 
 function toggleDetailSearch(force) {
-  const next = typeof force === 'boolean' ? force : !state.detailSearchOpen;
-  const scroller = document.querySelector('#overlay-detail .detail-scroll');
-  const scrollTop = scroller ? scroller.scrollTop : 0;
-  if (next) {
-    state.detailSearchAutoCollapsed = false;
-    state.detailSearchManualCollapse = false;
-    if (scrollTop > 120) state.detailSearchManualOpen = true;
-    setDetailSearchOpen(true, { auto: false, focus: true });
-  } else {
-    state.detailSearchAutoCollapsed = false;
-    state.detailSearchManualCollapse = true;
-    state.detailSearchManualOpen = false;
-    setDetailSearchOpen(false, { auto: false, clearQuery: true });
-  }
+  const next = force ?? !state.detailSearchOpen;
+  setDetailSearchOpen(next, { focus: next });
+  if (!next) document.getElementById('detail-search-btn')?.focus();
 }
 
 function formatDetailDesc(raw) {
@@ -218,57 +205,85 @@ function formatDetailDesc(raw) {
     .trim();
 }
 
-let detailDescAnimTimer = null;
+let descAnimation = null;
 function toggleDetailDesc() {
-  clearTimeout(detailDescAnimTimer);
-  const next = !state.detailDescExpanded;
-  state.detailDescExpanded = next;
   const body = document.getElementById('detail-desc-body');
   const desc = document.getElementById('detail-desc-text');
   const btn = document.getElementById('detail-desc-toggle');
-  if (btn) {
-    btn.setAttribute('aria-expanded', String(next));
-    btn.setAttribute('aria-label', next ? '收起歌单简介' : '展开全部歌单简介');
-  }
-  if (!body || !desc) return;
-  if (reduceMotion.matches) {
+  if (!body || !desc || !btn || btn.hidden) return;
+  const next = !state.detailDescExpanded;
+  state.detailDescExpanded = next;
+  const duration = next ? 340 : 280;
+  btn.style.setProperty('--desc-duration', duration + 'ms');
+  btn.setAttribute('aria-expanded', String(next));
+  btn.setAttribute('aria-label', next ? '收起歌单简介' : '展开全部歌单简介');
+
+  // 反向点击从当前帧接续。只在收起完成后恢复省略号。
+  const from = body.offsetHeight;
+  const hero = body.closest('.detail-hero');
+  const scroller = body.closest('.detail-scroll');
+  const initialScroll = scroller.scrollTop;
+  hero.classList.add('reading');
+  descAnimation?.cancel();
+  desc.classList.toggle('clamped', !next);
+  const to = desc.offsetHeight;
+  const finish = () => {
+    descAnimation = null;
     desc.classList.toggle('clamped', !next);
-    body.style.maxHeight = next ? 'none' : '68px';
-    const scroller = document.querySelector('#overlay-detail .detail-scroll');
-    if (scroller) onDetailScroll(scroller.scrollTop);
-    return;
+    hero.classList.toggle('reading', next);
+    if (!next) scroller.scrollTop = 0;
+    onDetailScroll(scroller.scrollTop);
+  };
+  if (reduceMotion.matches || from === to) return finish();
+  desc.classList.remove('clamped');
+  descAnimation = body.animate(
+    [{ height: from + 'px' }, { height: to + 'px' }],
+    { duration, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }
+  );
+  const animation = descAnimation;
+  if (!next && initialScroll > 0) {
+    const follow = () => {
+      if (animation !== descAnimation) return;
+      const progress = animation.effect.getComputedTiming().progress ?? 0;
+      scroller.scrollTop = initialScroll * (1 - progress);
+      if (progress < 1) requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
   }
-  const collapsedH = 68;
-  if (next) {
-    const fromH = body.getBoundingClientRect().height || collapsedH;
-    desc.classList.remove('clamped');
-    const toH = desc.scrollHeight;
-    body.style.maxHeight = fromH + 'px';
-    void body.offsetHeight;
-    body.style.maxHeight = toH + 'px';
-    detailDescAnimTimer = setTimeout(() => {
-      if (state.detailDescExpanded) body.style.maxHeight = 'none';
-      const scroller = document.querySelector('#overlay-detail .detail-scroll');
-      if (scroller) onDetailScroll(scroller.scrollTop);
-    }, 370);
-  } else {
-    const fromH = body.scrollHeight;
-    body.style.maxHeight = fromH + 'px';
-    void body.offsetHeight;
-    body.style.maxHeight = collapsedH + 'px';
-    detailDescAnimTimer = setTimeout(() => {
-      if (!state.detailDescExpanded) desc.classList.add('clamped');
-      const scroller = document.querySelector('#overlay-detail .detail-scroll');
-      if (scroller) onDetailScroll(scroller.scrollTop);
-    }, 370);
+  animation.onfinish = () => {
+    if (animation !== descAnimation) return;
+    animation.cancel();
+    finish();
+  };
+}
+
+// 容器、底栏和标题的时长不同。等待真实的入场动画，避免快速返回后点亮旧封面。
+async function enableDetailScene(overlay, phone) {
+  const hero = overlay.querySelector('.detail-hero');
+  const playlist = state.selectedDetailPlaylist;
+  while (hero?.isConnected && playlist && state.selectedDetailPlaylist === playlist) {
+    const entering = [
+      ...phone.getAnimations().filter(a => a.transitionProperty === '--dock-progress'),
+      ...overlay.getAnimations({ subtree:true })
+    ].filter(a => a.playState === 'running' && a.effect.getComputedTiming().endTime < Infinity);
+    if (!entering.length) {
+      hero.classList.add('scene-ready');
+      return;
+    }
+    await Promise.allSettled(entering.map(a => a.finished));
   }
 }
 
 function renderDetail() {
+  descAnimation?.cancel();
+  descAnimation = null;
   const el = document.getElementById('overlay-detail');
   const phone = document.getElementById('phone');
   const p = state.selectedDetailPlaylist;
   cancelAnimationFrame(detailRevealRaf);
+  if (p) {
+    clearDetailContainerTransform();
+  }
   el.classList.toggle('active', Boolean(p));
   phone?.classList.toggle('detail-immersive', Boolean(p));
   if (!p) {
@@ -289,14 +304,19 @@ function renderDetail() {
   const showSearchBtn = resultFeedback.detail.status !== 'empty' && resultFeedback.detail.status !== 'error';
   const isSearchOpen = showSearchBtn && state.detailSearchOpen;
   const isFavPlaylist = state.favoriteSongListIds.includes(p.id);
+  const desc = formatDetailDesc(p.desc);
+  const normalize = value => String(value || '').replace(/[\s·•|｜—–-]+/gu, '');
+  const title = normalize(p.name);
+  const author = normalize(p.author);
+  const showDesc = desc && ![title, author, title + author, author + title].includes(normalize(desc));
 
   el.innerHTML = `
-    <div id="detail-top-bar" class="top-nav-bar detail-top-bar ${isSearchOpen ? 'search-open' : ''}">
+    <div id="detail-top-bar" class="top-nav-bar detail-top-bar ${isSearchOpen ? 'search-open' : ''} ${state.detailSearchQuery.trim() ? 'has-filter' : ''}">
       <button class="icon-btn" onclick="closeDetail()" aria-label="返回">${ICONS.backRounded}</button>
       <div class="detail-search-slot">
         <span class="detail-nav-title">${maybeLong(p.name)}</span>
         <div id="detail-search-pill" class="detail-search-pill" ${showSearchBtn ? '' : 'hidden'}>
-          <button id="detail-search-btn" type="button" class="detail-search-trigger" onclick="toggleDetailSearch(true)" aria-label="歌单内搜索" aria-expanded="${isSearchOpen}" title="歌单内搜索">${ICONS.searchRounded(18)}</button>
+          <button id="detail-search-btn" type="button" class="detail-search-trigger" onclick="toggleDetailSearch()" aria-label="歌单内搜索" aria-expanded="${isSearchOpen}" title="歌单内搜索">${ICONS.searchRounded(18)}</button>
           <input id="detail-filter-input" class="detail-search-input" type="text" value="${escapeHtml(state.detailSearchQuery)}" placeholder="搜索歌名、歌手或专辑..." aria-label="歌单内搜索" oninput="handleDetailSearchInput(this.value)" onkeydown="if(event.key==='Escape')toggleDetailSearch(false)" />
           <button type="button" class="detail-search-clear" onclick="handleDetailSearchClear()" aria-label="清空或收起搜索">${ICONS.closeRounded}</button>
         </div>
@@ -307,6 +327,7 @@ function renderDetail() {
       <div class="detail-hero">
         <div class="detail-hero-backdrop" aria-hidden="true"></div>
         ${coverHtml(p.grad, 'detail-hero-cover').replace('class="cover ', 'id="detail-hero-cover" class="cover ')}
+        ${snowfall}
         <div class="detail-hero-scrim" aria-hidden="true"></div>
         <div class="detail-hero-info">
           <div class="detail-hero-pills">
@@ -315,12 +336,12 @@ function renderDetail() {
           </div>
           <h3 id="detail-hero-title" class="detail-title">${maybeLong(p.name)}</h3>
           <div class="detail-meta">${escapeHtml(p.author)}</div>
-          <div class="detail-desc-wrap">
+          ${showDesc ? `<div class="detail-desc-wrap">
             <div id="detail-desc-body" class="detail-desc-body">
-              <div id="detail-desc-text" class="detail-desc clamped">${escapeHtml(formatDetailDesc(p.desc))}</div>
+              <div id="detail-desc-text" class="detail-desc clamped">${escapeHtml(desc)}</div>
             </div>
             <button id="detail-desc-toggle" type="button" class="detail-desc-toggle" hidden aria-expanded="false" aria-label="展开全部歌单简介" onclick="toggleDetailDesc()">${ICONS.chevronDown}</button>
-          </div>
+          </div>` : ''}
         </div>
       </div>
       <div class="detail-body">
@@ -330,18 +351,19 @@ function renderDetail() {
       </div>
     </div>
   `;
-  const descBody = document.getElementById('detail-desc-body');
   const descEl = document.getElementById('detail-desc-text');
   const toggleBtn = document.getElementById('detail-desc-toggle');
   if (descEl && toggleBtn) {
     const overflows = descEl.scrollHeight > descEl.clientHeight + 1;
     toggleBtn.hidden = !overflows;
-    if (descBody) descBody.style.maxHeight = overflows ? '68px' : 'none';
   }
   void el.offsetWidth;
   detailRevealRaf = requestAnimationFrame(() => {
     detailRevealRaf = requestAnimationFrame(() => {
-      if (state.selectedDetailPlaylist) el.classList.add('hero-revealed');
+      if (state.selectedDetailPlaylist) {
+        el.classList.add('hero-revealed');
+        enableDetailScene(el, phone);
+      }
     });
   });
   if (typeof renderWeakQualityHint === 'function') {
@@ -552,30 +574,92 @@ function runSharedBadgeFlip(fromEl, toEl, durationMs) {
 }
 
 function resetDetailSearchState() {
-  state.detailSearchOpen = true;
+  state.detailSearchOpen = false;
   state.detailSearchQuery = '';
-  state.detailSearchAutoCollapsed = false;
-  state.detailSearchManualCollapse = false;
-  state.detailSearchManualOpen = false;
+
+}
+
+let detailContainerCleanup = null;
+function clearDetailContainerTransform() {
+  if (detailContainerCleanup) {
+    detailContainerCleanup();
+    detailContainerCleanup = null;
+  }
+}
+
+function runDetailContainerTransform(sourceEl, cardRadius, direction = 'open', onDone = null) {
+  clearDetailContainerTransform();
+  if (sharedCoverCleanup) { sharedCoverCleanup(); sharedCoverCleanup = null; }
+  const el = document.getElementById('overlay-detail');
+  const phone = document.getElementById('phone');
+  const closing = direction === 'close';
+  const src = sourceEl?.getBoundingClientRect();
+  if (!el || !phone || reduceMotion.matches || (!src?.width && !closing)) {
+    onDone?.();
+    return;
+  }
+
+  // 首页与歌单读取同一个连续进度。中途返回时直接沿当前几何位置缩回。
+  const frame = phone.getBoundingClientRect();
+  const scale = src?.width ? Math.max(.15, Math.min(1, src.width / frame.width)) : .96;
+  const dx = src?.width ? src.left - frame.left : 0;
+  const dy = src?.width ? src.top - frame.top : 0;
+  const bottom = src?.width ? Math.max(0, frame.height - src.height / scale) : 0;
+  const offset = n => `calc(${n}px * (1 - var(--dock-progress)))`;
+  el.classList.add('container-morphing');
+  el.classList.toggle('container-closing', closing && Boolean(src?.width));
+  el.style.transition = 'none';
+  el.style.transformOrigin = src?.width ? '0 0' : 'center';
+  el.style.transform = `translate3d(${offset(dx)},${offset(dy)},0) scale(calc(${scale} + ${1 - scale} * var(--dock-progress)))`;
+  el.style.clipPath = `inset(0 0 ${offset(bottom)} 0 round ${offset(cardRadius / scale)})`;
+  el.style.opacity = src?.width ? 'clamp(0, calc(var(--dock-progress) * 4), 1)' : 'var(--dock-progress)';
+
+  // 从搜索等二级页进入时底栏保持展开，局部动画沿用路由时长与曲线。
+  let local;
+  const nested = getSearchOrigin() || state.showFavoritesOverlay;
+  const route = !nested && phone.getAnimations().find(a => a.transitionProperty === '--dock-progress');
+  if (nested) {
+    const style = getComputedStyle(phone);
+    local = el.animate({ '--dock-progress': closing ? [1, 0] : [0, 1] }, {
+      duration: parseFloat(style.getPropertyValue('--route-time')),
+      easing: style.getPropertyValue('--route-ease'),
+      fill: 'both'
+    });
+  }
+
+  function cleanup() {
+    local?.cancel();
+    el.classList.remove('container-morphing', 'container-closing');
+    el.style.transform = '';
+    el.style.transformOrigin = '';
+    el.style.clipPath = '';
+    el.style.opacity = '';
+    // 先让详情页回到最终可见状态，再恢复默认转场，避免退出后额外闪烁。
+    void el.offsetWidth;
+    el.style.transition = '';
+  }
+  function finish() {
+    if (detailContainerCleanup !== cleanup) return;
+    detailContainerCleanup = null;
+    onDone?.();
+    cleanup();
+  }
+  detailContainerCleanup = cleanup;
+  const motion = route || local;
+  if (motion) motion.finished.then(finish, finish);
+  else finish();
 }
 
 function openDetail(id) {
   const playlist = PLAYLISTS.find(p => p.id === id) || PLAYLISTS[0];
   const sourceCover = document.querySelector(`[data-playlist-cover="${playlist.id}"]`);
-  const sourceTitle = document.querySelector(`[data-playlist-title="${playlist.id}"]`);
-  const sourceBadge = document.querySelector(`[data-playlist-playcount="${playlist.id}"]`);
-  const cardRadius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
+  const sourceCard = sourceCover?.closest('.playlist-card') || sourceCover;
+  const cardRadius = sourceCover?.closest('.playlist-feature') ? 14 : state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
   resetDetailSearchState();
   state.selectedDetailPlaylist = { ...playlist, platform: state.platformPlaylist };
-  syncChromeVisibility();
+  syncChromeVisibility(320);
   requestPlaylistDetail();
-  const targetCover = document.getElementById('detail-hero-cover');
-  const targetTitle = document.getElementById('detail-hero-title');
-  const targetBadge = document.getElementById('detail-hero-playcount');
-  const detailOverlay = document.getElementById('overlay-detail');
-  if (sourceCover && targetCover) {
-    runSharedRectFlip(sourceCover, targetCover, cardRadius, 0, playlist.grad, 240, () => {}, detailOverlay);
-  }
+  runDetailContainerTransform(sourceCard, cardRadius, 'open');
 }
 
 function openSearchPlaylistDetail(id) {
@@ -585,30 +669,31 @@ function openSearchPlaylistDetail(id) {
   const sourceCover = document.querySelector(`[data-search-playlist-cover="${playlist.id}"]`);
   resetDetailSearchState();
   state.selectedDetailPlaylist = { ...playlist, platform: getPlatformDisplayName(playlist.platform) };
-  syncChromeVisibility();
+  syncChromeVisibility(320);
   requestPlaylistDetail();
-  const targetCover = document.getElementById('detail-hero-cover');
-  const detailOverlay = document.getElementById('overlay-detail');
-  if (sourceCover && targetCover) {
-    runSharedRectFlip(sourceCover, targetCover, 12, 0, playlist.grad, 240, () => {}, detailOverlay);
-  }
+  runDetailContainerTransform(sourceCover, 12, 'open');
 }
 
 function closeDetail() {
   const playlist = state.selectedDetailPlaylist;
-  const fromCover = document.getElementById('detail-hero-cover');
+  if (!playlist) return;
+  document.querySelector('#overlay-detail .detail-hero')?.classList.remove('scene-ready');
+  const scroller = document.querySelector('#overlay-detail .detail-scroll');
+  const scrolledFar = Boolean(scroller && scroller.scrollTop > 120);
   const toCover = playlist && (getSearchOrigin()
     ? searchPage.querySelector(`[data-search-playlist-cover="${playlist.id}"]`)
     : discovery.querySelector(`[data-playlist-cover="${playlist.id}"]`));
   const isSearchCover = Boolean(toCover?.hasAttribute('data-search-playlist-cover'));
-  const cardRadius = isSearchCover ? 12 : (state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18);
+  const cardRadius = isSearchCover ? 12 : toCover?.closest('.playlist-feature') ? 14 : (state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18);
+  const targetEl = scrolledFar ? null : (toCover?.closest('.playlist-card') || toCover);
   state.selectedDetailPlaylist = null;
   resetDetailSearchState();
-  syncChromeVisibility();
-  if (playlist && fromCover && toCover) {
-    runSharedRectFlip(fromCover, toCover, 0, cardRadius, playlist.grad, 220, () => {});
-  }
-  renderDetail();
+  syncChromeVisibility(targetEl ? 300 : 220);
+  runDetailContainerTransform(targetEl, cardRadius, 'close', () => {
+    if (!state.selectedDetailPlaylist) {
+      renderDetail();
+    }
+  });
 }
 
 registerGlobals({

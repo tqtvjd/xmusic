@@ -1,0 +1,415 @@
+package com.xmusic.core.model
+
+import kotlinx.serialization.Serializable
+
+/**
+ * 皮肤协议常量与安全校验边界。
+ */
+object SkinSchemaConstants {
+    const val SCHEMA_VERSION: Int = 1
+    const val BUILTIN_SKIN_ID: String = "default"
+
+    /** ZIP 原始包体上限（8 MB）。 */
+    const val MAX_ZIP_BYTES: Long = 8L * 1024 * 1024
+
+    /** 解压时单文件最大字节数（2 MB）。 */
+    const val MAX_ENTRY_BYTES: Long = 2L * 1024 * 1024
+
+    /** 清单文件最大字节数（128 KB）。 */
+    const val MAX_MANIFEST_BYTES: Long = 128L * 1024
+
+    /** 整包累计最大解压字节数（15 MB）。 */
+    const val MAX_TOTAL_UNCOMPRESSED_BYTES: Long = 15L * 1024 * 1024
+
+    /** 单个 ZIP 允许的最大条目数。 */
+    const val MAX_ZIP_ENTRIES: Int = 50
+
+    /** 单张图片最大边长与总像素上限（防 PNG/WebP 像素炸弹）。 */
+    const val MAX_IMAGE_DIMENSION: Int = 2048
+    const val MAX_IMAGE_PIXELS: Long = 2_097_152L
+
+    val SKIN_ID_REGEX: Regex = Regex("^[a-z][a-z0-9-]{0,47}$")
+    val ASSET_PATH_REGEX: Regex = Regex("^assets/[a-z0-9_-]+\\.(webp|png)$")
+    val HEX_COLOR_REGEX: Regex = Regex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")
+    val OPAQUE_HEX_COLOR_REGEX: Regex = Regex("^#[0-9a-fA-F]{6}$")
+    val SHA256_REGEX: Regex = Regex("^[0-9a-fA-F]{64}$")
+
+    val COLOR_ROLES: Set<String> = setOf(
+        "primary", "onPrimary", "background", "surface", "onSurface", "onSurfaceVariant",
+        "selectedContainer", "onSelected", "container", "high",
+        "dockSurface", "dockInk", "dockAccent", "dockLine", "dockShadow", "dockTint",
+        "dockPanelSurface", "dockSecondaryInk", "dockHighlight"
+    )
+
+    val ASSET_SLOTS: Set<String> = setOf(
+        "preview", "headerHome", "headerLite", "playerDecor", "vinylTexture", "vinylFrame",
+        "tonearm", "miniVinyl", "headerChart", "headerLibrary", "coverA", "coverB", "coverC",
+        "emptyDecor", "featureDecor", "chartDecor", "libraryDecor"
+    )
+}
+
+/**
+ * 远程 / 本地皮肤索引根节点。
+ */
+@Serializable
+data class SkinIndex(
+    val schemaVersion: Int,
+    val generatedAt: String? = null,
+    val skins: List<SkinIndexEntry> = emptyList()
+)
+
+/**
+ * 皮肤索引条目。
+ */
+@Serializable
+data class SkinIndexEntry(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val builtin: Boolean = false,
+    val version: Int = 1,
+    val minSchemaVersion: Int = 1,
+    val maxSchemaVersion: Int? = null,
+    val minAppVersion: String? = null,
+    val manifest: String? = null,
+    val preview: String? = null,
+    val previewUrl: String? = null,
+    val downloadUrl: String? = null,
+    val sha256: String? = null,
+    val sizeBytes: Long? = null,
+    val updatedAt: String? = null
+)
+
+/**
+ * 皮肤渐变材质描述。
+ */
+@Serializable
+data class SkinMaterial(
+    val type: String,
+    val angle: Double = 0.0,
+    val colors: List<String> = emptyList()
+)
+
+/**
+ * V4 客户端既有布局白名单预设。
+ */
+@Serializable
+data class SkinLayoutPresets(
+    val feature: String = "standard",
+    val chartArt: String = "covers",
+    val ornamentMotion: String = "still"
+)
+
+/**
+ * V7 播放器融合取色权重（0.0..1.0）。
+ */
+@Serializable
+data class PlayerPaletteWeight(
+    val mini: Double = 0.8,
+    val fullscreen: Double = 0.6
+)
+
+/**
+ * V7 播放器动态取色策略。
+ */
+@Serializable
+data class PlayerPalettePolicy(
+    val mode: String = "adaptive",
+    val baseColor: String? = null,
+    val accentColor: String? = null,
+    val themeWeight: PlayerPaletteWeight? = null
+)
+
+/**
+ * 皮肤组件级覆盖配置。
+ */
+@Serializable
+data class SkinComponents(
+    val layout: SkinLayoutPresets? = null,
+    val scene: Map<String, String> = emptyMap(),
+    val categorySelector: Map<String, String> = emptyMap(),
+    val miniPlayer: Map<String, String> = emptyMap(),
+    val playButton: Map<String, String> = emptyMap(),
+    val lyrics: Map<String, String> = emptyMap(),
+    val player: SkinPlayerComponent? = null,
+    val header: Map<String, String> = emptyMap()
+)
+
+/**
+ * 播放器组件配色与封面缩放比例。
+ */
+@Serializable
+data class SkinPlayerComponent(
+    val foreground: String? = null,
+    val accent: String? = null,
+    val coverRatio: Float = 1.0f
+)
+
+/**
+ * 皮肤色彩映射表（浅色 / 深色 / 纯黑）。
+ */
+@Serializable
+data class SkinColors(
+    val light: Map<String, String> = emptyMap(),
+    val dark: Map<String, String> = emptyMap(),
+    val amoled: Map<String, String> = emptyMap()
+)
+
+/**
+ * 皮肤包根目录 `manifest.json` 完整数据模型。
+ */
+@Serializable
+data class SkinManifest(
+    val schemaVersion: Int,
+    val id: String,
+    val version: Int,
+    val name: String = "",
+    val playerPalette: PlayerPalettePolicy? = null,
+    val colors: SkinColors = SkinColors(),
+    val materials: Map<String, SkinMaterial> = emptyMap(),
+    val components: SkinComponents = SkinComponents(),
+    val assets: Map<String, String> = emptyMap()
+)
+
+/**
+ * 本地已安装皮肤持久化记录。
+ */
+@Serializable
+data class InstalledSkinRecord(
+    val id: String,
+    val name: String,
+    val version: Int,
+    val description: String = "",
+    val sizeBytes: Long = 0L,
+    val installedAtEpochMs: Long = 0L,
+    val previewRelPath: String? = null
+)
+
+/**
+ * 备份恢复或旧版升级时本地缺失的皮肤提示信息。
+ */
+@Serializable
+data class MissingSkinHint(
+    val id: String,
+    val name: String
+)
+
+/**
+ * 皮肤条目的安装与激活状态机。
+ */
+sealed interface SkinInstallState {
+    data object BuiltIn : SkinInstallState
+    data object RemoteAvailable : SkinInstallState
+    data class Downloading(val progress: Int) : SkinInstallState
+    data object Installing : SkinInstallState
+    data class Installed(val version: Int, val hasUpdate: Boolean, val removable: Boolean = true) : SkinInstallState
+    data class Active(val version: Int, val hasUpdate: Boolean, val removable: Boolean = true) : SkinInstallState
+    data class Failed(val reason: String) : SkinInstallState
+}
+
+/**
+ * 应用版本号比较工具（纯 Kotlin，对齐 `composeApp/build.gradle.kts` 的 `versionCodeFor` 分段权重）。
+ */
+object SkinVersionComparator {
+    private val VERSION_REGEX = Regex("""^(0|[1-9]\d{0,2})\.(0|[1-9]\d?)\.(0|[1-9]\d?)(?:-(alpha|beta|rc)(\d{1,2}))?$""")
+
+    /**
+     * 将语义化版本转换为单调递增的整数权重，非法格式返回 `null`。
+     */
+    fun parseVersionWeight(version: String): Long? {
+        val match = VERSION_REGEX.matchEntire(version.trim()) ?: return null
+        val major = match.groupValues[1].toLong()
+        if (major > 209L) return null
+        val minor = match.groupValues[2].toLong()
+        val patch = match.groupValues[3].toLong()
+        val stageTag = match.groupValues[4]
+        val serial = match.groupValues[5].toLongOrNull() ?: 0L
+        if (stageTag.isNotEmpty() && serial <= 0L) return null
+        val stage = when (stageTag) {
+            "alpha" -> serial
+            "beta" -> 100L + serial
+            "rc" -> 200L + serial
+            else -> 999L
+        }
+        return ((major * 100L + minor) * 100L + patch) * 1000L + stage
+    }
+
+    /**
+     * 判断当前应用版本是否满足皮肤条目要求的最低版本；任一为空或无法解析时返回 `true` 以避免误拦截。
+     */
+    fun isAppVersionSupported(currentVersion: String?, minAppVersion: String?): Boolean {
+        if (minAppVersion.isNullOrBlank() || currentVersion.isNullOrBlank()) return true
+        val current = parseVersionWeight(currentVersion) ?: return true
+        val required = parseVersionWeight(minAppVersion) ?: return true
+        return current >= required
+    }
+}
+
+/**
+ * 皮肤清单白名单硬校验器（供内置皮肤与远程 ZIP 解压共用）。
+ */
+object SkinManifestValidator {
+    private val LAYOUT_FEATURE = setOf("standard", "compact", "grid")
+    private val LAYOUT_CHART_ART = setOf("covers", "record")
+    private val LAYOUT_MOTION = setOf("still", "reveal")
+    private val MATERIAL_TYPES = setOf("linearGradient", "radialGradient")
+    private val MATERIAL_SLOTS = setOf("header", "miniPlayer", "player", "selected", "playButton")
+    private val PALETTE_MODES = setOf("adaptive", "blended", "fixed")
+
+    /**
+     * 校验 [manifest] 所有声明字段是否符合协议白名单与安全边界，失败返回 [Result.failure]。
+     */
+    fun validate(
+        manifest: SkinManifest,
+        expectedId: String? = null,
+        expectedVersion: Int? = null
+    ): Result<Unit> = runCatching {
+        require(manifest.schemaVersion == SkinSchemaConstants.SCHEMA_VERSION) { "不支持的清单协议版本" }
+        require(SkinSchemaConstants.SKIN_ID_REGEX.matches(manifest.id)) { "皮肤 ID 非法" }
+        require(manifest.version >= 1) { "皮肤版本号必须为正整数" }
+        if (expectedId != null) require(manifest.id == expectedId) { "清单 ID 与索引不一致" }
+        if (expectedVersion != null) require(manifest.version == expectedVersion) { "清单版本与索引不一致" }
+
+        for (palette in listOf(manifest.colors.light, manifest.colors.dark, manifest.colors.amoled)) {
+            for ((role, color) in palette) {
+                if (role in SkinSchemaConstants.COLOR_ROLES) {
+                    require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(color)) { "颜色格式非法: $role=$color" }
+                }
+            }
+        }
+
+        for ((slot, material) in manifest.materials) {
+            if (slot !in MATERIAL_SLOTS) continue
+            require(material.type in MATERIAL_TYPES) { "不支持的材质类型: ${material.type}" }
+            require(material.angle.isFinite()) { "材质角度必须为有限数值" }
+            require(material.colors.size in 2..6) { "材质色标数量须为 2..6" }
+            require(material.colors.all { SkinSchemaConstants.HEX_COLOR_REGEX.matches(it) }) { "材质包含非法颜色" }
+        }
+
+        manifest.components.layout?.let { layout ->
+            require(layout.feature in LAYOUT_FEATURE) { "非法的推荐布局预设: ${layout.feature}" }
+            require(layout.chartArt in LAYOUT_CHART_ART) { "非法的榜单封面预设: ${layout.chartArt}" }
+            require(layout.ornamentMotion in LAYOUT_MOTION) { "非法的装饰动效预设: ${layout.ornamentMotion}" }
+        }
+
+        manifest.components.player?.let { player ->
+            require(player.coverRatio.isFinite() && player.coverRatio in 0.55f..1.0f) {
+                "coverRatio 越界: ${player.coverRatio}"
+            }
+            player.foreground?.let {
+                require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(it)) { "player.foreground 非法" }
+            }
+            player.accent?.let {
+                require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(it)) { "player.accent 非法" }
+            }
+        }
+
+        validateComponentColors(
+            "categorySelector",
+            manifest.components.categorySelector,
+            listOf("selectedText")
+        )
+        validateComponentColors(
+            "miniPlayer",
+            manifest.components.miniPlayer,
+            listOf("borderColor", "progressColor", "foreground", "secondary")
+        )
+        validateComponentColors(
+            "playButton",
+            manifest.components.playButton,
+            listOf("ringColor", "glowColor")
+        )
+        validateComponentColors(
+            "lyrics",
+            manifest.components.lyrics,
+            listOf("activeColor", "inactiveColor")
+        )
+        validateComponentColors(
+            "header",
+            manifest.components.header,
+            listOf("foreground", "glass", "outline")
+        )
+        validateComponentColors(
+            "scene",
+            manifest.components.scene,
+            listOf("start", "end", "foreground", "highlight")
+        )
+
+        for ((slot, path) in manifest.assets) {
+            if (slot in SkinSchemaConstants.ASSET_SLOTS) {
+                require(SkinSchemaConstants.ASSET_PATH_REGEX.matches(path)) { "非法的资源路径: $path" }
+            }
+        }
+
+        manifest.playerPalette?.let { policy ->
+            require(policy.mode in PALETTE_MODES) { "非法的 playerPalette 模式: ${policy.mode}" }
+            policy.baseColor?.let {
+                require(SkinSchemaConstants.OPAQUE_HEX_COLOR_REGEX.matches(it)) { "baseColor 须为 6 位不透明十六进制色" }
+            }
+            policy.accentColor?.let {
+                require(SkinSchemaConstants.OPAQUE_HEX_COLOR_REGEX.matches(it)) { "accentColor 须为 6 位不透明十六进制色" }
+            }
+            if (policy.mode == "fixed" || policy.mode == "blended") {
+                require(policy.baseColor != null) { "${policy.mode} 模式必须提供 baseColor" }
+            }
+            if (policy.mode == "blended" || policy.themeWeight != null) {
+                val weight = policy.themeWeight ?: error("blended 模式必须提供 themeWeight")
+                require(weight.mini.isFinite() && weight.mini in 0.0..1.0) { "themeWeight.mini 越界" }
+                require(weight.fullscreen.isFinite() && weight.fullscreen in 0.0..1.0) { "themeWeight.fullscreen 越界" }
+            }
+        }
+    }
+
+    private fun validateComponentColors(
+        component: String,
+        values: Map<String, String>,
+        colorKeys: List<String>
+    ) {
+        for (key in colorKeys) {
+            val raw = values[key] ?: continue
+            require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(raw)) {
+                "组件颜色格式非法: $component.$key=$raw"
+            }
+        }
+    }
+}
+
+/**
+ * 皮肤静态图片头部魔数与 WebP 动图拦截器。
+ */
+object SkinImageHeaderValidator {
+    private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+
+    /**
+     * 校验 [headerBytes] 是否符合 [extension]（`png` / `webp`）对应的纯静态图片魔数。
+     * 若为包含 `VP8X` Animation 标志（bit 1）的 WebP 动图则直接拒绝。
+     */
+    fun isValidStaticImage(headerBytes: ByteArray, extension: String): Boolean {
+        return when (extension.lowercase()) {
+            "png" -> headerBytes.size >= 8 && PNG_MAGIC.indices.all { headerBytes[it] == PNG_MAGIC[it] }
+            "webp" -> {
+                if (headerBytes.size < 16) return false
+                val isRiff = headerBytes[0] == 'R'.code.toByte() &&
+                    headerBytes[1] == 'I'.code.toByte() &&
+                    headerBytes[2] == 'F'.code.toByte() &&
+                    headerBytes[3] == 'F'.code.toByte()
+                val isWebp = headerBytes[8] == 'W'.code.toByte() &&
+                    headerBytes[9] == 'E'.code.toByte() &&
+                    headerBytes[10] == 'B'.code.toByte() &&
+                    headerBytes[11] == 'P'.code.toByte()
+                if (!isRiff || !isWebp) return false
+                val isVp8x = headerBytes[12] == 'V'.code.toByte() &&
+                    headerBytes[13] == 'P'.code.toByte() &&
+                    headerBytes[14] == '8'.code.toByte() &&
+                    headerBytes[15] == 'X'.code.toByte()
+                if (isVp8x) {
+                    if (headerBytes.size < 21) return false
+                    val flags = headerBytes[20].toInt() and 0xFF
+                    if ((flags and 0x02) != 0) return false
+                }
+                true
+            }
+            else -> false
+        }
+    }
+}

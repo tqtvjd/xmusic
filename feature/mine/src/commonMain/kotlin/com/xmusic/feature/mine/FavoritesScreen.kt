@@ -1,5 +1,9 @@
 package com.xmusic.feature.mine
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.secondaryHeader
+import androidx.compose.material3.LocalContentColor
+import com.xmusic.core.designsystem.component.festivalSelection
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -80,6 +83,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicCoverPlatformCornerBadge
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.component.XMusicMenuItem
 import com.xmusic.core.designsystem.component.XMusicMoreMenu
 import com.xmusic.core.designsystem.component.XMusicPlayAllButton
@@ -160,6 +164,7 @@ fun FavoritesScreen(
     var renameInput by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<FavoriteCategory?>(null) }
     var showManageDialog by remember { mutableStateOf(false) }
+    var songSearchExpanded by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
     var sortSheetFeedback by remember { mutableStateOf<String?>(null) }
     var pendingStickTarget by remember { mutableStateOf<Pair<FavoriteSortBy, FavoriteSortOrder>?>(null) }
@@ -339,12 +344,12 @@ fun FavoritesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .secondaryHeader()
                     .heightIn(min = 52.dp)
                     .padding(horizontal = XMusicSpacing.sm)
             ) {
@@ -356,7 +361,8 @@ fun FavoritesScreen(
                     IconButton(onClick = { if (currentEdit != null) finishEdit() else onBack() }) {
                         Icon(
                             imageVector = XMusicIcons.ArrowBack,
-                            contentDescription = if (currentEdit != null) "取消管理" else "返回我的"
+                            contentDescription = if (currentEdit != null) "取消管理" else "返回我的",
+                            tint = LocalFestivalSkin.current?.color("header.foreground") ?: LocalContentColor.current
                         )
                     }
                     Text(
@@ -370,7 +376,7 @@ fun FavoritesScreen(
                             fontSize = if (compactTopBar) 16.sp else 18.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -379,11 +385,13 @@ fun FavoritesScreen(
                         val allSelected = availableSelection.isNotEmpty() && selectedKeys == availableSelection
                         TextButton(
                             enabled = availableSelection.isNotEmpty(),
+                            colors = ButtonDefaults.textButtonColors(contentColor = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.primary),
                             onClick = { trackEdit = currentEdit.selectAll(availableSelection) }
                         ) { Text(if (allSelected) "取消全选" else "全选") }
                     }
                     if (currentEdit is FavoriteTrackEdit.Dedupe) {
                         TextButton(
+                            colors = ButtonDefaults.textButtonColors(contentColor = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.primary),
                             onClick = { trackEdit = currentEdit.smartSelectOrClear() }
                         ) { Text(if (selectedKeys.isNotEmpty()) "清空选择" else "智能勾选") }
                     }
@@ -403,15 +411,38 @@ fun FavoritesScreen(
                                 if (showSongListTab != isSongList) {
                                     showSongListTab = isSongList
                                     searchQuery = ""
+                                    songSearchExpanded = false
                                     pendingStickTarget = null
                                 }
                             }
                         )
                         Spacer(modifier = Modifier.width(2.dp))
+                        val showTrackManageMenuItem = !showSongListTab && activeTracks.isNotEmpty()
                         XMusicMoreMenu(
                             description = "更多收藏操作",
-                            itemCount = 4
+                            tint = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            itemCount = if (showTrackManageMenuItem) 5 else 4
                         ) { dismiss ->
+                            if (showTrackManageMenuItem) {
+                                XMusicMenuItem(
+                                    icon = if (isAllSelected) XMusicIcons.DeleteOutline else XMusicIcons.Edit,
+                                    label = if (isAllSelected) "批量移除" else "整理当前分组",
+                                    onClick = {
+                                        dismiss()
+                                        if (isAllSelected) {
+                                            notice = null
+                                            trackEdit = FavoriteTrackEdit.Selection(
+                                                categoryId = ALL_FAVORITES_CATEGORY_ID,
+                                                isAllScope = true,
+                                                searchQuery = searchQuery.trim(),
+                                                scopedTracks = playableTracks
+                                            )
+                                        } else {
+                                            showManageDialog = true
+                                        }
+                                    }
+                                )
+                            }
                             XMusicMenuItem(
                                 icon = XMusicIcons.ImportLink,
                                 label = "导入外部歌单",
@@ -521,11 +552,12 @@ fun FavoritesScreen(
                         stickyHeader(key = "fav_sticky_toolbar", contentType = "sticky_toolbar") {
                             FavoriteStickyToolbar(
                                 query = searchQuery,
-                                placeholder = "搜索收藏歌单名称或作者",
+                                placeholder = "歌单名称或作者",
                                 sortBy = FavoriteSortBy.MANUAL,
                                 sortOrder = FavoriteSortOrder.ASC,
                                 isStuck = isToolbarStuck,
                                 showSortButton = false,
+                                isSongTab = false,
                                 onQueryChange = { searchQuery = it },
                                 onClearQuery = { searchQuery = "" },
                                 onOpenSortSheet = {}
@@ -534,15 +566,11 @@ fun FavoritesScreen(
                         if (hasSearchQuery) {
                             item(key = "fav_toolbar_meta", contentType = "toolbar_meta") {
                                 FavoriteToolbarMetaRow(
-                                    scopeName = "收藏歌单",
                                     query = searchQuery,
                                     filteredCount = filteredSongLists.size,
                                     totalCount = favoriteSongLists.size,
-                                    sortBy = FavoriteSortBy.MANUAL,
-                                    sortOrder = FavoriteSortOrder.ASC,
-                                    showInlineReset = false,
-                                    unitLabel = "个歌单",
-                                    onResetManual = {}
+                                    isSongTab = false,
+                                    unitLabel = "个歌单"
                                 )
                             }
                         }
@@ -637,7 +665,7 @@ fun FavoritesScreen(
 
                     if (activeTracks.isNotEmpty() || hasSearchQuery) {
                         val searchPlaceholder = if (isAllSelected) {
-                            "搜索全部收藏（歌名、歌手、专辑）"
+                            "歌名、歌手或专辑"
                         } else {
                             "在「${activeCategory?.name ?: "当前分组"}」中搜索"
                         }
@@ -649,6 +677,12 @@ fun FavoritesScreen(
                                 sortOrder = sortOrder,
                                 isStuck = isToolbarStuck,
                                 showSortButton = activeTracks.isNotEmpty(),
+                                isSongTab = true,
+                                playLabel = if (hasSearchQuery) "播放匹配" else "播放全部",
+                                playEnabled = playableTracks.isNotEmpty(),
+                                onPlayAll = { if (playableTracks.isNotEmpty()) onPlayAll(playableTracks) },
+                                searchExpanded = songSearchExpanded,
+                                onToggleSearch = { songSearchExpanded = !songSearchExpanded },
                                 onQueryChange = { searchQuery = it },
                                 onClearQuery = { searchQuery = "" },
                                 onOpenSortSheet = {
@@ -658,62 +692,41 @@ fun FavoritesScreen(
                             )
                         }
 
-                        if (activeTracks.isNotEmpty()) {
-                            item(key = "fav_list_action_bar", contentType = "list_action_bar") {
-                                val playLabel = if (hasSearchQuery) {
-                                    "播放匹配 (${filteredTracks.size})"
-                                } else {
-                                    "播放全部 (${sortedTracks.size})"
-                                }
-                                FavoriteListActionBar(
-                                    playLabel = playLabel,
-                                    playEnabled = playableTracks.isNotEmpty(),
-                                    extraOtherMatches = extraMatchesInOtherCategories,
-                                    isAutoSort = sortBy != FavoriteSortBy.MANUAL,
-                                    isAllSelected = isAllSelected,
-                                    onPlayAll = { if (playableTracks.isNotEmpty()) onPlayAll(playableTracks) },
-                                    onSwitchToAll = {
-                                        selectedCategoryId = ALL_FAVORITES_CATEGORY_ID
-                                        postFeedback("已切换到全部收藏")
-                                    },
-                                    onResetManual = {
-                                        if (isToolbarStuck) {
-                                            pendingStickTarget = FavoriteSortBy.MANUAL to FavoriteSortOrder.ASC
-                                        }
-                                        onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
-                                        postFeedback("已恢复手动排序")
-                                    },
-                                    onManageTracks = { showManageDialog = true },
-                                    onBatchRemoveAll = {
-                                        notice = null
-                                        trackEdit = FavoriteTrackEdit.Selection(
-                                            categoryId = ALL_FAVORITES_CATEGORY_ID,
-                                            isAllScope = true,
-                                            searchQuery = searchQuery.trim(),
-                                            scopedTracks = playableTracks
-                                        )
-                                    }
+                        if (hasSearchQuery) {
+                            item(key = "fav_toolbar_meta", contentType = "toolbar_meta") {
+                                FavoriteToolbarMetaRow(
+                                    query = searchQuery,
+                                    filteredCount = filteredTracks.size,
+                                    totalCount = sortedTracks.size,
+                                    isSongTab = true,
+                                    showClearFilter = !songSearchExpanded,
+                                    onClearFilter = { searchQuery = "" }
                                 )
                             }
-
-                            if (sortBy != FavoriteSortBy.MANUAL || hasSearchQuery) {
-                                item(key = "fav_toolbar_meta", contentType = "toolbar_meta") {
-                                    FavoriteToolbarMetaRow(
-                                        scopeName = if (isAllSelected) "全部收藏" else (activeCategory?.name ?: "当前分组"),
-                                        query = searchQuery,
-                                        filteredCount = filteredTracks.size,
-                                        totalCount = sortedTracks.size,
-                                        sortBy = sortBy,
-                                        sortOrder = sortOrder,
-                                        showInlineReset = sortBy != FavoriteSortBy.MANUAL && (isAllSelected || extraMatchesInOtherCategories > 0),
-                                        onResetManual = {
-                                            if (isToolbarStuck) {
-                                                pendingStickTarget = FavoriteSortBy.MANUAL to FavoriteSortOrder.ASC
-                                            }
-                                            onSortChange(FavoriteSortBy.MANUAL, FavoriteSortOrder.ASC)
-                                            postFeedback("已恢复手动排序")
-                                        }
-                                    )
+                        }
+                        if (extraMatchesInOtherCategories > 0) {
+                            item(key = "fav_other_matches", contentType = "other_matches") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = XMusicSpacing.lg, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            selectedCategoryId = ALL_FAVORITES_CATEGORY_ID
+                                            postFeedback("已切换到全部收藏")
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp)
+                                    ) {
+                                        Text(
+                                            text = "其他分组 +$extraMatchesInOtherCategories · 搜全部",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -837,40 +850,90 @@ fun FavoritesScreen(
     }
 
     if (showGroups) {
+        var groupSearch by remember { mutableStateOf("") }
+        val trimmedGroupSearch = groupSearch.trim()
+        val shownCategories = remember(categories, trimmedGroupSearch) {
+            if (trimmedGroupSearch.isBlank()) categories
+            else categories.filter { it.name.contains(trimmedGroupSearch, ignoreCase = true) }
+        }
         AlertDialog(
             onDismissRequest = { showGroups = false },
             title = { Text("管理分组") },
             text = {
-                LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(categories, key = { _, category -> category.id }) { _, category ->
-                        val selected = category.id == activeCategory?.id
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
-                                .clickable { selectedCategoryId = category.id; showGroups = false }
-                                .padding(start = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (categories.size > 6) {
+                        XMusicInlineSearchBar(
+                            query = groupSearch,
+                            placeholder = "搜索分组",
+                            onQueryChange = { groupSearch = it },
+                            onClear = { groupSearch = "" },
+                            accessibilityLabel = "搜索分组",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (shownCategories.isEmpty()) {
+                        Text(
+                            text = "未找到相关分组",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                                Text(category.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${category.tracks.size} 首", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (!category.isDefault) {
-                                IconButton(onClick = {
-                                    renameInput = category.name
-                                    renameTarget = category
-                                    showGroups = false
-                                }) { Icon(XMusicIcons.Edit, "重命名分组", Modifier.size(20.dp)) }
-                                IconButton(onClick = {
-                                    deleteTarget = category
-                                    showGroups = false
-                                }) { Icon(XMusicIcons.DeleteOutline, "删除分组", Modifier.size(22.dp)) }
+                            itemsIndexed(shownCategories, key = { _, category -> category.id }) { _, category ->
+                                val selected = category.id == activeCategory?.id
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+                                        .clickable { selectedCategoryId = category.id; showGroups = false }
+                                        .padding(start = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                        Text(category.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = if (category.isDefault) {
+                                                "${category.tracks.size} 首 · 默认分组"
+                                            } else {
+                                                "${category.tracks.size} 首"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (!category.isDefault) {
+                                        IconButton(onClick = {
+                                            renameInput = category.name
+                                            renameTarget = category
+                                            showGroups = false
+                                        }) { Icon(XMusicIcons.Edit, "重命名分组", Modifier.size(20.dp)) }
+                                        IconButton(onClick = {
+                                            deleteTarget = category
+                                            showGroups = false
+                                        }) { Icon(XMusicIcons.DeleteOutline, "删除分组", Modifier.size(22.dp)) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showGroups = false }) { Text("完成") } }
+            dismissButton = {
+                TextButton(onClick = { showGroups = false }) { Text("取消") }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showGroups = false
+                    createInput = ""
+                    showCreateDialog = true
+                }) { Text("新建分组") }
+            }
         )
     }
 
@@ -1721,117 +1784,6 @@ private fun FavoriteSongListRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FavoriteListActionBar(
-    playLabel: String,
-    playEnabled: Boolean,
-    extraOtherMatches: Int,
-    isAutoSort: Boolean,
-    isAllSelected: Boolean,
-    onPlayAll: () -> Unit,
-    onSwitchToAll: () -> Unit,
-    onResetManual: () -> Unit,
-    onManageTracks: () -> Unit,
-    onBatchRemoveAll: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = XMusicSpacing.lg)
-            .padding(top = 4.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically
-    ) {
-        XMusicPlayAllButton(
-            label = playLabel,
-            onClick = onPlayAll,
-            enabled = playEnabled
-        )
-        when {
-            extraOtherMatches > 0 -> {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onSwitchToAll),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 32.dp)
-                            .clip(CircleShape)
-                            .background(colors.primaryContainer)
-                            .border(1.dp, colors.primary.copy(alpha = 0.28f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "其他分组 +$extraOtherMatches · 搜全部",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onPrimaryContainer,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-            isAllSelected -> {
-                TextButton(
-                    enabled = playEnabled,
-                    onClick = onBatchRemoveAll,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "批量移除",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (playEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.38f),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            isAutoSort -> {
-                TextButton(
-                    onClick = onResetManual,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "恢复手动",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            else -> {
-                TextButton(
-                    onClick = onManageTracks,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = "整理",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun InlineAddCategoryChip(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -1872,6 +1824,7 @@ private fun CategoryChip(
             .wrapContentHeight()
             .height(XMusicCategoryDefaults.height)
             .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
+            .festivalSelection(selected, CircleShape)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1880,7 +1833,7 @@ private fun CategoryChip(
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
+                LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },

@@ -125,6 +125,10 @@ class UserPreferencesViewModel(
         updateDisplay { it.copy(playlistColumns = columns).normalized() }
     }
 
+    fun setSkinId(id: String) {
+        updateDisplay { it.copy(skinId = id) }
+    }
+
     fun setThemePreset(preset: ThemePreset) {
         updateDisplay { it.copy(themePreset = preset, dynamicColorEnabled = false) }
     }
@@ -139,6 +143,10 @@ class UserPreferencesViewModel(
 
     fun setShowOriginalPlatformName(showOriginal: Boolean) {
         updateDisplay { it.copy(showOriginalPlatformName = showOriginal) }
+    }
+
+    fun setShowCommentEntry(show: Boolean) {
+        updateDisplay { it.copy(showCommentEntry = show) }
     }
 
     fun setLastSongListPlatform(platform: MusicPlatform) {

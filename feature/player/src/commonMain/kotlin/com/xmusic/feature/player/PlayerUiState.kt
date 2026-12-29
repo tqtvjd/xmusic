@@ -3,6 +3,7 @@ package com.xmusic.feature.player
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.PlaybackState
+import com.xmusic.core.model.Track
 
 /**
  * 播放器页面不可变 UI 状态。
@@ -15,6 +16,7 @@ data class PlayerUiState(
     val lyricOffsetMs: Long = 0L,
     val isLyricLoading: Boolean = false,
     val lyricError: String? = null,
+    val manualLyricSource: Track? = null,
     val showLyrics: Boolean = false,
     val playbackNotice: PlaybackNotice? = null,
     /** 弱网下正在播放无损音质且存在更低可用音质时展示一键降级轻提示条。 */

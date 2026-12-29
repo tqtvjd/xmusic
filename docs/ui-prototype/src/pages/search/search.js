@@ -15,6 +15,8 @@ const SEARCH_PLATFORMS = [
 
 const searchHistoryKey = 'xmusic-prototype-search-history';
 let searchHistory = readSearchHistory();
+const historyPreviewSize = 4;
+let historyExpanded = false;
 
 const SEARCH_HOT_BY_PLATFORM = {
   '聚合搜索': [
@@ -128,6 +130,7 @@ function readSearchHistory() {
 
 function saveSearchHistory(entries) {
   searchHistory = entries;
+  if (entries.length <= historyPreviewSize) historyExpanded = false;
   try { localStorage.setItem(searchHistoryKey, JSON.stringify(entries)); } catch {}
 }
 
@@ -295,9 +298,12 @@ function renderSearchDiscovery(container) {
     historySection.innerHTML = `
       <div class="search-section-header">
         <h3 id="search-history-title">搜索历史</h3>
-      <button type="button" class="search-section-action" onclick="requestSearchHistoryClear()">清空</button>
+        <div class="history-actions">
+          ${searchHistory.length > historyPreviewSize ? '<button type="button" class="search-section-action history-toggle" aria-controls="history-keywords"></button>' : ''}
+          <button type="button" class="search-section-action" onclick="requestSearchHistoryClear()">清空</button>
+        </div>
       </div>
-      <div class="search-history-chips"></div>`;
+      <div class="search-history-chips" id="history-keywords"></div>`;
     const chipsWrap = historySection.querySelector('.search-history-chips');
     for (const entry of searchHistory) {
       const chip = document.createElement('div');
@@ -334,6 +340,19 @@ function renderSearchDiscovery(container) {
 
       chip.append(btn, remove);
       chipsWrap.append(chip);
+    }
+    const toggle = historySection.querySelector('.history-toggle');
+    if (toggle) {
+      const refresh = () => {
+        toggle.textContent = historyExpanded ? '收起' : `展开 (${searchHistory.length})`;
+        toggle.setAttribute('aria-expanded', String(historyExpanded));
+        chipsWrap.classList.toggle('collapsed', !historyExpanded);
+        Array.from(chipsWrap.children).forEach((chip, index) => {
+          chip.hidden = !historyExpanded && index >= historyPreviewSize;
+        });
+      };
+      toggle.onclick = () => { historyExpanded = !historyExpanded; refresh(); };
+      refresh();
     }
     wrap.append(historySection);
   }
@@ -877,14 +896,8 @@ function initUnifiedTabIndicators() {
    ============================================================ */
 const discovery = document.getElementById('screen-playlist');
 new ResizeObserver(() => initUnifiedTabIndicators()).observe(discovery);
+document.addEventListener('skinpaint', initUnifiedTabIndicators);
 const searchPage = document.getElementById('screen-search');
-let previousTop = 0;
-discovery.addEventListener('scroll', () => {
-  const top = discovery.scrollTop;
-  if (top < 58 || top < previousTop - 3) discovery.classList.remove('search-folded');
-  else if (top > previousTop + 3) discovery.classList.add('search-folded');
-  if (Math.abs(top - previousTop) > 3) previousTop = top;
-}, { passive:true });
 
 function searchLaunchButton() {
   return `<button class="icon-btn search-launch" onclick="openGlobalSearch()" aria-label="搜索音乐"><span>${ICONS.searchRounded(20, 'currentColor')}</span></button>`;
@@ -905,10 +918,12 @@ function measureSearchCircle(origin) {
 
 // 搜索独立于三个主页面，保留来源页面的 DOM、筛选和滚动位置。
 let searchOrigin = null;
+let originScrollTop = 0;
 function openGlobalSearch(focus = true) {
   if (searchOrigin) return;
   closePlatformSheet();
   searchOrigin = document.getElementById('screen-' + state.tab);
+  originScrollTop = searchOrigin.scrollTop;
   // 首次进入或换来源时直接定位，收起中再次点击则从当前帧折返。
   if (getComputedStyle(searchPage).visibility === 'hidden') searchPage.classList.add('measuring');
   measureSearchCircle(searchOrigin);
@@ -943,6 +958,8 @@ function closeGlobalSearch(fromHistory = false) {
   if (hiding) hiding.finished.then(finish, finish);
   else finish();
   syncChromeVisibility();
+  // 聚焦搜索框时迷你条收起，来源列表在末尾可能被浏览器截短。
+  origin.scrollTop = originScrollTop;
   if (!fromHistory && history.state?.globalSearch) history.back();
 }
 

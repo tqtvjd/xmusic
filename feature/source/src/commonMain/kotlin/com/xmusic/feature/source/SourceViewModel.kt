@@ -87,6 +87,18 @@ class SourceViewModel(
                 }
             }
         }
+        scope.launch {
+            scriptEngine.updateAlerts.collect { alert ->
+                _state.update { state ->
+                    val targetScriptId = scriptEngine.diagnostics.scriptId ?: state.activeScriptId
+                    if (targetScriptId != null && alert.scriptId == targetScriptId) {
+                        state.copy(pendingUpdateAlert = alert)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
     }
 
     fun restoreSavedScripts() {
@@ -159,7 +171,8 @@ class SourceViewModel(
                         if (diagnostic.loadStatus == SourceLoadStatus.READY) {
                             diagnostic.copy(loadStatus = SourceLoadStatus.NOT_LOADED)
                         } else diagnostic
-                    }
+                    },
+                    pendingUpdateAlert = null
                 )
             }
         }
@@ -219,9 +232,18 @@ class SourceViewModel(
         scope.launch {
             bootstrapper.withLock {
                 val target = _state.value.scripts.firstOrNull { it.id == scriptId } ?: return@withLock
+                _state.update { state ->
+                    if (state.pendingUpdateAlert?.scriptId != scriptId) {
+                        state.copy(pendingUpdateAlert = null)
+                    } else state
+                }
                 activateInternal(target)
             }
         }
+    }
+
+    fun dismissUpdateAlert() {
+        _state.update { it.copy(pendingUpdateAlert = null) }
     }
 
     fun deleteScript(scriptId: String) {
@@ -239,7 +261,8 @@ class SourceViewModel(
                         activeScriptId = if (wasActive) null else it.activeScriptId,
                         activeCapabilities = if (wasActive) emptyMap() else it.activeCapabilities,
                         statusMessage = "已删除音源脚本",
-                        diagnostics = it.diagnostics - scriptId
+                        diagnostics = it.diagnostics - scriptId,
+                        pendingUpdateAlert = it.pendingUpdateAlert?.takeUnless { alert -> alert.scriptId == scriptId }
                     )
                 }
             }

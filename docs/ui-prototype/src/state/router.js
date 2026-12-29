@@ -1,8 +1,24 @@
 import { registerGlobals } from '../core/registry.js';
 import { SOURCES } from './mock/tracks.js';
 import { state } from './store.js';
+import { syncPlayerDock } from '../pages/player/dock-panel.js';
+
+// 只跟踪首页纵向滚动。过滤轻微抖动，精简模式沿用用户选定的固定尺寸。
+const dockHost = document.getElementById('phone');
+for (const screen of dockHost.querySelectorAll('#screen-playlist,#screen-leaderboard,#screen-mine')) {
+  let pivot = 0;
+  screen.addEventListener('scroll', () => {
+    const top = Math.max(0, screen.scrollTop);
+    if (!screen.classList.contains('active')) { pivot = top; return; }
+    if (top < 36 || top < pivot - 10) dockHost.classList.remove('dock-condensed');
+    else if (top > pivot + 24) dockHost.classList.add('dock-condensed');
+    else return;
+    pivot = top;
+  }, { passive:true });
+}
 
 function switchTab(tab) {
+  dockHost.classList.remove('dock-condensed','dock-expanded');
   if (tab === 'search') {
     renderSearch();
     openGlobalSearch(state.showSearchHistory);
@@ -11,12 +27,14 @@ function switchTab(tab) {
   globalThis.closeGalleryOverlay?.();
   if (getSearchOrigin()) closeGlobalSearch();
   closeBoardSheet();
+  const enteringMine = tab === 'mine' && state.tab !== tab;
   state.tab = tab;
   state.selectedDetailPlaylist = null;
   state.showFavoritesOverlay = false;
   state.showHistoryOverlay = false;
   state.showSettingsOverlay = false;
   state.showDisplayOverlay = false;
+  state.showSkinOverlay = false;
   state.showBgProtectionOverlay = false;
   state.showAudioEffectsOverlay = false;
   state.showSourceOverlay = false;
@@ -27,10 +45,18 @@ function switchTab(tab) {
   state.webDavPasswordVisible = false;
   closeFullPlayer(true);
   closeQueueSheet();
+  globalThis.closeCommentSheet?.();
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active', 'search-origin'));
   document.getElementById('screen-' + tab).classList.add('active');
-  document.querySelectorAll('.nav-tab').forEach(n => n.classList.toggle('active', n.dataset.tab === tab));
+  document.querySelectorAll('.nav-tab').forEach(n => {
+    const active = n.dataset.tab === tab;
+    n.classList.toggle('active', active);
+    if (active) n.setAttribute('aria-current', 'page');
+    else n.removeAttribute('aria-current');
+  });
   renderAll();
+  // 仅切入“我的”时播放，收藏或播放数据刷新时保持内容静止。
+  if (enteringMine) document.querySelector('#screen-mine > .mine-content').classList.add('tab-content-anim');
 }
 
 function setSourceDemo(mode) {
@@ -65,14 +91,25 @@ function setTheme(mode) {
   applyThemeTokens();
   renderDisplayOverlay();
 }
-function setThemePreset(preset) { state.dynamicColor = false; state.themePreset = preset; applyThemeTokens(); renderAll(); }
-function toggleDynamicColor() { state.dynamicColor = !state.dynamicColor; applyThemeTokens(); renderAll(); }
+function setThemePreset(preset) {
+  if (state.skinId !== 'default') return;
+  state.dynamicColor = false;
+  state.themePreset = preset;
+  applyThemeTokens();
+  renderAll();
+}
+function toggleDynamicColor() {
+  if (state.skinId !== 'default') return;
+  state.dynamicColor = !state.dynamicColor;
+  applyThemeTokens();
+  renderAll();
+}
 function setPlaylistCols(cols) {
   state.playlistCols = cols;
   document.querySelectorAll('[data-ctrl="cols"]').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === cols));
   renderAll();
 }
-function syncChromeVisibility() {
+function syncChromeVisibility(routeMs) {
   const phone = document.getElementById('phone');
   const galleryActive = Boolean(document.getElementById('overlay-gallery')?.classList.contains('active'));
   const hasOverlay = Boolean(
@@ -103,11 +140,17 @@ function syncChromeVisibility() {
     !state.showAgreementOverlay &&
     !state.firstLaunchVisible &&
     !galleryActive;
-  phone.classList.toggle('nav-hidden', hasOverlay || !!getSearchOrigin());
-  phone.querySelector('.bottom-nav').inert = hasOverlay || !!getSearchOrigin();
-  phone.classList.toggle('mini-visible', miniVisible);
-  phone.classList.toggle('has-mini', miniVisible);
-  phone.classList.toggle('compact-nav', state.compactNav);
+  const showTabs = !hasOverlay && !getSearchOrigin();
+  // 只在实际切换页面时更新时长，异步渲染、换肤或输入框失焦不改变当前转场。
+  const tabsChanged = !phone.classList.contains('nav-hidden') !== showTabs;
+  if (Number.isFinite(routeMs) || tabsChanged) {
+    phone.style.setProperty('--route-time', Number.isFinite(routeMs) ? routeMs + 'ms' : '280ms');
+  }
+  syncPlayerDock({
+    showTabs,
+    showPlayer: miniVisible,
+    compactNav: state.compactNav
+  });
 
   const navBtn = document.getElementById('ctrl-compact-nav-btn');
   if (navBtn) {
@@ -147,6 +190,7 @@ function setViewState(vs, btn) {
   document.querySelectorAll('[data-ctrl="state"]').forEach(b => b.classList.remove('active'));
   if (btn) btn.classList.add('active');
   renderAll();
+  if (globalThis.isCommentSheetOpen?.()) globalThis.renderCommentSheet?.();
 }
 function reviewPage(target) {
   document.getElementById('proto-toast')?.classList.remove('show');
@@ -184,6 +228,10 @@ function jumpTo(target) {
   } else if (target === 'settings') {
     switchTab('mine');
     openSettingsOverlay();
+  } else if (target === 'skins') {
+    switchTab('mine');
+    openSettingsOverlay();
+    openSkinOverlay();
   } else if (target === 'display') {
     switchTab('mine');
     openSettingsOverlay();
@@ -223,6 +271,10 @@ function jumpTo(target) {
   } else if (target === 'player-lyrics') {
     closeQueueSheet();
     openFullPlayer(true);
+  } else if (target === 'comments') {
+    closeQueueSheet();
+    openFullPlayer(false, true);
+    globalThis.openCommentSheet?.();
   } else if (target === 'queue') {
     closeFullPlayer(true);
     openQueueSheet();
@@ -241,6 +293,7 @@ function renderAll() {
   renderHistoryOverlay();
   renderSettings();
   renderDetail();
+  renderSkinOverlay();
   renderDisplayOverlay();
   renderBackgroundProtectionOverlay();
   renderAudioEffectsOverlay();
@@ -371,6 +424,7 @@ const PAGE_ROUTE_MAP = {
   detail: () => jumpTo('detail'),
   'songlist-detail': () => jumpTo('detail'),
   settings: () => jumpTo('settings'),
+  skins: () => jumpTo('skins'),
   display: () => jumpTo('display'),
   source: () => jumpTo('source'),
   webdav: () => jumpTo('webdav'),
@@ -391,6 +445,7 @@ const PAGE_ROUTE_MAP = {
   },
   'agreement-doc': () => jumpTo('agreement-doc'),
   queue: () => jumpTo('queue'),
+  comments: () => jumpTo('comments'),
   'player-cover': () => jumpTo('player-cover'),
   'player-lyrics': () => jumpTo('player-lyrics'),
 };
@@ -482,6 +537,12 @@ registerGlobals({
   previewFavHeartMotion,
 });
 
+// 独立演示入口使用已有的正常音源模拟，便于直接体验播放和唱针动画。
+if (previewParams.get('demoArt') === '1') setSourceDemo('ok');
+if (previewParams.get('preview') === 'spring-motion') {
+  prepareMotionPreview();
+  renderAll();
+}
 const initialPageRoute = resolveInitialPageRoute();
 if (initialPageRoute) {
   applyPageRoute(initialPageRoute);

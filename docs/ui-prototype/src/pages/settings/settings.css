@@ -28,6 +28,7 @@
 
 /* 设置二级/三级页及协议页统一作用域 */
 #overlay-settings,
+#overlay-skins,
 #overlay-display,
 #overlay-bg-protection,
 #overlay-source,
@@ -503,3 +504,39 @@
   .search-source-check { flex-shrink: 0; }
 }
 .cache-clear-action { display: inline-flex; align-items: center; gap: 6px; }
+
+
+#phone #overlay-settings {
+  .settings-title { margin:0; font-size:19px; color:inherit; flex:none; }
+  .settings-search-trigger { margin-left:auto; position:relative; }
+  .settings-search-trigger.filtered[aria-expanded=false]::after {
+    content:""; position:absolute; right:7px; top:7px;
+    width:8px; height:8px; border-radius:50%; background:currentColor;
+  }
+  .settings-filter[hidden] { display:none; }
+  .appearance-pair { margin-top:14px; }
+  .settings-card:not(.appearance-pair) {
+    .settings-icon-box { width:28px; background:none; color:var(--color-on-surface-variant); }
+    .settings-icon-box > svg { width:21px; height:21px; }
+    .settings-divider { margin-left:52px; }
+  }
+  .settings-filter {
+    display:flex; align-items:center; gap:6px; margin-left:auto;
+    width:60%; min-width:0; height:38px; padding:0 10px 0 13px;
+    border-radius:24px; background:var(--scene-paper);
+    border:1px solid var(--scene-stroke); color:var(--color-on-surface-variant);
+    &:focus-within { border-color:var(--scene-accent); }
+    > svg { flex:none; }
+    button:not([hidden]) {
+      display:grid; place-items:center; width:36px; height:36px; margin-right:-8px;
+      background:transparent; border:0; color:inherit; cursor:pointer;
+    }
+    button svg { width:16px; height:16px; }
+  }
+  .settings-miss { text-align:center; margin:48px 0; color:var(--color-on-surface-variant); font-size:14px; }
+  .settings-card[hidden], .settings-card .settings-row[hidden] { display:none; }
+  .appearance-pair:has(.settings-row[hidden]) { grid-template-columns:1fr; }
+  .settings-card + .group-label { margin-top:18px; }
+  .settings-card:not(.appearance-pair) .settings-row { gap:10px; padding:11px 14px; }
+  .group-label { font-weight:700; }
+}

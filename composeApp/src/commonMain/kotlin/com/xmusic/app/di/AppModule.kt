@@ -10,6 +10,7 @@ import com.xmusic.app.sync.WebDavSyncViewModel
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.network.NetworkMonitor
@@ -26,11 +27,19 @@ import com.xmusic.core.player.PlatformSearches
 import com.xmusic.core.player.TrackCoverProvider
 import com.xmusic.core.player.TrackSourceFallbackProvider
 import com.xmusic.core.script.LxScriptEngine
+import com.xmusic.core.script.LxUnsupportedApiInvocation
 import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.script.ScriptBootstrapper
 import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.ExternalPlaylistImporter
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.comment.DefaultTrackCommentGateway
+import com.xmusic.core.source.comment.KgCommentProvider
+import com.xmusic.core.source.comment.KwCommentProvider
+import com.xmusic.core.source.comment.MgCommentProvider
+import com.xmusic.core.source.comment.TrackCommentGateway
+import com.xmusic.core.source.comment.TxCommentProvider
+import com.xmusic.core.source.comment.WyCommentProvider
 import com.xmusic.core.source.kg.KgMetadataProvider
 import com.xmusic.core.source.kw.KwMetadataProvider
 import com.xmusic.core.source.mg.MgMetadataProvider
@@ -42,6 +51,7 @@ import com.xmusic.core.player.LyricController
 import com.xmusic.core.player.LyricOffsetStore
 import com.xmusic.core.player.LyricProvider
 import com.xmusic.feature.player.PlayerViewModel
+import com.xmusic.feature.player.TrackCommentViewModel
 import com.xmusic.feature.search.SearchHistoryStore
 import com.xmusic.feature.search.SearchViewModel
 import com.xmusic.feature.source.SavedScriptBootstrapper
@@ -68,13 +78,17 @@ val commonAppModule = module {
     }
     single<LxScriptEngine> {
         val estimator = getOrNull<NetworkMonitor>()?.weakNetworkEstimator
+        val crashReporter = getOrNull<CrashReporter>()
         QuickJsLxScriptEngine(
             networkClient = KtorNetworkHttpClient(
                 maxResponseBytes = 2 * 1024 * 1024,
                 logger = get(),
                 onHttpObserved = estimator?.let { obs -> { durationMs, timedOut -> obs.recordHttpSample(durationMs, timedOut) } }
             ),
-            logger = get()
+            logger = get(),
+            onUnsupportedApiUsed = { invocation ->
+                reportUnsupportedLxApi(crashReporter, invocation)
+            }
         )
     }
     single<MusicSourceRepository> {
@@ -100,6 +114,23 @@ val commonAppModule = module {
         SavedScriptBootstrapper(
             scriptEngine = get(),
             storage = get()
+        )
+    }
+    single<TrackCommentGateway> {
+        DefaultTrackCommentGateway(
+            providers = listOf(
+                WyCommentProvider(get()),
+                TxCommentProvider(get()),
+                KwCommentProvider(get()),
+                MgCommentProvider(get()),
+                KgCommentProvider(get())
+            )
+        )
+    }
+    single {
+        TrackCommentViewModel(
+            commentGateway = get(),
+            scope = get()
         )
     }
     single<ScriptBootstrapper> { get<SavedScriptBootstrapper>() }
@@ -169,7 +200,8 @@ val commonAppModule = module {
                 prefetchDelayMs = 2_500L,
                 pluginSettings = settings,
                 scriptGeneration = { scripts.currentSessionGeneration },
-                scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged()
+                scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged(),
+                ensureScriptReady = { get<ScriptBootstrapper>().ensureReady() }
             )
         ).also { get<PlaybackControls>().attach(it) }
     }
@@ -196,13 +228,20 @@ val commonAppModule = module {
     }
     single {
         val appLogger = get<AppLogger>()
+        val crashReporter = getOrNull<CrashReporter>()
         SourceViewModel(
             scriptEngine = get(),
             httpClient = get(),
             storage = get(),
             scope = get(),
             createCheckEngine = { probeClient ->
-                QuickJsLxScriptEngine(networkClient = probeClient, logger = appLogger)
+                QuickJsLxScriptEngine(
+                    networkClient = probeClient,
+                    logger = appLogger,
+                    onUnsupportedApiUsed = { invocation ->
+                        reportUnsupportedLxApi(crashReporter, invocation)
+                    }
+                )
             },
             bootstrapper = get()
         )
@@ -303,6 +342,27 @@ val commonAppModule = module {
             restoreStore = get()
         )
     }
+}
+
+private fun reportUnsupportedLxApi(
+    crashReporter: CrashReporter?,
+    invocation: LxUnsupportedApiInvocation
+) {
+    crashReporter?.recordRateLimitedEvent(
+        category = "lx_unsupported_api",
+        key = invocation.api,
+        message = "LX 脚本调用暂不支持的 API: ${invocation.api}",
+        tags = mapOf("lx_api" to invocation.api),
+        extras = buildMap {
+            put("script_name", invocation.scriptName.ifBlank { "unknown" })
+            if (invocation.scriptVersion.isNotBlank()) {
+                put("script_version", invocation.scriptVersion)
+            }
+            if (invocation.detail.isNotBlank()) {
+                put("api_detail", invocation.detail)
+            }
+        }
+    )
 }
 
 private fun extractPlayableScriptPlatforms(

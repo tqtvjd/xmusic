@@ -1,0 +1,9 @@
+/* 转场期间可在原位接手纵向拖动。两端布局仅提供测量位置，播放键随可见层移动。 */
+#phone.player-transferring,
+#phone.dock-split .mini-player-wrap {
+  touch-action:pan-x;
+}
+#phone #player-art.moving .shared-control:not(.shared-play),
+#phone.dragging #player-art.moving .shared-play {
+  pointer-events:none;
+}

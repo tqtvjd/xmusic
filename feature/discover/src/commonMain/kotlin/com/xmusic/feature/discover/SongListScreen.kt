@@ -1,9 +1,29 @@
 package com.xmusic.feature.discover
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onSizeChanged
+import coil3.compose.AsyncImage
+import com.xmusic.core.designsystem.component.festivalHeader
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.rememberSceneTokens
 import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,8 +73,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,6 +88,8 @@ import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicGridItemSkeleton
+import com.xmusic.core.designsystem.component.XMusicHomeHeaderContainer
+import com.xmusic.core.designsystem.component.homeTabContentEnter
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicSegmentedTabBar
@@ -101,6 +126,8 @@ fun SongListScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenDetail: (SongListItem) -> Unit,
+    onOpenDetailWithBounds: ((SongListItem, Rect, Rect, Dp) -> Unit)? = null,
+    onChangeColumns: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showTagSheet by remember { mutableStateOf(false) }
@@ -116,15 +143,6 @@ fun SongListScreen(
         else -> 18.dp
     }
 
-    // 标题只在下滑浏览时收起，筛选栏始终吸顶，网格不随动画重排。
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 54.dp.roundToPx() }
-    val folded by remember(gridState, threshold) {
-        derivedStateOf {
-            !gridState.lastScrolledBackward &&
-                (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset >= threshold)
-        }
-    }
-    val headerOffset by animateDpAsState(if (folded) (-54).dp else 0.dp, tween(200), label = "发现标题收放")
     val currentState by rememberUpdatedState(state)
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
 
@@ -152,19 +170,51 @@ fun SongListScreen(
     val showSkeleton = (state.isLoading || !state.hasLoadedOnce) && state.items.isEmpty() && state.errorMessage == null
     val skeletonAlphaState = if (showSkeleton) rememberSkeletonAlphaState() else null
 
-    Box(modifier = modifier.fillMaxSize().clipToBounds()) {
+    val currentSkin = LocalFestivalSkin.current
+    val gridOnly = currentSkin?.layout?.feature == "grid"
+    LaunchedEffect(gridOnly) {
+        if (gridState.firstVisibleItemIndex <= 1) {
+            gridState.scrollToItem(0)
+        }
+    }
+    val sortLabel = state.availableSorts.firstOrNull { it.id == state.selectedSortId }?.name ?: "推荐"
+    Column(modifier = modifier.fillMaxSize()) {
+        XMusicHomeHeaderContainer {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp).height(44.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                XMusicSearchTitle("发现", onOpenSearch, art = "headerHome")
+                XMusicPlatformSelector(
+                    selectedPlatform = state.selectedPlatform,
+                    platforms = state.availablePlatforms,
+                    onSelectPlatform = onSelectPlatform
+                )
+            }
+            SongListFilterToolbar(
+                sorts = state.availableSorts,
+                selectedSortId = state.selectedSortId,
+                selectedTag = state.selectedTag,
+                isLoading = state.isLoading,
+                hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
+                onSelectSortId = onSelectSortId,
+                onClearTag = { onSelectTag(null) },
+                onOpenTagSheet = { showTagSheet = true }
+            )
+        }
+
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(safeColumns),
             contentPadding = PaddingValues(
                 start = XMusicSpacing.lg,
-                top = 112.dp,
+                top = 6.dp,
                 end = XMusicSpacing.lg,
                 bottom = bottomContentPadding
             ),
             horizontalArrangement = Arrangement.spacedBy(gridGap),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter()
         ) {
             if (state.errorMessage != null && state.items.isNotEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "refresh_error") {
@@ -200,8 +250,33 @@ fun SongListScreen(
                     )
                 }
             } else {
+                val featured = if (!gridOnly) state.items.firstOrNull() else null
+                if (featured != null) {
+                    item(span = { GridItemSpan(safeColumns) }, key = "featured_playlist", contentType = "featured") {
+                        FeaturedPlaylistHeroCard(
+                            item = featured,
+                            sortLabel = sortLabel,
+                            compact = currentSkin?.layout?.feature == "compact",
+                            decorUri = currentSkin?.imageUri("featureDecor"),
+                            revealMotion = currentSkin?.layout?.ornamentMotion == "reveal",
+                            coverModifier = coverModifierProvider(featured),
+                            onClick = { onOpenDetail(featured) },
+                            onClickWithBounds = onOpenDetailWithBounds?.let { cb ->
+                                { cardBounds, coverBounds -> cb(featured, cardBounds, coverBounds, 14.dp) }
+                            }
+                        )
+                    }
+                }
+                item(span = { GridItemSpan(safeColumns) }, key = "collection_heading", contentType = "heading") {
+                    CollectionHeadingRow(
+                        title = if (gridOnly) "${sortLabel}歌单" else "更多歌单",
+                        columns = safeColumns,
+                        onChangeColumns = onChangeColumns
+                    )
+                }
+                val gridItems = if (featured != null) state.items.drop(1) else state.items
                 items(
-                    items = state.items,
+                    items = gridItems,
                     key = { "${it.platform.id}_${it.id}" },
                     contentType = { "songlist" }
                 ) { item ->
@@ -212,7 +287,10 @@ fun SongListScreen(
                         coverModifier = coverModifierProvider(item),
                         titleModifier = titleModifierProvider(item),
                         badgeModifier = badgeModifierProvider(item),
-                        onClick = { onOpenDetail(item) }
+                        onClick = { onOpenDetail(item) },
+                        onClickWithBounds = onOpenDetailWithBounds?.let { cb ->
+                            { cardBounds, coverBounds -> cb(item, cardBounds, coverBounds, coverCorner) }
+                        }
                     )
                 }
             }
@@ -233,39 +311,6 @@ fun SongListScreen(
                     }
                 }
             }
-        }
-
-        Column(
-            Modifier.fillMaxWidth()
-                .offset { IntOffset(0, headerOffset.roundToPx()) }
-                .background(MaterialTheme.colorScheme.background)
-                // 整个吸顶栏参与命中测试，收起时腾出的空白也不会穿透到歌单网格。
-                .pointerInput(Unit) {
-                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false) }
-                }
-                .padding(horizontal = XMusicSpacing.lg)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp).height(44.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                XMusicSearchTitle("发现", onOpenSearch)
-                XMusicPlatformSelector(
-                    selectedPlatform = state.selectedPlatform,
-                    platforms = state.availablePlatforms,
-                    onSelectPlatform = onSelectPlatform
-                )
-            }
-            SongListFilterToolbar(
-                sorts = state.availableSorts,
-                selectedSortId = state.selectedSortId,
-                selectedTag = state.selectedTag,
-                isLoading = state.isLoading,
-                hasTags = state.tags.hotTags.isNotEmpty() || state.tags.groups.isNotEmpty(),
-                onSelectSortId = onSelectSortId,
-                onClearTag = { onSelectTag(null) },
-                onOpenTagSheet = { showTagSheet = true }
-            )
         }
     }
 
@@ -328,7 +373,7 @@ private fun SongListFilterToolbar(
                     text = sorts.firstOrNull()?.let { "${it.name}歌单" } ?: "推荐歌单",
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -355,7 +400,8 @@ private fun SongListGridCard(
     coverModifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
     badgeModifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onClickWithBounds: ((cardBounds: Rect, coverBounds: Rect) -> Unit)? = null
 ) {
     val countText = formatPlayCount(item.playCount)
     val badgeInset = when (columns) {
@@ -389,32 +435,56 @@ private fun SongListGridCard(
         else -> 11.sp
     }
 
+    val skin = LocalFestivalSkin.current
     val interactionSource = remember { MutableInteractionSource() }
+    val boundsHolder = remember {
+        object {
+            var cardCoords: LayoutCoordinates? = null
+            var coverCoords: LayoutCoordinates? = null
+        }
+    }
+    val handleClick = {
+        if (onClickWithBounds != null) {
+            val cardRect = boundsHolder.cardCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+            val coverRect = boundsHolder.coverCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+            onClickWithBounds(cardRect, coverRect)
+        } else {
+            onClick()
+        }
+    }
+    val cardShadow = if (columns >= 3) 6.dp else 10.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { boundsHolder.cardCoords = it }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = handleClick
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
+                .onGloballyPositioned { boundsHolder.coverCoords = it }
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = cardShadow,
                     shape = RoundedCornerShape(coverCorner),
                     ambientColor = Color.Black.copy(alpha = 0.22f),
                     spotColor = Color.Black.copy(alpha = 0.26f)
                 )
                 .clip(RoundedCornerShape(coverCorner))
+                .then(
+                    skin?.colorOrNull("player.accent")?.let { accent ->
+                        Modifier.border(1.dp, accent.copy(alpha = .54f), RoundedCornerShape(coverCorner))
+                    } ?: Modifier
+                )
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(),
-                    onClick = onClick
+                    onClick = handleClick
                 )
         ) {
             XMusicCoverImage(
@@ -433,7 +503,10 @@ private fun SongListGridCard(
                         .padding(bottom = badgeInset, start = badgeInset)
                         .then(badgeModifier)
                         .clip(CircleShape)
-                        .background(Color(0x75101216))
+                        .background(
+                            if (skin == null) Color(0x75101216)
+                            else lerp(Color(0x990C0A0C), MaterialTheme.colorScheme.primary, 0.24f)
+                        )
                         .padding(horizontal = badgePadH, vertical = badgePadV),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(badgeGap)
@@ -468,7 +541,8 @@ private fun SongListGridCard(
                 lineHeight = 17.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            else -> MaterialTheme.typography.titleSmall
+            else -> if (skin != null) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                else MaterialTheme.typography.titleSmall
         }
         Spacer(modifier = Modifier.height(if (columns == 4) 5.dp else 7.dp))
         Text(
@@ -488,6 +562,272 @@ private fun SongListGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun FeaturedPlaylistHeroCard(
+    item: SongListItem,
+    sortLabel: String,
+    compact: Boolean,
+    decorUri: String?,
+    revealMotion: Boolean,
+    coverModifier: Modifier,
+    onClick: () -> Unit,
+    onClickWithBounds: ((Rect, Rect) -> Unit)?
+) {
+    val scene = rememberSceneTokens()
+    val cardHeight = if (compact) 108.dp else 138.dp
+    val coverSize = if (compact) 84.dp else 108.dp
+    val boundsHolder = remember {
+        object {
+            var cardCoords: LayoutCoordinates? = null
+            var coverCoords: LayoutCoordinates? = null
+        }
+    }
+    val revealProgress = remember(item.id, revealMotion) { Animatable(if (revealMotion) 0f else 1f) }
+    LaunchedEffect(item.id, revealMotion) {
+        if (revealMotion) {
+            revealProgress.snapTo(0f)
+            revealProgress.animateTo(1f, tween(550))
+        }
+    }
+    val handleClick = {
+        if (onClickWithBounds != null) {
+            val cardRect = boundsHolder.cardCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+            val coverRect = boundsHolder.coverCoords?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+            onClickWithBounds(cardRect, coverRect)
+        } else {
+            onClick()
+        }
+    }
+    val decorOverlayBrush = remember(scene.start) {
+        Brush.horizontalGradient(
+            0f to scene.start.copy(alpha = 0.72f),
+            0.55f to scene.start.copy(alpha = 0.24f),
+            1f to Color.Transparent
+        )
+    }
+    val shape = RoundedCornerShape(19.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(cardHeight)
+            .onGloballyPositioned { boundsHolder.cardCoords = it }
+            .shadow(4.dp, shape, ambientColor = scene.stroke, spotColor = scene.stroke)
+            .clip(shape)
+            .background(scene.heroBrush)
+            .clickable(onClick = handleClick)
+    ) {
+        if (decorUri != null) {
+            AsyncImage(
+                model = decorUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val p = revealProgress.value
+                        alpha = 0.25f + 0.75f * p
+                        val s = 1.06f - 0.06f * p
+                        scaleX = s
+                        scaleY = s
+                    }
+            )
+            Box(Modifier.matchParentSize().background(decorOverlayBrush))
+        } else {
+            if (!item.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = item.coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.28f)
+                        .blur(22.dp)
+                )
+                Box(Modifier.matchParentSize().background(decorOverlayBrush))
+            }
+            Canvas(Modifier.matchParentSize()) {
+                val center = Offset(size.width * 0.83f, size.height * 0.76f)
+                for (r in 24..140 step 16) {
+                    drawCircle(
+                        Color.White.copy(alpha = 0.06f),
+                        radius = r.dp.toPx(),
+                        center = center,
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 22.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 16.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "${sortLabel}歌单",
+                        color = scene.highlight,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = XMusicIcons.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = scene.highlight,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = item.name,
+                    color = scene.onHero,
+                    fontSize = if (compact) 17.sp else 19.sp,
+                    lineHeight = if (compact) 22.sp else 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val countText = formatPlayCount(item.playCount)
+                val meta = listOfNotNull(
+                    countText.takeIf { it.isNotEmpty() },
+                    item.author?.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (countText.isNotEmpty()) {
+                            Icon(
+                                imageVector = XMusicIcons.Headphones,
+                                contentDescription = null,
+                                tint = scene.onHero.copy(alpha = 0.86f),
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                        Text(
+                            text = meta,
+                            color = scene.onHero.copy(alpha = 0.86f),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier.size(width = coverSize + 20.dp, height = coverSize),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .size(coverSize)
+                        .offset(x = 20.dp)
+                ) {
+                    val r = size.minDimension / 2f
+                    drawCircle(Color(0xFF17151C), r)
+                    drawCircle(
+                        Brush.sweepGradient(
+                            0.0f to Color.Transparent,
+                            0.12f to Color.White.copy(alpha = 0.22f),
+                            0.25f to Color.Transparent,
+                            0.48f to Color.White.copy(alpha = 0.25f),
+                            0.60f to Color.Transparent
+                        ),
+                        r
+                    )
+                    drawCircle(
+                        Color(0xFF37323A),
+                        r * 0.72f,
+                        style = Stroke(1.dp.toPx())
+                    )
+                    drawCircle(
+                        Color(0xFF37323A),
+                        r * 0.48f,
+                        style = Stroke(1.dp.toPx())
+                    )
+                    drawCircle(
+                        scene.highlight,
+                        r,
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(coverSize)
+                        .onGloballyPositioned { boundsHolder.coverCoords = it }
+                        .shadow(8.dp, RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                ) {
+                    XMusicCoverImage(
+                        coverUrl = item.coverUrl,
+                        contentDescription = item.name,
+                        shape = RoundedCornerShape(14.dp),
+                        borderWidth = 0.dp,
+                        memoryCacheKey = item.coverUrl?.takeIf { it.isNotBlank() },
+                        modifier = coverModifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionHeadingRow(
+    title: String,
+    columns: Int,
+    onChangeColumns: ((Int) -> Unit)?
+) {
+    val next = if (columns >= 4) 2 else columns + 1
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (onChangeColumns != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onChangeColumns(next) }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = XMusicIcons.GridView,
+                    contentDescription = "当前每行 $columns 列，切换到 $next 列",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "$columns 列",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

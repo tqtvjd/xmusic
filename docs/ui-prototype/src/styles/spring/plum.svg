@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -32 412 138" preserveAspectRatio="none">
+  <defs><g id="bud"><g transform="translate(0 0) scale(1)"><ellipse cy="-3" rx="2.9" ry="3.4" transform="rotate(0)" fill="#ffedaa"/><ellipse cy="-3" rx="2.9" ry="3.4" transform="rotate(72)" fill="#ffcb82"/><ellipse cy="-3" rx="2.9" ry="3.4" transform="rotate(144)" fill="#ffedaa"/><ellipse cy="-3" rx="2.9" ry="3.4" transform="rotate(216)" fill="#ffcb82"/><ellipse cy="-3" rx="2.9" ry="3.4" transform="rotate(288)" fill="#ffedaa"/><circle r="2.2" fill="#ed6641"/><circle cy="-1.6" r=".55" transform="rotate(0)" fill="#fff8cb"/><circle cy="-1.6" r=".55" transform="rotate(72)" fill="#fff8cb"/><circle cy="-1.6" r=".55" transform="rotate(144)" fill="#fff8cb"/><circle cy="-1.6" r=".55" transform="rotate(216)" fill="#fff8cb"/><circle cy="-1.6" r=".55" transform="rotate(288)" fill="#fff8cb"/></g></g></defs>
+  <path fill="#561126" stroke="#e68a43" stroke-width=".8" d="M420 2L379 17 349 14 294 30 257 14 226 19 187 8 159 12 108 0 160 9 188 5 226 15 258 9 295 20 343 7 374 8 399 -4M366 13L340 38 328 76 337 37 349 14M339 39L311 49 284 45 310 46ZM414 63L391 68 374 82 362 104 380 84 395 74 414 74"/>
+  <path d="M-6 89L40 70 73 73 123 49 74 77 44 76 3 95ZM40 73L65 57 48 74" fill="#691027"/>
+  <g opacity=".92">
+    <path fill="#5b1022" stroke="#ec9647" stroke-width=".7" d="M344 10 311 -9 257 -12 233 -26 193 -21 234 -30 264 -16 309 -14 329 -35 314 -13 360 9Z"/>
+    <use href="#bud" transform="translate(238 -26) scale(.83)"/>
+    <use href="#bud" transform="translate(258 -14) scale(1.3)"/>
+    <use href="#bud" transform="translate(281 -12) scale(.65)"/>
+    <use href="#bud" transform="translate(211 -22) scale(.56)"/>
+    <use href="#bud" transform="translate(382 12) scale(1.6)"/>
+    <use href="#bud" transform="translate(359 20) scale(.76)"/>
+    <use href="#bud" transform="translate(316 17) scale(1.24)"/>
+    <use href="#bud" transform="translate(299 25) scale(.76)"/>
+    <use href="#bud" transform="translate(259 13) scale(1.23)"/>
+    <use href="#bud" transform="translate(243 16) scale(.64)"/>
+    <use href="#bud" transform="translate(159 10) scale(.88)"/>
+    <use href="#bud" transform="translate(139 6) scale(.51)"/>
+    <use href="#bud" transform="translate(343 32) scale(.87)"/>
+    <use href="#bud" transform="translate(331 67) scale(.72)"/>
+    <use href="#bud" transform="translate(393 72) scale(1.15)"/>
+    <use href="#bud" transform="translate(373 88) scale(.7)"/>
+    <use href="#bud" transform="translate(31 78) scale(1.45)"/>
+    <use href="#bud" transform="translate(51 71) scale(.7)"/>
+    <use href="#bud" transform="translate(92 65) scale(.94)"/>
+  </g>
+</svg>

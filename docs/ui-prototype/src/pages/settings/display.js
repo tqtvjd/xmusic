@@ -5,9 +5,11 @@ import { state } from '../../state/store.js';
 
 function renderDisplayOverlay() {
   const el = document.getElementById('overlay-display');
+  const scrollTop = el.querySelector(':scope.active > .overlay-scroll')?.scrollTop ?? 0;
   el.classList.toggle('active', state.showDisplayOverlay);
   if (!state.showDisplayOverlay) return;
 
+  const locked = state.skinId !== 'default';
   const previewGrid = (cols) => {
     const count = cols * 2;
     return `<div class="mini-grid-preview" style="grid-template-columns:repeat(${cols},1fr);">${Array.from({length:count}).map(()=>'<div class="mini-grid-cell"></div>').join('')}</div>`;
@@ -39,7 +41,7 @@ function renderDisplayOverlay() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
             <div class="switch-name">精简导航栏</div>
-            <div class="switch-help">仅显示文字，缩小底栏高度</div>
+            <div class="switch-help">导航与播放器并排，点唱片展开控制</div>
           </div>
           <button class="m3-switch ${state.compactNav ? 'on' : ''}" role="switch" aria-label="精简导航栏" aria-checked="${state.compactNav}" onclick="toggleCompactNav()">
             <span class="m3-switch-thumb"></span>
@@ -51,6 +53,15 @@ function renderDisplayOverlay() {
             <div class="switch-help">关闭时使用小云、小企等别名</div>
           </div>
           <button class="m3-switch ${state.showOriginalPlatformName ? 'on' : ''}" role="switch" aria-label="显示平台原名称" aria-checked="${state.showOriginalPlatformName}" onclick="toggleOriginalPlatformName()">
+            <span class="m3-switch-thumb"></span>
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <div class="switch-name">显示歌曲评论入口</div>
+            <div class="switch-help">在全屏播放页工具栏显示公开评论入口</div>
+          </div>
+          <button class="m3-switch ${state.showCommentEntry ? 'on' : ''}" role="switch" aria-label="显示歌曲评论入口" aria-checked="${state.showCommentEntry}" onclick="toggleCommentEntry()">
             <span class="m3-switch-thumb"></span>
           </button>
         </div>
@@ -78,9 +89,9 @@ function renderDisplayOverlay() {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
           <div>
             <div style="font-size:15px;font-weight:700;">系统动态取色 (Material You)</div>
-            <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">Android 12+ 自动跟随壁纸取色，低版本自动回退为下方主题色</div>
+            <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:3px;line-height:1.45;">${locked ? '当前由主题皮肤管理，恢复默认后沿用原设置' : 'Android 12+ 自动跟随壁纸取色，低版本自动回退为下方主题色'}</div>
           </div>
-          <button class="m3-switch ${state.dynamicColor ? 'on' : ''}" role="switch" aria-label="系统动态取色" aria-checked="${state.dynamicColor}" onclick="toggleDynamicColor()">
+          <button class="m3-switch ${state.dynamicColor ? 'on' : ''}" role="switch" aria-label="系统动态取色" ${locked ? 'disabled' : ''} aria-checked="${state.dynamicColor}" onclick="toggleDynamicColor()">
             <span class="m3-switch-thumb"></span>
           </button>
         </div>
@@ -89,11 +100,11 @@ function renderDisplayOverlay() {
       <div class="display-card">
         <div style="display:flex;align-items:center;justify-content:space-between;">
           <div style="font-size:15px;font-weight:700;">主流主题色</div>
-          <span style="font-size:11px;color:var(--color-on-surface-variant);">${state.dynamicColor ? '已由动态取色接管' : '点击立即生效'}</span>
+          <span style="font-size:11px;color:var(--color-on-surface-variant);">${locked ? '当前由主题皮肤管理' : state.dynamicColor ? '已由动态取色接管' : '点击立即生效'}</span>
         </div>
-        <div class="theme-grid ${state.dynamicColor ? 'dimmed' : ''}">
+        <div class="theme-grid ${locked || state.dynamicColor ? 'dimmed' : ''}">
           ${Object.entries(THEME_PRESETS).map(([k, v]) => `
-            <button class="theme-item ${!state.dynamicColor && state.themePreset === k ? 'selected' : ''}" onclick="setThemePreset('${k}')">
+            <button ${locked ? 'disabled' : ''} class="theme-item ${!state.dynamicColor && state.themePreset === k ? 'selected' : ''}" onclick="setThemePreset('${k}')">
               <span class="theme-circle" style="background:${v.swatch};"></span>
               <span>${v.name}</span>
             </button>
@@ -103,6 +114,7 @@ function renderDisplayOverlay() {
       <div class="detail-scroll-spacer"></div>
     </div>
   `;
+  el.querySelector('.overlay-scroll').scrollTop = scrollTop;
 }
 
 function openDisplayOverlay() { state.showDisplayOverlay = true; syncChromeVisibility(); renderDisplayOverlay(); }

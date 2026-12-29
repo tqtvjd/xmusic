@@ -1,0 +1,27 @@
+.snowfall {
+  display:none; position:absolute; inset:0;
+  overflow:hidden; pointer-events:none;
+  mask-image:linear-gradient(transparent,#000 14%,#000 78%,transparent);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .snowfall {
+    display:var(--snow-display,none);
+    animation:snow-appear .45s ease-out;
+    &::before,&::after {
+      content:""; position:absolute; inset:-100% -15px 0;
+      background:url("../styles/spring/snow.svg") 50% 0/100% 50% repeat-y;
+      animation:snow-fall 9s linear -3s infinite;
+    }
+    &::after {
+      opacity:.56; scale:-1 1;
+      animation-duration:14s; animation-delay:-10s;
+    }
+  }
+}
+@keyframes snow-appear { from { opacity:0; } }
+@keyframes snow-fall {
+  0% { transform:translate(0,0); }
+  28% { transform:translate(10px,14%); }
+  75% { transform:translate(-8px,37.5%); }
+  100% { transform:translate(0,50%); }
+}

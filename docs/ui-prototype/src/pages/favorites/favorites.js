@@ -94,8 +94,15 @@ function selectFavCategory(catId) {
 }
 
 function openFavoritesMoreMenu(anchorEl) {
+  const all = isAllFavSelected();
+  const canManage = state.favTab === 'tracks' && state.viewState === 'normal'
+    && (all ? filterTracksByQuery(getSortedFavoriteTracks(), state.favoritesSearchQuery).length
+      : activeFavCategory()?.trackIds.length) > 0;
   openAnchoredMenu(anchorEl, '更多收藏操作', `
     <div class="track-more-list">
+      ${canManage ? `<button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();${all ? 'startAllFavoritesBatchRemove()' : 'openFavoriteManagement()'}">
+        ${all ? ICONS.trashRounded : ICONS.editRounded}<span>${all ? '批量移除' : '整理当前分组'}</span>
+      </button>` : ''}
       <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openImportPlaylistDialog()">
         ${ICONS.importLink(18)}
         <span>导入外部歌单</span>
@@ -124,23 +131,13 @@ function favListActionBarHtml() {
   const query = (state.favoritesSearchQuery || '').trim();
   const filtered = filterTracksByQuery(sorted, query);
   const playable = query ? filtered : sorted;
-  const playLabel = query ? `播放匹配 (${filtered.length})` : `播放全部 (${sorted.length})`;
+  const playLabel = query ? '播放匹配' : '播放全部';
   const extraOther = !isAllFavSelected() && query && filtered.length > 0
     ? countExtraMatchesInOtherFavCategories(query, cat)
     : 0;
-  const isAuto = state.favSortBy !== 'manual';
-
   return `
     <button type="button" class="play-all-pill" ${playable.length === 0 ? 'disabled' : ''} onclick="playCurrentFavoriteTracks()">${ICONS.playRounded(13)} ${playLabel}</button>
-    <div class="fav-action-right">
-      ${extraOther > 0
-        ? `<button type="button" class="fav-cross-pill" onclick="switchToAllFavoritesKeepSearch()">其他分组 +${extraOther} · 搜全部</button>`
-        : isAllFavSelected()
-          ? `<button type="button" class="fav-action-link" ${playable.length === 0 ? 'disabled' : ''} onclick="startAllFavoritesBatchRemove()">批量移除</button>`
-          : isAuto
-            ? `<button type="button" class="fav-action-link primary" onclick="resetFavSortToManual()">恢复手动</button>`
-            : `<button type="button" class="fav-action-link" onclick="openFavoriteManagement()">整理</button>`}
-    </div>
+    ${extraOther > 0 ? `<button type="button" class="fav-cross-pill" onclick="switchToAllFavoritesKeepSearch()">其他分组 +${extraOther} · 搜全部</button>` : ''}
   `;
 }
 
@@ -164,18 +161,9 @@ function favToolbarMetaHtml() {
   const sorted = getSortedFavoriteTracks(cat);
   const query = (state.favoritesSearchQuery || '').trim();
   const filtered = filterTracksByQuery(sorted, query);
-  const isAuto = state.favSortBy !== 'manual';
-  if (!isAuto && !query) return '';
-  const scopeName = isAllFavSelected() ? '全部收藏' : (cat?.name || '当前分组');
-  const leftText = query
-    ? `${scopeName} · 匹配 ${filtered.length} / ${sorted.length} 首${isAuto ? ` · ${getFavSortFullLabel()}` : ''}`
-    : `当前排序：${getFavSortFullLabel()}`;
-  const showInlineReset = isAuto && (
-    isAllFavSelected()
-      ? true
-      : (query && countExtraMatchesInOtherFavCategories(query, cat) > 0)
-  );
-  return `<span>${leftText}</span>${showInlineReset ? `<button type="button" class="fav-sort-reset" onclick="resetFavSortToManual()">恢复手动</button>` : ''}`;
+  if (!query) return '';
+  return `<span>“${escapeHtml(query)}” · 匹配 ${filtered.length} / ${sorted.length} 首</span>
+    <button type="button" class="fav-clear-filter" onclick="clearFavoritesSearch()">清除筛选</button>`;
 }
 
 function onFavoritesScroll(scrollTop) {
@@ -204,20 +192,11 @@ function handleFavoritesSearchInput(val) {
 }
 
 function clearFavoritesSearch() {
-  state.favoritesSearchQuery = '';
   const input = document.getElementById('favorites-filter-input');
-  const clearBtn = document.getElementById('favorites-search-clear-btn');
-  if (input) { input.value = ''; input.focus(); }
-  if (clearBtn) clearBtn.hidden = true;
-  updateFavoritesTrackList();
-  const actionBar = document.getElementById('fav-list-action-bar');
-  if (actionBar) actionBar.innerHTML = favListActionBarHtml();
-  const meta = document.getElementById('fav-toolbar-meta');
-  if (meta) {
-    const html = favToolbarMetaHtml();
-    meta.innerHTML = html;
-    meta.hidden = !html;
-  }
+  if (input) input.value = '';
+  handleFavoritesSearchInput('');
+  if (input?.offsetWidth) input.focus();
+  else document.getElementById('fav-search-trigger')?.focus();
 }
 
 function favoritesTrackListHtml() {
@@ -302,7 +281,14 @@ function updateFavoritesTrackList() {
 }
 
 function toggleFavoritesSearch() {
-  document.getElementById('favorites-filter-input')?.focus();
+  const trigger = document.getElementById('fav-search-trigger');
+  const input = document.getElementById('favorites-filter-input');
+  if (!trigger || !input) return;
+  const opening = trigger.getAttribute('aria-expanded') !== 'true';
+  state.favoritesSearchOpen = opening;
+  trigger.setAttribute('aria-expanded', String(opening));
+  if (opening) input.focus();
+  else trigger.focus();
 }
 
 function renderFavoritesOverlay() {
@@ -331,9 +317,9 @@ function renderFavoritesOverlay() {
   const showTrackToolbar = state.favTab === 'tracks' && favTracks.length > 0 && state.viewState === 'normal';
   const showSongListToolbar = state.favTab === 'songlists' && favSongLists.length > 0 && state.viewState === 'normal';
   const searchPlaceholder = state.favTab === 'songlists'
-    ? '搜索收藏歌单名称或作者'
+    ? '歌单名称或作者'
     : isAll
-      ? '搜索全部收藏（歌名、歌手、专辑）'
+      ? '歌名、歌手或专辑'
       : `在「${cat?.name || '当前分组'}」中搜索`;
   const metaHtml = (showTrackToolbar || showSongListToolbar) ? favToolbarMetaHtml() : '';
   const actionBarHtml = showTrackToolbar ? favListActionBarHtml() : '';
@@ -343,8 +329,8 @@ function renderFavoritesOverlay() {
       <button class="icon-btn" onclick="closeFavoritesOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
       <span class="fav-top-title">我的收藏</span>
       <div class="fav-segmented" role="tablist" aria-label="收藏类型">
-        <button type="button" role="tab" aria-selected="${state.favTab === 'tracks'}" class="fav-seg-btn ${state.favTab === 'tracks' ? 'active' : ''}" onclick="state.favTab='tracks';state.favoritesSearchQuery='';renderFavoritesOverlay()">歌曲</button>
-        <button type="button" role="tab" aria-selected="${state.favTab === 'songlists'}" class="fav-seg-btn ${state.favTab === 'songlists' ? 'active' : ''}" onclick="state.favTab='songlists';state.favoritesSearchQuery='';renderFavoritesOverlay()">歌单<span class="fav-seg-count">${favSongLists.length}</span></button>
+        <button type="button" role="tab" aria-selected="${state.favTab === 'tracks'}" class="fav-seg-btn ${state.favTab === 'tracks' ? 'active' : ''}" onclick="state.favTab='tracks';state.favoritesSearchQuery='';state.favoritesSearchOpen=false;renderFavoritesOverlay()">歌曲</button>
+        <button type="button" role="tab" aria-selected="${state.favTab === 'songlists'}" class="fav-seg-btn ${state.favTab === 'songlists' ? 'active' : ''}" onclick="state.favTab='songlists';state.favoritesSearchQuery='';state.favoritesSearchOpen=false;renderFavoritesOverlay()">歌单<span class="fav-seg-count">${favSongLists.length}</span></button>
       </div>
       <button class="icon-btn" onclick="openFavoritesMoreMenu(this)" aria-label="更多收藏操作" title="更多操作">${ICONS.moreVert}</button>
     </div>
@@ -362,9 +348,11 @@ function renderFavoritesOverlay() {
       ` : ''}
       ${showTrackToolbar || showSongListToolbar ? `
         <div id="fav-sticky-toolbar" class="fav-sticky-toolbar">
-          <div class="pinned-search-bar">
+          ${showTrackToolbar ? `<div id="fav-list-action-bar" class="fav-list-action-bar">${actionBarHtml}</div>
+            <button type="button" class="icon-btn" id="fav-search-trigger" aria-label="搜索收藏歌曲" aria-expanded="${state.favoritesSearchOpen}" aria-controls="fav-filter" onclick="toggleFavoritesSearch()">${ICONS.searchRounded(19)}</button>` : ''}
+          <div class="pinned-search-bar" id="fav-filter">
             ${ICONS.searchRounded(16, 'var(--color-on-surface-variant)')}
-            <input id="favorites-filter-input" type="text" value="${escapeHtml(state.favoritesSearchQuery)}" placeholder="${escapeHtml(searchPlaceholder)}" aria-label="${escapeHtml(searchPlaceholder)}" oninput="handleFavoritesSearchInput(this.value)" onkeydown="if(event.key==='Escape'){clearFavoritesSearch();this.blur();}" />
+            <input id="favorites-filter-input" type="text" value="${escapeHtml(state.favoritesSearchQuery)}" placeholder="${escapeHtml(searchPlaceholder)}" aria-label="${escapeHtml(searchPlaceholder)}" oninput="handleFavoritesSearchInput(this.value)" onkeydown="if(event.key==='Escape'){if(state.favTab==='tracks')toggleFavoritesSearch();else clearFavoritesSearch();}" />
             <button id="favorites-search-clear-btn" type="button" class="pinned-search-clear" ${state.favoritesSearchQuery ? '' : 'hidden'} onclick="clearFavoritesSearch()" aria-label="清空搜索">${ICONS.closeRounded}</button>
           </div>
           ${showTrackToolbar ? `
@@ -373,7 +361,6 @@ function renderFavoritesOverlay() {
             </button>
           ` : ''}
         </div>
-        ${showTrackToolbar ? `<div id="fav-list-action-bar" class="fav-list-action-bar">${actionBarHtml}</div>` : ''}
         <div id="fav-toolbar-meta" class="fav-toolbar-meta" ${metaHtml ? '' : 'hidden'}>${metaHtml}</div>
       ` : ''}
       <div id="favorites-track-list">${favoritesTrackListHtml()}</div>

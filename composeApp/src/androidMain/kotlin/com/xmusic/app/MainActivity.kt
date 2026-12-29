@@ -1,6 +1,9 @@
 package com.xmusic.app
 
 import android.Manifest
+import androidx.compose.runtime.CompositionLocalProvider
+import com.xmusic.core.designsystem.theme.LocalAvailableFestivalSkin
+import com.xmusic.core.designsystem.theme.SkinRepository
 import com.xmusic.feature.settings.UpdateDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -188,31 +191,14 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.AMOLED -> true
             }
-            var forceDarkStatusBar by remember { mutableStateOf(false) }
-            val effectiveDarkStatusBar = useDarkTheme || forceDarkStatusBar
-            DisposableEffect(effectiveDarkStatusBar, useDarkTheme) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (effectiveDarkStatusBar) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    }
-                )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.isNavigationBarContrastEnforced = false
-                }
-                onDispose {}
-            }
-
+            var detailLightIcons by remember { mutableStateOf<Boolean?>(null) }
+            val skinRepository: SkinRepository = koinInject()
+            val activeSkin by skinRepository.activeSkin.collectAsState()
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
 
             var showFullPlayer by rememberSaveable { mutableStateOf(false) }
+            var dockPanelExpanded by remember { mutableStateOf(false) }
 
             LaunchedEffect(playerOpenRequests) {
                 if (playerOpenRequests > 0) {
@@ -228,6 +214,7 @@ class MainActivity : ComponentActivity() {
             var showSearch by remember { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showDisplaySettings by rememberSaveable { mutableStateOf(false) }
+            var showSkinSettings by rememberSaveable { mutableStateOf(false) }
             var showBackgroundProtection by rememberSaveable { mutableStateOf(false) }
             var showAudioEffects by rememberSaveable { mutableStateOf(false) }
             var audioEffectsFromPlayer by rememberSaveable { mutableStateOf(false) }
@@ -352,10 +339,35 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val effectiveSkin = activeSkin?.takeIf { it.id == displayPrefs.skinId }
+            val darkPlayer = showFullPlayer && !showAudioEffects
+            val effectiveDarkStatusBar = darkPlayer || (detailLightIcons
+                ?: effectiveSkin?.prefersLightStatusBarIcons(useDarkTheme) ?: useDarkTheme)
+            val darkNavigation = useDarkTheme || darkPlayer
+            DisposableEffect(effectiveDarkStatusBar, darkNavigation) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (effectiveDarkStatusBar) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkNavigation) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
+                }
+                onDispose {}
+            }
+
             val hasOverlay = showAudioEffects ||
                 showFullPlayer ||
                 showSearch ||
                 showDisplaySettings ||
+                showSkinSettings ||
                 showBackgroundProtection ||
                 showSourceManager ||
                 showWebDavSettings ||
@@ -366,11 +378,12 @@ class MainActivity : ComponentActivity() {
                 showAgreementDocument ||
                 detailState.songList != null
 
-            BackHandler(enabled = hasOverlay) {
+            BackHandler(enabled = hasOverlay || dockPanelExpanded) {
                 when {
                     showAudioEffects -> showAudioEffects = false
                     showFullPlayer -> showFullPlayer = false
                     showDisplaySettings -> showDisplaySettings = false
+                    showSkinSettings -> showSkinSettings = false
                     showBackgroundProtection -> showBackgroundProtection = false
                     showSourceManager -> showSourceManager = false
                     showWebDavSettings -> showWebDavSettings = false
@@ -382,121 +395,147 @@ class MainActivity : ComponentActivity() {
                     detailState.songList != null && detailSearchBackIntercept -> detailSearchCloseSignal++
                     detailState.songList != null -> songListViewModel.clearDetail()
                     showSearch -> showSearch = false
+                    dockPanelExpanded -> dockPanelExpanded = false
                 }
             }
 
             val widgetAdded by (application as XMusicApplication).playbackWidget.added.collectAsState()
-            App(
-                isAppForeground = isInForeground,
-                widgetAdded = widgetAdded,
-                onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
-                onRequestDesktopLyricToggle = ::handleDesktopLyricToggle,
-                onRequestBluetoothLyricToggle = ::handleBluetoothLyricToggle,
-                backgroundProtectionStatus = backgroundProtectionStatus,
-                onOpenBatteryOptimization = {
-                    openBatteryOptimizationSettings(
-                        alreadyIgnored = backgroundProtectionStatus.batteryOptimizationIgnored,
-                        launchForResult = { intent ->
-                            try {
-                                batteryOptimizationLauncher.launch(intent)
-                                true
-                            } catch (_: RuntimeException) {
-                                false
+            CompositionLocalProvider(LocalAvailableFestivalSkin provides effectiveSkin) {
+                App(
+                    isAppForeground = isInForeground,
+                    widgetAdded = widgetAdded,
+                    onPinWidget = { expanded -> requestPlaybackWidget(expanded) },
+                    onRequestDesktopLyricToggle = ::handleDesktopLyricToggle,
+                    onRequestBluetoothLyricToggle = ::handleBluetoothLyricToggle,
+                    backgroundProtectionStatus = backgroundProtectionStatus,
+                    onOpenBatteryOptimization = {
+                        openBatteryOptimizationSettings(
+                            alreadyIgnored = backgroundProtectionStatus.batteryOptimizationIgnored,
+                            launchForResult = { intent ->
+                                try {
+                                    batteryOptimizationLauncher.launch(intent)
+                                    true
+                                } catch (_: RuntimeException) {
+                                    false
+                                }
                             }
+                        )
+                    },
+                    onOpenNotificationSettings = {
+                        val canRequestRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED &&
+                            (!notificationPermissionRequested ||
+                                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+                        if (canRequestRuntime) {
+                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            openAppNotificationSettings()
                         }
-                    )
-                },
-                onOpenNotificationSettings = {
-                    val canRequestRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) != PackageManager.PERMISSION_GRANTED &&
-                        (!notificationPermissionRequested ||
-                            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
-                    if (canRequestRuntime) {
-                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        openAppNotificationSettings()
-                    }
-                },
-                onOpenBackgroundAutoStart = {
-                    // 后台播放保护页仅跳转系统自启动管理，不静默启用桌面挂件的开机广播自愈
-                    openAutoStartSettings()
-                },
-                onOpenAppInfo = { openAppInfoSettings() },
-                onOpenAutoStart = {
-                    // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
-                    BackgroundAutoStart.allow(this@MainActivity)
-                    openAutoStartSettings()
-                },
-                onShowToast = { message ->
-                    android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
-                },
-                onOpenCaptivePortalSettings = {
-                    runCatching {
-                        startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                    }.onFailure {
-                        android.widget.Toast.makeText(
-                            this@MainActivity,
-                            "无法打开系统 Wi-Fi 设置，请手动前往设置完成认证",
-                            android.widget.Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                },
-                onPickLocalScriptFile = { onContentLoaded ->
-                    pendingFileCallback = onContentLoaded
-                    filePickerLauncher.launch(arrayOf("*/*"))
-                },
-                onPickBackupFile = { onBytesLoaded ->
-                    pendingBackupImportCallback = onBytesLoaded
-                    backupImportLauncher.launch(arrayOf("*/*"))
-                },
-                onSaveBackupFile = { fileName, bytes, onResult ->
-                    pendingBackupExport = bytes to onResult
-                    backupExportLauncher.launch(fileName)
-                },
-                showFullPlayer = showFullPlayer,
-                allowAutoPlayOnLaunch = !openedFromMedia,
-                onPlaybackControllerReady = (application as XMusicApplication).playbackWidget::attach,
-                onShowFullPlayerChange = { showFullPlayer = it },
-                showFavorites = showFavorites,
-                onShowFavoritesChange = { showFavorites = it },
-                showHistory = showHistory,
-                showSearch = showSearch,
-                onShowSearchChange = { showSearch = it },
-                onShowHistoryChange = { showHistory = it },
-                showSettings = showSettings,
-                onShowSettingsChange = { showSettings = it },
-                showDisplaySettings = showDisplaySettings,
-                onShowDisplaySettingsChange = { showDisplaySettings = it },
-                showBackgroundProtection = showBackgroundProtection,
-                onShowBackgroundProtectionChange = { showBackgroundProtection = it },
-                showAudioEffects = showAudioEffects,
-                audioEffectsFromPlayer = audioEffectsFromPlayer,
-                onShowAudioEffectsChange = { visible, fromPlayer ->
-                    showAudioEffects = visible
-                    if (visible) audioEffectsFromPlayer = fromPlayer
-                },
-                showSourceManager = showSourceManager,
-                onShowSourceManagerChange = { showSourceManager = it },
-                showWebDavSettings = showWebDavSettings,
-                onShowWebDavSettingsChange = { showWebDavSettings = it },
-                showLocalBackup = showLocalBackup,
-                onShowLocalBackupChange = { showLocalBackup = it },
-                showAgreementDocument = showAgreementDocument,
-                onShowAgreementDocumentChange = { showAgreementDocument = it },
-                detailSearchCloseSignal = detailSearchCloseSignal,
-                onDetailSearchBackInterceptChange = { detailSearchBackIntercept = it },
-                onForceDarkStatusBarChange = { forceDarkStatusBar = it },
-                appVersionName = appVersionName,
-                updateDialog = { state, dismiss, skip, select, retry ->
-                    UpdateDialog(state, appVersionName.orEmpty(), dismiss, skip, select, retry) { url ->
-                        openRelease(url, dismiss)
-                    }
-                },
-                onExitApp = { finish() }
-            )
+                    },
+                    onOpenBackgroundAutoStart = {
+                        // 后台播放保护页仅跳转系统自启动管理，不静默启用桌面挂件的开机广播自愈
+                        openAutoStartSettings()
+                    },
+                    onOpenAppInfo = { openAppInfoSettings() },
+                    onOpenAutoStart = {
+                        // 入口在「桌面播放挂件」弹窗：先落应用内的自启动意图，再跳系统自启动设置
+                        BackgroundAutoStart.allow(this@MainActivity)
+                        openAutoStartSettings()
+                    },
+                    onShowToast = { message ->
+                        android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenCaptivePortalSettings = {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+                        }.onFailure {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "无法打开系统 Wi-Fi 设置，请手动前往设置完成认证",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onPickLocalScriptFile = { onContentLoaded ->
+                        pendingFileCallback = onContentLoaded
+                        filePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onPickBackupFile = { onBytesLoaded ->
+                        pendingBackupImportCallback = onBytesLoaded
+                        backupImportLauncher.launch(arrayOf("*/*"))
+                    },
+                    onSaveBackupFile = { fileName, bytes, onResult ->
+                        pendingBackupExport = bytes to onResult
+                        backupExportLauncher.launch(fileName)
+                    },
+                    showFullPlayer = showFullPlayer,
+                    dockPanelExpanded = dockPanelExpanded,
+                    onDockPanelExpandedChange = { dockPanelExpanded = it },
+                    allowAutoPlayOnLaunch = !openedFromMedia,
+                    onPlaybackControllerReady = (application as XMusicApplication).playbackWidget::attach,
+                    onShowFullPlayerChange = { showFullPlayer = it },
+                    showFavorites = showFavorites,
+                    onShowFavoritesChange = { showFavorites = it },
+                    showHistory = showHistory,
+                    showSearch = showSearch,
+                    onShowSearchChange = { showSearch = it },
+                    onShowHistoryChange = { showHistory = it },
+                    showSettings = showSettings,
+                    onShowSettingsChange = { showSettings = it },
+                    showDisplaySettings = showDisplaySettings,
+                    onShowDisplaySettingsChange = { showDisplaySettings = it },
+                    showSkinSettings = showSkinSettings,
+                    onShowSkinSettingsChange = { showSkinSettings = it },
+                    showBackgroundProtection = showBackgroundProtection,
+                    onShowBackgroundProtectionChange = { showBackgroundProtection = it },
+                    showAudioEffects = showAudioEffects,
+                    audioEffectsFromPlayer = audioEffectsFromPlayer,
+                    onShowAudioEffectsChange = { visible, fromPlayer ->
+                        showAudioEffects = visible
+                        if (visible) audioEffectsFromPlayer = fromPlayer
+                    },
+                    showSourceManager = showSourceManager,
+                    onShowSourceManagerChange = { showSourceManager = it },
+                    showWebDavSettings = showWebDavSettings,
+                    onShowWebDavSettingsChange = { showWebDavSettings = it },
+                    showLocalBackup = showLocalBackup,
+                    onShowLocalBackupChange = { showLocalBackup = it },
+                    showAgreementDocument = showAgreementDocument,
+                    onShowAgreementDocumentChange = { showAgreementDocument = it },
+                    detailSearchCloseSignal = detailSearchCloseSignal,
+                    onDetailSearchBackInterceptChange = { detailSearchBackIntercept = it },
+                    onDetailLightIconsChange = { detailLightIcons = it },
+                    appVersionName = appVersionName,
+                    updateDialog = { state, dismiss, skip, select, retry ->
+                        UpdateDialog(state, appVersionName.orEmpty(), dismiss, skip, select, retry) { url ->
+                            openRelease(url, dismiss)
+                        }
+                    },
+                    onOpenExternalUrl = ::openExternalUrl,
+                    onExitApp = { finish() }
+                )
+            }
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true) &&
+            !trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            android.widget.Toast.makeText(this, "链接协议不受支持", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(trimmed))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            startActivity(intent)
+        } catch (error: RuntimeException) {
+            if (error !is android.content.ActivityNotFoundException && error !is SecurityException) throw error
+            android.widget.Toast.makeText(this, "无法打开浏览器，请检查浏览器设置", android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

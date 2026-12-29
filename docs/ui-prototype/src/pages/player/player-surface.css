@@ -1,0 +1,38 @@
+/* 两层材质共用裁切窗口，实际控件和浮动唱片不受裁切。 */
+#phone.surface-moving {
+  #full-player.full-player {
+    background:rgb(0 0 0 / var(--surface-shade));
+    &::before {
+      content:""; position:absolute; inset:0; z-index:-2; pointer-events:none;
+      background:var(--mini-surface);
+      background-position:var(--surface-origin);
+      background-size:var(--surface-size);
+      background-repeat:no-repeat;
+      clip-path:var(--surface-window);
+      opacity:var(--surface-gain);
+    }
+    &::after {
+      clip-path:var(--surface-window);
+      opacity:var(--surface-depth);
+    }
+    /* 保留主题既有的模糊、透明度和用户的封面动效开关。 */
+    :is(.fp-wave-bg,.fp-wave-ring) { mask-image:linear-gradient(rgb(0 0 0 / var(--surface-wave)) 0 100%); }
+  }
+  .bottom-nav {
+    transform:translateY(calc(9px * (1 - var(--surface-nav))));
+    filter:opacity(var(--surface-nav));
+  }
+  .mini-player-wrap, #dock-panel { filter:opacity(var(--surface-shell)); }
+  /* 背景尚未升到状态栏时保留首页的底色和文字对比度。 */
+  &[data-materials~="player"] .status-bar { --surface-ink:var(--skin-ink); }
+  &:not(.detail-immersive) .status-bar {
+    position:relative; isolation:isolate; transition:none;
+    color:color-mix(in srgb,var(--bar-ink,var(--scene-ink)) calc(100% * var(--surface-header)),
+      var(--surface-ink,var(--deck-foreground))) !important;
+    &::before {
+      content:""; position:absolute; inset:0 0 auto; height:36px; z-index:-1;
+      background:var(--skin-header,var(--scene-mist,var(--color-bg)));
+      opacity:var(--surface-header);
+    }
+  }
+}

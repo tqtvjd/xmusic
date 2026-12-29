@@ -1,7 +1,9 @@
 import './discover.css';
+import { syncMarket } from './market.js';
+import { homeScene } from '../../components/HomeScene.js';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
-import { PLATFORM_DISCOVER_CONFIG, PLAYLISTS } from '../../state/mock/tracks.js';
+import { PLATFORM_DISCOVER_CONFIG, PLAYLISTS, playlistArt } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
 
 /* ============================================================
@@ -10,7 +12,9 @@ import { state } from '../../state/store.js';
 function renderPlaylistSkeleton() {
   const count = state.playlistCols * 3;
   const radius = state.playlistCols === 4 ? 12 : state.playlistCols === 3 ? 14 : 18;
-  return `<div class="playlist-grid cols-${state.playlistCols}">${Array.from({ length: count }, () => `
+  return `<div class="skeleton feature-placeholder"></div>
+    <div class="collection-heading" style="height:44px;"><div class="skeleton" style="width:76px;height:18px;"></div></div>
+    <div class="playlist-grid cols-${state.playlistCols}">${Array.from({ length: count }, () => `
     <div>
       <div class="skeleton" style="width:100%;aspect-ratio:1/1;border-radius:${radius}px;"></div>
       <div class="skeleton" style="height:13px;width:85%;margin-top:7px;"></div>
@@ -54,6 +58,31 @@ function requestPlaylist(retry = false) {
   requestResult('playlist', renderPlaylist, retry);
 }
 
+// 首张歌单使用独立推荐位，保留原封面与详情转场锚点。
+function featuredPlaylist(p, label) {
+  const title = escapeHtml(maybeLong(p.name)).replace(' · ', '<br>');
+  const cover = coverHtml(p.grad, 'playlist-cover').replace('class="cover ', `data-playlist-cover="${p.id}" class="cover `);
+  return `<button class="playlist-feature" style="--feature-cover:${escapeHtml(playlistArt[p.grad])}" onclick="openDetail('${p.id}')">
+    <span class="feature-caption">${escapeHtml(label)}歌单${ICONS.chevronRight}</span>
+    <strong data-playlist-title="${p.id}">${title}</strong>
+    <span class="feature-meta" data-playlist-playcount="${p.id}">${ICONS.headphonesRounded(13)} ${p.playCount} · ${escapeHtml(p.author)}</span>
+    <span class="feature-record" aria-hidden="true">${cover}</span>
+  </button>`;
+}
+
+function collectionHeading(title) {
+  const cols = state.playlistCols;
+  const next = cols === 4 ? 2 : cols + 1;
+  const cells = Array.from({length:cols}, (_,i) => `<rect x="${i*6}" width="4.5" height="7" rx="1"/><rect x="${i*6}" y="9" width="4.5" height="7" rx="1"/>`).join('');
+  return `<div class="collection-heading">
+    <h3>${escapeHtml(title)}</h3>
+    <button onclick="setPlaylistCols(${next})" aria-label="当前每行 ${cols} 列，切换到 ${next} 列">
+      <svg aria-hidden="true" width="19" height="16" viewBox="0 0 ${cols*6-1.5} 16" fill="currentColor">${cells}</svg>
+      ${cols} 列
+    </button>
+  </div>`;
+}
+
 function renderPlaylist() {
   const el = document.getElementById('screen-playlist');
   const colsCls = `cols-${state.playlistCols}`;
@@ -69,12 +98,15 @@ function renderPlaylist() {
     const iconSize = state.playlistCols === 4 ? 10 : state.playlistCols === 3 ? 11 : 12;
     const issue = resultFeedback.playlist.issue;
     const playlists = issue === 'more' ? PLAYLISTS.slice(0, 4) : PLAYLISTS;
-    body = `<div class="playlist-grid ${colsCls}">${playlists.map(p => `
-      <div class="playlist-card" onclick="openDetail('${p.id}')">
+    const gridOnly = el.closest('#phone').dataset.featureLayout === 'grid';
+    body = (gridOnly ? '' : featuredPlaylist(playlists[0], sortObj.name)) +
+      collectionHeading(gridOnly ? sortObj.name + '歌单' : '更多歌单') +
+      `<div class="playlist-grid ${colsCls}">${playlists.slice(gridOnly ? 0 : 1).map(p => `
+      <button class="playlist-card" onclick="openDetail('${p.id}')">
         ${coverHtml(p.grad, 'playlist-cover', `<span class="play-count-badge" data-playlist-playcount="${p.id}">${ICONS.headphonesRounded(iconSize)}<span>${p.playCount}</span></span>`).replace('class="cover ', `data-playlist-cover="${p.id}" class="cover `)}
-        <div class="playlist-name" data-playlist-title="${p.id}">${maybeLong(p.name)}</div>
-        <div class="playlist-author">${p.author}</div>
-      </div>
+        <div class="playlist-name" data-playlist-title="${p.id}">${escapeHtml(maybeLong(p.name))}</div>
+        <div class="playlist-author">${escapeHtml(p.author)}</div>
+      </button>
     `).join('')}</div>`;
   }
 
@@ -88,7 +120,8 @@ function renderPlaylist() {
     : `<span style="font-size:13px;font-weight:600;color:var(--color-on-surface-variant);flex:1;">${sortObj.name}歌单</span>`;
 
   el.innerHTML = `
-    <div class="discover-head">
+    <div class="home-head discover-head">
+      ${homeScene}
       <div class="page-header">
         <h2 class="page-title">发现</h2>
         ${searchLaunchButton()}
@@ -115,9 +148,9 @@ function renderPlaylist() {
       ${body}
       ${resultFeedback.playlist.issue === 'more' ? cachedErrorHtml('playlist') : ''}
     </div>
-    <div class="detail-scroll-spacer"></div>
-    </div>
+    <div class="scroll-bottom-spacer"></div>
   `;
+  syncMarket();
   initUnifiedTabIndicators();
 }
 

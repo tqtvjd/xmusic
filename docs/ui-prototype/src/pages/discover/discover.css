@@ -43,11 +43,11 @@
 
 /* 发现页主体作用域 */
 #screen-playlist {
-  .filter-toolbar {
+  .discover-head .filter-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 14px;
+    margin-bottom: 0;
   }
   .segmented {
     display: inline-flex;
@@ -78,7 +78,58 @@
   .playlist-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .playlist-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 
-  .playlist-card { cursor: pointer; }
+  .playlist-card {
+    cursor:pointer; padding:0; border:none; background:none; min-width:0;
+    text-align:left; font:inherit; align-self:start; border-radius:14px;
+  }
+  .playlist-feature,.feature-placeholder {
+    --poster-size:var(--feature-height,clamp(130px,36cqw,145px));
+    width:100%; min-height:var(--poster-size); border-radius:var(--scene-radius);
+  }
+  .playlist-feature {
+    position:relative; isolation:isolate;
+    display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
+    padding:8px min(42%,calc(var(--poster-size) + 16px)) 8px 16px; overflow:hidden; text-align:left;
+    background:var(--scene-hero); color:var(--scene-on-hero);
+    border:0; box-shadow:var(--scene-shadow);
+    cursor:pointer; font:inherit;
+  }
+  .playlist-feature::before {
+    content:""; position:absolute; inset:0; z-index:-1;
+    background:var(--scene-art) center/cover no-repeat,
+      repeating-radial-gradient(circle at 83% 76%,transparent 0 8px,#ffffff10 9px,transparent 10px 15px);
+    mask-image:linear-gradient(100deg,#0005,black 67%);
+  }
+  .feature-caption,.feature-meta { display:flex; align-items:center; gap:4px; font-size:12px; }
+  .feature-caption { color:var(--scene-highlight); font-weight:700; }
+  .feature-caption svg { width:14px; height:14px; stroke:currentColor; }
+  .playlist-feature strong {
+    font-size:clamp(18px,5.3cqw,22px); line-height:1.26;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+    overflow:hidden; margin-block:8px 5px; overflow-wrap:anywhere; text-wrap:balance;
+  }
+  .feature-meta { max-width:100%; white-space:nowrap; overflow:hidden; opacity:.86; font-size:11px; }
+  .feature-meta svg { flex:none; }
+  .feature-record {
+    position:absolute; width:min(30%,calc(var(--poster-size) - 24px)); aspect-ratio:1;
+    right:min(9%,calc(var(--poster-size) * .25)); top:50%; transform:translateY(-50%);
+  }
+  .feature-record::before {
+    content:""; position:absolute; inset:2% -25% 2% 29%; border-radius:50%;
+    background:conic-gradient(from 0deg,transparent 7%,#fff3 15%,transparent 25% 40%,#fff4 49%,transparent 55%),
+      repeating-radial-gradient(circle,#17151c 0 2px,#37323a 2.6px 3px);
+    box-shadow:0 0 0 1px var(--scene-highlight),0 8px 15px #0005;
+  }
+  .feature-record .playlist-cover { border-radius:14px; box-shadow:0 8px 18px #0006,0 0 0 1px #fff4; }
+  .collection-heading { display:flex; align-items:center; justify-content:space-between; margin:6px 0 2px; }
+  .collection-heading h3 { margin:0; font-size:18px; color:var(--scene-ink); }
+  .collection-heading button {
+    display:flex; align-items:center; justify-content:center; gap:6px;
+    color:var(--color-on-surface-variant); background:none; border:none;
+    min-height:44px; cursor:pointer; font-size:13px;
+  }
+  .collection-heading button:hover { color:var(--scene-accent); }
+  :is(.playlist-card,.playlist-feature):active { opacity:.86; }
   .playlist-cover { width: 100%; aspect-ratio: 1 / 1; border: none; box-shadow: var(--shadow-card); }
   .cols-2 .playlist-cover { border-radius: 18px; }
   .cols-3 .playlist-cover { border-radius: 14px; }
@@ -130,4 +181,23 @@
     text-overflow: ellipsis;
   }
   .cols-3 .playlist-author, .cols-4 .playlist-author { display: none; }
+}
+
+/* 紧凑样式保留整张海报的点击区域和封面转场锚点。 */
+#phone[data-feature-layout="compact"] { --feature-height:108px; }
+#phone[data-feature-layout="grid"] .feature-placeholder { display:none; }
+@media (max-height:700px) {
+  #screen-playlist {
+    --feature-height:106px;
+    .playlist-feature strong { margin-block:4px; font-size:18px; }
+    .collection-heading { margin:0; }
+    .cols-2 .playlist-author { display:none; }
+  }
+}
+@media (max-height:600px) {
+  #screen-playlist {
+    --feature-height:88px;
+    .feature-caption { display:none; }
+    .cols-2 .playlist-name { -webkit-line-clamp:1; }
+  }
 }

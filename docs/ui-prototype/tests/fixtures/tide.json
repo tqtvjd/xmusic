@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "tide",
+  "version": 1,
+  "colors": {
+    "light": {
+      "primary": "#096861", "background": "#EDF6F5", "surface": "#FFFFFF",
+      "onSurface": "#102C31", "onSurfaceVariant": "#485F63",
+      "selectedContainer": "#BEEBE1", "onSelected": "#08433F",
+      "container": "#E1EFEE", "high": "#D3E5E5"
+    },
+    "dark": {
+      "primary": "#76E4D6", "background": "#081822", "surface": "#122A38",
+      "onSurface": "#E7F5FA", "onSurfaceVariant": "#A0BFCB",
+      "selectedContainer": "#164941", "onSelected": "#C3FBF1",
+      "container": "#193440", "high": "#254755"
+    },
+    "amoled": { "background":"#000000" }
+  },
+  "components": {
+    "layout": { "feature":"compact", "chartArt":"covers", "ornamentMotion":"still" },
+    "scene": { "start":"#123859", "end":"#137568", "foreground":"#F4FFFD", "highlight":"#A9FAEA" }
+  }
+}

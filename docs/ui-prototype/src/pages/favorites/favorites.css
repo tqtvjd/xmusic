@@ -177,7 +177,7 @@ button.fav-choice:hover { background:var(--color-primary-container); }
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 52px;
+    height: var(--favorites-nav-height);
     padding: 0 8px 0 6px;
     flex-shrink: 0;
     background: var(--color-bg);
@@ -259,14 +259,6 @@ button.fav-choice:hover { background:var(--color-primary-container); }
     gap: 8px;
     padding: 4px 0 8px;
     min-height: 42px;
-  }
-  .fav-action-right {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-    min-width: 0;
-    flex: 1;
   }
   .fav-action-link {
     border: none;
@@ -425,18 +417,7 @@ button.fav-choice:hover { background:var(--color-primary-container); }
     font-size: 12px;
     color: var(--color-on-surface-variant);
   }
-  .fav-toolbar-meta .fav-sort-reset {
-    border: none;
-    background: transparent;
-    color: var(--color-primary);
-    font-size: 12px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    padding: 2px 4px;
-    border-radius: 6px;
-  }
-  .fav-toolbar-meta .fav-sort-reset:hover { background: var(--color-primary-container); }
+
 
   /* 清理重复歌曲视图 */
   .fav-dedupe-list {
@@ -551,3 +532,44 @@ button.fav-choice:hover { background:var(--color-primary-container); }
   #overlay-favorites .fav-seg-btn { padding: 0 9px; font-size: 12px; }
   .play-all-pill { padding: 0 13px; font-size: 12.5px; }
 }
+
+
+/* 搜索框收起后保留筛选，清除按钮随匹配摘要显示。 */
+#phone #overlay-favorites {
+  .fav-group-strip { margin-block:6px 0; }
+  .fav-group-strip .fav-chip-row { margin-bottom:0; }
+  .fav-sticky-toolbar:has(#fav-search-trigger) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto auto;
+    align-items:center; gap:6px 4px; margin-bottom:0;
+    .fav-list-action-bar { display:contents; }
+    .play-all-pill { justify-self:start; padding-inline:14px; height:40px; }
+    .fav-cross-pill { order:4; grid-column:1/-1; justify-self:end; }
+    .fav-sort-btn {
+      height:44px; padding-inline:8px; background:transparent; border:none;
+      &.active { color:var(--scene-accent); }
+    }
+    #fav-search-trigger { order:1; width:44px; height:44px; }
+    #fav-search-trigger[aria-expanded=true] {
+      background:var(--color-primary-container); color:var(--color-on-primary-container);
+    }
+    #fav-search-trigger[aria-expanded=false] + .pinned-search-bar { display:none; }
+    .pinned-search-bar { order:3; grid-column:1/-1; height:42px; }
+
+  }
+  .fav-toolbar-meta[hidden] { display:none; }
+  .fav-toolbar-meta span { min-width:0; overflow-wrap:anywhere; }
+  .fav-seg-btn { position:relative; height:34px; }
+  .fav-seg-btn::after { content:""; position:absolute; inset:-5px 0; }
+  .fav-clear-filter {
+    background:none; border:none; color:var(--scene-accent); font:inherit;
+    flex:none; min-height:40px; cursor:pointer;
+  }
+  .fav-sticky-toolbar:has([aria-expanded=true]) + .fav-toolbar-meta .fav-clear-filter { display:none; }
+}
+
+.group-filter {
+  width:100%; height:44px; border:1px solid var(--scene-stroke); border-radius:var(--scene-radius);
+  background:var(--color-surface-container); color:var(--scene-ink); font:inherit; padding:0 14px;
+}
+.group-list .group-entry[hidden] { display:none; }

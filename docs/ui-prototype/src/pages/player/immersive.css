@@ -1,0 +1,29 @@
+/* 歌词页压低背景亮度。只给背景层本身做插值，切换歌词时不影响共享控件。 */
+@property --lyrics-dim {
+  syntax:"<number>";
+  inherits:false;
+  initial-value:0;
+}
+
+/* 全屏和转场复用同一张底图，落位时只撤销裁切。两团环境光随取色变化，
+   不依赖大图滤镜或常驻动画。下半部留给歌词预览、时间和播放控制。 */
+#phone:is(.music-palette,:not([data-materials~="player"])) #full-player {
+  --player-surface:
+    radial-gradient(ellipse 72% 47% at 27% 31%,
+      color-mix(in srgb,var(--music-glow) 21%,transparent),transparent 88%),
+    radial-gradient(ellipse 60% 42% at 93% 40%,
+      color-mix(in srgb,var(--music-top) 46%,transparent),transparent),
+    linear-gradient(166deg,var(--music-top) 9%,var(--music-bottom) 91%);
+}
+/* 使用旧版播放材质且未声明调色策略的主题继续绘制自己的 --player-surface。 */
+#phone #full-player {
+  &::after {
+    content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+    background:linear-gradient(rgb(0 0 0 / var(--lyrics-dim)) 0 100%),var(--player-surface);
+  }
+  &.lyrics-mode::after { --lyrics-dim:.27; }
+  @media (prefers-reduced-motion:no-preference) {
+    &::after { transition:--lyrics-dim 240ms ease; }
+  }
+}
+#phone:not(.surface-moving) #full-player.full-player { background:transparent; }

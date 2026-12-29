@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "id": "spring-2027",
+  "version": 5,
+  "name": "新春版",
+  "playerPalette": {
+    "mode": "blended",
+    "baseColor": "#850F1C",
+    "accentColor": "#FFD889",
+    "themeWeight": {
+      "mini": 0.8,
+      "fullscreen": 0.6
+    }
+  },
+  "colors": {
+    "light": {
+      "primary": "#A91022",
+      "onPrimary": "#FFFFFF",
+      "background": "#FBF6EF",
+      "surface": "#FFFCF7",
+      "onSurface": "#32191B",
+      "onSurfaceVariant": "#725B54",
+      "selectedContainer": "#FFE1DB",
+      "onSelected": "#8B1120",
+      "container": "#F3E7DF",
+      "high": "#EBD8CF",
+      "dockSurface": "#FFFAF2EB",
+      "dockInk": "#501823",
+      "dockAccent": "#AC1021",
+      "dockLine": "#AE782C39",
+      "dockShadow": "#6020111C",
+      "dockTint": "#F8D2831C",
+      "dockPanelSurface": "#FFFAF5F5",
+      "dockSecondaryInk": "#774D48",
+      "dockHighlight": "#FFFDF5C9"
+    },
+    "dark": {
+      "primary": "#FFB6A7",
+      "onPrimary": "#450910",
+      "background": "#160D10",
+      "surface": "#241619",
+      "onSurface": "#FFF3EB",
+      "onSurfaceVariant": "#CBB3AB",
+      "selectedContainer": "#57202A",
+      "onSelected": "#FFE1D5",
+      "container": "#332024",
+      "high": "#492E33",
+      "dockSurface": "#2E171CF2",
+      "dockInk": "#FFF3E3",
+      "dockAccent": "#FFD992",
+      "dockPanelSurface": "#351D23FA",
+      "dockSecondaryInk": "#E0BFB7",
+      "dockHighlight": "#EBC58140",
+      "dockLine": "#EBC5814D",
+      "dockShadow": "#00000055",
+      "dockTint": "#AD182720"
+    },
+    "amoled": {
+      "background": "#000000",
+      "surface": "#130D0E",
+      "dockSurface": "#100B0CFA",
+      "dockPanelSurface": "#160F10FA"
+    }
+  },
+  "materials": {
+    "header": {
+      "type": "linearGradient",
+      "angle": 100,
+      "colors": [
+        "#891321",
+        "#A81724",
+        "#751120"
+      ]
+    },
+    "miniPlayer": {
+      "type": "linearGradient",
+      "angle": 110,
+      "colors": [
+        "#991320",
+        "#76101D",
+        "#91101B"
+      ]
+    },
+    "player": {
+      "type": "linearGradient",
+      "angle": 180,
+      "colors": [
+        "#87101B",
+        "#510C15",
+        "#1E0409"
+      ]
+    },
+    "selected": {
+      "type": "linearGradient",
+      "angle": 180,
+      "colors": [
+        "#FFF0CC",
+        "#EBC581",
+        "#FBE1B2"
+      ]
+    },
+    "playButton": {
+      "type": "radialGradient",
+      "colors": [
+        "#D83932",
+        "#A81724",
+        "#6D1220"
+      ]
+    }
+  },
+  "components": {
+    "layout": {
+      "feature": "standard",
+      "chartArt": "record",
+      "ornamentMotion": "reveal"
+    },
+    "scene": {
+      "start": "#571323",
+      "end": "#A81724",
+      "foreground": "#FFF6E9",
+      "highlight": "#EBC581"
+    },
+    "categorySelector": {
+      "style": "glass",
+      "selectedText": "#801020"
+    },
+    "miniPlayer": {
+      "borderColor": "#EBC58140",
+      "progressColor": "#FFDA88",
+      "foreground": "#FFF9F1",
+      "secondary": "#F9D9C3"
+    },
+    "playButton": {
+      "style": "doubleRing",
+      "ringColor": "#EBC581",
+      "glowColor": "#EBC58155"
+    },
+    "lyrics": {
+      "activeColor": "#FFDD9F",
+      "inactiveColor": "#E9CBC3"
+    },
+    "player": {
+      "foreground": "#FFF7EB",
+      "accent": "#F5CC89",
+      "coverRatio": 0.62
+    },
+    "header": {
+      "foreground": "#FFFAEE",
+      "glass": "#FFFFFF1F",
+      "outline": "#FFDEAC77"
+    }
+  },
+  "assets": {
+    "preview": "assets/preview.webp",
+    "headerHome": "assets/header_home.webp",
+    "headerLite": "assets/header_lite.webp",
+    "playerDecor": "assets/player_decor.webp",
+    "vinylTexture": "assets/vinyl_texture.webp",
+    "vinylFrame": "assets/vinyl_frame.webp",
+    "tonearm": "assets/tonearm.webp",
+    "miniVinyl": "assets/mini_vinyl.webp",
+    "featureDecor": "assets/feature.webp",
+    "chartDecor": "assets/chart-decor.webp",
+    "libraryDecor": "assets/library-decor.webp",
+    "headerChart": "assets/chart.webp",
+    "headerLibrary": "assets/knot.webp",
+    "coverA": "assets/ridge.webp",
+    "coverB": "assets/plum.webp",
+    "coverC": "assets/lake.webp",
+    "emptyDecor": "assets/clouds.webp"
+  }
+}

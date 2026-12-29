@@ -21,7 +21,6 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,10 +30,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -53,12 +53,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicQueueIcon
+import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.model.PlaybackMode
-import com.xmusic.core.player.actions
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.player.actions
 import kotlin.math.roundToLong
 
 /**
@@ -96,8 +97,11 @@ fun PlayerControlsSection(
         0f
     }
 
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val colors = playerColors()
+    val skin = LocalFestivalSkin.current
+    val trackColor = colors.surfaceContainerHigh
+    val primaryColor = colors.primary
+    val highlight = skin?.color("lyrics.activeColor") ?: primaryColor
     val progressInput = if (canSeek) {
         Modifier
             .onKeyEvent { event ->
@@ -153,19 +157,20 @@ fun PlayerControlsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 28.dp)
-                    .then(transition.fade(PlayerFade.Toolbar))
                     .clearAndSetSemantics {},
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
+                    modifier = transition.panelTarget(PlayerSlot.PanelElapsed, PlayerSlot.FullElapsed, PlayerFade.Toolbar),
                     text = formatTimeMs(displayPosMs),
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.onSurfaceVariant
                 )
                 Text(
+                    modifier = transition.panelTarget(PlayerSlot.PanelDuration, PlayerSlot.FullDuration, PlayerFade.Toolbar),
                     text = if (canSeek) formatTimeMs(durationMs) else "--:--",
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = colors.onSurfaceVariant
                 )
             }
 
@@ -173,7 +178,7 @@ fun PlayerControlsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .then(transition.fade(PlayerFade.Progress))
+                    .then(transition.panelTarget(PlayerSlot.PanelTimeline, PlayerSlot.FullTimeline, PlayerFade.Progress))
                     .semantics {
                         contentDescription = "播放进度"
                         val elapsed = spokenPlaybackTime(displayPosMs)
@@ -213,7 +218,7 @@ fun PlayerControlsSection(
                 )
                 if (thumbX > startX) {
                     drawLine(
-                        color = primaryColor,
+                        brush = Brush.horizontalGradient(listOf(primaryColor, highlight), startX, thumbX),
                         start = Offset(startX, cy),
                         end = Offset(thumbX, cy),
                         strokeWidth = strokePx,
@@ -221,7 +226,7 @@ fun PlayerControlsSection(
                     )
                 }
                 drawCircle(
-                    color = if (canSeek) primaryColor else trackColor,
+                    color = if (canSeek) highlight else trackColor,
                     radius = thumbRadius,
                     center = Offset(thumbX, cy)
                 )
@@ -275,9 +280,9 @@ fun PlayerControlsSection(
                     imageVector = modeIcon,
                     contentDescription = null,
                     tint = if (playback.playbackMode == PlaybackMode.ORDER) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        colors.onSurfaceVariant
                     } else {
-                        MaterialTheme.colorScheme.primary
+                        colors.primary
                     },
                     modifier = Modifier.size(22.dp)
                 )
@@ -286,12 +291,14 @@ fun PlayerControlsSection(
             IconButton(
                 enabled = playback.actions().previous,
                 onClick = onSkipToPrevious,
-                modifier = Modifier.size(48.dp).then(transition.fade(PlayerFade.Toolbar))
+                modifier = Modifier.size(48.dp).then(
+                    transition.panelTarget(PlayerSlot.PanelPrevious, PlayerSlot.FullPrevious, PlayerFade.Toolbar)
+                )
             ) {
                 Icon(
                     imageVector = XMusicIcons.SkipPrevious,
                     contentDescription = "上一曲",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = colors.onSurface,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -301,14 +308,14 @@ fun PlayerControlsSection(
                 onClick = onTogglePlayPause,
                 shape = CircleShape,
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
                 ),
                 modifier = Modifier.size(64.dp).then(transition.anchor(PlayerSlot.Play))
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = colors.onPrimary,
                         strokeWidth = 2.5.dp,
                         modifier = Modifier.size(24.dp)
                     )
@@ -329,7 +336,7 @@ fun PlayerControlsSection(
                 Icon(
                     imageVector = XMusicIcons.SkipNext,
                     contentDescription = "下一曲",
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = colors.onSurface,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -337,7 +344,7 @@ fun PlayerControlsSection(
             IconButton(onClick = onOpenQueue, modifier = transition.anchor(PlayerSlot.Queue)) {
                 XMusicQueueIcon(
                     size = 22.dp,
-                    tint = MaterialTheme.colorScheme.onSurface
+                    tint = colors.onSurface
                 )
             }
         }

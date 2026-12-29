@@ -22,12 +22,23 @@ import './pages/favorites/favorites.js';
 import './pages/settings/settings.js';
 import './pages/player/audio-effects.js';
 import './pages/player/player.js';
+import './pages/player/comment-sheet.js';
 import './pages/player/lyrics.js';
+
+import './styles/scene.css';
+import './styles/skin-components.css';
+import './styles/skin-surfaces.css';
+import './styles/skin-home.css';
+import './styles/home-scene.css';
+import './styles/player-template.css';
+import './pages/player/immersive.css';
+import './styles/secondary-template.css';
+import { initializeSkins } from './skins/skin-manager.js';
 
 // 路由与原型初始化启动
 import './state/router.js';
 
 // 所有 CSS 与页面首屏 DOM 就绪后再解除加载遮罩，避免首帧 FOUC 闪烁
-requestAnimationFrame(() => {
+initializeSkins().finally(() => requestAnimationFrame(() => {
   document.documentElement.classList.remove('proto-loading');
-});
+}));

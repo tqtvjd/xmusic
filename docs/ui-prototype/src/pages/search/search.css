@@ -377,3 +377,13 @@
     opacity: 0.82;
   }
 }
+
+#screen-search {
+  .history-actions { display:flex; align-items:center; gap:4px; }
+  .history-toggle { color:var(--color-primary); }
+  .search-history-chips.collapsed {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+    .search-history-chip[hidden] { display:none; }
+    .search-history-chip-btn { flex:1; }
+  }
+}

@@ -1,26 +1,90 @@
 import { registerGlobals } from '../../core/registry.js';
+import { escapeHtml } from '../../core/utils.js';
 import { ICONS } from '../../components/icons.js';
-import { CACHE_LIMITS, SOURCES, THEME_PRESETS } from '../../state/mock/tracks.js';
+import { CACHE_LIMITS, SOURCES } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
+
+import { skinSummary } from './theme-skins.js';
+
+function bindSettingsFilter(el, previousQuery, wasOpen) {
+  const trigger = el.querySelector('.settings-search-trigger');
+  const field = el.querySelector('.settings-filter');
+  const input = el.querySelector('.settings-filter input');
+  const clear = el.querySelector('.settings-filter button');
+  const status = el.querySelector('.settings-miss');
+  const groups = Array.from(el.querySelectorAll('.settings-card'), card => ({
+    card, label: card.previousElementSibling, rows: card.querySelectorAll('.settings-row')
+  }));
+  function filter() {
+    const keyword = input.value.trim().toLowerCase();
+    clear.hidden = !input.value;
+    trigger.classList.toggle('filtered', Boolean(keyword));
+    trigger.setAttribute('aria-label', keyword ? `搜索设置，已筛选「${input.value}」` : '搜索设置');
+    let total = 0;
+    for (const { card, label, rows } of groups) {
+      let visible = 0;
+      for (const row of rows) {
+        const match = (label.textContent + ' ' + row.textContent).toLowerCase().includes(keyword);
+        row.hidden = !match;
+        const divider = row.previousElementSibling;
+        if (divider?.classList.contains('settings-divider')) divider.hidden = !match || !visible;
+        if (match) visible++;
+      }
+      card.hidden = !visible;
+      label.hidden = !visible || card.classList.contains('appearance-pair');
+      total += visible;
+    }
+    status.hidden = total > 0;
+  }
+  function showSearch(open) {
+    field.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+  }
+  showSearch(wasOpen);
+  trigger.onclick = () => {
+    showSearch(field.hidden);
+    if (!field.hidden) input.focus();
+    else trigger.focus();
+  };
+  input.value = previousQuery;
+  input.oninput = () => {
+    filter();
+    el.querySelector('.overlay-scroll').scrollTop = 0;
+  };
+  clear.onclick = () => { input.value = ''; input.oninput(); input.focus(); };
+  input.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      trigger.click();
+    }
+  };
+  filter();
+}
 
 function renderSettings() {
   const el = document.getElementById('overlay-settings');
   el.classList.toggle('active', state.showSettingsOverlay);
   if (!state.showSettingsOverlay) return;
 
+  const wasOpen = el.querySelector('.settings-search-trigger')?.getAttribute('aria-expanded') === 'true';
+  const previousQuery = el.querySelector('.settings-filter input')?.value || '';
   const activeSrc = SOURCES.find(s => s.active);
-  const themeSummary = state.dynamicColor ? '动态取色' : THEME_PRESETS[state.themePreset].name;
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeSettingsOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回我的</span>
+      <h2 class="settings-title">设置</h2>
+      <div class="settings-filter" id="settings-filter" hidden>
+        <input class="search-input" type="search" placeholder="搜索设置" aria-label="搜索设置">
+        <button type="button" aria-label="清除搜索" hidden>${ICONS.closeRounded}</button>
+      </div>
+      <button class="icon-btn settings-search-trigger" aria-controls="settings-filter">${ICONS.searchRounded(20)}</button>
     </div>
     <div class="overlay-scroll">
-      <div class="page-header" style="padding-top:4px;"><h2 class="page-title">设置</h2></div>
+      <p class="settings-miss" role="status" hidden>未找到相关设置，试试其他关键词</p>
 
-    <div class="group-label">外观与显示</div>
-    <div class="settings-card">
-      <div class="settings-row" onclick="openDisplayOverlay()">
+    <div class="group-label" hidden>外观与显示</div>
+    <div class="settings-card appearance-pair">
+      <button type="button" class="settings-row" onclick="openDisplayOverlay()">
         <div class="settings-icon-box">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.3-.3-.4-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6h1.9A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z" fill="currentColor" fill-opacity="0.14"/>
@@ -32,15 +96,26 @@ function renderSettings() {
         </div>
         <div style="flex:1;min-width:0;">
           <div class="track-title">显示设置</div>
-          <div class="track-sub">歌单 ${state.playlistCols} 列 · ${themeSummary}${state.compactNav ? ' · 精简导航' : ''}</div>
+          <div class="track-sub">歌单 ${state.playlistCols} 列 · ${state.compactNav ? '精简' : '普通'}</div>
         </div>
         ${ICONS.chevronRight}
-      </div>
+      </button>
+      <button type="button" class="settings-row" onclick="openSkinOverlay()">
+        <span class="settings-icon-box">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+            <path d="M8 3 2 6l2 5 3-1v11h10V10l3 1 2-5-6-3a4 4 0 0 1-8 0Z"/>
+          </svg>
+        </span>
+        <span style="flex:1;text-align:left"><span class="track-title" style="display:block">主题皮肤</span>
+          <span class="track-sub" id="skin-summary">${escapeHtml(skinSummary())}</span>
+        </span>
+        ${ICONS.chevronRight}
+      </button>
     </div>
 
-    <div class="group-label">音源与播放</div>
+    <div class="group-label">音源与音质</div>
     <div class="settings-card">
-      <div class="settings-row" onclick="openSourceOverlay()">
+      <button type="button" class="settings-row" onclick="openSourceOverlay()">
         <div class="settings-icon-box">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13 4.5a2 2 0 1 1 2.8 2.8l-.3.2H17a2.5 2.5 0 0 1 2.5 2.5v1.5a2 2 0 1 1 0 3.5V17a2.5 2.5 0 0 1-2.5 2.5h-2a2 2 0 1 0-3.5 0H7A2.5 2.5 0 0 1 4.5 17v-2a2 2 0 1 1 0-3.5V10A2.5 2.5 0 0 1 7 7.5h1.5l-.2-.2a2 2 0 1 1 2.8-2.8" fill="currentColor" fill-opacity="0.14"/>
@@ -48,12 +123,12 @@ function renderSettings() {
         </div>
         <div style="flex:1;min-width:0;">
           <div class="track-title">自定义音源管理</div>
-          <div class="track-sub">${state.sourceImported ? (state.sourceInitFailed || state.sourceLoading ? '当前选用：' : '当前启用：') + activeSrc.name : '未导入音源（点击导入 .js 脚本）'}</div>
+          <div class="track-sub">${state.sourceImported ? escapeHtml(activeSrc.name) + (state.sourceInitFailed ? ' · 初始化失败' : state.sourceLoading ? ' · 加载中' : '') : '未导入音源（点击导入 .js 脚本）'}</div>
         </div>
         ${ICONS.chevronRight}
-      </div>
+      </button>
       <div class="settings-divider"></div>
-      <div class="settings-row" onclick="openQualityDialog()">
+      <button type="button" class="settings-row" onclick="openQualityDialog()">
         <div class="settings-icon-box">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3.5" y="4.5" width="17" height="15" rx="4.5" fill="currentColor" fill-opacity="0.14"/>
@@ -62,10 +137,10 @@ function renderSettings() {
         </div>
         <div style="flex:1;min-width:0;">
           <div class="track-title">偏好音质</div>
-          <div class="track-sub">当前选择：${getQualityDisplayLabel(state.quality)}</div>
+          <div class="track-sub">${getQualityDisplayLabel(state.quality)}</div>
         </div>
         ${ICONS.chevronRight}
-      </div>
+      </button>
       <div class="settings-divider"></div>
       <button type="button" class="settings-row" onclick="openMobileQualityDialog()">
         <span class="settings-icon-box">
@@ -80,7 +155,9 @@ function renderSettings() {
         </span>
         ${ICONS.chevronRight}
       </button>
-      <div class="settings-divider"></div>
+    </div>
+    <div class="group-label">播放与缓存</div>
+    <div class="settings-card">
       <button type="button" class="settings-row" onclick="openAudioEffectsOverlay(false)">
         <span class="settings-icon-box">${ICONS.audioEffects}</span>
         <span class="settings-row-copy">
@@ -100,7 +177,7 @@ function renderSettings() {
         </span>
         <span class="settings-row-copy">
           <span class="track-title" id="offload-label">省电播放</span>
-          <span class="track-sub" id="offload-description">优先用专用音频芯片播放，降低耗电。不支持时自动使用常规播放。</span>
+          <span class="track-sub" id="offload-description">设备支持时优先使用低功耗播放</span>
         </span>
         <span class="m3-switch ${state.audioOffload ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
       </button>
@@ -118,7 +195,7 @@ function renderSettings() {
         <span class="settings-icon-box">${ICONS.autoSwitchSource}</span>
         <span class="settings-row-copy">
           <span class="track-title">自动换源播放</span>
-          <span class="track-sub">当前策略：${getAutoSwitchSourceMeta(state.autoSwitchSourceMode).label}</span>
+          <span class="track-sub">${getAutoSwitchSourceMeta(state.autoSwitchSourceMode).label}</span>
         </span>
         ${ICONS.chevronRight}
       </button>
@@ -141,6 +218,18 @@ function renderSettings() {
         ${ICONS.chevronRight}
       </button>
       <div class="settings-divider"></div>
+      <button type="button" class="settings-row" onclick="openBgProtectionOverlay()">
+        <span class="settings-icon-box">${ICONS.backgroundProtection}</span>
+        <span class="settings-row-copy">
+          <span class="track-title">后台播放保护</span>
+          <span class="track-sub">${getBgProtectionSummary()}</span>
+        </span>
+        <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${isBgProtectionReady() ? 'primary' : 'on-surface-variant'})">${isBgProtectionReady() ? '已保护' : '待配置'}</span>
+        ${ICONS.chevronRight}
+      </button>
+    </div>
+    <div class="group-label">桌面与车载</div>
+    <div class="settings-card">
       <button type="button" class="settings-row" onclick="openWidgetDialog()">
         <span class="settings-icon-box">${ICONS.desktopWidget}</span>
         <span class="settings-row-copy">
@@ -169,16 +258,7 @@ function renderSettings() {
         </span>
         <span class="m3-switch ${state.bluetoothLyricEnabled ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
       </button>
-      <div class="settings-divider"></div>
-      <button type="button" class="settings-row" onclick="openBgProtectionOverlay()">
-        <span class="settings-icon-box">${ICONS.backgroundProtection}</span>
-        <span class="settings-row-copy">
-          <span class="track-title">后台播放保护</span>
-          <span class="track-sub">${getBgProtectionSummary()}</span>
-        </span>
-        <span class="settings-caption" role="status" style="flex-shrink:0;color:var(--color-${isBgProtectionReady() ? 'primary' : 'on-surface-variant'})">${isBgProtectionReady() ? '已保护' : '待配置'}</span>
-        ${ICONS.chevronRight}
-      </button>
+
     </div>
 
     <div class="group-label">数据与同步</div>
@@ -255,10 +335,18 @@ function renderSettings() {
     <div class="detail-scroll-spacer"></div>
     </div>
   `;
+  bindSettingsFilter(el, previousQuery, wasOpen);
 }
 
 function openSettingsOverlay() { state.showSettingsOverlay = true; syncChromeVisibility(); renderSettings(); }
-function closeSettingsOverlay() { state.showSettingsOverlay = false; syncChromeVisibility(); renderSettings(); }
+function closeSettingsOverlay() {
+  const input = document.querySelector('#overlay-settings .settings-filter input');
+  if (input) input.value = '';
+  document.querySelector('.settings-search-trigger')?.setAttribute('aria-expanded', 'false');
+  state.showSettingsOverlay = false;
+  syncChromeVisibility();
+  renderSettings();
+}
 
 function openImportDialog(title, body, action, onConfirm) {
   const card = document.getElementById('dialog-card');
@@ -497,9 +585,9 @@ const MOBILE_QUALITY_OPTIONS = [
 function getMobileQualitySummary() {
   const opt = MOBILE_QUALITY_OPTIONS.find(o => o.k === state.mobileNetworkQuality) || MOBILE_QUALITY_OPTIONS[0];
   if (opt.k === 'FOLLOW_PREFERRED') {
-    return `跟随偏好音质（当前：${getQualityDisplayLabel(state.quality)}）`;
+    return `跟随偏好 · ${getQualityDisplayLabel(state.quality)}`;
   }
-  return `使用流量时：${opt.label.replace('（推荐）', '')}`;
+  return `${opt.label.replace('（推荐）', '')}`;
 }
 
 function selectMobileNetworkQuality(key) {

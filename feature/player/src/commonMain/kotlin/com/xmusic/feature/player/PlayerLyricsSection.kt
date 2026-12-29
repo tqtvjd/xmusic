@@ -41,16 +41,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.TextLayoutResult
-import com.xmusic.core.player.LyricTimeline
-import com.xmusic.core.player.findActiveLyricIndex
-import com.xmusic.core.player.formatLyricOffset
-import com.xmusic.core.player.lyricOffsetKey
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -60,14 +61,19 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.Track
-import kotlinx.coroutines.delay
+import com.xmusic.core.player.LyricTimeline
+import com.xmusic.core.player.findActiveLyricIndex
+import com.xmusic.core.player.formatLyricOffset
+import com.xmusic.core.player.lyricOffsetKey
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * 歌词展示样式配置（对齐方式、字号档位、是否显示译文）。
@@ -415,17 +421,23 @@ fun PlayerLyricsSection(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
+            val skin = LocalFestivalSkin.current
+            val ink = playerColors()
+            val activeInk = skin?.color("lyrics.activeColor")
+            val inactiveInk = skin?.color("lyrics.inactiveColor")
             when {
-                isLyricLoading -> CircularProgressIndicator()
-                lyricError != null -> XMusicRequestErrorState(
-                    title = "歌词加载失败",
-                    description = lyricError,
-                    onRetry = onRetryLyric
-                )
+                isLyricLoading -> CircularProgressIndicator(color = ink.primary)
+                lyricError != null -> MaterialTheme(colorScheme = ink) {
+                    XMusicRequestErrorState(
+                        title = "歌词加载失败",
+                        description = lyricError,
+                        onRetry = onRetryLyric
+                    )
+                }
                 lyricLines.isEmpty() -> Text(
                     text = "暂无歌词",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = ink.onSurfaceVariant
                 )
                 else -> {
                     val baseSize = when (lyricFontSize) {
@@ -467,7 +479,18 @@ fun PlayerLyricsSection(
                         state = listState,
                         contentPadding = PaddingValues(vertical = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().then(if (skin == null) Modifier else Modifier
+                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                            .drawWithCache {
+                                val mask = Brush.verticalGradient(
+                                    0f to Color.Transparent, .12f to Color.Black,
+                                    .88f to Color.Black, 1f to Color.Transparent
+                                )
+                                onDrawWithContent {
+                                    drawContent()
+                                    drawRect(mask, blendMode = BlendMode.DstIn)
+                                }
+                            })
                     ) {
                         itemsIndexed(lyricLines) { index, line ->
                             val isActive = index == effectiveActiveIndex
@@ -484,8 +507,8 @@ fun PlayerLyricsSection(
                                         fontSize = activeSize,
                                         lineHeight = activeLh,
                                         textAlign = textAlign,
-                                        baseColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
-                                        highlightColor = MaterialTheme.colorScheme.onSurface,
+                                        baseColor = inactiveInk ?: ink.onSurface.copy(alpha = 0.42f),
+                                        highlightColor = activeInk ?: ink.onSurface,
                                         sungCharCountProvider = { karaokeSungCharsState.floatValue },
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -495,10 +518,10 @@ fun PlayerLyricsSection(
                                         fontSize = if (isActive) activeSize else baseSize,
                                         lineHeight = if (isActive) activeLh else baseLh,
                                         fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isActive) {
-                                            MaterialTheme.colorScheme.onSurface
+                                        color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
+                                            ink.onSurface
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            ink.onSurfaceVariant.copy(alpha = 0.6f)
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()
@@ -512,10 +535,10 @@ fun PlayerLyricsSection(
                                         fontSize = transSize,
                                         lineHeight = transLh,
                                         fontWeight = FontWeight.Normal,
-                                        color = if (isActive) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                        color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
+                                            ink.primary.copy(alpha = 0.82f)
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                            ink.onSurfaceVariant.copy(alpha = 0.45f)
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()
@@ -529,10 +552,10 @@ fun PlayerLyricsSection(
                                         fontSize = transSize,
                                         lineHeight = transLh,
                                         fontWeight = FontWeight.Normal,
-                                        color = if (isActive) {
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                        color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
+                                            ink.onSurface.copy(alpha = 0.72f)
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                            ink.onSurfaceVariant.copy(alpha = 0.5f)
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()
@@ -566,7 +589,7 @@ private fun LyricAlignEntryButton(
         tint = if (expanded) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
-            MaterialTheme.colorScheme.onSurface
+            playerColors().onSurface
         },
         expanded = expanded,
         iconSize = 20.dp,
@@ -593,9 +616,9 @@ private fun LyricOffsetEntryButton(
         },
         // 偏移生效时主题色优先，与原型里 id 选择器压过展开态配色一致
         tint = when {
-            hasOffset -> MaterialTheme.colorScheme.primary
+            hasOffset -> playerColors().primary
             expanded -> MaterialTheme.colorScheme.onPrimaryContainer
-            else -> MaterialTheme.colorScheme.onSurface
+            else -> playerColors().onSurface
         },
         expanded = expanded,
         iconSize = 21.dp,
@@ -665,7 +688,7 @@ private fun LyricBackToCoverButton(onClick: () -> Unit) {
                 text = "封面",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = playerColors().onSurface,
                 maxLines = 1
             )
         }

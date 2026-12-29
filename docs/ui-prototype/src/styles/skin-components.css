@@ -1,0 +1,280 @@
+/* 只在包声明对应材质时接管绘制。几何、滚动、触控和动画由原组件负责。 */
+#phone[data-materials] {
+  --skin-ink:var(--skin-player-foreground, var(--color-on-surface));
+  --skin-gold:var(--skin-player-accent, var(--color-on-surface-variant));
+  --skin-rim:inset 0 0 0 1px var(--skin-header-outline,transparent),inset 0 2px 6px #ffffff12;
+  --skin-hover:#ffffff12;
+  --skin-press:#ffffff21;
+}
+
+/* 红底上的透明按钮沿用播放页反馈。只匹配栏内直属操作，避开搜索输入框和弹层。 */
+#phone[data-materials~="header"] :is(
+  .home-head > .page-header, .search-head > .search-box-wrap, .fav-top-bar,
+  .overlay-screen:not(#overlay-detail) > .top-nav-bar
+) > :is(.icon-btn:not(.search-launch),.text-action-btn) {
+  &:not(.search-box-wrap > button) {
+    transition:background-color 140ms ease;
+    &:active { transition-duration:50ms; }
+  }
+  &:hover { background-color:var(--skin-hover); }
+  &:active { background-color:var(--skin-press); }
+  &:focus-visible { outline-color:currentColor; }
+}
+
+#phone[data-materials~="header"] {
+  --bar-ink:var(--skin-header-foreground,var(--color-on-primary));
+  /* 沉浸封面、首启和全屏播放自行绘制顶栏。音效页可覆盖播放器。 */
+  &:not(:has(.full-player.active,#overlay-detail.active,#first-launch.active)) .status-bar,
+  &:has(#overlay-audio-effects.active) .status-bar,
+  .overlay-screen:not(#overlay-detail) > .top-nav-bar,
+  #overlay-favorites .fav-top-bar {
+    color:var(--bar-ink);
+    background:var(--skin-header);
+  }
+  /* 两栏分别显示同一幅渐变的上、下段，交界处不重新起色。 */
+  &:has(.overlay-screen.active:not(#overlay-detail)):not(:has(.full-player.active,#overlay-detail.active,#first-launch.active)) .status-bar,
+  &:has(#overlay-audio-effects.active) .status-bar {
+    background-size:100% calc(100% + var(--nav-height));
+  }
+  &:has(#overlay-favorites.active):not(:has(.full-player.active,#overlay-detail.active)) .status-bar {
+    background-size:100% calc(100% + var(--favorites-nav-height));
+  }
+  .overlay-screen:not(#overlay-detail) > .top-nav-bar,
+  #overlay-favorites .fav-top-bar {
+    background-size:100% calc(100% + var(--status-height));
+    background-position:bottom;
+  }
+  #overlay-skins > .top-nav-bar {
+    background:var(--skin-header-lite,none) 80% 0/min(32%,115px) auto no-repeat,
+      var(--skin-header) bottom/100% calc(100% + var(--status-height));
+  }
+  :is(.overlay-screen:not(#overlay-detail) > .top-nav-bar,.fav-top-bar) {
+    > :is(.icon-btn,.text-action-btn,.fav-top-title), .gallery-title, .gallery-sub { color:inherit; }
+  }
+  .home-head {
+    background:var(--skin-header);
+    padding-bottom:21px;
+    color:var(--bar-ink);
+    :is(.page-title,.icon-btn) { color:inherit; }
+  }
+  /* 装饰仅占据搜索和右侧操作之间的空位，随平台名称和屏宽伸缩。 */
+  .home-ornament {
+    display:block; flex:1; min-width:0; height:44px; pointer-events:none;
+    background:var(--skin-header-lite,none) center/min(100%,114px) auto no-repeat;
+    filter:brightness(1.3) drop-shadow(0 0 3px var(--skin-header-outline,transparent));
+  }
+  #screen-leaderboard .home-ornament {
+    background-image:var(--skin-header-chart,var(--skin-header-lite,none));
+  }
+  #screen-mine .home-ornament {
+    background-image:var(--skin-header-library,var(--skin-header-lite,none));
+  }
+  &[data-materials~="headerChart"] #screen-leaderboard .home-ornament,
+  &[data-materials~="headerLibrary"] #screen-mine .home-ornament { filter:none; }
+  #screen-search.active .search-head {
+    background:var(--skin-header);
+    .search-box-wrap > .icon-btn { color:var(--bar-ink); }
+    .search-box { box-shadow:var(--skin-rim); }
+    .search-input::placeholder { text-overflow:ellipsis; }
+  }
+  .discover-head { background:var(--skin-header); }
+  .discover-head .page-header {
+    position:relative;
+    color:var(--skin-header-foreground);
+  }
+  .discover-head .page-title { color:inherit; }
+  .discover-head .filter-toolbar > span { color:var(--skin-header-foreground)!important; }
+  /* 全屏在起拖时就会激活。转场中装饰跟随顶栏淡出和恢复，弹窗仍由遮罩统一处理。 */
+  &:has(#screen-playlist.active):not(.nav-hidden):is(.surface-moving,:not(:has(.full-player.active))) .status-bar::after {
+    content:""; position:absolute; top:0; left:clamp(50%, 169px, 53%); transform:translateX(-50%);
+    width:clamp(0px,100% - 218px,42%); height:100px; pointer-events:none;
+    background:var(--skin-header-home,none) center/contain no-repeat;
+  }
+  &.surface-moving .status-bar::after { opacity:var(--surface-header,1); }
+  #screen-playlist .discover-head .filter-toolbar,
+  #screen-leaderboard .home-head .board-nav { margin:9px 0 0; }
+  .home-head .platform-trigger { height:32px; position:relative; }
+  .home-head .platform-trigger svg { opacity:1; }
+  .home-head .platform-trigger::after { content:""; position:absolute; inset:-6px 0; }
+  #screen-playlist .cols-2 .playlist-name { font-weight:700; }
+  /* 首页与搜索栏留出弧面。二级栏只在内容两角补上同一段页头材质。 */
+  #screen-search.active .search-head { padding-bottom:21px; }
+  .home-head::after, #screen-search.active .search-head::after {
+    content:""; position:absolute; bottom:0; left:0; width:100%; height:16px;
+    background:var(--color-bg); border-radius:24px 24px 0 0 / 17px 17px 0 0;
+    pointer-events:none;
+  }
+  :is(.overlay-screen:not(#overlay-detail) > .top-nav-bar,.fav-top-bar):has(+ .overlay-scroll) {
+    position:relative;
+    z-index:2;
+    &::after {
+      content:""; position:absolute; inset:100% 0 auto; height:17px;
+      pointer-events:none; background:var(--skin-header);
+      mask:radial-gradient(ellipse 24px 17px at 24px 100%,transparent 96%,black 100%) left/24px 100% no-repeat,
+           radial-gradient(ellipse 24px 17px at 0 100%,transparent 96%,black 100%) right/24px 100% no-repeat;
+    }
+  }
+  .playlist-cover { box-shadow:0 0 0 1px var(--surface-trim),var(--scene-shadow); }
+  .play-count-badge { background:color-mix(in srgb,var(--color-primary) 24%,rgb(12 10 12 / 60%)); }
+}
+#phone[data-materials~="header"][data-materials~="glass"] :is(.home-head,.search-head,.fav-top-bar) {
+  :is(.search-launch span,.platform-trigger,.tag-filter-btn,.unified-tab-track,.fav-segmented) {
+    background:linear-gradient(180deg,#ffffff09,color-mix(in srgb,var(--color-primary) 32%,rgb(0 0 0 / 20%))),var(--skin-header-glass);
+    box-shadow:var(--skin-rim);
+    color:var(--skin-header-foreground);
+  }
+  .platform-trigger svg, .tag-filter-btn svg { color:inherit; }
+  /* 已有玻璃底的控件只调整原有底色，不叠加第二个高亮圆。 */
+  .search-launch:hover span, :is(.platform-trigger,.tag-filter-btn:not(.active)):hover { background-color:#ffffff26; }
+  .search-launch:active span, :is(.platform-trigger,.tag-filter-btn:not(.active)):active { background-color:#ffffff0d; }
+  .unified-tab-item, .fav-seg-btn { color:var(--skin-header-foreground); }
+  .fav-seg-btn.active {
+    background:var(--skin-selected,var(--color-primary));
+    color:var(--skin-category-selector-selected-text,var(--color-on-primary));
+  }
+  .unified-tab-indicator { background:var(--skin-selected,var(--color-primary)); box-shadow:0 2px 6px color-mix(in srgb,var(--color-primary) 30%,rgb(0 0 0 / 24%)); }
+  .unified-tab-item.active { color:var(--skin-category-selector-selected-text,var(--color-on-primary)); }
+  .tag-filter-btn.active { background:var(--skin-selected); color:var(--skin-category-selector-selected-text); }
+}
+
+#phone[data-materials~="player"] #player-art:not(.docked),
+#phone[data-materials~="player"] #full-player {
+  --color-on-surface:var(--skin-ink);
+  --color-on-surface-variant:var(--skin-gold);
+  color:var(--skin-ink);
+}
+#phone[data-materials~="player"] {
+  &:has(.full-player.active) .status-bar { color:var(--skin-ink); background:transparent; }
+  #full-player {
+    --player-surface:var(--skin-player);
+    background:var(--player-surface);
+    /* 保留氛围开关和动效节奏，装饰版只透出柔光。 */
+    .fp-wave-bg { filter:blur(14px); opacity:.48; }
+    --color-primary:var(--skin-gold);
+    --color-surface-container-high:#ffffff38;
+    .fp-source-btn { background:var(--skin-header-glass); color:var(--skin-ink); box-shadow:var(--skin-rim); }
+    .fp-quick-actions .icon-btn { color:var(--skin-gold); }
+    .fp-lyric-curr { font-size:18px; font-weight:700; }
+    .fp-lyric-next { font-size:15px; }
+    .fp-lyric-preview:hover { background:#ffffff0d; }
+    .fp-quick-actions .icon-btn:hover, .icon-btn:hover { background:var(--skin-hover); }
+    .fp-quick-actions .icon-btn[aria-pressed=true] { color:var(--skin-ink); background:color-mix(in srgb,var(--skin-gold) 15%,transparent); }
+    .fp-source-btn:hover { background:#fff2; }
+    .fp-lyric-curr, .lyric-line.active {
+      color:var(--skin-lyrics-active-color,var(--skin-gold));
+      text-shadow:0 1px 3px rgb(0 0 0 / 32%),0 0 12px color-mix(in srgb,currentColor 16%,transparent);
+    }
+    .fp-lyric-next,.lyric-line:not(.active) { color:var(--skin-lyrics-inactive-color,var(--skin-ink)); }
+    /* 渐隐仅由滚动区两端控制，避免译文和整行透明度叠加。 */
+    .lyric-line:not(.active) { opacity:1; }
+    .lyrics-scroll { --lyric-fade:6%; }
+    .lyric-line:not(.active) .lyric-trans { opacity:1; }
+    .lyric-line.active .lyric-trans { opacity:.9; }
+    .lyric-line .lyric-trans { color:inherit; }
+    .fp-lyric-curr { line-height:22px; }
+    .fp-lyric-next { margin-top:7px; }
+    .fp-lyric-preview { padding-block:4px; }
+    .slider-fill { background:linear-gradient(90deg,var(--skin-gold),var(--skin-lyrics-active-color)); }
+    .slider-thumb { background:var(--skin-selected,var(--skin-gold)); box-shadow:0 0 8px var(--skin-gold); }
+    :is(#fp-fav-btn,#fp-lyrics-fav-btn) > svg {
+      flex:none; width:32px; height:32px; stroke-width:1.3;
+    }
+    :is(#fp-fav-btn,#fp-lyrics-fav-btn)[aria-pressed=true] > svg {
+      fill:url(#skin-heart-fill); stroke:var(--skin-gold);
+      filter:drop-shadow(0 0 4px color-mix(in srgb,var(--color-primary) 50%,transparent))
+        drop-shadow(0 0 8px color-mix(in srgb,var(--color-primary) 30%,transparent));
+    }
+  }
+  #player-art .shared-halo {
+    /* 光斑压在外环的十点半和四点半方向，内圈随盘面独立描边。 */
+    --halo-flare:color-mix(in srgb,var(--skin-gold) 65%,white);
+    --halo-flare-mid:color-mix(in srgb,var(--skin-gold) 70%,var(--color-primary));
+    --halo-base-inner:color-mix(in srgb,var(--color-primary) 32%,rgb(20 14 16));
+    --halo-base-outer:color-mix(in srgb,var(--skin-gold) 30%,var(--color-primary));
+    background:
+      radial-gradient(circle at 14% 14%,var(--halo-flare) 0,color-mix(in srgb,var(--halo-flare-mid) 66%,transparent) 3%,transparent 11%),
+      radial-gradient(circle at 86% 86%,var(--halo-flare) 0,color-mix(in srgb,var(--halo-flare-mid) 66%,transparent) 3%,transparent 11%),
+      radial-gradient(circle,var(--halo-base-inner) 58%,var(--halo-base-outer) 70%);
+    /* 光晕半径随盘径变化，窄屏保留唱臂和标题周围的暗部。 */
+    box-shadow:0 0 2px 1px color-mix(in srgb,var(--skin-gold) 55%,transparent),
+      0 0 16px 3px color-mix(in srgb,var(--skin-gold) 21%,transparent),
+      0 0 38px 10px color-mix(in srgb,var(--skin-gold) 12%,transparent);
+    &::before {
+      content:""; position:absolute; inset:-1%; border-radius:50%;
+      --ring-dim:color-mix(in srgb,var(--skin-gold) 25%,transparent);
+      --ring-mid:color-mix(in srgb,var(--skin-gold) 62%,transparent);
+      --ring-bright:color-mix(in srgb,var(--skin-gold) 78%,white);
+      --ring-peak:color-mix(in srgb,var(--skin-gold) 45%,white);
+      background:repeating-conic-gradient(from 45deg,var(--ring-dim) 0deg,var(--ring-mid) 72deg,var(--ring-bright) 88deg,var(--ring-peak) 90deg,var(--ring-bright) 93deg,var(--ring-mid) 109deg,var(--ring-dim) 180deg);
+      mask:radial-gradient(closest-side,transparent calc(100% - 2.4px),black calc(100% - 1.7px));
+    }
+  }
+  /* 背景固定在全屏布局中，不继承共享唱片的位移和缩放。 */
+  #full-player .fp-backdrop-art {
+    display:block; position:absolute; width:272px; height:272px; left:0; top:0; z-index:0;
+    pointer-events:none; opacity:0;
+    &::after {
+      content:""; position:absolute; width:132%; height:150%; left:-16%; top:-28%;
+      --decor-spot:color-mix(in srgb,var(--skin-gold) 45%,transparent);
+      background:
+        radial-gradient(circle at 23% 28%,var(--decor-spot),transparent 7%),
+        radial-gradient(circle at 77% 76%,var(--decor-spot),transparent 7%),
+        var(--skin-player-decor,none) center var(--decor-offset)/100% var(--decor-height) no-repeat;
+      opacity:.82;
+    }
+    /* 短屏的烟花会与光轮相交，只保留两侧及光轮以下的装饰。 */
+    &.compact-decor::after {
+      mask:linear-gradient(to right,black 17%,transparent 21% 78%,black 82%),
+           linear-gradient(transparent 22%,black 27%);
+    }
+  }
+  #player-art .shared-artist { color:var(--skin-gold); }
+}
+#phone[data-materials~="doubleRing"] #player-art .shared-play::before {
+  --ring-hi:color-mix(in srgb,var(--skin-play-button-ring-color,var(--skin-gold)) 42%,transparent);
+  --ring-lo:color-mix(in srgb,var(--color-primary) 28%,rgb(0 0 0 / 35%));
+  background:linear-gradient(165deg,var(--ring-hi),var(--ring-lo) 70%),var(--skin-play-button,var(--color-primary));
+  box-shadow:0 0 0 2px var(--skin-play-button-ring-color),
+    inset 0 0 0 3px color-mix(in srgb,var(--color-primary) 28%,rgb(20 14 14)),
+    inset 0 0 0 4.5px var(--ring-hi),
+    inset 0 9px 18px color-mix(in srgb,var(--skin-play-button-glow-color,var(--skin-gold)) 32%,transparent),
+    inset 0 -8px 14px color-mix(in srgb,var(--color-primary) 40%,rgb(0 0 0 / 45%)),
+    0 0 10px 2px var(--skin-play-button-glow-color),
+    0 0 24px 4px color-mix(in srgb,var(--skin-play-button-glow-color) 50%,transparent);
+}
+#phone[data-materials~="doubleRing"] #player-art:not(.docked) .shared-play .play-symbol {
+  color:var(--skin-ink); scale:1.16; filter:drop-shadow(0 1px 2px color-mix(in srgb,var(--color-primary) 35%,rgb(0 0 0 / 50%)));
+}
+#phone[data-materials~="vinylTexture"] #player-art {
+  .shared-record { background:var(--skin-vinyl-texture) center/100% no-repeat; }
+  .record-grooves {
+    background:
+      radial-gradient(circle,transparent 35%,#07060780 36%,transparent 37% 49%,#07060780 49.3%,transparent 50% 58%,#07060780 58.3%,transparent 59%),
+      conic-gradient(from 135deg,#262525bd,#131313ba 12%,#111111bd 39%,#343333bc 50%,#191919be 62%,#121212be 90%,#262525bd);
+    border:2px solid color-mix(in srgb,var(--skin-gold) 72%,rgb(120 110 105));
+    box-shadow:inset 0 0 0 3px #090807,0 3px 12px color-mix(in srgb,var(--color-primary) 18%,rgb(0 0 0 / 52%));
+  }
+  .shared-sleeve .cover { scale:var(--cover-scale,1); }
+}
+#phone[data-materials~="vinylFrame"] #player-art .shared-sleeve::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:var(--skin-vinyl-frame) center/contain no-repeat;
+  scale:var(--cover-scale,1); opacity:var(--frame-opacity,0);
+  border-radius:50%; box-shadow:0 0 0 3px color-mix(in srgb,var(--color-primary) 65%,rgb(20 12 12));
+}
+#phone[data-materials~="tonearm"] #fp-tonearm {
+  overflow:visible;
+  /* 金色唱头较宽，播放时落在音轨上，暂停时整个唱头退到光环外。 */
+  --arm-rest:-29.5deg;
+  filter:drop-shadow(3px 5px 3px rgb(16 10 10 / 68%));
+  .arm-rotor {
+    transform:rotate(calc(var(--arm-rest) * var(--arm-lift, 1))) scale(var(--arm-scale, 1)) scale(1.1,1.19);
+    filter:saturate(.67) brightness(.98) contrast(1.06);
+  }
+  .arm-base, .arm-rotor > :not(image) { visibility:hidden; }
+}
+#phone[data-materials~="miniVinyl"] #player-art.docked .shared-record::after {
+  content:""; position:absolute; inset:0; background:var(--skin-mini-vinyl) center/cover;
+  border-radius:50%; pointer-events:none;
+}
+#phone[data-materials~="miniVinyl"] #player-art.docked .shared-sleeve .cover { opacity:0; }

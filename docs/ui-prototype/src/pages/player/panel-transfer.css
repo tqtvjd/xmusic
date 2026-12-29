@@ -1,0 +1,32 @@
+/* 切换中仅显示共享副本，固有占位不变，收口后交还真实控件。 */
+#phone.progress-transfer #full-player .slider-bar,
+#phone.panel-transfer #dock-panel :is(.dock-tools,.dock-timeline) > *,
+#phone.panel-transfer #full-player :is(.time-row,#fp-fav-btn,#fp-lyrics-fav-btn,.transport-row button:nth-child(2)),
+#phone.panel-transfer #player-art :is(.shared-next,.shared-queue) {
+  visibility:hidden !important;
+  pointer-events:none !important;
+}
+#player-art .transfer-layer {
+  inset:0;
+  pointer-events:none;
+  color:color-mix(in srgb,var(--color-on-surface) var(--transfer-weight),var(--mini-ink));
+  > * { position:absolute; left:0; top:0; }
+  > :is(svg,span) { display:none; }
+  > span {
+    color:color-mix(in srgb,var(--color-on-surface-variant) var(--transfer-weight),var(--mini-secondary));
+    font-size:11px; font-variant-numeric:tabular-nums;
+  }
+  .transfer-line {
+    height:4px; border-radius:999px;
+    > div { position:relative; height:100%; border-radius:inherit; }
+    > :is(div,i)::after {
+      content:""; position:absolute; inset:0; border-radius:inherit;
+      background:var(--mini-accent); opacity:calc(100% - var(--transfer-weight));
+    }
+    > i {
+      position:absolute; top:50%; translate:-50% -50%;
+      width:12px; height:12px; border-radius:50%;
+    }
+  }
+}
+#phone.panel-transfer #player-art .transfer-layer > :is(svg,span) { display:block; }

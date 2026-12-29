@@ -3,7 +3,34 @@
    作用域：#overlay-detail
    ============================================================ */
 #overlay-detail {
+  background: var(--color-bg);
+  overflow: hidden;
+  transform-origin: 0 0;
+  &.container-morphing {
+    pointer-events: none;
+    will-change: transform, clip-path, opacity;
+  }
+  &.container-closing {
+    /* 与底栏沿同一个进度退场，打断返回时不遗留独立的淡出动画。 */
+    --detail-exit:clamp(0,calc((var(--dock-progress) - .55) / .45),1);
+    background:color-mix(in srgb,var(--color-bg) calc(100% * var(--detail-exit)),transparent);
+  }
+  &.container-closing .detail-hero {
+    overflow: visible;
+  }
+  &.container-closing .detail-hero-backdrop,
+  &.container-closing .detail-body,
+  &.container-closing .detail-top-bar,
+  &.container-closing .detail-hero-scrim,
+  &.container-closing .detail-hero-pills,
+  &.container-closing .detail-title,
+  &.container-closing .detail-meta,
+  &.container-closing .detail-desc-wrap {
+    opacity:var(--detail-exit) !important;
+    transition:none !important;
+  }
   .overlay-scroll.detail-scroll {
+    overflow-anchor: none;
     padding: 0;
     position: relative;
     z-index: 2;
@@ -102,6 +129,16 @@
     overflow: hidden;
     transition: width 0.26s var(--ease-emphasized), background-color 0.2s ease, border-color 0.2s ease;
   }
+  .detail-top-bar:not(.search-open) {
+    .detail-search-input, .detail-search-clear { visibility:hidden; }
+    .detail-search-pill { overflow:visible; }
+    .detail-search-trigger { position:relative; }
+    .detail-search-trigger::after { content:""; position:absolute; inset:-5px; }
+    &.has-filter .detail-search-trigger::before {
+      content:""; position:absolute; top:1px; right:1px; width:8px; height:8px;
+      border-radius:50%; background:var(--scene-accent); border:2px solid var(--scene-paper);
+    }
+  }
   .detail-search-pill[hidden] { display: none; }
   .detail-top-bar.search-open .detail-search-pill {
     width: 100%;
@@ -194,25 +231,22 @@
     top: 0;
     z-index: 1;
     width: 100%;
-    min-height: 320px;
+    --hero-min: clamp(244px, 32dvh, 288px);
+    min-height: var(--hero-min);
     background: transparent;
     overflow: hidden;
     flex-shrink: 0;
   }
+  .detail-hero.reading { position: relative; }
+  /* 位于图片与遮罩之间，展开简介时不延伸进文字区。 */
+  .detail-hero .snowfall { z-index:2; bottom:auto; height:var(--hero-min); max-height:100cqw; }
   .detail-hero-backdrop {
     position: absolute;
     inset: 0;
     z-index: 0;
     background: #0A0C10;
     pointer-events: none;
-  }
-  &:not(.hero-revealed) .detail-hero-backdrop {
-    opacity: 0;
-    transition: opacity 0.14s ease;
-  }
-  &.hero-revealed .detail-hero-backdrop {
     opacity: 1;
-    transition: opacity 0.2s ease 0.38s;
   }
   .detail-hero-cover {
     position: absolute;
@@ -229,31 +263,30 @@
   }
   .detail-hero-scrim {
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
+    inset: 0;
     width: 100%;
-    aspect-ratio: 1 / 1;
+    height: 100%;
     z-index: 2;
     pointer-events: none;
+    /* 渐变止点与封面绑定，简介增长时只延续末色。 */
+    --fade: min(var(--hero-min), 100vw);
+    --veil: #0A0C10;
     background: linear-gradient(
-      180deg,
-      rgba(10, 12, 16, 0) 0%,
-      rgba(10, 12, 16, 0) 32%,
-      rgba(10, 12, 16, 0.32) 48%,
-      rgba(10, 12, 16, 0.74) 68%,
-      rgba(10, 12, 16, 0.93) 86%,
-      #0A0C10 100%
+      transparent calc(var(--fade) * .30),
+      color-mix(in srgb, var(--veil) 32%, transparent) calc(var(--fade) * .48),
+      color-mix(in srgb, var(--veil) 74%, transparent) calc(var(--fade) * .68),
+      color-mix(in srgb, var(--veil) 94%, transparent) calc(var(--fade) * .86),
+      var(--veil) calc(var(--fade) * .96)
     );
   }
   .detail-hero-info {
     position: relative;
     z-index: 3;
-    min-height: 320px;
-    padding: 132px var(--space-lg) 26px;
+    min-height: var(--hero-min);
+    padding: 108px var(--space-lg) 36px;
     display: flex;
     flex-direction: column;
-    justify-content: flex-start;
+    justify-content: flex-end;
     opacity: calc(1 - var(--detail-hero-dim, 0) * 0.55);
     will-change: opacity;
   }
@@ -313,7 +346,7 @@
   }
   .detail-desc-body {
     overflow: hidden;
-    transition: max-height 0.36s var(--ease-emphasized);
+    overflow-anchor: none;
   }
   .detail-desc {
     font-size: 12px;
@@ -324,7 +357,7 @@
   }
   .detail-desc.clamped {
     display: -webkit-box;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -350,7 +383,8 @@
   .detail-desc-toggle svg {
     width: 14px;
     height: 14px;
-    transition: transform 0.24s var(--ease-emphasized);
+    transition: transform var(--desc-duration, 340ms) cubic-bezier(.4,0,.2,1);
+    @media (prefers-reduced-motion: reduce) { transition: none; }
   }
   .detail-desc-toggle[aria-expanded="true"] svg {
     transform: rotate(180deg);
@@ -395,6 +429,10 @@
     justify-content: space-between;
     gap: 10px;
   }
+  .detail-sticky-actions { container-type:inline-size; }
+  @container (max-width:300px) {
+    .detail-duration { display:none; }
+  }
   .detail-sticky-count {
     margin-left: auto;
     font-size: 12px;
@@ -407,8 +445,7 @@
   .detail-hero-pills,
   .detail-title,
   .detail-meta,
-  .detail-desc-wrap,
-  .detail-body {
+  .detail-desc-wrap {
     will-change: opacity, transform;
   }
   &:not(.hero-revealed) .detail-top-bar {
@@ -419,15 +456,15 @@
   &.hero-revealed .detail-top-bar {
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 0.26s ease 0.22s, transform 0.30s var(--ease-emphasized) 0.22s, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition: opacity 0.20s ease-out 0.14s, transform 0.24s var(--ease-emphasized) 0.14s, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
   }
   &:not(.hero-revealed) .detail-hero-scrim {
     opacity: 0;
-    transition: opacity 0.16s ease;
+    transition: opacity 0.14s ease;
   }
   &.hero-revealed .detail-hero-scrim {
     opacity: 1;
-    transition: opacity 0.28s ease-out 0.20s;
+    transition: opacity 0.20s ease-out 0.06s;
   }
   &:not(.hero-revealed) .detail-hero-pills,
   &:not(.hero-revealed) .detail-title {
@@ -439,7 +476,7 @@
   &.hero-revealed .detail-title {
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 0.26s ease 0.10s, transform 0.30s var(--ease-emphasized) 0.10s;
+    transition: opacity 0.20s ease-out 0.11s, transform 0.24s var(--ease-emphasized) 0.11s;
   }
   &:not(.hero-revealed) .detail-meta,
   &:not(.hero-revealed) .detail-desc-wrap {
@@ -451,15 +488,11 @@
   &.hero-revealed .detail-desc-wrap {
     opacity: 1;
     transform: translateY(0);
-    transition: opacity 0.28s ease 0.16s, transform 0.32s var(--ease-emphasized) 0.16s;
+    transition: opacity 0.20s ease-out 0.15s, transform 0.24s var(--ease-emphasized) 0.15s;
   }
-  &:not(.hero-revealed) .detail-body {
-    opacity: 0;
-    transition: opacity 0.16s ease;
-  }
-  &.hero-revealed .detail-body {
+  .detail-body {
     opacity: 1;
-    transition: opacity 0.22s ease;
+    transform: none;
   }
   .detail-actions-enter {
     animation: detailActionsReveal 0.22s var(--ease-emphasized) both;

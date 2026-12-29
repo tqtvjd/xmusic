@@ -1,0 +1,88 @@
+/* 展开时给唱片加一圈主题色，不移动唱片和触控区。 */
+#phone #player-art.docked .shared-record::before {
+  content:""; position:absolute; inset:-8%; border-radius:inherit;
+  border:10px solid var(--mini-accent); opacity:0; pointer-events:none;
+  transition:opacity 120ms ease;
+}
+#phone.dock-expanded #player-art.docked .shared-record::before { opacity:.8; }
+
+/* 起点与右下角的唱片胶囊重合。让浏览器从当前帧反向过渡，避免连点时重播。 */
+#phone #dock-panel {
+  position:absolute; inset:auto 0 calc(100% + 8px); z-index:-1;
+  padding:12px 10px 4px 16px; border-radius:24px;
+  background:var(--mini-surface);
+  color:var(--mini-ink);
+  --dock-accent:var(--mini-accent);
+  --dock-secondary:var(--mini-secondary);
+  --dock-line:color-mix(in srgb,var(--mini-ink) 18%,transparent);
+  box-shadow:var(--mini-elevation);
+  pointer-events:none; touch-action:none; user-select:none;
+  visibility:hidden; opacity:0;
+  transform-origin:calc(100% - 49px) bottom;
+  transform:translateY(64px) scale(.91);
+  clip-path:inset(calc(100% - 56px) 0 0 calc(100% - 98px) round 28px);
+  transition:clip-path 220ms cubic-bezier(.4,0,.45,1),transform 220ms ease-in,
+    opacity 120ms 95ms ease-in, visibility 0s 220ms;
+
+  .dock-tools,.dock-timeline {
+    display:flex; align-items:center;
+    opacity:0; translate:0 6px; visibility:hidden;
+    transition:opacity 80ms ease-out,translate 110ms ease-out,visibility 0s 80ms;
+  }
+  button {
+    flex:none; width:44px; height:44px; padding:0; cursor:pointer;
+    border:0; border-radius:50%; background:none; color:inherit;
+    display:grid; place-items:center;
+    &:not(.dock-track):active { background:var(--dock-line); scale:.94; }
+  }
+  :is(button,input):focus-visible { outline:2px solid var(--dock-accent); outline-offset:1px; }
+  button svg { width:24px; height:24px; pointer-events:none; }
+  #dock-favorite svg { width:21px; height:21px; }
+  #dock-favorite[aria-pressed=true] svg { color:var(--dock-accent); fill:currentColor; }
+  .dock-track {
+    width:auto; flex:1; min-width:0; text-align:left; border-radius:10px;
+    display:flex; flex-direction:column; align-items:stretch; justify-content:center; gap:2px;
+    strong,span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    strong { font-size:15px; line-height:21px; }
+    span { font-size:12px; color:var(--dock-secondary); line-height:17px; }
+  }
+  .dock-timeline {
+    gap:10px; padding-right:6px; font-size:11px; font-variant-numeric:tabular-nums;
+    color:var(--dock-secondary);
+  }
+  input {
+    flex:1; min-width:0; margin:0; height:44px; cursor:pointer; appearance:none;
+    background:linear-gradient(to right,var(--dock-accent) var(--played),var(--dock-line) var(--played)) center/100% 4px no-repeat;
+    touch-action:none; accent-color:var(--dock-accent);
+  }
+  input::-webkit-slider-thumb {
+    appearance:none; width:11px; height:11px; border-radius:50%;
+    background:var(--dock-accent); box-shadow:0 1px 4px var(--dock-shadow);
+  }
+  input:active::-webkit-slider-thumb { scale:1.35; }
+  input::-moz-range-thumb { border:0; background:var(--dock-accent); }
+  input::-moz-range-track { background:none; }
+}
+#phone.dock-split.dock-expanded #dock-panel {
+  --pull:0;
+  visibility:visible; opacity:calc(1 - .35 * var(--pull)); pointer-events:auto;
+  transform:translateY(calc(38px * var(--pull))) scale(calc(1 - .055 * var(--pull)));
+  clip-path:inset(-24px round 24px);
+  transition:clip-path 280ms cubic-bezier(.2,.72,.22,1),transform 280ms cubic-bezier(.18,.85,.22,1),opacity 100ms ease;
+  .dock-tools,.dock-timeline {
+    opacity:1; translate:0 0; visibility:visible;
+    transition:opacity 140ms 80ms ease,translate 180ms 80ms ease-out,visibility 0s 80ms;
+  }
+  &.following { transition:none; }
+}
+/* 进详情时先撤去面板内容，让外壳收向播放条右端，与横向展开重叠。 */
+#phone.nav-hidden #dock-panel {
+  transition:clip-path 170ms ease-in,transform 170ms ease-in,opacity 110ms 40ms ease-in,visibility 0s 170ms;
+  .dock-tools,.dock-timeline { transition-duration:65ms,65ms,0s; }
+}
+#phone:not(.mini-visible) #dock-panel { display:none; }
+@media (prefers-reduced-motion:reduce) {
+  #phone #dock-panel, #phone #dock-panel > *, #phone #player-art .shared-play,
+  #phone #player-art.docked .shared-record::before { transition:none !important; }
+  #phone.dock-split.dock-expanded #dock-panel { transform:none; }
+}

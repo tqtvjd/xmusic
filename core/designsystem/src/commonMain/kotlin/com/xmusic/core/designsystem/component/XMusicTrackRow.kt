@@ -1,5 +1,9 @@
 package com.xmusic.core.designsystem.component
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -113,7 +117,8 @@ fun XMusicTrackRow(
 ) {
     val isCurrent = playback?.platform == track.platform && playback.id == track.id
     val active = playback?.status == PlaybackStatus.PLAYING
-    val rowBg = if (isCurrent) {
+    val skin = if (isCurrent) LocalFestivalSkin.current else null
+    val rowBg = if (isCurrent && skin == null) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
     } else {
         Color.Transparent
@@ -125,6 +130,7 @@ fun XMusicTrackRow(
             .defaultMinSize(minHeight = 60.dp)
             .clip(RoundedCornerShape(XMusicRadius.sm))
             .background(rowBg)
+            .festivalPlayingRow(isCurrent)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -195,7 +201,7 @@ fun XMusicTrackRow(
                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
                 ),
                 color = if (isCurrent) {
-                    MaterialTheme.colorScheme.primary
+                    if (skin == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
@@ -340,11 +346,25 @@ private fun TrackMoreMenuButton(
     }
 }
 
+/** 列表与播放队列共用的当前曲目底纹，不改变点击区域。 */
+@Composable
+fun Modifier.festivalPlayingRow(isCurrent: Boolean): Modifier {
+    if (!isCurrent) return this
+    val skin = LocalFestivalSkin.current ?: return this
+    val accent = MaterialTheme.colorScheme.primary
+    val skinAccent = skin.colorOrNull("player.accent") ?: accent
+    val wash = Brush.horizontalGradient(
+        listOf(MaterialTheme.colorScheme.primaryContainer, skinAccent.copy(alpha = .09f))
+    )
+    return background(wash).drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height)) }
+}
+
 /** 曲目和音源共用的锚定菜单，空间不足时向上展开。 */
 @Composable
 fun XMusicMoreMenu(
     description: String,
     itemCount: Int,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     content: @Composable (dismiss: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -411,7 +431,7 @@ fun XMusicMoreMenu(
             Icon(
                 imageVector = XMusicIcons.MoreVert,
                 contentDescription = description,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tint,
                 modifier = Modifier.size(19.dp)
             )
         }

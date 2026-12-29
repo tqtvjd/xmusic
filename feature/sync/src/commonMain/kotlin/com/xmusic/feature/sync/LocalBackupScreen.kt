@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,12 +93,13 @@ fun LocalBackupScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
+            val headerInk = LocalFestivalSkin.current?.color("header.foreground")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .secondaryHeader(art = "headerLite")
                     .height(48.dp)
                     .padding(horizontal = XMusicSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
@@ -105,14 +107,15 @@ fun LocalBackupScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回设置"
+                        contentDescription = "返回设置",
+                        tint = headerInk ?: androidx.compose.material3.LocalContentColor.current
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "返回设置",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = headerInk ?: MaterialTheme.colorScheme.onSurface
                 )
             }
 

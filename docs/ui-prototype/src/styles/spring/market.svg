@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -36 412 181" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="wall" x2="0" y2="1"><stop stop-color="#65091f"/><stop offset="1" stop-color="#e53b21"/></linearGradient>
+    <g id="roof">
+      <path fill="url(#wall)" d="M-50 0H50V100H-50Z"/>
+      <path stroke="#ffb143" stroke-width="6" stroke-dasharray="4 3" d="M-45 14H46M-45 22H46" opacity=".68"/>
+      <path fill="#540c22" stroke="#e89543" d="M-62 -8Q-48 1 -15 -19L0 -31 15 -19Q48 1 62 -8L51 4Q0 -2 -51 4Z"/>
+      <path fill="none" stroke="#ffd578" d="M-58 -6Q-36 0 0 -28Q36 0 58 -6M0 -27V-38"/>
+    </g>
+    <g id="lantern">
+      <path d="M0 0v22" stroke="#fcad4f"/>
+      <ellipse cy="10" rx="6" ry="5.5" fill="#ff4a1b" stroke="#ffbe4f"/>
+      <ellipse cy="10" rx="3" ry="5.5" fill="#ff9231" stroke="#ffdb66" stroke-width=".6"/>
+      <path d="M-2 4h4M-2 16h4" stroke-width="2" stroke="#ffe289"/>
+    </g>
+  </defs>
+  <g opacity=".39">
+    <circle cx="102" cy="64" r="33" fill="#ff883a" opacity=".45"/>
+    <use href="#roof" transform="translate(112 90) scale(.65)"/>
+    <use href="#roof" transform="translate(323 88) scale(.8)"/>
+    <use href="#roof" transform="translate(30 72) scale(1.15)"/>
+    <use href="#roof" transform="translate(401 59) scale(1.3)"/>
+    <use href="#roof" transform="translate(247 121)"/>
+  </g>
+  <g transform="translate(0 -11)">
+  <path d="M-5 0Q82 33 172 -4L219 -30M206 -31L238 -8Q335 43 423 2" stroke="#ffc16c" fill="none" opacity=".68"/>
+  <g transform="translate(10 5) scale(1.25)"><use href="#lantern"/></g>
+  <g transform="translate(48 13)"><use href="#lantern"/></g>
+  <g transform="translate(83 15) scale(.72)"><use href="#lantern"/></g>
+  <g transform="translate(119 11)"><use href="#lantern"/></g>
+  <g transform="translate(149 4) scale(.7)"><use href="#lantern"/></g>
+  <g transform="translate(307 16) scale(.72)"><use href="#lantern"/></g>
+  <g transform="translate(341 19)"><use href="#lantern"/></g>
+  <g transform="translate(388 14) scale(1.5)"><use href="#lantern"/></g>
+  <g transform="translate(180 -9) scale(.84)"><use href="#lantern"/></g>
+  <g transform="translate(231 -13) scale(.78)"><use href="#lantern"/></g>
+  </g>
+</svg>

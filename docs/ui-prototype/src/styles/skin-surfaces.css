@@ -1,0 +1,103 @@
+/* 复用包内描边与强调色。内容层保留原组件尺寸、错误色及媒体内容。 */
+#phone[data-materials~="header"] {
+  --color-primary-glow:color-mix(in srgb,var(--color-primary) 22%,transparent);
+  --floating-surface:var(--color-surface);
+  --surface-trim:color-mix(in srgb,var(--skin-gold) 22%,var(--color-outline-variant));
+  --surface-wash:color-mix(in srgb,var(--skin-gold) 6%,transparent);
+  --skeleton-base:var(--color-surface-container);
+  --skeleton-shine:var(--color-surface);
+  --surface-shadow:0 4px 12px color-mix(in srgb,var(--color-on-surface) 5%,transparent);
+
+  /* 普通分组依靠表面明度区分，强调描边只留给有选中语义的控件。 */
+  :is(.settings-card,.display-card,.ae-section-card,.gallery-section,
+      .library-empty,.source-card:not(.active-source),.agreement-doc) {
+    background:var(--color-surface);
+    box-shadow:var(--surface-shadow);
+    border-color:transparent;
+  }
+  /* 卡片沿用当前明暗模式的底色，在图标与已选项上重复页头的暖色。 */
+  .settings-icon-box {
+    color:var(--color-primary);
+    background:linear-gradient(145deg,var(--surface-wash),var(--color-primary-container));
+    border-radius:10px;
+  }
+  .settings-divider { background:var(--color-outline-variant); }
+  :is(.col-option.selected,.appearance-option.selected,.source-card.active-source) {
+    background-image:linear-gradient(130deg,var(--surface-wash),transparent 74%);
+    box-shadow:inset 0 0 0 1px var(--color-primary),inset 0 0 0 3px var(--surface-wash);
+  }
+
+  /* 收藏顶部金色分段负责切换内容类型，分组采用低饱和底色，搜索框与排序按钮留白。 */
+  #overlay-favorites {
+    .fav-group-strip .fav-chip:not(.selected,.add-inline,:hover) { background:transparent; }
+    .pinned-search-bar:not(:focus-within) {
+      background:var(--color-surface);
+      border-color:var(--surface-trim);
+    }
+  }
+  /* 标识内有固定白色笔画，复用金色选中态搭配的深色油墨作为底色。 */
+  &[data-materials~="glass"] :is(.agreement-hero,.agreement-exit) > svg {
+    --color-primary:var(--skin-category-selector-selected-text,black);
+    --color-on-primary-container:color-mix(in srgb,var(--color-primary) 72%,black);
+  }
+  :is(.library-art,.search-playlist-cover,.track-cover) {
+    box-shadow:0 0 0 1px var(--surface-trim),var(--surface-shadow);
+  }
+
+  /* 榜单、搜索结果、收藏、历史、歌单和队列共用正在播放的行高亮。 */
+  .track-row.playing {
+    background:linear-gradient(100deg,var(--color-primary-container),var(--surface-wash));
+  }
+  .track-row.playing .track-index { color:var(--color-on-primary-container); }
+  /* 仅在既有蒙层绘制，跟随封面转场渐隐，亮图上保留白色状态栏的对比度。 */
+  #overlay-detail .detail-hero-scrim {
+    --veil:color-mix(in srgb,var(--color-primary) 18%,black);
+    background:
+      linear-gradient(color-mix(in srgb,var(--veil) 66%,transparent),transparent 125px),
+      linear-gradient(transparent calc(var(--fade) * .30),
+        color-mix(in srgb,var(--veil) 36%,transparent) calc(var(--fade) * .48),
+        color-mix(in srgb,var(--veil) 78%,transparent) calc(var(--fade) * .68),
+        var(--veil) calc(var(--fade) * .96));
+  }
+  #overlay-detail .detail-body { box-shadow:0 -1px var(--surface-trim); }
+  #overlay-detail .detail-hero-pill { box-shadow:inset 0 0 0 1px var(--skin-header-outline,transparent); }
+
+  /* 仅为带明确主操作语义的按钮着色，保留破坏性操作和禁用态。 */
+  :is(.play-all-pill,.btn-primary-pill:not(.fav-danger,.danger,.webdav-outlined),.agreement-primary-btn):enabled {
+    background:var(--skin-header);
+    color:var(--skin-header-foreground,var(--color-on-primary));
+    box-shadow:var(--skin-rim);
+  }
+  :is(.sheet,.dialog-card,.lyric-offset-popup,.search-source-dropdown,.platform-popup-menu,.fp-effects-popover) {
+    background-image:linear-gradient(var(--surface-wash),transparent 82px);
+    border-color:var(--surface-trim);
+  }
+  .sheet-handle { background:var(--color-primary); }
+  #comment-sheet, #queue-sheet { background:var(--color-surface); }
+  #queue-sheet {
+    .queue-title small,.queue-wave { color:var(--color-primary); }
+    .queue-title ~ .icon-btn { color:var(--color-on-surface); }
+  }
+}
+
+/* 与发现页分段选择器配对，避免缺少选中材质时单独改变文字颜色。 */
+#phone[data-materials~="glass"][data-materials~="selected"] {
+  :is(.board-choice[aria-pressed="true"],
+      .tag-grid .chip.selected,.search-source-option.active,.search-source-option.selected,
+      .ae-preset-chip.active,.ae-seg-btn.active,.source-filter-chip.active,.comment-tab.active,
+      .lyric-size-options button[aria-pressed="true"],.fp-more-tile.active .fp-more-tile-box) {
+    background:var(--skin-selected);
+    color:var(--skin-category-selector-selected-text,var(--color-on-primary));
+    border-color:currentColor;
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 22%,transparent);
+  }
+}
+
+/* 桌面预览仅处理应用悬浮层，保留壁纸和用户选择的歌词颜色。 */
+#phone[data-materials~="miniPlayer"] {
+  .desktop-lyric-box.panel-open,.desktop-lock-banner {
+    background:var(--skin-mini-player);
+    box-shadow:inset 0 0 0 1px var(--skin-mini-player-border-color,transparent);
+  }
+  .desktop-lock-banner-btn { color:var(--color-on-primary); }
+}

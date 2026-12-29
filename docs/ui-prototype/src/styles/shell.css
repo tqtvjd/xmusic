@@ -2,6 +2,9 @@
    412x915 手机视口
    ============================================================ */
 .phone-frame {
+  --status-height: 36px;
+  --nav-height: 48px;
+  --favorites-nav-height: 52px;
   width: 412px;
   height: 915px;
   border-radius: 42px;
@@ -17,7 +20,7 @@
 }
 
 .status-bar {
-  height: 36px;
+  height: var(--status-height);
   padding: 0 22px;
   display: flex;
   align-items: center;
@@ -34,6 +37,10 @@
   color: #FFFFFF;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
+.phone-frame.detail-immersive.detail-scrolled .status-bar {
+  color: var(--color-on-surface);
+  text-shadow: none;
+}
 .status-icons { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 
 .app-viewport {
@@ -44,7 +51,7 @@
   flex-direction: column;
 }
 
-/* 主 Tab 淡入上浮转场 */
+/* 首页标题常驻，切换动效仅由内容区承担。搜索另有展开转场。 */
 .screen {
   position: absolute;
   inset: 0;
@@ -53,18 +60,14 @@
   padding: 0 var(--space-lg);
   scrollbar-width: none;
   opacity: 0;
-  transform: translateY(8px);
   pointer-events: none;
   visibility: hidden;
-  transition: opacity 0.22s var(--ease-standard), transform 0.22s var(--ease-standard), visibility 0s linear 0.22s;
 }
 .screen::-webkit-scrollbar { display: none; }
 .screen.active {
   opacity: 1;
-  transform: translateY(0);
   pointer-events: auto;
   visibility: visible;
-  transition: opacity 0.22s var(--ease-standard), transform 0.22s var(--ease-standard), visibility 0s;
 }
 
 .scroll-bottom-spacer { height: 84px; }
@@ -75,6 +78,10 @@
 /* ============================================================
    二级覆盖层页面（右侧滑入/滑出转场）
    ============================================================ */
+#phone {
+  --route-time:280ms;
+  --route-ease:cubic-bezier(.32,.08,.18,1);
+}
 .overlay-screen {
   position: absolute;
   inset: 0;
@@ -87,7 +94,7 @@
   pointer-events: none;
   visibility: hidden;
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.14);
-  transition: transform 0.32s var(--ease-emphasized), opacity 0.28s ease, visibility 0s linear 0.32s;
+  transition: transform var(--route-time) var(--route-ease), opacity var(--route-time) ease, visibility 0s linear var(--route-time);
 }
 .overlay-screen.sub-level { z-index: 16; }
 
@@ -96,7 +103,7 @@
   opacity: 1;
   pointer-events: auto;
   visibility: visible;
-  transition: transform 0.32s var(--ease-emphasized), opacity 0.24s ease, visibility 0s;
+  transition-delay: 0s;
 }
 .overlay-screen.shared-fade {
   transform: none;
@@ -109,8 +116,11 @@
   opacity: 1;
   transition: opacity 0s, visibility 0s;
 }
+@media (prefers-reduced-motion:reduce) {
+  #phone .overlay-screen { transition:none; }
+}
 .top-nav-bar {
-  height: 48px;
+  height: var(--nav-height);
   padding: 0 8px;
   display: flex;
   align-items: center;
@@ -137,47 +147,17 @@
   pointer-events: none;
 }
 .bottom-dock > * { pointer-events: auto; }
-
 .mini-player-wrap {
-  position: relative;
-  padding: 0 14px;
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  transform: translateY(16px);
-  pointer-events: none;
-  transition:
-    max-height 0.28s var(--ease-emphasized),
-    padding-bottom 0.28s var(--ease-emphasized),
-    opacity 0.22s ease,
-    transform 0.28s var(--ease-emphasized);
+  position:relative; margin-left:auto; max-height:0; overflow:hidden;
+  pointer-events:none; visibility:hidden;
 }
 .mini-visible .mini-player-wrap {
-  padding: 0 14px 8px;
-  max-height: 76px;
-  overflow: visible;
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-.mini-visible.nav-hidden .mini-player-wrap {
-  padding-bottom: 20px;
-  max-height: 88px;
+  max-height:none; overflow:visible; visibility:visible; pointer-events:auto;
 }
 .mini-player {
-  height: 48px;
-  border-radius: 999px;
-  background: var(--floating-surface);
-  border: 1px solid transparent;
-  box-shadow: var(--player-shadow);
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding: 0 10px 0 0;
-  gap: 10px;
-  cursor: pointer;
+  position:relative; display:flex; align-items:center; cursor:pointer;
 }
-.mini-vinyl { width: 48px; height: 48px; flex-shrink: 0; }
+.mini-vinyl { width:38px; height:38px; flex:none; }
 .mini-single-line {
   display: flex;
   align-items: center;
@@ -190,7 +170,6 @@
 }
 .mini-title, .mini-artist { overflow: hidden; text-overflow: ellipsis; }
 .mini-artist { max-width: 42%; flex-shrink: 0; }
-.mini-separator { white-space: pre; font-size: 13px; color: var(--color-on-surface-variant); }
 .mini-title {
   font-size: 14px;
   font-weight: 600;
@@ -397,36 +376,15 @@
 }
 .mini-ring-btn:hover, .mini-queue-btn:hover { background: var(--color-surface-container); }
 
-.bottom-nav {
-  background: var(--color-surface);
-  box-shadow: var(--shadow-nav);
-  padding-bottom: 16px;
-  max-height: 84px;
-  opacity: 1;
-  overflow: hidden;
-  transform: translateY(0);
-  transition:
-    max-height 0.28s var(--ease-emphasized),
-    padding-bottom 0.28s var(--ease-emphasized),
-    opacity 0.20s ease,
-    transform 0.28s var(--ease-emphasized),
-    box-shadow 0.20s ease;
-}
-.nav-hidden .bottom-nav {
-  max-height: 0;
-  padding-bottom: 0;
-  opacity: 0;
-  transform: translateY(100%);
-  box-shadow: none;
-  pointer-events: none;
-}
+.bottom-nav { overflow:hidden; }
+.nav-hidden .bottom-nav { pointer-events:none; }
 .bottom-nav-row {
-  height: 56px;
+  height: 52px;
+  padding-inline:8px;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   transition: height 0.22s var(--ease-emphasized);
 }
-.compact-nav .bottom-nav-row { height: 46px; }
 .nav-tab {
   border: none;
   background: transparent;
@@ -441,12 +399,14 @@
   transition: color 0.16s ease;
 }
 .nav-tab.active { color: var(--color-primary); }
+.nav-tab.active .nav-label { font-weight:700; }
+.nav-tab.active svg { stroke-width:2.35; }
+.nav-tab:focus-visible { outline:2px solid currentColor; outline-offset:-5px; border-radius:999px; }
 .nav-label {
   font-size: 11px;
   line-height: 14px;
   font-weight: 600;
-  transition: font-size 0.18s ease, font-weight 0.18s ease;
+  transition: font-weight 0.18s ease;
 }
-.compact-nav .nav-tab svg { display: none; }
-.compact-nav .nav-label { font-size: 15px; line-height: 20px; font-weight: 500; }
+.compact-nav .nav-label { font-size: 13px; line-height: 17px; font-weight: 500; }
 .compact-nav .nav-tab.active .nav-label { font-weight: 700; }

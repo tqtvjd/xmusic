@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -108,12 +109,13 @@ fun WebDavSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
+            val headerInk = LocalFestivalSkin.current?.color("header.foreground")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .secondaryHeader(art = "headerLite")
                     .height(48.dp)
                     .padding(horizontal = XMusicSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically
@@ -122,7 +124,7 @@ fun WebDavSettingsScreen(
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回设置",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = headerInk ?: MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -130,7 +132,7 @@ fun WebDavSettingsScreen(
                 Text(
                     text = "返回设置",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = headerInk ?: MaterialTheme.colorScheme.onSurface
                 )
             }
 

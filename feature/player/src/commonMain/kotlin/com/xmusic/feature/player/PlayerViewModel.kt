@@ -1,7 +1,10 @@
 package com.xmusic.feature.player
 
+import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricSearchCandidate
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.PlaybackState
@@ -90,7 +93,10 @@ class PlayerViewModel(
                     clearPlaybackNotice()
                 }
                 if (ownsLyricController) {
-                    lyricController.onPlaybackChanged(playback.currentTrack, playback.positionMs)
+                    lyricController.onPlaybackChanged(
+                        playback.activeSourceTrack ?: playback.currentTrack,
+                        playback.positionMs
+                    )
                 }
                 val lyric = lyricController.state.value
                 _state.update { current ->
@@ -101,6 +107,7 @@ class PlayerViewModel(
                         isLyricLoading = lyric.isLyricLoading,
                         lyricError = lyric.lyricError,
                         lyricOffsetMs = lyric.lyricOffsetMs,
+                        manualLyricSource = lyric.manualLyricSource,
                         showWeakNetworkQualityHint = computeShowWeakQualityHint(playback, current.playbackNotice)
                     )
                 }
@@ -125,7 +132,8 @@ class PlayerViewModel(
                         activeLyricIndex = lyric.activeLyricIndex,
                         isLyricLoading = lyric.isLyricLoading,
                         lyricError = lyric.lyricError,
-                        lyricOffsetMs = lyric.lyricOffsetMs
+                        lyricOffsetMs = lyric.lyricOffsetMs,
+                        manualLyricSource = lyric.manualLyricSource
                     )
                 }
             }
@@ -238,6 +246,43 @@ class PlayerViewModel(
         syncLyricState()
     }
 
+    /** 预留能力：为当前播放曲目搜索多平台歌词候选（不限定原平台，支持自定义关键词）。 */
+    suspend fun searchLyricCandidates(
+        keyword: String? = null,
+        platforms: List<MusicPlatform>? = null
+    ): AppResult<List<LyricSearchCandidate>> {
+        val target = _state.value.playback.activeSourceTrack
+            ?: _state.value.playback.currentTrack
+            ?: return AppResult.Failure(AppError.UnsupportedAction("当前无正在播放的曲目"))
+        return sourceRepository.searchLyricCandidates(
+            track = target,
+            keyword = keyword,
+            platforms = platforms
+        )
+    }
+
+    /** 预留能力：手动选定指定曲目作为当前歌词来源。 */
+    suspend fun selectManualLyricCandidate(candidate: Track): AppResult<LyricData> {
+        val targetBefore = _state.value.playback.activeSourceTrack
+            ?: _state.value.playback.currentTrack
+            ?: return AppResult.Failure(AppError.UnsupportedAction("当前无正在播放的曲目"))
+        val targetKeyBefore = "${targetBefore.platform.id}:${targetBefore.id}"
+        val result = sourceRepository.getLyricDirect(candidate)
+        val targetAfter = _state.value.playback.activeSourceTrack ?: _state.value.playback.currentTrack
+        val targetKeyAfter = targetAfter?.let { "${it.platform.id}:${it.id}" }
+        if (result is AppResult.Success && targetKeyAfter == targetKeyBefore) {
+            lyricController.applyManualLyric(candidate, result.data)
+            syncLyricState()
+        }
+        return result
+    }
+
+    /** 预留能力：清除手选歌词源，恢复自动匹配歌词。 */
+    fun resetManualLyric() {
+        lyricController.clearManualLyric()
+        syncLyricState()
+    }
+
     private fun syncLyricState() {
         val lyric = lyricController.state.value
         _state.update { current ->
@@ -246,7 +291,8 @@ class PlayerViewModel(
                 activeLyricIndex = lyric.activeLyricIndex,
                 isLyricLoading = lyric.isLyricLoading,
                 lyricError = lyric.lyricError,
-                lyricOffsetMs = lyric.lyricOffsetMs
+                lyricOffsetMs = lyric.lyricOffsetMs,
+                manualLyricSource = lyric.manualLyricSource
             )
         }
     }

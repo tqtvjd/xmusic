@@ -1,0 +1,94 @@
+/* 次级页面与首页共用表面和文字角色。 */
+#phone {
+  :is(.settings-card,.display-card,.ae-section-card,.search-hot-grid,.agreement-doc) {
+    border-radius:var(--scene-radius);
+    background-color:var(--scene-paper);
+    box-shadow:var(--scene-shadow);
+  }
+  .group-label { letter-spacing:.04em; font-size:13px; color:var(--color-on-surface-variant); }
+  .settings-icon-box {
+    color:var(--scene-accent);
+    background:color-mix(in srgb,var(--scene-accent) 9%,var(--scene-paper));
+    border-radius:11px;
+  }
+}
+
+/* 并列的外观入口直接展示当前主题，避免每次进入子页才看到配色。 */
+#phone #overlay-settings .appearance-pair {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
+  box-shadow:none; border:0; border-radius:0; background:transparent; overflow:visible;
+  .settings-row {
+    position:relative; flex-direction:column; align-items:flex-start;
+    padding:12px 14px; gap:7px; border:0; border-radius:var(--scene-radius);
+    color:var(--scene-ink); background:var(--scene-paper);
+    box-shadow:var(--scene-shadow);
+    > svg { position:absolute; top:19px; right:12px; }
+    > :nth-child(2) { width:100%; }
+    &:active { opacity:.8; }
+  }
+  .settings-row:last-child {
+    background:linear-gradient(125deg,var(--scene-paper) 18%,color-mix(in srgb,var(--scene-accent) 9%,var(--scene-paper)));
+    .settings-icon-box::after {
+      content:""; position:absolute; top:24px; right:39px; width:13px; height:13px;
+      border-radius:50%; background:var(--scene-highlight);
+      box-shadow:-10px 0 var(--scene-accent),-20px 0 var(--scene-end);
+    }
+  }
+  .track-title { font-weight:700; }
+  .track-sub { font-size:12px; line-height:17px; text-wrap:balance; }
+  .settings-icon-box { width:36px; height:36px; display:grid; place-items:center; }
+  .settings-icon-box svg { width:22px; height:22px; }
+}
+#phone #overlay-skins .skin-banner {
+  background:var(--scene-art) center/cover no-repeat,var(--scene-grooves),var(--scene-hero);
+  color:var(--scene-on-hero); border-radius:var(--scene-radius); gap:12px;
+  flex-direction:column; align-items:flex-start; justify-content:center;
+  &::after {
+    content:""; position:absolute; width:36%; aspect-ratio:1; right:8%;
+    background:var(--skin-header-home,none) center/90% auto no-repeat,
+      radial-gradient(circle,var(--scene-highlight) 3%,var(--scene-end) 4% 23%,transparent 24%),
+      repeating-radial-gradient(circle,#211f26 0 2px,#37323a 2.5px 3px);
+    border-radius:50%; box-shadow:0 0 0 2px var(--scene-highlight),0 0 0 9px #fff1;
+  }
+  .skin-swatches { display:flex; }
+  i { width:22px; aspect-ratio:1; border:1px solid #fff6; border-radius:50%; background:var(--scene-paper); }
+  i:nth-child(2) { background:var(--scene-accent); margin-left:-4px; }
+  i:last-child { background:var(--scene-highlight); margin-left:-4px; }
+}
+
+/* 热门第一名是可点的关键词，其他条目保持原来的顺序和换批行为。 */
+#phone #screen-search {
+  .search-discovery { margin-inline:0; }
+  .search-section-header h3 { font-weight:700; font-size:18px; }
+  .search-hot-grid { padding:10px; gap:2px 8px; }
+  .search-hot-item {
+    min-height:46px; padding:6px; margin:0;
+    .search-hot-rank { width:24px; line-height:24px; }
+    .search-hot-rank.top { color:var(--color-on-primary-container); }
+  }
+  .search-hot-item:first-child {
+    min-height:54px; margin-bottom:4px; padding:8px 10px 8px 6px;
+    background:linear-gradient(98deg,color-mix(in srgb,var(--scene-accent) 10%,var(--scene-paper)),transparent);
+    color:var(--scene-ink); border-radius:13px;
+    .search-hot-text { font-size:17px; font-weight:700; }
+    .search-hot-rank.top { color:color-mix(in srgb,var(--scene-accent) 75%,var(--scene-ink)); background:none; font-size:20px; line-height:26px; box-shadow:none; }
+    &:is(:hover,:active) { background-color:var(--color-surface-container); }
+  }
+}
+
+#phone #overlay-favorites {
+  .fav-group-strip { margin-block:6px; }
+  .fav-chip:not(.selected,.add-inline,:hover) { background:transparent; }
+  .fav-chip.selected {
+    background:var(--color-primary-container); color:var(--color-on-primary-container);
+    border-color:transparent; box-shadow:none;
+  }
+  .pinned-search-bar:not(:focus-within) {
+    background:var(--scene-paper); border-color:var(--scene-stroke);
+  }
+  #favorites-track-list:has(.track-row,.fav-songlist-row) {
+    background:var(--scene-paper); padding:6px 8px;
+    border-radius:var(--scene-radius); box-shadow:var(--scene-shadow);
+    .track-row,.fav-songlist-row { margin-inline:0; padding-inline:6px; gap:10px; }
+  }
+}

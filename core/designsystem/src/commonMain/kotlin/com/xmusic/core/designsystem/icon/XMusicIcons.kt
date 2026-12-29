@@ -356,10 +356,12 @@ object XMusicIcons {
         )
     }
 
+    const val HeartActionPath = "M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"
+
     val FavoriteBorder: ImageVector by lazy {
         icon(
             "FavoriteBorder",
-            Shape("M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z", fillAlpha = 0f, strokeWidth = 2f)
+            Shape(HeartActionPath, fillAlpha = 0f, strokeWidth = 2f)
         )
     }
 
@@ -585,6 +587,13 @@ object XMusicIcons {
         icon(
             "MusicNote",
             Shape("M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z")
+        )
+    }
+
+    val Skin: ImageVector by lazy {
+        icon(
+            "Skin",
+            Shape("M8 3 2 6l2 5 3-1v11h10V10l3 1 2-5-6-3a4 4 0 0 1-8 0Z", fillAlpha = 0f, strokeWidth = 1.8f)
         )
     }
 
@@ -838,6 +847,30 @@ object XMusicIcons {
             "WeakSignal",
             Shape("M14 10v8M19 6v12", fillAlpha = 0f, strokeWidth = 2.0f),
             Shape("M4 18h2M9 14v4", fillAlpha = 0f, strokeWidth = 2.2f)
+        )
+    }
+
+    /** 歌曲评论入口图标（对齐 H5 原型）。 */
+    val Comment: ImageVector by lazy {
+        icon(
+            "Comment",
+            Shape(
+                "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z",
+                fillAlpha = 0f,
+                strokeWidth = 1.95f
+            )
+        )
+    }
+
+    /** 评论只读点赞数图标。 */
+    val ThumbUpOutline: ImageVector by lazy {
+        icon(
+            "ThumbUpOutline",
+            Shape(
+                "M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z",
+                fillAlpha = 0f,
+                strokeWidth = 1.9f
+            )
         )
     }
 

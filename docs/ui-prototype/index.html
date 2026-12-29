@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
   <title>XMusic UI 重设计高保真原型（清爽流媒体极简风）</title>
   <style id="proto-boot-style">
     html.proto-loading body {
@@ -79,6 +80,7 @@
         <section id="overlay-history" class="overlay-screen"></section>
         <section id="overlay-settings" class="overlay-screen"></section>
         <!-- 三级页（侧滑转场）：显示设置 / 后台播放保护 / 音源管理 / WebDAV 同步 -->
+        <section id="overlay-skins" class="overlay-screen sub-level" aria-label="主题皮肤"></section>
         <section id="overlay-display" class="overlay-screen sub-level"></section>
         <section id="overlay-bg-protection" class="overlay-screen sub-level"></section>
         <section id="overlay-source" class="overlay-screen sub-level"></section>
@@ -96,11 +98,13 @@
       <div class="bottom-dock">
         <div class="mini-player-wrap">
           <div id="mini-playback-notice" class="playback-notice" role="status" hidden></div>
-          <div class="mini-player" onclick="showPlayer()">
-            <div id="mini-vinyl" class="mini-vinyl"></div>
-            <div class="mini-single-line">
-              <span id="mini-title" class="mini-title">晴天 (Live)</span><span class="mini-separator"> - </span><span id="mini-artist" class="mini-artist">周杰伦</span>
-            </div>
+          <div class="mini-player">
+            <button type="button" class="mini-open" aria-label="打开全屏播放">
+              <span id="mini-vinyl" class="mini-vinyl"></span>
+              <span class="mini-single-line">
+                <span id="mini-title" class="mini-title">晴天 (Live)</span><span id="mini-artist" class="mini-artist">周杰伦</span>
+              </span>
+            </button>
             <button class="mini-ring-btn" onclick="event.stopPropagation(); togglePlay()" aria-label="播放/暂停">
               <span class="mini-ring-center">
                 <svg id="mini-play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="2.1"/><rect x="13.8" y="5" width="4.2" height="14" rx="2.1"/></svg>
@@ -118,9 +122,26 @@
           </div>
         </div>
 
-        <nav class="bottom-nav">
+        <section id="dock-panel" aria-label="迷你播放控制" inert>
+          <div class="dock-tools">
+            <button type="button" class="dock-track" onclick="showPlayer()" aria-label="打开全屏播放">
+              <strong id="dock-title"></strong>
+              <span id="dock-artist"></span>
+            </button>
+            <button type="button" id="dock-favorite" aria-label="收藏" onclick="toggleFav()"></button>
+            <button type="button" id="dock-prev" aria-label="上一首" onclick="prevTrack()"></button>
+            <button type="button" id="dock-next" aria-label="下一首" onclick="nextTrack()"></button>
+            <button type="button" id="dock-queue" aria-label="播放队列" onclick="openQueueSheet()"></button>
+          </div>
+          <div class="dock-timeline">
+            <span id="dock-elapsed"></span>
+            <input type="range" id="dock-seek" aria-label="播放进度" min="0" step="100">
+            <span id="dock-duration"></span>
+          </div>
+        </section>
+        <nav class="bottom-nav" aria-label="首页导航">
           <div class="bottom-nav-row">
-            <button class="nav-tab active" data-tab="playlist" onclick="switchTab('playlist')">
+            <button class="nav-tab active" data-tab="playlist" aria-current="page" onclick="switchTab('playlist')">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z" fill="currentColor"/></svg>
               <span class="nav-label">发现</span>
             </button>
@@ -138,6 +159,7 @@
 
       <!-- 全屏播放页 -->
       <section id="full-player" class="full-player">
+        <div class="fp-backdrop-art" aria-hidden="true"><span class="record-fireworks"></span></div>
         <canvas id="fp-wave-bg" class="fp-wave-bg" aria-hidden="true"></canvas>
         <div class="fp-topbar">
           <button class="icon-btn" onclick="closeFullPlayer()" aria-label="收起">
@@ -147,7 +169,7 @@
             <span>网易云音乐 · 无损 FLAC</span>
           </button>
           <div class="fp-top-spacer">
-            <button id="fp-lyrics-fav-btn" type="button" class="icon-btn fp-lyrics-fav-btn" onclick="toggleFav()" aria-label="收藏" aria-pressed="false">
+            <button id="fp-lyrics-fav-btn" type="button" class="icon-btn fp-lyrics-fav-btn" aria-label="收藏（长按选择分组）" title="收藏（长按选择分组）" aria-pressed="false">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>
             </button>
           </div>
@@ -167,7 +189,7 @@
                 <div id="fp-title" class="fp-song-title">晴天 (Live)</div>
                 <div id="fp-artist" class="fp-song-artist">周杰伦 · 依然范特西</div>
               </div>
-              <button id="fp-fav-btn" class="icon-btn" onclick="toggleFav()" aria-label="收藏">
+              <button id="fp-fav-btn" type="button" class="icon-btn" aria-label="收藏（长按选择分组）" title="收藏（长按选择分组）">
                 <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12.572l-7.5 7.428-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572z"/></svg>
               </button>
             </div>
@@ -212,6 +234,11 @@
             </div>
             <button id="fp-quality-btn" type="button" class="icon-btn fp-label fp-quality-btn" title="音质" onclick="openQualityDialog()"><span class="fp-quality-badge">SQ</span></button>
             <button id="fp-sleep-timer" type="button" class="icon-btn" onclick="openSleepTimerDialog()" aria-label="睡眠定时" aria-pressed="false"></button>
+            <button id="fp-comment-btn" type="button" class="icon-btn" onclick="openCommentSheet()" aria-label="歌曲评论" title="歌曲评论">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+              </svg>
+            </button>
             <button id="fp-more-btn" type="button" class="icon-btn" onclick="openPlayerMoreSheet()" aria-label="更多操作" title="更多操作">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <circle cx="12" cy="5.5" r="1.85"/>
@@ -254,14 +281,30 @@
       <!-- 三个页面共用这一组可见元素，实际交互与读屏由各自的布局节点负责。 -->
       <div id="player-art" class="player-art docked" aria-hidden="true">
         <div class="shared-halo"></div>
-        <div class="shared-record"><div class="record-grooves"></div></div>
+        <div class="shared-record"><div class="record-grooves"></div><span class="mini-tonearm"></span></div>
         <div class="shared-sleeve"><div id="shared-cover" class="cover"></div></div>
         <svg id="fp-tonearm" class="fp-tonearm" viewBox="-80 -55 128 250" fill="none">
+          <defs>
+            <linearGradient id="brushed-metal" x1="0%" x2="100%">
+              <stop stop-color="#777989"/>
+              <stop offset=".18" stop-color="#d0d0d8"/>
+              <stop offset=".4" stop-color="#fff"/>
+              <stop offset=".65" stop-color="#cacbd4"/>
+              <stop offset=".85" stop-color="#9395a6"/>
+              <stop offset="1" stop-color="#e0e0e9"/>
+            </linearGradient>
+            <linearGradient id="skin-heart-fill" x2="0" y2="1">
+              <stop offset="0" stop-color="color-mix(in srgb,var(--color-primary) 58%,white)"/>
+              <stop offset=".48" stop-color="var(--color-primary)"/>
+              <stop offset="1" stop-color="color-mix(in srgb,var(--color-primary) 72%,black)"/>
+            </linearGradient>
+          </defs>
           <g class="arm-base">
             <circle r="15" fill="var(--color-on-surface)" opacity=".12"/>
             <circle r="11" fill="var(--arm-body)"/>
           </g>
           <g class="arm-rotor" fill="var(--arm-body)">
+            <image id="skin-tonearm" x="-96" y="-45" width="124" height="207" pointer-events="none"/>
             <path class="arm-shaft" d="M0 0 C-19 46 -15 101 -29 127 Q-32 133 -43 146"
                   fill="none" stroke="var(--arm-body)" stroke-width="5" stroke-linecap="round"/>
             <g class="arm-weight" transform="rotate(21)">
@@ -277,7 +320,6 @@
           </g>
         </svg>
         <div class="shared-label shared-title"><span></span></div>
-        <div class="shared-separator"> - </div>
         <div class="shared-label shared-artist"><span></span><span></span></div>
         <div class="shared-control shared-play">
           <svg class="mini-ring-svg" width="34" height="34" viewBox="0 0 34 34">
@@ -296,6 +338,21 @@
       <!-- 播放队列弹窗 -->
       <div id="queue-scrim" class="scrim" onclick="if(event.target===this) closeQueueSheet()">
         <div id="queue-sheet" class="sheet"></div>
+      </div>
+
+      <!-- 歌曲评论底部弹窗 -->
+      <div id="comment-scrim" class="scrim" onclick="if(event.target===this) closeCommentSheet()" onkeydown="if(event.key==='Escape') closeCommentSheet()">
+        <div id="comment-sheet" class="sheet comment-sheet" role="dialog" aria-modal="true" aria-labelledby="comment-sheet-title"></div>
+      </div>
+
+      <!-- 评论全屏图片预览弹窗 -->
+      <div id="photo-preview-scrim" role="dialog" aria-modal="true" aria-label="图片预览" onclick="handlePhotoPreviewStageClick(event)" onkeydown="if(event.key==='Escape') closeCommentPhotoPreview()">
+        <div class="photo-preview-stage">
+          <button type="button" class="photo-preview-close" aria-label="关闭大图预览" onclick="event.stopPropagation(); closeCommentPhotoPreview()">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+          <img class="photo-preview-img" alt="评论大图预览" />
+        </div>
       </div>
 
       <!-- 全屏播放页「更多操作」底部弹窗 -->
@@ -477,6 +534,7 @@
           <button class="ctrl-btn" onclick="jumpTo('history')">试听记录</button>
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
+          <button class="ctrl-btn" onclick="jumpTo('skins')">主题皮肤</button>
           <button class="ctrl-btn" onclick="jumpTo('bg-protection')">后台保护</button>
           <button class="ctrl-btn" onclick="jumpTo('audio-effects')">播放音效</button>
           <button class="ctrl-btn" onclick="jumpTo('backup')">本地备份</button>
@@ -485,6 +543,7 @@
           <button class="ctrl-btn" onclick="jumpTo('agreement')">首启协议</button>
           <button class="ctrl-btn" onclick="jumpTo('player-cover')">全屏封面</button>
           <button class="ctrl-btn" onclick="jumpTo('player-lyrics')">全屏歌词</button>
+          <button class="ctrl-btn" onclick="jumpTo('comments')">歌曲评论</button>
           <button class="ctrl-btn" onclick="openDesktopLyricStage()">桌面歌词</button>
           <button class="ctrl-btn" onclick="jumpTo('queue')">播放队列</button>
           <button class="ctrl-btn" onclick="openGalleryOverlay()">组件画廊</button>
@@ -502,6 +561,7 @@
           <button class="ctrl-btn" id="ctrl-dynamic-btn" onclick="toggleDynamicColor()">动态取色：关</button>
         </div>
         <div id="console-theme-pills" class="ctrl-pills"></div>
+        <div id="console-skins" class="ctrl-pills" aria-label="即时切换皮肤" style="margin-top:8px"></div>
       </div>
 
       <div class="ctrl-group">
@@ -581,6 +641,10 @@
               <button class="ctrl-btn" onclick="previewFavoritesAllSearch('稻香')">跨分组搜「稻香」</button>
               <button class="ctrl-btn" onclick="previewFavoritesCrossFallback()">单分组 0 匹配兜底</button>
               <button class="ctrl-btn" onclick="previewFavoritesSongListSearch()">歌单 Tab 搜索</button>
+              <button class="ctrl-btn" onclick="previewCommentScenario('nested')">评论：多层盖楼</button>
+              <button class="ctrl-btn" onclick="previewCommentScenario('track-changed')">评论：切歌同步</button>
+              <button class="ctrl-btn" onclick="previewCommentScenario('unsupported')">评论：本地不支持</button>
+              <button class="ctrl-btn" onclick="previewCommentScenario('error')">评论：加载失败</button>
             </div>
           </div>
         </div>

@@ -254,7 +254,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.track-row.playing .track-title { color: var(--color-primary); font-weight: 600; }
+@media (prefers-reduced-motion:no-preference) {
+  #phone.is-playing .track-index .queue-wave i {
+    animation-name:queue-pulse; animation-duration:.65s; animation-iteration-count:infinite; animation-direction:alternate;
+  }
+}
 .track-sub-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; min-width: 0; }
 .track-sub {
   font-size: 12px;
@@ -675,13 +679,13 @@
 }
 
 /* 搜索入口和筛选一起吸顶，收起时不改变列表高度。 */
-.discover-head, .search-head {
+.home-head, .search-head {
   position:sticky; top:0; z-index:12; background:var(--color-bg);
   padding:8px var(--space-lg) 6px; margin:0 calc(-1 * var(--space-lg)) 6px;
 }
-.discover-head { transition:top .2s var(--ease-standard); }
-.search-folded .discover-head:not(:has(:focus-visible, .platform-popup-menu.open)) { top:-54px; }
-.discover-head .page-header { padding:1px 0 0; }
+.home-head .page-header { padding:1px 0 0; }
+.home-ornament { display:none; }
+#screen-leaderboard .home-head .board-nav { margin:8px 0 0; min-height:var(--category-hit); }
 .discover-head .filter-toolbar { margin:8px 0 0; gap:8px; min-height:var(--category-hit); }
 .discover-head .platform-trigger { white-space:nowrap; }
 .discover-head .tag-filter-btn span { max-width:5em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -819,18 +823,11 @@
   .discover-head .unified-tab-item { padding-inline:8px; }
 }
 @container (max-width:375px) {
-  .mini-player { gap:2px; padding-right:3px; }
-  .mini-single-line { margin-left:5px; }
-  .mini-title { font-size:13px; padding-right:1px; }
-  .mini-artist { font-size:12px; padding-right:1px; }
   .discover-head .platform-trigger { padding-inline:2px; }
   .discover-head .tag-filter-btn span { max-width:3em; }
   .search-box .search-input:placeholder-shown ~ .icon-btn[aria-label="搜索"] { display:none; }
 }
 @container (max-width:340px) {
-  .mini-player { gap:0; }
-  .mini-player .mini-queue-btn { width:36px; }
-  .mini-title { padding-right:3px; }
 }
 @container (max-width:345px) {
   .discover-head .unified-tab-item { padding-inline:6px; }

@@ -17,6 +17,7 @@
   visibility: hidden;
 }
 .full-player.active { opacity: 1; pointer-events: auto; visibility: visible; }
+.fp-backdrop-art { display:none; }
 
 /* 全屏播放页内部作用域 */
 #full-player {
@@ -74,15 +75,17 @@
   }
 
   /* 两页共用同一格，转场时可同时测量起点和终点。 */
-  .fp-pages { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; }
+  .fp-pages { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1; min-height: 0; container: player-pages / size; }
   .fp-pages > div { grid-area: 1 / 1; min-width: 0; }
   #fp-mini-cover { width: 44px; height: 44px; border-radius: 50%; cursor: pointer; padding: 0; }
   .fp-cover-stage {
     display: flex;
     flex-direction: column;
     justify-content: space-evenly;
+    gap: 8px;
     min-height: 0;
   }
+  .fp-cover-stage > :not(.fp-vinyl-stage) { flex-shrink: 0; }
   .fp-cover-stage.hidden { visibility: hidden; }
   .fp-vinyl-stage {
     position: relative;
@@ -90,11 +93,23 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding-top: 30px;
+    /* 控制区和曲目信息先占位，剩余空间由唱片弹性收缩。 */
+    flex: 0 1 302px;
+    min-height: 0;
+    padding-top: clamp(10px, 5cqh, 30px);
     cursor: pointer;
   }
-  .fp-vinyl-halo { width: 272px; height: 272px; }
+  .fp-vinyl-stage .fp-vinyl-halo-wrap { height: 100%; width: auto; aspect-ratio: 1; }
+  .fp-vinyl-halo { position: absolute; inset: 0; }
+  .fp-vinyl-stage .fp-wave-ring {
+    transform: translate(-50%, -50%) scale(var(--record-scale, 1));
+  }
   .fp-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #fp-fav-btn,
+  #fp-lyrics-fav-btn {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
   .fp-song-title { font-size: 22px; line-height: 28px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fp-song-artist { font-size: 15px; color: var(--color-on-surface-variant); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fp-lyric-preview {
@@ -109,6 +124,10 @@
     cursor: pointer;
   }
   .fp-lyric-preview:hover { background: var(--color-surface-container); }
+  @container player-pages (max-height: 320px) {
+    .fp-lyric-preview { height: 44px; padding-block: 4px; }
+    .fp-lyric-next { display: none; }
+  }
   .fp-lyric-curr { height: 22px; line-height: 22px; font-size: 15px; font-weight: 600; color: var(--color-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fp-lyric-next { height: 18px; line-height: 18px; font-size: 13px; color: var(--color-on-surface-variant); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -120,7 +139,9 @@
     overflow-y: auto;
     scrollbar-width: none;
     padding: 20px 0;
-    mask-image: linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+    mask-image: linear-gradient(to bottom, transparent var(--lyric-cut,0%),
+      black calc(var(--lyric-cut,0%) + var(--lyric-fade,12%)),
+      black calc(100% - var(--lyric-fade,12%)), transparent);
     --lyric-size: 17px;
     --lyric-lh: 25px;
     --lyric-active-size: 21px;
@@ -902,6 +923,7 @@
   .fp-tonearm {
     /* 皮肤共用轴心 (0,0)，底座固定，活动件共用抬针进度。 */
     width: 128px; height: 250px; pointer-events: none;
+    transform-origin: 80px 55px;
     --arm-body: color-mix(in srgb, white 95%, var(--color-primary)); --arm-accent: var(--color-primary);
     --arm-rest: -20deg;
     filter: drop-shadow(0 2px 2px #0003);
@@ -929,6 +951,7 @@
   }
   .shared-sleeve { width: 172px; height: 172px; border-radius: 50%; }
   .shared-sleeve .cover {
+    position:relative;
     width: 100%; height: 100%; border-radius: inherit;
     border: 2px solid #ffffff29; box-shadow: 0 4px 16px #0003;
   }
@@ -937,9 +960,8 @@
     transform-origin: left center; font-size: 22px; font-weight: 700;
   }
   .shared-label.clipped { mask-image: linear-gradient(to left, transparent, black 24px); }
-  .shared-artist, .shared-separator { color: var(--color-on-surface-variant); font-weight: 400; }
+  .shared-artist { color: var(--color-on-surface-variant); font-weight: 400; }
   .shared-artist { font-size: 15px; }
-  .shared-separator { white-space: pre; font-size: 13px; line-height: 20px; }
   .shared-control { display: grid; place-items: center; width: 40px; height: 40px; }
   .shared-control svg { display: block; grid-area: 1 / 1; }
   .shared-play { width: 64px; height: 64px; border-radius: 50%; }

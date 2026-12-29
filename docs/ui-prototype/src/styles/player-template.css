@@ -1,0 +1,328 @@
+@property --music-mini { syntax:"<color>"; inherits:true; initial-value:#404351; }
+@property --music-mini-end { syntax:"<color>"; inherits:true; initial-value:#292d38; }
+@property --music-top { syntax:"<color>"; inherits:true; initial-value:#444857; }
+@property --music-bottom { syntax:"<color>"; inherits:true; initial-value:#16171c; }
+@property --music-glow { syntax:"<color>"; inherits:true; initial-value:#676a78; }
+@property --music-accent { syntax:"<color>"; inherits:true; initial-value:#e0e4fc; }
+
+/* 首页为 0，二级页为 1。两种导航共用可反向的路由进度。 */
+@property --dock-progress {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:0;
+}
+@property --dock-fold {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:0;
+}
+@property --nav-space {
+  syntax:"<length>";
+  inherits:true;
+  initial-value:56px;
+}
+
+/* 皮肤提供底栏的色彩与透明度，布局、字号、触控区由应用统一维护。 */
+#phone {
+  --dock-edge:16px;
+  --dock-bottom:calc(10px + env(safe-area-inset-bottom,0px));
+  --dock-ink:var(--color-dock-ink,var(--scene-ink));
+  --dock-accent:var(--color-dock-accent,var(--scene-accent));
+  --dock-secondary:var(--color-dock-secondary-ink,color-mix(in srgb,var(--dock-ink) 75%,transparent));
+  --dock-highlight:var(--color-dock-highlight,#ffffff55);
+  --dock-line:var(--color-dock-line,color-mix(in srgb,var(--dock-ink) 10%,transparent));
+  --dock-shadow:var(--color-dock-shadow,#17142720);
+  --dock-base:var(--color-dock-surface,color-mix(in srgb,var(--scene-paper) 89%,transparent));
+  --dock-tint:var(--color-dock-tint,color-mix(in srgb,var(--dock-accent) 5%,transparent));
+  --dock-glass:linear-gradient(115deg,var(--dock-tint),transparent 60%),var(--dock-base);
+  --dock-elevation:0 6px 22px var(--dock-shadow),inset 0 1px 0 var(--dock-highlight);
+  /* 旧皮肤未声明取色策略时尊重其自带的播放材质。 */
+  --mini-surface:var(--skin-mini-player,var(--dock-glass));
+  --mini-ink:var(--skin-mini-player-foreground,var(--dock-ink));
+  --mini-secondary:var(--skin-mini-player-secondary,var(--dock-secondary));
+  --mini-accent:var(--skin-mini-player-progress-color,var(--dock-accent));
+  --mini-edge:var(--skin-mini-player-border-color,var(--dock-highlight));
+  --mini-elevation:0 4px 14px color-mix(in srgb,var(--dock-shadow) 82%,transparent),
+    inset 0 0 0 1px var(--mini-edge),inset 0 1px 0 var(--dock-highlight);
+  --deck-muted:color-mix(in srgb,var(--deck-foreground) 74%,var(--deck-highlight));
+  --deck-glass:color-mix(in srgb,var(--deck-foreground) 10%,transparent);
+  --deck-line:color-mix(in srgb,var(--deck-highlight) 25%,transparent);
+  --dock-progress:0;
+  --nav-space:56px;
+  transition:background-color .22s ease,color .22s ease,
+    --dock-progress var(--route-time,280ms) var(--route-ease,ease),--nav-space 200ms ease,
+    --music-mini 680ms ease,
+    --music-mini-end 680ms ease,
+    --music-top 680ms ease,
+    --music-bottom 680ms ease,
+    --music-glow 680ms ease,
+    --music-accent 680ms ease;
+  .mini-open {
+    display:flex; align-items:center; flex:1; min-width:0; height:100%;
+    border:0; background:none; cursor:pointer; padding:0;
+    font:inherit; text-align:left; border-radius:20px;
+  }
+  .mini-player > button:focus-visible { outline-offset:-2px; }
+  .mini-player > :is(.mini-queue-btn,.mini-ring-btn):focus-visible svg { visibility:hidden; }
+}
+/* 首页与内容页共用同一行交互锚点。只有播放条绘制胶囊，导航独立收放。 */
+#phone {
+  &.nav-hidden { --dock-progress:1; }
+  &.dock-condensed.mini-visible:not(.compact-nav) { --nav-space:50px; }
+  &[data-materials~="miniPlayer"] {
+    --mini-ink:var(--skin-mini-player-foreground,var(--skin-player-foreground,var(--dock-ink)));
+    --mini-secondary:var(--skin-mini-player-secondary,color-mix(in srgb,var(--mini-ink) 83%,transparent));
+  }
+  &:is(.music-palette,:not([data-materials~="miniPlayer"])) {
+    --mini-surface:linear-gradient(115deg,var(--music-mini),var(--music-mini-end));
+    --mini-ink:var(--skin-mini-player-foreground,#fff);
+    --mini-secondary:var(--skin-mini-player-secondary,#ffffffce);
+    --mini-accent:var(--music-accent);
+    --mini-edge:var(--skin-mini-player-border-color,#ffffff29);
+    --mini-elevation:0 5px 14px #08091b22,inset 0 0 0 1px var(--mini-edge);
+  }
+  &:is(.music-palette,:not([data-materials~="player"])) {
+    --deck-foreground:#fff;
+    --deck-highlight:var(--music-accent);
+    --deck-muted:#ffffffc9;
+  }
+  &:is(.mini-visible,:not(.nav-hidden))::after {
+    content:""; position:absolute; inset:auto 0 0; z-index:17; pointer-events:none;
+    height:calc(152px + var(--dock-bottom) - 74px * var(--dock-progress));
+    background:linear-gradient(transparent,color-mix(in srgb,var(--color-bg) 55%,transparent) 32%,var(--color-bg) 58%);
+  }
+  &.compact-nav.mini-visible::after { height:calc(78px + var(--dock-bottom)); }
+  &:not(.mini-visible):not(.nav-hidden)::after { height:calc(110px + var(--dock-bottom)); }
+  .bottom-dock {
+    left:var(--dock-edge); right:var(--dock-edge); bottom:var(--dock-bottom);
+    isolation:isolate;
+    --dock-fold:0;
+    --bar-width:calc(100% - (100% - 98px) * var(--dock-fold));
+  }
+  .mini-player-wrap {
+    width:var(--bar-width); padding:0 calc(7px - 2px * var(--dock-fold));
+    isolation:isolate; border-radius:999px;
+    background:var(--mini-surface); box-shadow:var(--mini-elevation);
+  }
+  &.nav-hidden:not(.mini-visible) .bottom-dock { visibility:hidden; }
+  .mini-player {
+    height:54px; padding:0 calc(1px - 1px * var(--dock-fold)); color:var(--mini-ink);
+  }
+  .mini-vinyl { width:calc(42px - 4px * var(--dock-fold)); height:auto; aspect-ratio:1; }
+  .mini-player > button { color:inherit; }
+  .mini-player > button:not(.mini-open) { width:44px; height:44px; flex:none; }
+  .mini-player > .mini-queue-btn:not(.mini-open) {
+    /* 前半段优先给曲名留宽，后半段再为下一首、队列让位。 */
+    width:calc(44px * (1 - var(--dock-fold)) * (1 - var(--dock-fold))); overflow:hidden;
+  }
+  .mini-open {
+    padding-left:calc(3px * var(--dock-fold));
+    margin-right:calc(4px * (1 - var(--dock-fold)));
+    gap:calc(9px * (1 - var(--dock-fold)));
+  }
+  .mini-single-line {
+    flex-direction:column; align-items:stretch; line-height:18px;
+    .mini-title { font-size:14px; }
+    .mini-artist { max-width:100%; font-size:12px; }
+  }
+  #player-art.docked {
+    --color-on-surface:var(--mini-ink);
+    --color-on-surface-variant:var(--mini-secondary);
+    --color-ring-track:color-mix(in srgb,var(--mini-accent) 28%,transparent);
+    color:var(--mini-ink);
+    .shared-artist { color:var(--color-on-surface-variant); }
+    #mini-ring-progress { stroke:var(--mini-accent); }
+    .shared-record { box-shadow:0 0 0 1px var(--dock-line),0 2px 5px #0003; }
+    .shared-play { transition:opacity 100ms ease; }
+  }
+  &.surface-moving #player-art.moving {
+    color:color-mix(in srgb,var(--color-on-surface) var(--entry-ink),var(--mini-ink));
+    .shared-artist { color:color-mix(in srgb,var(--skin-gold,var(--deck-muted)) var(--entry-ink),var(--mini-secondary)); }
+    .shared-play .play-symbol {
+      color:color-mix(in srgb,var(--color-on-primary) var(--ink),currentColor);
+    }
+    #mini-ring-progress { stroke:var(--mini-accent); }
+  }
+  /* 可选的小唱片贴图在同一个盘面上交接，避免刚起拖就切换专辑封面。 */
+  &.surface-moving[data-materials~="miniVinyl"] #player-art {
+    .shared-record::after {
+      content:""; position:absolute; inset:0; border-radius:50%; pointer-events:none;
+      background:var(--skin-mini-vinyl) center/cover;
+      opacity:calc(1 - var(--entry-cover));
+    }
+    .shared-sleeve .cover { opacity:var(--entry-cover); }
+  }
+  /* 播放键通过平移对准触控区，按压只改变透明度，保持进度环与图标原位。 */
+  &:has(.mini-ring-btn:active) #player-art.docked .shared-play { opacity:.72; }
+  &:has(.mini-ring-btn + .mini-queue-btn:active) #player-art.docked .shared-next,
+  &:has(.mini-queue-btn + .mini-queue-btn:active) #player-art.docked .shared-queue,
+  &:has(.mini-open:active) #player-art.docked .shared-record { opacity:.7; }
+
+  /* 普通模式仅改变导航占位。保持播放胶囊的宽度、圆角和触控区域不变。 */
+  .bottom-nav {
+    width:100%; height:calc(var(--nav-space) * (1 - var(--dock-progress)));
+    display:flex; align-items:flex-end; overflow:visible;
+    opacity:clamp(0,calc(1 - 1.65 * var(--dock-progress)),1);
+    translate:0 min(15px,calc(34px * var(--dock-progress)));
+  }
+  .bottom-nav-row {
+    width:min(360px,100%); margin-inline:auto; flex:none;
+    height:calc(21px + .5 * var(--nav-space)); transition:none;
+  }
+  .nav-tab { color:color-mix(in srgb,var(--dock-ink) 72%,transparent); }
+  .nav-tab.active { color:var(--dock-accent); }
+  .nav-tab:not(.active):hover { color:var(--dock-ink); }
+  &.compact-nav {
+    .bottom-nav-row { height:48px; }
+    .nav-tab { gap:1px; }
+    .nav-tab svg { display:block; width:21px; height:21px; }
+    .nav-label { white-space:nowrap; }
+  }
+}
+
+/* 精简模式右边缘固定。左侧导航随播放条的前沿退场，返回时沿同一路径显现。 */
+#phone.compact-nav.mini-visible {
+  .bottom-dock { --dock-fold:calc(1 - var(--dock-progress)); }
+  .mini-player { height:calc(54px + 2px * var(--dock-fold)); }
+  .bottom-nav {
+    position:absolute; left:0; bottom:0; width:calc((100% - 106px) * var(--dock-fold)); height:56px;
+    border-radius:28px; background:var(--dock-glass);
+    backdrop-filter:blur(24px) saturate(145%); box-shadow:var(--dock-elevation);
+    translate:none;
+    opacity:clamp(0,calc((var(--dock-fold) - .48) * 2.5),1);
+  }
+  .bottom-nav-row {
+    /* 整组等比退场，文字和图标均不参与胶囊边界裁切。 */
+    height:56px; padding-inline:5px; margin-inline:0;
+    width:max(100%,calc((100cqw - 2 * var(--dock-edge) - 106px) * .78));
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    transform-origin:left center;
+    scale:min(1,calc(var(--dock-fold) / .78));
+    opacity:clamp(0,calc((var(--dock-fold) - .51) * 3.2),1);
+    .nav-tab { min-width:0; }
+  }
+  #mini-playback-notice { inset-inline:auto 0; width:calc(100cqw - 2 * var(--dock-edge)); }
+  &.dock-expanded #mini-playback-notice { bottom:calc(100% + 119px); }
+}
+#phone.dock-split {
+  .mini-queue-btn { visibility:hidden; pointer-events:none; }
+  .scroll-bottom-spacer { height:86px; }
+  &.has-playback-error .scroll-bottom-spacer { height:154px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #phone, #phone .bottom-dock, #phone .bottom-dock *, #phone::after {
+    transition:none !important;
+  }
+}
+
+#phone:not([data-materials~="tonearm"]) #fp-tonearm {
+  --arm-body:url(#brushed-metal);
+  --arm-accent:#535462;
+  filter:drop-shadow(2px 4px 3px #0006);
+}
+
+/* 自带播放材质的皮肤继续独立绘制。普通配色使用独立的深色播放背景。 */
+#phone:not([data-materials~="player"]) {
+  &:has(#full-player.active):not(:has(#overlay-audio-effects.active)) .status-bar {
+    background:transparent;
+    color:var(--deck-foreground);
+  }
+  #full-player,#player-art:not(.docked) {
+    --color-on-surface:var(--deck-foreground);
+    --color-on-surface-variant:var(--deck-muted);
+    --color-primary:var(--deck-highlight);
+    --color-on-primary:var(--music-bottom);
+    --color-surface-container-high:var(--deck-line);
+    color:var(--deck-foreground);
+  }
+  #full-player {
+    .fp-wave-bg { opacity:.55; filter:blur(6px); }
+    .fp-source-btn {
+      color:var(--deck-foreground);
+      background:var(--deck-glass);
+      box-shadow:inset 0 0 0 1px var(--deck-line);
+    }
+    .fp-source-btn.switched { color:var(--deck-highlight); }
+    .fp-lyric-preview:hover,.icon-btn:hover { background:var(--deck-glass); }
+    .fp-quick-actions .icon-btn[aria-pressed=true] { background:var(--deck-glass); color:var(--deck-highlight); }
+    .fp-lyric-curr,.lyric-line.active { color:var(--deck-highlight); text-shadow:0 2px 8px #0003; }
+    .fp-lyric-curr { font-size:17px; font-weight:700; }
+    .fp-lyric-next { font-size:14px; }
+    .lyric-line:not(.active) { opacity:.78; }
+    .lyric-line .lyric-trans { color:inherit; opacity:.92; }
+    .slider-fill { background:linear-gradient(90deg,var(--deck-foreground),var(--deck-highlight)); }
+    .slider-thumb { box-shadow:0 0 10px var(--deck-line),0 1px 4px #0003; }
+    :is(#fp-fav-btn,#fp-lyrics-fav-btn)[aria-pressed=true] > svg {
+      fill:var(--deck-highlight);
+      stroke:var(--deck-highlight);
+      filter:drop-shadow(0 1px 5px var(--deck-line));
+    }
+  }
+  #player-art:not(.docked) {
+    .shared-artist { color:var(--deck-muted); }
+    .shared-halo {
+      background:conic-gradient(from -45deg,var(--deck-highlight),var(--deck-glass) 22%,
+        var(--deck-highlight) 50%,var(--deck-glass) 72%,var(--deck-highlight));
+      box-shadow:inset 0 0 0 1px var(--deck-line),inset 0 0 0 7px #0006,0 8px 40px #0005,0 0 65px var(--deck-line);
+    }
+    .shared-record { box-shadow:0 0 0 1px var(--deck-line),0 6px 20px #0008; }
+    .shared-sleeve .cover { box-shadow:0 0 0 3px #0008,0 0 0 4px var(--deck-line),0 6px 20px #0005; }
+    .shared-play::before {
+      background:linear-gradient(145deg,var(--deck-foreground),var(--deck-highlight));
+      box-shadow:0 0 0 4px var(--deck-glass),0 5px 22px #0004;
+    }
+  }
+}
+
+/* 旧版 110×99 合成图只取中心花纹，盘面复用正圆黑胶，金色唱针独立于裁切和旋转。 */
+#phone[data-materials~="splitMini"] #player-art.docked .shared-record,
+#phone.surface-moving[data-materials~="splitMini"] #player-art .shared-record {
+  &::after {
+    content:""; position:absolute; inset:33.5%; border-radius:50%;
+    background:var(--skin-mini-vinyl) 48.75% 50.72% / auto 330% no-repeat;
+    rotate:var(--label-angle,0deg);
+    opacity:calc(1 - var(--entry-cover,0));
+  }
+  .mini-tonearm {
+    position:absolute; left:65%; top:9%; width:40%; aspect-ratio:244/407; border-radius:0;
+    background:var(--skin-tonearm) center/contain no-repeat;
+    opacity:calc(1 - var(--entry-cover,0));
+  }
+}
+#phone[data-player-scene="spring"] #full-player {
+  .fp-wave-bg { filter:none; opacity:.92; }
+  :is(#fp-fav-btn,#fp-lyrics-fav-btn) { position:relative; overflow:visible; }
+  .favorite-sparks {
+    position:absolute; width:92px; height:92px; left:50%; top:50%;
+    transform:translate(-50%,-50%); pointer-events:none;
+  }
+}
+#phone[data-player-scene="spring"][data-materials~="playerDecor"] #full-player .fp-backdrop-art {
+  /* 原图仅保留左侧灯笼和底部祥云。烟花移到独立画层，避开唱片外圈。 */
+  &::after {
+    mask:linear-gradient(to right,black 20%,transparent 22%),
+      linear-gradient(transparent calc(var(--decor-offset) + var(--decor-height) * .21),
+                      black calc(var(--decor-offset) + var(--decor-height) * .28));
+  }
+  .record-fireworks {
+    position:absolute; inset:0; pointer-events:none; opacity:.95;
+    --spark-size:clamp(29px,calc(25px + var(--firework-room) * .44),46px);
+    --spark-x:clamp(78px,calc(120px - var(--firework-room) * .72),106px);
+    &::before,&::after {
+      content:""; position:absolute; width:var(--spark-size); aspect-ratio:1;
+      top:calc(1px - var(--firework-room));
+      background:var(--skin-player-decor) no-repeat;
+      background-size:700% auto;
+      filter:brightness(1.42);
+    }
+    &::before {
+      right:calc(50% + var(--spark-x) - var(--spark-size) / 2);
+      background-position:25% 3%;
+    }
+    &::after {
+      left:calc(50% + var(--spark-x) - var(--spark-size) / 2);
+      top:calc(-10px - var(--firework-room) * .62);
+      background-position:72.4% 8.6%;
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" fill="none" stroke-linecap="round">
+  <defs>
+    <g id="ray" stroke="#ffda84">
+      <path d="M0 -8V-30M0 -35V-43M0 -50v-1" stroke-width="1.6"/>
+      <path d="M3 -12L7 -26M8 -31l1 -3M11 -42l.1 -.1"/>
+      <path stroke="#ff974a" d="M2 -18L5 -38M6 -44l1 -11"/>
+    </g>
+    <g id="quarter"><use href="#ray"/><use href="#ray" transform="rotate(22.5)"/><use href="#ray" transform="rotate(45)"/><use href="#ray" transform="rotate(67.5)"/></g>
+  </defs>
+  <use href="#quarter"/><use href="#quarter" transform="rotate(90)"/><use href="#quarter" transform="rotate(180)"/><use href="#quarter" transform="rotate(270)"/>
+</svg>

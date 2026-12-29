@@ -1,5 +1,7 @@
 package com.xmusic.feature.discover
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.festivalSelection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,6 +178,7 @@ private fun BoardChoice(
         modifier = modifier
             .heightIn(min = 42.dp)
             .xmusicChoice(selected, RoundedCornerShape(12.dp), colors)
+            .festivalSelection(selected, RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
@@ -185,7 +188,7 @@ private fun BoardChoice(
             fontSize = 13.sp,
             lineHeight = 18.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+            color = if (selected) LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: colors.onPrimaryContainer else colors.onSurface,
             textAlign = TextAlign.Center
         )
     }

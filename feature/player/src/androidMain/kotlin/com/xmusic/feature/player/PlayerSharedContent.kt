@@ -6,15 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +27,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.rememberDockTokens
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
+import kotlinx.coroutines.delay
 
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
@@ -51,7 +54,9 @@ private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 @Composable
 internal fun SharedPlayerLabels(motion: AndroidPlayerTransition, track: Track) {
     val measure = rememberTextMeasurer()
-    val colors = MaterialTheme.colorScheme
+    val colors = playerColors()
+    val derivedPalette = miniPalette()
+    val dockTokens = rememberDockTokens(derivedPalette?.accent)
     val titleStyle = TextStyle(color = colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 22.sp)
     val artistStyle = TextStyle(color = colors.onSurfaceVariant, fontSize = 15.sp)
     val title = remember(measure, track.name, titleStyle) {
@@ -63,52 +68,73 @@ internal fun SharedPlayerLabels(motion: AndroidPlayerTransition, track: Track) {
     val album = remember(measure, track.album, artistStyle) {
         measure.measure(track.album.takeUnless { it.isBlank() }?.let { " · $it" }.orEmpty(), artistStyle, softWrap = false)
     }
-    val dash = remember(measure, artistStyle) { measure.measure(" - ", artistStyle) }
     Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-        val fallback = motion.rect(PlayerSlot.MiniText) ?: motion.rect(PlayerSlot.CoverText)
-            ?: motion.rect(PlayerSlot.LyricText) ?: return@Canvas
-        val mini = motion.rect(PlayerSlot.MiniText) ?: fallback
+        val fallback = motion.rect(PlayerSlot.MiniText)
+            ?: motion.rect(PlayerSlot.MiniDisc)?.let { disc ->
+                Rect(disc.right + 9.dp.toPx(), disc.top, disc.right + 160.dp.toPx(), disc.bottom)
+            }
+            ?: motion.rect(PlayerSlot.CoverText)
+            ?: motion.rect(PlayerSlot.LyricText)
+            ?: return@Canvas
+        val panel = motion.dockPanelExpanded
+        val folded = motion.compactDockSplit && motion.routeExpansion < .01f && !panel
+        val mini = when {
+            panel -> motion.rect(PlayerSlot.PanelText)
+            folded -> motion.rect(if (motion.detail == PlayerPage.Lyrics) PlayerSlot.LyricText else PlayerSlot.CoverText)
+            else -> motion.rect(PlayerSlot.MiniText)
+        } ?: fallback
         val cover = motion.rect(PlayerSlot.CoverText) ?: fallback
         val lyrics = motion.rect(PlayerSlot.LyricText) ?: fallback
         val p = motion.frame.position
         val a = motion.frame.artist
-        val open = 1 - p.mini
-        val separator = if (track.artist.isBlank()) 0f else dash.size.width * 13 / 15f
-        val artistMini = minOf(mini.width * .42f, artist.size.width * 13 / 15f)
-        val titleMini = minOf(title.size.width * 14 / 22f, mini.width - separator - artistMini).coerceAtLeast(0f)
-        val miniArtistX = mini.left + titleMini + separator
+        val open = 1f - p.mini
+        val splitFade = when {
+            panel -> motion.panelTransfer()
+            else -> maxOf(smooth(.20f, .68f, motion.routeExpansion), smooth(.08f, .42f, open))
+        }
+        if (splitFade <= 0f) return@Canvas
+
+        // 停靠态采用 V5 双行布局（标题 14sp 居中偏上，歌手 12sp 居中偏下），展开全屏时平滑插值至全屏字号与位置。
+        val titleMiniWidth = minOf(title.size.width * 14f / 22f, mini.width).coerceAtLeast(0f)
+        val artistMiniWidth = minOf(artist.size.width * 12f / 15f, mini.width).coerceAtLeast(0f)
         val arc = p.cover * p.lyrics * ((motion.rect(PlayerSlot.Disc)?.width ?: 272.dp.toPx()) - 44.dp.toPx())
         val x = p.blend(mini.left, cover.left, lyrics.left) + arc
-        val y = p.blend(mini.center.y, cover.center.y - 11.dp.toPx(), lyrics.center.y - 8.dp.toPx())
+        val y = p.blend(mini.center.y - 9.dp.toPx(), cover.center.y - 11.dp.toPx(), lyrics.center.y - 8.dp.toPx())
         fun artistY(v: PlayerWeights) =
-            v.blend(mini.center.y, cover.center.y + 13.dp.toPx(), lyrics.center.y + 10.dp.toPx())
+            v.blend(mini.center.y + 9.dp.toPx(), cover.center.y + 13.dp.toPx(), lyrics.center.y + 10.dp.toPx())
         val stagger = smooth(0f, .24f, open) * p.mini
-        val ay = artistY(p) + maxOf(20.dp.toPx() * stagger, minOf(10.dp.toPx(), artistY(a) - artistY(p)))
-        val axPath = a.blend(miniArtistX, cover.left, lyrics.left) + arc + 24.dp.toPx() * stagger
-        val sameRow = (1 - smooth(22f, 34f, (ay - y) / density)) * (1 - smooth(.21f, .33f, open))
-        val ax = mix(axPath, maxOf(axPath, x + titleMini + minOf(separator, 7.dp.toPx())), sameRow)
-        val width = p.blend(titleMini, cover.width, lyrics.width)
-        val titleLimit = mix(width, minOf(width, ax - x - 5.dp.toPx()), sameRow)
+        val ay = artistY(p) + maxOf(14.dp.toPx() * stagger, minOf(10.dp.toPx(), artistY(a) - artistY(p)))
+        val ax = a.blend(mini.left, cover.left, lyrics.left) + arc + 16.dp.toPx() * stagger
+        val width = p.blend(titleMiniWidth, cover.width, lyrics.width)
         val toolsLimit = mix(minOf(width, lyrics.right - x), width, smooth(15f, 50f, (y - lyrics.bottom) / density))
-        drawLabel(title, x, y, minOf(titleLimit, toolsLimit), p.blend(14f, 22f, 15f) / 22)
-        if (separator > 0f && open < .025f) {
-            drawLabel(dash, mini.left + titleMini, mini.center.y, separator, 13 / 15f, 1 - smooth(0f, .025f, open))
-        }
-        val ratio = a.blend(13f, 15f, 12f) / 15
-        val artistWidth = a.blend(artistMini, cover.width, lyrics.width)
-        drawLabel(artist, ax, ay, artistWidth, ratio)
+
+        val titleColor = lerp(dockTokens.miniInk, colors.onSurface, open)
+        val artistColor = lerp(dockTokens.miniSecondaryInk, colors.onSurfaceVariant, open)
+
+        drawLabel(title, x, y, minOf(width, toolsLimit), p.blend(14f, 22f, 15f) / 22f, splitFade, titleColor)
+        val ratio = a.blend(12f, 15f, 12f) / 15f
+        val artistWidth = a.blend(artistMiniWidth, cover.width, lyrics.width)
+        drawLabel(artist, ax, ay, artistWidth, ratio, splitFade, artistColor)
         val advance = artist.size.width * ratio
-        drawLabel(album, ax + advance, ay, artistWidth - advance, ratio, smooth(.72f, .98f, a.cover))
+        drawLabel(album, ax + advance, ay, artistWidth - advance, ratio, smooth(.72f, .98f, a.cover) * splitFade, artistColor)
     }
 }
 
 private fun DrawScope.drawLabel(
-    text: TextLayoutResult, x: Float, cy: Float, width: Float, ratio: Float, alpha: Float = 1f
+    text: TextLayoutResult,
+    x: Float,
+    cy: Float,
+    width: Float,
+    ratio: Float,
+    alpha: Float = 1f,
+    color: Color = Color.Unspecified
 ) {
     if (width <= 0 || alpha <= 0) return
     val y = cy - text.size.height * ratio / 2
     clipRect(left = x, right = x + width) {
-        scale(ratio, ratio, Offset(x, y)) { drawText(text, topLeft = Offset(x, y), alpha = alpha) }
+        scale(ratio, ratio, Offset(x, y)) {
+            drawText(text, color = color, topLeft = Offset(x, y), alpha = alpha)
+        }
         if (text.size.width * ratio > width + 1f) {
             val fade = minOf(width / 2, 18.dp.toPx())
             val left = x + width - fade
@@ -120,17 +146,31 @@ private fun DrawScope.drawLabel(
     }
 }
 
-private fun AndroidPlayerTransition.buttonCenter(small: PlayerSlot, large: PlayerSlot): Offset {
-    val a = rect(small)?.center
+private fun AndroidPlayerTransition.buttonCenter(small: PlayerSlot, large: PlayerSlot, density: Float = 1f): Offset {
     val b = rect(large)?.center
+    val a = when {
+        small == PlayerSlot.MiniPlay -> rect(small)?.center
+        dockPanelExpanded -> rect(if (small == PlayerSlot.MiniNext) PlayerSlot.PanelNext else PlayerSlot.PanelQueue)?.center
+        compactDockSplit && routeExpansion <= .01f -> b
+        else -> rect(small)?.center
+    }
     if (a == null) return b ?: Offset.Unspecified
     if (b == null) return a
+    if (dockPanelExpanded && small != PlayerSlot.MiniPlay) {
+        val t = 1f - frame.position.mini
+        val arc = if (small == PlayerSlot.MiniNext) 80f * density * t * (1f - t) else 0f
+        return Offset(mix(a.x, b.x, t) + arc, mix(a.y, b.y, panelButtonTravel(t)))
+    }
     return b + (a - b) * frame.position.mini
 }
 
 @Composable
 internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: PlaybackState) {
-    val colors = MaterialTheme.colorScheme
+    val colors = playerColors()
+    val skin = LocalFestivalSkin.current
+    val derivedPalette = miniPalette()
+    val dockTokens = rememberDockTokens(derivedPalette?.accent)
+    val currentPlayback by rememberUpdatedState(playback)
     val hasTrack = playback.currentTrack != null
     val isLoading = PlaybackLoadingSpinnerPolicy.isLoadingStatus(playback.status) && hasTrack
 
@@ -168,22 +208,23 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
         }
     }
 
-    val progress = PlaybackLoadingSpinnerPolicy.resolveMiniRingProgress(
-        positionMs = playback.positionMs,
-        durationMs = playback.durationMs,
-        showLoadingSpinner = showSpinner
-    )
     Canvas(Modifier.fillMaxSize()) {
+        val latest = currentPlayback
+        val progress = PlaybackLoadingSpinnerPolicy.resolveMiniRingProgress(
+            positionMs = latest.positionMs,
+            durationMs = latest.durationMs,
+            showLoadingSpinner = showSpinner
+        )
         val center = motion.buttonCenter(PlayerSlot.MiniPlay, PlayerSlot.Play)
         if (center == Offset.Unspecified) return@Canvas
         val open = 1 - motion.frame.position.mini
         val ring = 1 - smooth(.14f, .54f, open)
         val radius = 16.dp.toPx()
         val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round)
-        drawCircle(colors.onSurface, radius, center, alpha = .14f * ring, style = stroke)
+        drawCircle(dockTokens.miniAccent, radius, center, alpha = .28f * ring, style = stroke)
         if (progress > 0f) {
             drawArc(
-                colors.onSurface,
+                dockTokens.miniAccent,
                 -90f,
                 progress * 360f,
                 false,
@@ -193,13 +234,41 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
                 style = stroke
             )
         }
-        drawCircle(colors.primary, radius * (1 + open), center, alpha = smooth(.32f, .65f, open))
+        val fill = smooth(.32f, .65f, open)
+        val r = radius * (1 + open)
+        val playBrush = skin?.brushOrNull("playButton")
+        if (skin == null || playBrush == null) {
+            drawCircle(colors.primary, r, center, alpha = fill)
+        } else if (fill > 0f) {
+            val rim = skin.colorOrNull("playButton.ringColor") ?: colors.primary
+            val glow = skin.colorOrNull("playButton.glowColor") ?: colors.primary.copy(alpha = 0.35f)
+            val spread = r * 1.58f
+            drawCircle(Brush.radialGradient(listOf(glow, glow, Color.Transparent), center, spread), spread, center, fill * .65f)
+            // 径向材质限定在按钮自身坐标系，避免将整屏中心作为渐变原点。
+            inset(center.x - r, center.y - r, size.width - center.x - r, size.height - center.y - r) {
+                drawCircle(playBrush, r, alpha = fill)
+            }
+            if (skin.isDoubleRingPlayButton) {
+                drawCircle(rim, r + 1.dp.toPx(), center, fill, style = Stroke(2.dp.toPx()))
+                drawCircle(Color(0xff48150e), r - 1.5.dp.toPx(), center, fill, style = Stroke(3.dp.toPx()))
+                drawCircle(rim, r - 4.dp.toPx(), center, fill * .45f, style = Stroke(1.5.dp.toPx()))
+            }
+        }
     }
 
-    fun icon(small: PlayerSlot, large: PlayerSlot, miniSize: Float, fullSize: Float) =
+    fun icon(small: PlayerSlot, large: PlayerSlot, miniSize: Float, fullSize: Float, hideInCompactSplit: Boolean = false) =
         Modifier.size(fullSize.dp).graphicsLayer {
-            val center = motion.buttonCenter(small, large)
-            alpha = if (center == Offset.Unspecified) 0f else 1f
+            val center = motion.buttonCenter(small, large, density)
+            val splitAlpha = when {
+                !hideInCompactSplit -> 1f
+                motion.dockPanelExpanded -> motion.panelTransfer() *
+                    motion.panelVisibility(center, density, small == PlayerSlot.MiniQueue)
+                else -> maxOf(
+                    smooth(.68f, .94f, motion.routeExpansion),
+                    smooth(.10f, .45f, 1f - motion.frame.position.mini)
+                )
+            }
+            alpha = if (center == Offset.Unspecified) 0f else splitAlpha
             if (alpha > 0f) {
                 translationX = center.x - size.width / 2
                 translationY = center.y - size.height / 2
@@ -208,14 +277,14 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
             }
         }.clearAndSetSemantics {}
 
-    Box(icon(PlayerSlot.MiniPlay, PlayerSlot.Play, 16f, 32f), contentAlignment = Alignment.Center) {
+    Box(icon(PlayerSlot.MiniPlay, PlayerSlot.Play, 16f, if (skin == null) 32f else 37f), contentAlignment = Alignment.Center) {
         // 仅在绘制阶段通过双层 alpha 交叉淡变，避免转场/拖拽每帧触发 Composition 重组。
         if (showSpinner) {
             CircularProgressIndicator(
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
                 },
-                color = colors.onSurface,
+                color = dockTokens.miniInk,
                 strokeWidth = 2.dp
             )
             CircularProgressIndicator(
@@ -234,7 +303,7 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
                 Modifier.fillMaxSize().graphicsLayer {
                     alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
                 },
-                colors.onSurface
+                dockTokens.miniInk
             )
             Icon(
                 playIcon,
@@ -246,8 +315,38 @@ internal fun SharedPlayerButtons(motion: AndroidPlayerTransition, playback: Play
             )
         }
     }
-    Icon(XMusicIcons.SkipNext, null, icon(PlayerSlot.MiniNext, PlayerSlot.Next, 24f, 30f), colors.onSurface)
-    Box(icon(PlayerSlot.MiniQueue, PlayerSlot.Queue, 24f, 22f)) {
-        XMusicQueueIcon(size = 22.dp, tint = colors.onSurface)
+    Box(icon(PlayerSlot.MiniNext, PlayerSlot.Next, 24f, 30f, hideInCompactSplit = true)) {
+        Icon(
+            XMusicIcons.SkipNext,
+            null,
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
+            },
+            dockTokens.miniInk
+        )
+        Icon(
+            XMusicIcons.SkipNext,
+            null,
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = smooth(.32f, .65f, 1 - motion.frame.position.mini)
+            },
+            colors.onSurface
+        )
+    }
+    Box(icon(PlayerSlot.MiniQueue, PlayerSlot.Queue, 24f, 22f, hideInCompactSplit = true)) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = 1f - smooth(.32f, .65f, 1 - motion.frame.position.mini)
+            }
+        ) {
+            XMusicQueueIcon(size = 22.dp, tint = dockTokens.miniInk)
+        }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                alpha = smooth(.32f, .65f, 1 - motion.frame.position.mini)
+            }
+        ) {
+            XMusicQueueIcon(size = 22.dp, tint = colors.onSurface)
+        }
     }
 }

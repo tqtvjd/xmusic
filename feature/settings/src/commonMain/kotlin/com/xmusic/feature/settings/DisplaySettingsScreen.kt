@@ -14,14 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
@@ -38,7 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicRadius
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
@@ -57,11 +53,13 @@ fun DisplaySettingsScreen(
     onSelectColumns: (Int) -> Unit,
     onToggleCompactNav: (Boolean) -> Unit,
     onToggleShowOriginalPlatformName: (Boolean) -> Unit,
+    onToggleShowCommentEntry: (Boolean) -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val skinActive = LocalFestivalSkin.current != null
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize()
@@ -69,31 +67,9 @@ fun DisplaySettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = XMusicSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = XMusicIcons.ArrowBack,
-                        contentDescription = "返回设置",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = "返回设置",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            SettingsBackBar("返回设置", onBack)
 
             Column(
                 modifier = Modifier
@@ -226,6 +202,33 @@ fun DisplaySettingsScreen(
                             onCheckedChange = onToggleShowOriginalPlatformName
                         )
                     }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "显示歌曲评论入口",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "在全屏播放页工具栏显示公开评论入口",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.showCommentEntry,
+                            onCheckedChange = onToggleShowCommentEntry
+                        )
+                    }
                 }
 
                 // 2.5 外观模式（跟随系统 / 浅色 / 深色 / 纯黑）
@@ -324,13 +327,15 @@ fun DisplaySettingsScreen(
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "Android 12+ 自动跟随壁纸取色，低版本自动回退为下方主题色",
+                                text = if (skinActive) "切回默认主题后恢复原有配色" else
+                                    "Android 12+ 自动跟随壁纸取色，低版本自动回退为下方主题色",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
                             checked = preferences.dynamicColorEnabled,
+                            enabled = !skinActive,
                             onCheckedChange = onToggleDynamicColor
                         )
                     }
@@ -352,7 +357,11 @@ fun DisplaySettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (preferences.dynamicColorEnabled) "已由动态取色接管" else "点击立即生效",
+                            text = when {
+                                skinActive -> "当前由主题皮肤管理"
+                                preferences.dynamicColorEnabled -> "已由动态取色接管"
+                                else -> "点击立即生效"
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -362,7 +371,7 @@ fun DisplaySettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .alpha(if (preferences.dynamicColorEnabled) 0.52f else 1f),
+                            .alpha(if (skinActive || preferences.dynamicColorEnabled) 0.52f else 1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         presets.chunked(3).forEach { rowItems ->
@@ -377,7 +386,7 @@ fun DisplaySettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .xmusicChoice(selected, RoundedCornerShape(12.dp), MaterialTheme.colorScheme)
-                                            .clickable { onSelectThemePreset(preset) }
+                                            .clickable(enabled = !skinActive) { onSelectThemePreset(preset) }
                                             .padding(horizontal = 8.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)

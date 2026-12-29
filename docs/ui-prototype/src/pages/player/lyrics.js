@@ -183,8 +183,26 @@ function seekToLyricLine(index) {
   updatePlaybackUi();
 }
 
+const seekBar = document.getElementById('dock-seek');
+seekBar.max = TRACK_DURATION_MS;
+const elapsed = document.getElementById('dock-elapsed');
+const durationLabel = formatLyricClock(TRACK_DURATION_MS).slice(0, 5);
+document.getElementById('dock-duration').textContent = durationLabel;
+seekBar.addEventListener('input', () => {
+  clearPinnedLyric();
+  state.playbackMs = clampMs(seekBar.valueAsNumber);
+  updatePlaybackUi();
+});
+
 function updatePlaybackUi() {
   const position = clampMs(state.playbackMs);
+  const stamp = formatLyricClock(position).slice(0, 5);
+  seekBar.value = position;
+  seekBar.style.setProperty('--played', (100 * position / TRACK_DURATION_MS) + '%');
+  if (elapsed.textContent !== stamp) {
+    elapsed.textContent = stamp;
+    seekBar.setAttribute('aria-valuetext', stamp + ' / ' + durationLabel);
+  }
   document.getElementById('mini-ring-progress').style.strokeDashoffset = 89.22 * (1 - position / TRACK_DURATION_MS);
   const fill = document.getElementById('fp-progress-fill');
   if (fill) fill.style.width = `${(position / TRACK_DURATION_MS) * 100}%`;
@@ -238,7 +256,7 @@ function startPlaybackTicker() {
     const now = performance.now();
     const delta = now - lastPlaybackTick;
     lastPlaybackTick = now;
-    if (!state.isPlaying) return;
+    if (!state.isPlaying || seekBar.matches(':active')) return;
     state.playbackMs = clampMs(state.playbackMs + delta * state.playbackSpeed);
     if (state.playbackMs >= TRACK_DURATION_MS) {
       state.isPlaying = false;

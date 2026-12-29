@@ -19,12 +19,26 @@ internal enum class PlayerPage(val pose: PlayerWeights) {
     Cover(PlayerWeights(0f, 1f, 0f)),
     Lyrics(PlayerWeights(0f, 0f, 1f));
 
-    fun durationTo(other: PlayerPage): Float = when (other) {
-        Cover -> 420f
-        Lyrics -> 380f
-        Mini -> if (this == Lyrics) 320f else 340f
+    fun durationTo(other: PlayerPage, origin: MiniOrigin): Float = when {
+        this == Mini && other == Lyrics -> 360f
+        this == Lyrics && other == Mini -> 320f
+        other == Mini -> origin.closeMs
+        this == Mini -> origin.openMs
+        other == Lyrics -> 380f
+        else -> 420f
     }
 }
+
+internal enum class MiniOrigin(val openMs: Float, val closeMs: Float) {
+    Bar(400f, 340f), Capsule(420f, 360f), Panel(380f, 340f)
+}
+
+/** 让进度条先行，播控随后跟进，反向和拖动复用同一条轨迹。 */
+internal fun panelButtonTravel(t: Float) = .25f * t + .75f * smooth(.2f, .63f, t)
+
+internal fun panelClearance(line: Float, time: Float, play: Float, disc: Float): Float =
+    smooth(9f, 24f, line) * smooth(12f, 25f, time) * smooth(7f, 18f, play) * smooth(6f, 20f, disc)
+
 
 internal data class PlayerFrame(val position: PlayerWeights, val artist: PlayerWeights = position)
 
@@ -59,6 +73,7 @@ private class Segment(
 
 /** 仅保存当前轨迹。新目标直接接管已有帧，无回调队列，也不依赖某个元素的完成事件。 */
 internal class PlayerMotionEngine(initial: PlayerPage) {
+    var origin = MiniOrigin.Bar
     var target = initial
         private set
     var frame = PlayerFrame(initial.pose)
@@ -77,7 +92,7 @@ internal class PlayerMotionEngine(initial: PlayerPage) {
     fun moveTo(page: PlayerPage, instant: Boolean = false, release: PlayerWeights? = null) {
         if (!instant && !dragging && release == null && target == page) return
         val distance = maxOf((frame.position - page.pose).extent(), (frame.artist - page.pose).extent())
-        duration = target.durationTo(page) * sqrt(distance.coerceIn(.09f, 1f))
+        duration = target.durationTo(page, origin) * sqrt(distance.coerceIn(.09f, 1f))
         target = page
         dragStart = null
         if (instant || distance < .0001f) {

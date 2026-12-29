@@ -4,6 +4,8 @@ import android.util.Log
 import android.content.Context
 import com.xmusic.app.BuildConfig
 import com.xmusic.app.PlaybackControls
+import com.xmusic.app.skin.AndroidSkinRepository
+import com.xmusic.core.designsystem.theme.SkinRepository
 import com.xmusic.app.diagnostics.SentryCrashReporter
 import com.xmusic.app.diagnostics.CrashDiagnosticsManager
 import com.xmusic.core.model.CompositeCrashReporter
@@ -229,6 +231,22 @@ val androidAppModule = module {
     single<NetworkMonitor> {
         AndroidNetworkMonitor(
             context = androidContext(),
+            scope = get(),
+            logger = get()
+        )
+    }
+    single<SkinRepository> {
+        val context = androidContext()
+        val versionName = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()
+        val prefsVm = get<com.xmusic.app.storage.UserPreferencesViewModel>()
+        AndroidSkinRepository(
+            context = context,
+            appVersionName = versionName,
+            currentSkinIdProvider = { prefsVm.displayPreferences.value.skinId },
+            onSkinIdPersist = prefsVm::setSkinId,
             scope = get(),
             logger = get()
         )

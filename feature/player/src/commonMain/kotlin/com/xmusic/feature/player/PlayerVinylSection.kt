@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,20 +32,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
-import com.xmusic.core.designsystem.icon.XMusicIcons
-import com.xmusic.core.model.LyricLine
-import com.xmusic.core.model.Track
-import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.model.CoverEffects
+import com.xmusic.core.model.LyricLine
+import com.xmusic.core.model.Track
+import kotlinx.coroutines.launch
 
 @Composable
 internal expect fun CoverEffectsButton(
@@ -74,6 +80,7 @@ fun PlayerVinylSection(
     onSwitchToLyrics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val skin = LocalFestivalSkin.current
     Column(
         modifier = modifier.fillMaxSize().then(transition.stage(false)).then(transition.drag),
         verticalArrangement = Arrangement.SpaceEvenly
@@ -93,7 +100,10 @@ fun PlayerVinylSection(
             // 先为曲目信息和歌词留出空间，唱盘在剩余区域内按原比例绘制。
             // 固定预留波峰空间，切换动效时唱盘和浮层锚点不跳动。
             val clearance = 30.dp
-            val haloSize = minOf(272.dp, maxWidth, (maxHeight - 30.dp - clearance).coerceAtLeast(0.dp))
+            val target = if (skin != null && skin.coverRatio < 1f) {
+                minOf(312.8.dp, (maxWidth + 48.dp) * (.71f * 272 / 254))
+            } else 272.dp
+            val haloSize = minOf(target, maxWidth, (maxHeight - 30.dp - clearance).coerceAtLeast(0.dp))
             Box(Modifier.padding(top = 30.dp, bottom = clearance).size(haloSize)) {
                 Spacer(Modifier.matchParentSize().then(transition.anchor(PlayerSlot.Disc)))
                 if (selected && effects.ring) {
@@ -119,7 +129,9 @@ fun PlayerVinylSection(
                 enableGhostFloat = true,
                 onClick = onToggleFavorite,
                 onLongClick = onLongClickFavorite,
-                modifier = transition.fade(PlayerFade.Favorite)
+                modifier = transition.panelTarget(
+                    PlayerSlot.PanelFavorite, PlayerSlot.FullFavorite, PlayerFade.Favorite
+                )
             )
         }
 
@@ -139,26 +151,26 @@ fun PlayerVinylSection(
                 .then(transition.fade(PlayerFade.Preview))
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSwitchToLyrics)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = if (skin != null) 4.dp else 8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = currentText,
-                fontSize = 15.sp,
+                fontSize = if (skin != null) 18.sp else 15.sp,
                 lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (skin != null) FontWeight.Bold else FontWeight.SemiBold,
+                color = skin?.color("lyrics.activeColor") ?: playerColors().onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(if (skin != null) 7.dp else 4.dp))
             Text(
                 text = nextText,
-                fontSize = 13.sp,
+                fontSize = if (skin != null) 15.sp else 13.sp,
                 lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = skin?.color("lyrics.inactiveColor") ?: playerColors().onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -215,6 +227,7 @@ internal fun AnimatedFavoriteHeartButton(
         }
     }
 
+    val skin = LocalFestivalSkin.current
     Box(
         modifier = modifier.size(44.dp),
         contentAlignment = Alignment.Center
@@ -223,7 +236,7 @@ internal fun AnimatedFavoriteHeartButton(
             Icon(
                 imageVector = XMusicIcons.Favorite,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = playerColors().primary,
                 modifier = Modifier
                     .size(23.dp)
                     .graphicsLayer {
@@ -245,32 +258,50 @@ internal fun AnimatedFavoriteHeartButton(
                 .size(44.dp)
                 .clip(CircleShape)
                 .combinedClickable(
+                    role = Role.Button,
                     onClick = {
                         if (!isFavorite) {
                             pulseToken += 1
                         }
                         onClick()
                     },
+                    onLongClickLabel = "收藏到分组",
                     onLongClick = onLongClick
                 ),
             contentAlignment = Alignment.Center
         ) {
+            val heart = Modifier.size(if (skin == null) 23.dp else 32.dp)
+                .graphicsLayer {
+                    scaleX = heartScale.value
+                    scaleY = heartScale.value
+                }
             Icon(
                 imageVector = if (isFavorite) XMusicIcons.Favorite else XMusicIcons.FavoriteBorder,
                 contentDescription = if (isFavorite) "取消收藏（长按选择分组）" else "收藏（长按选择分组）",
-                tint = if (isFavorite) {
-                    MaterialTheme.colorScheme.primary
+                tint = skin?.color("player.accent") ?: if (isFavorite) {
+                    playerColors().primary
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    playerColors().onSurfaceVariant
                 },
-                modifier = Modifier
-                    .size(23.dp)
-                    .graphicsLayer {
-                        val s = heartScale.value
-                        scaleX = s
-                        scaleY = s
+                modifier = if (skin == null || !isFavorite) heart else heart
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(HEART_GRADIENT, blendMode = BlendMode.SrcIn)
                     }
             )
+            if (skin != null && isFavorite) {
+                Icon(
+                    XMusicIcons.FavoriteBorder,
+                    null,
+                    heart,
+                    tint = skin.colorOrNull("player.accent") ?: playerColors().primary
+                )
+            }
         }
     }
 }
+
+private val HEART_GRADIENT = Brush.verticalGradient(
+    listOf(Color(0xffff8971), Color(0xfff65343), Color(0xffbb261f))
+)

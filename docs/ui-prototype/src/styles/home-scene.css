@@ -1,0 +1,142 @@
+/* 共享画层随吸顶栏滚动，控件仍决定宽度和命中范围。 */
+.home-scene { display:none; }
+#phone[data-home-scene] {
+  .home-scene {
+    display:block;
+    position:absolute;
+    inset:0;
+    z-index:-1;
+    overflow:hidden;
+    pointer-events:none;
+    background:var(--scene-sky, transparent);
+  }
+  .home-scene > i {
+    position:absolute;
+    inset:0;
+    background:center/100% 100% no-repeat;
+    transform-origin:center top;
+  }
+  .home-scene .scene-distance { background-image:var(--scene-far,none); }
+  .home-scene .scene-left { background-image:var(--scene-west,none); }
+  .home-scene .scene-right { background-image:var(--scene-east,none); }
+  .home-scene .scene-subject { background-image:var(--scene-main,none); }
+  .home-scene .scene-light { background-image:var(--scene-near,none); }
+  /* 保留原来的弹性占位，避免旧版贴图透过全宽画层。 */
+  .home-head .home-ornament { visibility:hidden; }
+  &:has(#screen-playlist.active) .status-bar::after { display:none; }
+}
+
+/* 灯市、焰火与庭院都从标题背后延伸到两侧，保留按钮原有玻璃材质。 */
+#phone[data-home-scene="spring"] {
+  --scene-inset:0px;
+  /* 页头向上绘制，内容和吸顶位置保持不变。离线提示需要独立占行。 */
+  &:not(:has(.network-banner-wrap.open)) {
+    --scene-inset:var(--status-height);
+    .app-viewport { overflow:clip; overflow-clip-margin:var(--status-height); }
+    :is(#screen-playlist,#screen-leaderboard,#screen-mine) { top:calc(-1 * var(--scene-inset)); }
+    &:has(.screen.active .home-head):not(:has(.overlay-screen.active,#overlay-detail.active,#first-launch.active,.full-player.active)) .status-bar {
+      background:transparent;
+      text-shadow:0 1px 3px #53031d90;
+    }
+  }
+  --scene-near:url("./spring/glints.svg");
+  --scene-sky:linear-gradient(180deg,transparent,#5b0925a6),
+    radial-gradient(ellipse at 52% 50%,#f4431e,transparent 72%);
+  .home-head { padding-top:calc(24px + var(--scene-inset)); padding-bottom:26px; }
+  .home-head .page-title { text-shadow:0 2px 6px #640514aa; }
+  .home-head :is(.search-launch span,.platform-trigger,.unified-tab-track,.tag-filter-btn:not(.active)):not(:hover,:active) {
+    background-color:#600c2299;
+  }
+  .home-head .page-header > .icon-btn { filter:drop-shadow(0 1px 2px #59061e88); }
+  .home-scene::after {
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(#4e081e80,transparent calc(var(--scene-inset) + 12px)),
+      linear-gradient(90deg,#4907213b,transparent 42% 65%,#49072142);
+  }
+  .home-scene::before {
+    content:""; position:absolute; inset:0;
+    background:url("./spring-paper.svg") center/42px;
+    opacity:.06;
+  }
+  .home-scene .scene-light { opacity:.78; top:var(--scene-inset); }
+  #screen-playlist {
+    --scene-west:url("./spring/melody.svg");
+    --scene-main:var(--skin-header-home);
+    .scene-left { opacity:.48; top:var(--scene-inset); }
+    .scene-subject {
+      inset:calc(var(--scene-inset) * .64) auto auto 51%; width:min(42%,169px); height:auto;
+      aspect-ratio:420/248; translate:-50% 0; background-size:contain;
+      filter:drop-shadow(0 2px 4px #86172080);
+    }
+  }
+  #screen-leaderboard {
+    --scene-far:url("./spring/melody.svg");
+    --scene-west:url("./spring/burst.svg");
+    --scene-east:var(--scene-west);
+    --scene-main:url("./hanging-chart.webp");
+    --scene-sky:radial-gradient(ellipse at 58% 48%,#d02e22,transparent 62%),
+      linear-gradient(180deg,transparent,#540e30 74%,#941327);
+    .scene-distance { opacity:.44; top:var(--scene-inset); }
+    .scene-left,.scene-right { inset:auto; aspect-ratio:1; transform-origin:center; }
+    .scene-left { left:-5%; top:-10%; width:min(43%,185px); opacity:.42; }
+    .scene-right { right:-4%; top:0; width:min(36%,158px); opacity:.55; }
+    .scene-subject {
+      inset:var(--scene-inset) 0 auto 7%; height:84px; background-size:189px 84px;
+      &::before {
+        content:""; position:absolute; bottom:100%; left:50%; width:2px; height:var(--scene-inset);
+        margin-left:-6.25px; background:#ffad57;
+        box-shadow:-22.3px 0 #ffad57,35.4px 0 #ffad57;
+      }
+    }
+  }
+  #screen-mine {
+    --scene-far:url("./spring/window.svg");
+    --scene-east:url("./spring/plum.svg");
+    --scene-main:url("./hanging-mine.webp");
+    --scene-sky:radial-gradient(ellipse at 55% 40%,#dc3925,transparent 60%),
+      linear-gradient(180deg,transparent,#6f0c24);
+    .home-head { padding-bottom:45px; }
+    .scene-distance { opacity:.37; top:calc(var(--scene-inset) * .5); }
+    .scene-right { opacity:.85; }
+    /* 灯笼挂点跟随梅枝坐标。单独取出灯笼，裁去原图越过树枝的引线。 */
+    .scene-right::after {
+      content:""; position:absolute; left:40%; top:29.5%; translate:-50% 0;
+      width:22px; height:52px;
+      background:var(--scene-main) -48px -11px / 198px 88px no-repeat;
+      transform-origin:50% 0;
+      @container (max-width:340px) { scale:.82; }
+    }
+    .scene-subject {
+      inset:var(--scene-inset) 0 auto; height:88px; background-size:198px 88px;
+      transform-origin:calc(50% - 3px) 14%;
+      clip-path:polygon(0 0,calc(50% - 51px) 0,calc(50% - 51px) 100%,
+        calc(50% - 29px) 100%,calc(50% - 29px) 0,100% 0,100% 100%,0 100%);
+    }
+  }
+}
+
+#phone[data-home-scene="spring"]:not(:has(.full-player.active)) {
+  &:not(:has(.overlay-screen.active)) #screen-mine.active .mine-pinned,
+  #overlay-detail.active.hero-revealed:not(.container-morphing) .detail-hero.scene-ready {
+    --snow-display:block;
+  }
+}
+
+/* 动画只改变装饰的合成属性。后台页面和减少动态效果模式使用静帧。 */
+@media (prefers-reduced-motion:no-preference) {
+  #phone[data-home-scene="spring"]:not(:has(.full-player.active,.overlay-screen.active)) {
+    .screen.active .scene-light { animation:home-glow 3.8s ease-in-out infinite alternate; }
+    #screen-mine.active .scene-subject { animation:home-sway 4.8s ease-in-out infinite alternate; }
+    #screen-leaderboard.active .scene-left { animation:home-burst 5.6s ease-out -1s infinite; }
+    #screen-leaderboard.active .scene-right { animation:home-burst 5.6s ease-out -3.8s infinite; }
+  }
+}
+@keyframes home-glow { from { opacity:.32; } to { opacity:1; } }
+@keyframes home-sway { from { transform:rotate(-3deg); } to { transform:rotate(3deg); } }
+@keyframes home-burst {
+  0%,100% { opacity:.14; transform:scale(.65); }
+  14% { opacity:.6; transform:scale(.89); }
+  50% { opacity:.28; transform:scale(1.12); }
+  72% { opacity:0; transform:scale(1.14); }
+  75% { opacity:0; transform:scale(.4); }
+}

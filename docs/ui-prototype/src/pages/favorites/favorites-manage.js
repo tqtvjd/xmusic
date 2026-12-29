@@ -328,7 +328,7 @@ function renderFavoriteEditor(el, cat) {
     );
     const label = `${name}，${escapeHtml(track.artist + ' · ' + getPlatformDisplayName(track.platform))}`;
     const corner = typeof platformCornerBadgeHtml === 'function' ? platformCornerBadgeHtml(track.platform) : '';
-    const meta = coverHtml(track.grad, 'track-cover', corner) + `
+    const meta = coverHtml(track.grad, 'track-cover', corner, track) + `
       <div class="track-meta"><div class="track-title">${name}</div>
         <span class="track-sub">${subtitle}</span>
       </div>`;
@@ -549,7 +549,7 @@ function renderFavoriteDedupe(el) {
         <label class="fav-dedupe-row ${isChecked ? 'checked' : ''}">
           <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleDuplicateTrackSelection('${track.id}', this.checked)" aria-label="选择 ${escapeHtml(track.name)}（${escapeHtml(getPlatformDisplayName(track.platform))}）" />
           <button type="button" class="fav-dedupe-cover-btn" onclick="event.preventDefault();event.stopPropagation();playTrack('${track.id}')" aria-label="试听 ${escapeHtml(track.name)}" title="点击试听">
-            ${coverHtml(track.grad, 'track-cover', corner)}
+            ${coverHtml(track.grad, 'track-cover', corner, track)}
           </button>
           <div class="track-meta">
             <div class="fav-dedupe-title-row">
@@ -608,9 +608,22 @@ function openGroupMenu() {
         <button class="icon-btn" aria-label="删除分组 · ${name}" title="删除分组" onclick="confirmDeleteFavCategory('${cat.id}')">${ICONS.trashRounded}</button>`}
     </div>`;
   }).join('');
-  showActionDialog('管理分组', '点击分组名称切换分组。',
+  const search = state.favoriteCategories.length > 6
+    ? '<input type="search" class="group-filter" placeholder="搜索分组" aria-label="搜索收藏分组">' : '';
+  showActionDialog('管理分组', '',
     '<button class="btn-primary-pill" onclick="openCreateFavCategoryDialog()">新建分组</button>',
-    `<div class="group-list">${entries}</div>`);
+    `${search}<div class="group-list">${entries}</div><p class="fav-caption" role="status" hidden>未找到相关分组</p>`);
+  const input = document.querySelector('#dialog-card .group-filter');
+  if (!input) return;
+  const list = input.nextElementSibling;
+  input.oninput = () => {
+    const query = input.value.trim().toLowerCase();
+    for (const row of list.children) {
+      row.hidden = !row.querySelector('.group-name span').textContent.toLowerCase().includes(query);
+    }
+    list.scrollTop = 0;
+    list.nextElementSibling.hidden = Boolean(list.querySelector('.group-entry:not([hidden])'));
+  };
 }
 
 registerGlobals({

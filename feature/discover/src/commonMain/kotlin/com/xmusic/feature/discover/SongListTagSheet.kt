@@ -1,5 +1,7 @@
 package com.xmusic.feature.discover
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.festivalSelection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -158,6 +160,7 @@ private fun TagChip(
         modifier = Modifier
             .height(32.dp)
             .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
+            .festivalSelection(selected, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -167,7 +170,7 @@ private fun TagChip(
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = if (selected) {
-                MaterialTheme.colorScheme.onPrimaryContainer
+                LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimaryContainer
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }

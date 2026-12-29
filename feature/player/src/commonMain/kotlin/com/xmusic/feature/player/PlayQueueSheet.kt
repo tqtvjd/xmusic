@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -41,15 +42,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicClearDialog
-import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
+import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
+import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+import com.xmusic.core.designsystem.component.festivalPlayingRow
+import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
-import com.xmusic.core.designsystem.component.WaveStyle
-import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
-import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 
 /**
  * 播放队列底部弹窗（24.dp 顶部圆角 + 当前播放高亮 + 清空与单行移除）。
@@ -85,6 +88,7 @@ fun PlayQueueSheet(
         )
     }
 
+    val skin = LocalFestivalSkin.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -92,7 +96,8 @@ fun PlayQueueSheet(
             BottomSheetDefaults.DragHandle(
                 width = 38.dp,
                 height = 4.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                color = if (skin == null) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                else MaterialTheme.colorScheme.primary
             )
         },
         containerColor = MaterialTheme.colorScheme.surface
@@ -100,6 +105,16 @@ fun PlayQueueSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    skin?.colorOrNull("player.accent")?.let { accent ->
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(accent.copy(alpha = .09f), Color.Transparent),
+                                endY = with(androidx.compose.ui.platform.LocalDensity.current) { 82.dp.toPx() }
+                            )
+                        )
+                    } ?: Modifier
+                )
                 .padding(horizontal = XMusicSpacing.lg)
                 .padding(bottom = 24.dp)
         ) {
@@ -214,12 +229,13 @@ fun PlayQueueSheet(
                                 .defaultMinSize(minHeight = 60.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (isCurrent) {
+                                    if (isCurrent && skin == null) {
                                         MaterialTheme.colorScheme.primaryContainer
                                     } else {
                                         Color.Transparent
                                     }
                                 )
+                                .festivalPlayingRow(isCurrent)
                                 .clickable { onSelectIndex(index) }
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
