@@ -107,6 +107,25 @@ const state = {
   detailBackStack: [],
   showFavoritesOverlay: false,
   showHistoryOverlay: false,
+  showLocalMusicOverlay: false,
+  localMusic: {
+    authMode: 'both', // 'none' | 'denied' | 'saf' | 'mediastore' | 'both'
+    activeTab: 'tracks', // 'tracks' | 'folders' | 'artists' | 'albums'
+    selectedGroupKey: null,
+    searchOpen: false,
+    searchQuery: '',
+    sortBy: 'added', // 'added' | 'title' | 'artist' | 'size'
+    minDurationSec: 30, // 0 | 30 | 60
+    hideSystemDirs: true,
+    excludedFolders: [],
+    safFolders: [
+      { id: 'saf_1', name: 'CloudMusic', path: '/Download/CloudMusic', count: 3 },
+    ],
+    scanning: false,
+    lastScanLabel: '刚刚扫描',
+    removedTrackIds: [],
+    includeMissingDemo: false,
+  },
   widgetAdded: false,
   showSettingsOverlay: false,
   showDisplayOverlay: false,

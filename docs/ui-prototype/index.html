@@ -75,9 +75,10 @@
         <section id="screen-search" class="screen"></section>
         <section id="screen-mine" class="screen"></section>
 
-        <!-- 二级页：我的收藏 / 试听记录 / 设置 -->
+        <!-- 二级页：我的收藏 / 试听记录 / 本地音乐 / 设置 -->
         <section id="overlay-favorites" class="overlay-screen"></section>
         <section id="overlay-history" class="overlay-screen"></section>
+        <section id="overlay-local-music" class="overlay-screen" aria-label="本地音乐"></section>
         <section id="overlay-settings" class="overlay-screen"></section>
         <!-- 三级页（侧滑转场）：显示设置 / 后台播放保护 / 音源管理 / WebDAV 同步 -->
         <section id="overlay-skins" class="overlay-screen sub-level" aria-label="主题皮肤"></section>
@@ -570,6 +571,7 @@
           <button class="ctrl-btn" onclick="jumpTo('mine')">我的</button>
           <button class="ctrl-btn" onclick="jumpTo('favorites')">我的收藏</button>
           <button class="ctrl-btn" onclick="jumpTo('history')">试听记录</button>
+          <button class="ctrl-btn" onclick="jumpTo('local-music')">本地音乐</button>
           <button class="ctrl-btn" onclick="jumpTo('settings')">设置</button>
           <button class="ctrl-btn" onclick="jumpTo('display')">显示设置</button>
           <button class="ctrl-btn" onclick="jumpTo('skins')">主题皮肤</button>
@@ -661,6 +663,17 @@
               <button class="ctrl-btn" data-ctrl="network-demo" data-val="portal" onclick="setNetworkDemo('portal', this)">Wi-Fi 需认证</button>
               <button class="ctrl-btn" data-ctrl="network-demo" data-val="weak-lossless" onclick="setNetworkDemo('weak-lossless', this)">弱网无损卡顿</button>
               <button class="ctrl-btn" onclick="jumpTo('settings');openMobileQualityDialog()">移动网络音质</button>
+            </div>
+          </div>
+          <div class="ctrl-group">
+            <span class="ctrl-label">本地音乐（MediaStore + SAF 双轨）</span>
+            <div class="ctrl-pills">
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('both')">正常双轨</button>
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('none')">未授权引导</button>
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('saf')">仅 SAF 授权</button>
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('denied')">权限被拒降级</button>
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('missing')">含失效文件</button>
+              <button class="ctrl-btn" onclick="previewLocalMusicScenario('settings')">扫描设置弹窗</button>
             </div>
           </div>
           <div class="ctrl-group" style="margin-bottom:0;">

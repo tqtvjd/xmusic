@@ -10,6 +10,7 @@ let trackMoreAnchorEl = null;
 function openTrackMoreSheet(id, anchorEl, favContext = null) {
   const t = findTrackById(id);
   if (!t) return;
+  const isLocal = Boolean(t.isLocal || t.platform === '本地');
   const catIds = getTrackCategoryIds(t.id);
   const isFav = catIds.length > 0;
   const removeItemHtml = favContext === 'category'
@@ -41,10 +42,17 @@ function openTrackMoreSheet(id, anchorEl, favContext = null) {
         ${ICONS.heartAction(isFav)}
         <span>${isFav ? `收藏到分组 (${catIds.length})` : '添加到收藏'}</span>
       </button>
+      ${isLocal ? `
+      <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openLocalTrackInfoDialog('${t.id}')">
+        ${ICONS.fileAudio(20)}
+        <span>本地文件信息</span>
+      </button>
+      ` : `
       <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openSwitchSourceDialog('${t.id}')">
         ${ICONS.switchSourceAction}
         <span>换源播放</span>
       </button>
+      `}
       <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openArtistFromTrack('${t.id}')">
         ${ICONS.artistAction}
         <span>查看歌手</span>

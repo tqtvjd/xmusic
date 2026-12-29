@@ -20,6 +20,7 @@ import './pages/album-detail/album-detail.js';
 import './pages/leaderboard/leaderboard.js';
 import './pages/search/search.js';
 import './pages/mine/mine.js';
+import './pages/local-music/local-music.js';
 import './pages/favorites/favorites.js';
 import './pages/settings/settings.js';
 import './pages/player/audio-effects.js';

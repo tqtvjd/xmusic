@@ -233,6 +233,19 @@
 }
 .track-row:hover { background: var(--color-surface-container); }
 .track-row.playing { background: var(--color-primary-container); }
+.track-row.track-missing { opacity: 0.62; }
+.track-row.track-missing .track-title { text-decoration: line-through; text-decoration-color: var(--color-on-surface-variant); }
+.missing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-error) 14%, transparent);
+  color: var(--color-error);
+  flex-shrink: 0;
+}
 .track-index {
   width: 24px;
   text-align: center;

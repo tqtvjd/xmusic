@@ -48,6 +48,22 @@
     color:var(--color-on-surface-variant); font-size:14px; line-height:20px;
   }
   .recent-empty svg { color:var(--color-primary); }
+  .local-music-entry {
+    display:flex; align-items:center; gap:12px; width:100%;
+    margin:6px 0 4px; padding:12px 14px; border:none; text-align:left; cursor:pointer;
+    border-radius:var(--scene-radius); background:var(--scene-paper);
+    box-shadow:var(--scene-shadow); color:var(--scene-ink);
+  }
+  .local-music-entry:active { opacity:.82; }
+  .local-music-entry-icon {
+    width:40px; height:40px; border-radius:12px; display:grid; place-items:center; flex-shrink:0;
+    background:color-mix(in srgb,var(--scene-accent) 11%,var(--scene-paper));
+    color:var(--scene-accent);
+  }
+  .local-music-entry-meta { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .local-music-entry-meta strong { font-size:15px; font-weight:700; color:var(--scene-ink); }
+  .local-music-entry-meta small { font-size:12px; color:var(--color-on-surface-variant); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .local-music-entry-arrow { display:inline-flex; flex-shrink:0; opacity:.72; }
   .library-heading { display:flex; justify-content:space-between; align-items:center; margin:10px 0 4px; min-height:44px; }
   .library-heading h3 { margin:0; font-size:18px; color:var(--scene-ink); }
   .library-heading button { color:var(--color-primary); padding-right:2px; min-height:44px; }

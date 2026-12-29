@@ -70,14 +70,23 @@ function renderMiniAndFullPlayer() {
   }
   const sourceBtn = document.getElementById('fp-source-label');
   if (sourceBtn) {
-    const switchedPlatform = state.switchedTrackPlatforms[t.id];
-    const effectivePlatform = switchedPlatform || t.platform;
-    const platformMeta = resolveSwitchSourcePlatform(effectivePlatform);
-    const label = switchedPlatform
-      ? `已换源 · ${platformMeta.short}`
-      : platformMeta.alias;
-    sourceBtn.classList.toggle('switched', Boolean(switchedPlatform));
-    sourceBtn.innerHTML = `<span>${escapeHtml(label)}</span>${ICONS.switchSourceAction}`;
+    if (t.isLocal || t.platform === '本地') {
+      sourceBtn.classList.remove('switched');
+      sourceBtn.setAttribute('title', '查看本地文件信息');
+      sourceBtn.onclick = () => globalThis.openLocalTrackInfoDialog?.(t.id);
+      sourceBtn.innerHTML = `<span>本地音乐 · ${escapeHtml(t.quality || 'HQ')}</span>`;
+    } else {
+      const switchedPlatform = state.switchedTrackPlatforms[t.id];
+      const effectivePlatform = switchedPlatform || t.platform;
+      const platformMeta = resolveSwitchSourcePlatform(effectivePlatform);
+      const label = switchedPlatform
+        ? `已换源 · ${platformMeta.short}`
+        : platformMeta.alias;
+      sourceBtn.classList.toggle('switched', Boolean(switchedPlatform));
+      sourceBtn.setAttribute('title', '点击手动换源播放');
+      sourceBtn.onclick = () => openSwitchSourceDialog();
+      sourceBtn.innerHTML = `<span>${escapeHtml(label)}</span>${ICONS.switchSourceAction}`;
+    }
   }
 
   renderLyricLines();
@@ -955,8 +964,16 @@ function renderPlaybackNotice(repeated = false) {
   }
 }
 
-/* 执行播放前检查音源：未导入时弹出引导弹窗，已导入但初始化失败时保留错误条。 */
-function guardPlayback() {
+/* 执行播放前检查音源：本地曲目跳过音源检查；未导入时弹出引导弹窗，已导入但初始化失败时保留错误条。 */
+function guardPlayback(track = findTrackById(state.currentTrackId)) {
+  if (track && (track.isLocal || track.platform === '本地')) {
+    if (track.missingDemo && state.localMusic?.includeMissingDemo) {
+      showProtoToast('本地文件已移动或删除，无法播放');
+      return false;
+    }
+    setPlaybackError(null);
+    return true;
+  }
   if (state.sourceLoading) return false;
   if (state.sourceImported && !state.sourceInitFailed) {
     setPlaybackError(null);
@@ -982,8 +999,9 @@ function playCollection(ids) {
 }
 
 function playTrack(id, queue) {
-  if (!findTrackById(id)) return;
-  if (!guardPlayback()) return;
+  const target = findTrackById(id);
+  if (!target) return;
+  if (!guardPlayback(target)) return;
   if (queue) state.queue = queue;
   if (id !== state.currentTrackId) {
     if (state.lyricStatus === 'empty') state.lyricStatus = 'normal';

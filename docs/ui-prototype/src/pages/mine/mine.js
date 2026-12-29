@@ -27,6 +27,13 @@ function renderMine() {
   const recent = history.slice(0, RECENT_LIMIT);
   const groups = empty ? [] : state.favoriteCategories;
   const favorites = empty ? [] : getAllFavoriteTrackEntries();
+  const localTracks = empty ? [] : (globalThis.getVisibleLocalTracks?.() || []);
+  const lmMode = state.localMusic?.authMode || 'none';
+  const localSub = empty
+    ? '0 首本地歌曲'
+    : lmMode === 'none' || lmMode === 'denied'
+      ? '扫描设备音频或选择文件夹'
+      : `${localTracks.length} 首本地歌曲 · ${lmMode === 'saf' ? 'SAF 目录' : lmMode === 'mediastore' ? 'MediaStore' : 'MediaStore + SAF'}`;
   el.innerHTML = `
     <div class="mine-pinned">
     <header class="home-head">
@@ -49,6 +56,14 @@ function renderMine() {
     ${snowfall}
     </div>
     <div class="mine-content">
+    <button type="button" class="local-music-entry" onclick="openLocalMusicOverlay()">
+      <span class="local-music-entry-icon" aria-hidden="true">${ICONS.localMusic(22)}</span>
+      <span class="local-music-entry-meta">
+        <strong>本地音乐</strong>
+        <small>${localSub}</small>
+      </span>
+      <span class="local-music-entry-arrow" aria-hidden="true">${ICONS.chevronRight}</span>
+    </button>
     <div class="library-heading">
       <h3>收藏分组${groups.length ? `<small>${groups.length}</small>` : ''}</h3>
       ${groups.length > 3 ? `<button class="text-action-btn library-layout" onclick="openGroupMenu()" aria-label="查看全部收藏分组">全部${ICONS.chevronRight}</button>` : ''}

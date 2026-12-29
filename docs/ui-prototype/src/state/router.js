@@ -36,6 +36,7 @@ function switchTab(tab) {
   globalThis.closeArtistPickerSheet?.();
   state.showFavoritesOverlay = false;
   state.showHistoryOverlay = false;
+  state.showLocalMusicOverlay = false;
   state.showSettingsOverlay = false;
   state.showDisplayOverlay = false;
   state.showSkinOverlay = false;
@@ -122,6 +123,7 @@ function syncChromeVisibility(routeMs) {
     state.selectedAlbumDetail ||
     state.showFavoritesOverlay ||
     state.showHistoryOverlay ||
+    state.showLocalMusicOverlay ||
     state.showSettingsOverlay ||
     state.showDisplayOverlay ||
     state.showBgProtectionOverlay ||
@@ -231,6 +233,9 @@ function jumpTo(target) {
   } else if (target === 'history') {
     switchTab('mine');
     openHistoryOverlay();
+  } else if (target === 'local-music') {
+    switchTab('mine');
+    openLocalMusicOverlay();
   } else if (target === 'settings') {
     switchTab('mine');
     openSettingsOverlay();
@@ -297,6 +302,7 @@ function renderAll() {
   renderMine();
   renderFavoritesOverlay();
   renderHistoryOverlay();
+  globalThis.renderLocalMusicOverlay?.();
   renderSettings();
   renderDetail();
   globalThis.renderArtistDetail?.();
@@ -429,6 +435,7 @@ const PAGE_ROUTE_MAP = {
   mine: () => jumpTo('mine'),
   favorites: () => jumpTo('favorites'),
   history: () => jumpTo('history'),
+  'local-music': () => jumpTo('local-music'),
   detail: () => jumpTo('detail'),
   'songlist-detail': () => jumpTo('detail'),
   settings: () => jumpTo('settings'),

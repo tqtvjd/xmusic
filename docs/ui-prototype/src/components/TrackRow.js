@@ -55,6 +55,9 @@ function platformCornerBadgeHtml(platform) {
  */
 function trackRowHtml(track, index, showCover = false, highlightTop3 = false, extraTag = '', options = {}) {
   const isPlaying = track.id === state.currentTrackId;
+  const isMissing = Boolean(
+    track.isLocal && track.missingDemo && state.localMusic?.includeMissingDemo
+  );
   const badgeCls = track.quality === 'HQ' ? 'quality-badge neutral' : 'quality-badge';
   const showPlatformCorner = Boolean(options?.showPlatformCorner);
   const favContext = options?.favContext || null;
@@ -65,7 +68,7 @@ function trackRowHtml(track, index, showCover = false, highlightTop3 = false, ex
     ? `'${track.id}', this, '${favContext}'`
     : `'${track.id}', this`;
   return `
-    <div class="track-row ${isPlaying ? 'playing' : ''}" onclick="playTrack('${track.id}')">
+    <div class="track-row ${isPlaying ? 'playing' : ''} ${isMissing ? 'track-missing' : ''}" onclick="playTrack('${track.id}')">
       ${showCover
         ? coverHtml(track.grad, 'track-cover', cornerBadge, track)
         : `<div class="track-index ${highlightTop3 && index < 3 ? 'top3' : ''}">${isPlaying && !highlightTop3 ? '<span class="queue-wave" role="img" aria-label="当前曲目"><i></i><i></i><i></i></span>' : index + 1}</div>`
@@ -73,7 +76,7 @@ function trackRowHtml(track, index, showCover = false, highlightTop3 = false, ex
       <div class="track-meta">
         <div class="track-title">${maybeLong(track.name)}</div>
         <div class="track-sub-row">
-          <span class="${badgeCls}">${track.quality}</span>
+          ${isMissing ? '<span class="missing-badge">文件已失效</span>' : `<span class="${badgeCls}">${track.quality}</span>`}
           <span class="track-sub">${maybeLong(track.artist + ' · ' + track.album, ' - 专辑名称截断测试')}${extraTag ? `<span class="fav-group-tag">${escapeHtml(extraTag)}</span>` : ''}</span>
         </div>
       </div>
