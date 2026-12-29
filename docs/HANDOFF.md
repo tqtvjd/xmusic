@@ -31,6 +31,101 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-30 皮肤渲染引擎性能优化 Phase 2
+
+- 基于现有未提交的新春 v7 渲染实现，加入 Perfetto 分段、烟花原生线段绘制、三页暗角离线预合成、透明裁边、贴图目标框复用、滚动迟帧让行和缓存预算。未改原型、皮肤协议、动效数量或交互流程。重新生成暗角用 `python scripts/bake_scene_vignette.py`。
+- PLW110 调试包同签名覆盖成功，更新时间 03:06:04。三轮发现页烟花绽放 P50 为 1.013 → 0.490 ms，静置 / 滚动应用超时率中位数分别为 17.32% → 10.61% 和 2.78% → 2.48%。局部纹理净省约 424 KiB，进程 Graphics 未下降。三页截图已核对，恢复默认主题和我的页。详见[采样方法、范围与局限](PERFORMANCE_BASELINE.md)。
+- 395 项 Gradle 任务构建成功，含红线、单测和调试包。新增 5 项边界测试通过，资源校验和原型脚本按纯逻辑 `[skip-proto]` 通过。下一轮关注冷态超时、跨页 Graphics、播放态及多刷新率。
+
+### 2026-12-30 真机多平台播放 / 换源 / 缓存基准诊断日志与三组对比实测
+
+- **诊断日志补齐（纯逻辑 `[skip-proto]`）**：
+  - 在 [TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)、[ScriptPlayUrlResolver.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ScriptPlayUrlResolver.kt)、[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt) 与 [DefaultMusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/DefaultMusicSourceRepository.kt) 补齐 `[PlaybackPerf]` / `[DiscoverPerf]` 结构化 `key=value` 长期诊断日志（零 `android.*`/`java.*`），覆盖 `LOAD_START`、`CACHE_CHECK`、`URL_RESOLVE`、`PROBE`、`RACE_STAGE`、`RESOLVE_DONE`、`PLAYING_READY`、`PREFETCH_DONE` 与 `DISCOVER_API`。
+- **可复用自动化脚本与门禁**：
+  - 新增 [playback_benchmark.py](../scripts/playback_benchmark.py)（支持 `--serial`、`--groups auto`、`--analyze-only`、`--self-test`，默认覆盖写入 `build/benchmark/playback/latest-*`），自动读取并恢复设备原始设置与音量。
+  - 全量门禁 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug`（395 tasks）及 `--self-test` 全部通过。
+- **PLW110 真机三组对比实测（`3B65BF01YNJ00000`，`lastUpdateTime=2026-12-30 00:00:32`，`FLAC` + 当前激活聚合脚本，5 平台歌单/排行榜共 148 次去重起播样本）**：
+  - **能播优先**：成功率 `78.0% (32/41)`，端到端 P50 `2766ms` / P90 `13445ms`，换源率 `62.5%`，期望音质达标 `75.0%`，`PREV` 直链缓存命中 `70.0%`，`NEXT` 预加载命中 `25.0%`。
+  - **音质优先**：成功率 `78.0% (32/41)`，端到端 P50 `681ms` / P90 `9552ms`，换源率 `59.4%`，期望音质达标 `100.0%`，`PREV` 直链缓存命中 `80.0%`，`NEXT` 预加载命中 `10.0%`。
+  - **禁止换源**：成功率 `33.3% (22/66)`，端到端 P50 `1266ms` / P90 `6871ms`，`kw (0/32)` 与 `mg (0/10)` 全败，`wy (8/8)`、`kg (8/8)` 稳定，`tx (6/8)`；验证了当前激活脚本下换源对 `kw`/`mg` 的决定性兜底价值，也暴露出 `tx` 2.5s 宽限期偏紧（触发过早换向 `kg`）及 `mg` 失败单曲 7.3s 拖尾耗时。
+  - 注：本次因采集器 TAG 写为 `MusicSourceRepo`（实际为 `DefaultMusicSourceRepo`）未抓到 `[DiscoverPerf]`，脚本已修复，下次复跑即可采集。
+
+### 2026-12-29 新春 v7 首页渲染性能专项
+
+- PLW110 同设备排查发现、排行榜、我的及暂停全屏播放器。静态底图分层，动态批次只订阅一次时钟。Android 帧回调随生命周期移除，雪幕改为平铺采样，烟花复用方向与画笔，移除共享播放器文字的全屏离屏遮罩。动画页静止列表启用有尺寸限制的缓存，滚动时释放。
+- 三项 Gradle 门禁及原型同步脚本通过，新增静态图层边界、雪幕轨迹测试。调试包覆盖安装成功，更新时间 22:23:42。新春版我的往返滚动超时率 27.5% → 4.2%，显示间隔 P95 33.26 → 11.58 ms。发现和排行榜滚动收益不稳定，播放态未覆盖，详见[采样口径及结果](PERFORMANCE_BASELINE.md)。省电和关闭动画均验证停帧，已还原系统、默认主题和排行榜。
+
+### 2026-12-29 新春 v7 共享图层与逐阶段对抗审查
+
+- **资产与协议**　将 8 张 SVG、独立唱片和两张挂件切图合并为 12 个新增 WebP，清单共 31 张图。修复内置和目录加载器二次过滤扩展槽位。负例覆盖路径越界、非法动画、非法数值、17 个实例与超量文件。真实资源重新打包通过 AndroidSkinExtractorTest。索引指向 v7，本地 ZIP 为 `build/scene/spring-2027-v7.zip`，未上传 CDN。
+- **渲染**　两端读取 `components.scenes.layers`，保留旧预设。审查后限制平铺、分离播放时钟、接入转场和省电变更。补测无春节预设、缺图单页回退和时钟余差。
+- **布局与交互**　页头令牌限于一级页，双层雪幕跟随吸顶收藏卡片，独立背景按 Disc、ToolbarEdge、CoverText 布局，音符按四条原型路径和关键帧绘制。检查滚动、唱片避让和切回默认主题，保留默认列表行为。
+- **验收**　Gradle 三项通过，H5 测试 22 项通过、构建通过（主块大小告警），使用工作区变更列表执行原型同步脚本通过。PLW110 调试包覆盖安装成功，更新时间 22:02:52。H5 与真机发现、排行、我的、全屏截图在本地 `build/scene/`。默认皮肤及排行榜已恢复。最终发现页连续 100 帧 29.96 fps，88 帧超过系统截止时间，中位耗时 20.96 ms，需继续分析高刷设备帧预算。关闭系统动画、省电模式稳定后各采样 3 秒均为 0 帧，已恢复系统设置。未启动在线播放，播放联动、60 fps 频谱及零分配未做实机证明，未做像素级一致性认证。
+
+### 2026-12-29 聚合脚本识别与同平台封杀策略对抗式审查收紧
+
+- **审查发现与修复**：
+  - [ScriptPlayUrlResolver.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ScriptPlayUrlResolver.kt)：收紧 `isAggregateScript()` 静态关键词（移除极易误伤普通多平台单源脚本的 `"apis"`、`"for ("`、`"for("`、`"forEach"`、`" | "`，改为要求多线路集合特征 `apiList`/`endpoints`/`providers`/`所有API`/`resolve-url` 与多线路调度/冷却特征 `Promise.any`/`Promise.race`/`hedgeDelay`/`totalTimeoutMs`/`cooldown`/`冷却`/`所有API` 同时命中）；收紧运行时动态升级条件，移除宽泛的 `" | "` 匹配，改为仅在 `"所有API"` 或 `result.error.isSourceCooldown()` 时触发，避免普通脚本被误降为单并发串行换源与 8.5s 超时。
+  - [TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)：将 `race()` 内的聚合模式判定由入口快照改为实时读取轻量缓存 `isAggregateNow()`（支持同轮动态生效）；收紧聚合模式下的 `blockPlatform` 条件，仅在冷却（`FailureKind.COOLDOWN`）或线路级故障（`FailureKind.GLOBAL`、`AppError.Timeout`、`AppError.ScriptTimeout`）时屏蔽同平台剩余候选，单曲快速 `UNAVAILABLE`（如无版权）仍允许单并发串行尝试同平台下一版本。
+- **单测与验证**：
+  - 在 [DefaultMusicSourceRepositoryTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/DefaultMusicSourceRepositoryTest.kt) 新增普通 5 平台单源脚本（含 `apis` 与 `for`/`forEach`）及 `" | "` 单曲报错防误判回归测试；在 [AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt) 新增聚合模式下同平台单曲 `UNAVAILABLE` 串行兜底回归测试。
+  - 全量门禁 `.\gradlew.bat checkCodeGuardrails testDebugUnitTest :core:model:jvmTest :composeApp:assembleDebug` 全部通过（395 tasks，8 类红线全绿）。
+  - 真机 `PLW110`（`3B65BF01YNJ00000`）覆盖安装 `com.xmusic.app.debug`（`Success`，`lastUpdateTime=2026-12-29 21:22:18`），媒体音量全程设为 `0` 实测播放排行榜《慢性病 (Live) (flac)》（2829ms 解析成功）与预加载《勘妄 (flac)》（1982ms 解析成功），`MediaSession` 实测进入 `PLAYING(3)`（播至 `28037ms`、缓冲 `100842ms`、`error=null`），随后已暂停。
+
+### 2026-12-29 修复 QuickJS 沙箱回调自取消挂起、僵尸 Promise 及聚合脚本冷却雪崩
+
+- **根因定位（真机对照实验 + 本地 `QuickJsLxScriptEngine` 复现实锤）**：
+  - **回调自杀（P0）**：`activeHttpRequests` / `activeTimers` / `activeZlibTasks` 原先直到回调协程彻底结束才移出集合；聚合脚本（如 `pdone` `仓库音源整合`）在 `HEAD -> 200` 校验通过后执行 `built.ctx.abort()` 或 `totalTimer` 执行 `clearTimeout(totalTimer)`，触发宿主 `cancelHttpRequest`/`cancelTimer` 直接 `job.cancel()` 正在执行 `engine.evaluate(...)` 的自身协程，导致 `quickjs-kt` 中断微任务、静默挂死至 8500ms 宿主超时。
+  - **僵尸 Promise（P1）**：宿主超时 `abortDispatch` 静默删除 JS 回调不抛错，导致聚合脚本 `pending` 去重表永久锁死。
+  - **冷却雪崩（P2）**：`TrackResolver` 候选总超时（`9500ms`）与单音质超时（`8500ms`）预算紧贴，且 `ScriptPlayUrlResolver` 未对同平台全线路冷却错误短路。
+- **修复内容**：
+  - [LxScriptSession.kt](../core/script/src/commonMain/kotlin/com/xmusic/core/script/LxScriptSession.kt) & [QuickJsLxScriptEngine.kt](../core/script/src/commonMain/kotlin/com/xmusic/core/script/QuickJsLxScriptEngine.kt)：新增 `claimHttpForCallback`/`claimTimerForCallback`/`claimZlibForCallback`（带 `Job` 身份校验原子摘除），进入 `evalMutex` 前摘除自身杜绝回调自杀；新增 `ABORTED_OWNER` 与 `isDispatchPending` 隔离 `abortDispatch` 清理期及 `claim` 后过期派发竞态窗口，阻止衍生孤儿网络请求/定时器。
+  - [LxBootstrapScript.kt](../core/script/src/commonMain/kotlin/com/xmusic/core/script/LxBootstrapScript.kt)：`__lxForgetCallbacks` 改向待决 HTTP/Zlib 回调投递取消错误使脚本 `finally` 正常回收 `pending`，并加 `abortingCallbacksDepth` 同步拦截。
+  - [ScriptPlayUrlResolver.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ScriptPlayUrlResolver.kt)、[MusicSourceRepository.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/MusicSourceRepository.kt)、[PlaybackConfig.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackConfig.kt)、[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt)、[AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt) & [TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)：将 `AppError.isSourceCooldown()` 下沉至 `core:model` 并在单音质及 `TrackResolver` 跨平台解析中短路同平台剩余版本；新增 `isAggregateScriptActive()` 透传至 `TrackResolver`，聚合脚本模式下将备选解析降至单并发（`1` 并发、最多 `5` 候选）、跳过已有在途同平台请求并在单平台失败（非试听/维护）后立即屏蔽该平台剩余版本防连撞，同时将 `ALTERNATIVE_RESOLVE_TIMEOUT_MS` 调整至 `12_000L`。
+- **单测与验证**：在 [LxSandboxCompatTest.kt](../core/script/src/commonTest/kotlin/com/xmusic/core/script/LxSandboxCompatTest.kt)、[DefaultMusicSourceRepositoryTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/DefaultMusicSourceRepositoryTest.kt) 与 [AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt) 新增 6 项回归测试；本地真实 `QuickJsLxScriptEngine` 跑聚合脚本从 8558ms 超时恢复至 41ms 成功；`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。真机 `V2196A`（`10AC4306EZ000ID`）已覆盖安装 `com.xmusic.app.debug` `1.3.3`（`lastUpdateTime=2026-12-29 19:08:19`），激活 `仓库音源整合` 实测《白日梦醒》与《笨小孩》（含 8024ms 脚本兜底超时后换源/回退起播，稳定播过 30 秒且缓冲至 170 秒）均正常进入 `PLAYING(3)`。
+
+### 2026-12-29 统一缓存唯一真相源（ContentMetadata）+ 跨平台缓存命中 + 聚合脚本超时自适应
+
+- **缓存唯一真相源与快速读取**（[AudioCacheManager.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioCacheManager.kt)、[AndroidAudioCacheManager.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AndroidAudioCacheManager.kt)）：
+  - 以 Media3 `SimpleCache.ContentMetadata` 原子存储曲目元数据（`xmusic_track_id`/`xmusic_platform`/`xmusic_quality`/`xmusic_name`/`xmusic_artist`/`xmusic_album`/`xmusic_duration_ms`/`xmusic_origin_keys`）；`cachedDurationMs` 优先内存 O(1) 读取已持久化时长，未命中时测一次后写回；
+  - 仅在**同平台同曲目**高音质完整落盘后自动清理同平台旧低音质缓存，**不同平台允许各自保留**（供后续缓存管理页手动清理）。
+- **跨平台本地缓存 3 层查找与复用**（[PlaybackConfig.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/PlaybackConfig.kt)、[AppModule.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/di/AppModule.kt)、[TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)、[DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt)）：
+  - 注入 `TrackSourceMatcher.matchScore` 至 `PlaybackCollaborators.cachedTrackMatchScore`；在自动换源开启且非手动选源/升音质时，先查自己平台缓存 → 再查 `originTrackKeys` 换源记忆（解决跨平台改名匹配）→ 再按 `TrackSourceMatcher` 打分 + 偏好音质择优命中其他平台完整缓存；`race()` 备选曲目解析前亦优先查本地缓存；
+  - `commitReady` 与 L2 实测时长确认时自动写入 `recordTrackMetadata`。
+- **聚合脚本超时识别放宽**（[ScriptPlayUrlResolver.kt](../core/source/src/commonMain/kotlin/com/xmusic/core/source/ScriptPlayUrlResolver.kt)）：扩展 `isAggregateScript` 通用多线路特征，并在运行时捕获多路汇总错误（`"所有API"` / `" | "`）后自适应放宽当前会话超时至 `8500ms`。
+- **测试与对抗式审查**：更新并补充 [AudioCachePolicyTest.kt](../core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/AudioCachePolicyTest.kt)、[AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt)、[DefaultMusicSourceRepositoryTest.kt](../core/source/src/commonTest/kotlin/com/xmusic/core/source/DefaultMusicSourceRepositoryTest.kt)；完成跨平台边界、锁安全、试听时长防线与回滚保护对抗式审查。
+
+### 2026-12-29 Logo 设计评审
+
+- 新增[五款联想对比稿](ui-prototype/standalone/xmusic-logo-k-o.png)，K 至 O 依次为播放键、四瓣唱片、蝴蝶、音符与无限循环，圆形及单色为概念示意。
+- 补充[吉他拨片对比稿](ui-prototype/standalone/xmusic-logo-picks.png)，H、I、J 分别探索分离、旋叠与合并成 X 的轮廓，仅供选型。
+- 补充[四叶风车对比稿](ui-prototype/standalone/xmusic-logo-pinwheel.png)，探索圆叶、折纸与流线三种轮廓，尚未定稿。
+- 已生成[四款 Logo 对比稿](ui-prototype/standalone/xmusic-logo-concepts.png)，含圆形与单色示意。待用户选定方向，未替换应用资源。
+- 对照文档图标与 Android 彩色、单色启动图标，建议优先探索保留红底与白色 X、强化唱片中孔的方案。方向待确认，未改动原型或应用资源。
+
+### 2026-12-29 Android 多皮肤模板换肤架构与全场景高性能接入（Phase 1~5 闭环）
+
+- **Phase 1（声明式协议与共享皮肤包对齐）**：在 [SkinModels.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/SkinModels.kt) 与 [skin-schema.js](ui-prototype/src/skins/skin-schema.js) 扩展 `scenes`（`home` / `ambientOverlay` / `player`）及 `sceneChartHanging` / `sceneMineHanging` 白名单校验（保持 `schemaVersion = 1` 向后兼容）；[skin-renderer.js](ui-prototype/src/skins/skin-renderer.js) 移除 `id === 'spring-2027'` 硬编码改为数据驱动；`spring-2027` 升级至 v6（19 张静态 WebP）；[FestivalSkin.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/theme/FestivalSkin.kt) 与 [SkinDirectoryLoader.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/skin/SkinDirectoryLoader.kt) 透传 `scenes`（不膨胀 `EAGER_DECODE_SLOTS`）。
+- **Phase 2（渲染与性能底座）**：新增 `SkinAnimationClock`（30/60fps 节流、生命周期/遮挡/省电/减弱动效门控、50ms `dt` 钳制与零重组相位读取）、`SkinGlowStamp`（64×64 预烘焙软光晕，零逐帧 Shader 重建）、`SkinBitmapPool`（12MB 按需降采样 LRU，切肤经 [AndroidSkinRepository.kt](../composeApp/src/androidMain/kotlin/com/xmusic/app/skin/AndroidSkinRepository.kt) 自动回收旧缓存）及 `AmbientParticleOverlay`（42 颗双层参数化粒子，零 `saveLayer`）。
+- **Phase 3（首页三页全宽场景与详情飘雪）**：新增 `SkinFireworkDrawer` 与 `HomeSceneLayer`（发现五线谱流光+烟花、榜单悬挂+烟花、我的圆窗+4.8s 轻摆，缺图自动回退经典页头）；升级 [FestivalHeader.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/FestivalHeader.kt) 与 [XMusicSearchTitle.kt](../core/designsystem/src/commonMain/kotlin/com/xmusic/core/designsystem/component/XMusicSearchTitle.kt)，在 [App.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/App.kt) 接入 `LocalSceneMotionGate`，并在 [MineScreen.kt](../feature/mine/src/commonMain/kotlin/com/xmusic/feature/mine/MineScreen.kt) 与 [SongListDetailScreen.kt](../feature/discover/src/commonMain/kotlin/com/xmusic/feature/discover/SongListDetailScreen.kt) 接入双层飘雪。
+- **Phase 4（全屏播放器独立纹理与节日动效）**：新增 [PlayerFestivalEffects.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerFestivalEffects.kt)（`PlayerIndependentBackdropDecor` 离屏缓存、`PlayerWarmGlowAmbient` 暖光光尘、`PlayerGoldenPulseRing` 144 柱查找表律动），在 [FullPlayerScreen.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/FullPlayerScreen.kt)、[PlayerArtwork.kt](../feature/player/src/androidMain/kotlin/com/xmusic/feature/player/PlayerArtwork.kt)、[PlayerVinylSection.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerVinylSection.kt) 与 [CoverEffectsButton.android.kt](../feature/player/src/androidMain/kotlin/com/xmusic/feature/player/CoverEffectsButton.android.kt) 接入独立背景互斥、动效文案与收藏 680ms 局部烟花。
+- **Phase 5（迷你条三档材质与飘动音符）**：在 [DisplayPreferences.kt](../core/model/src/commonMain/kotlin/com/xmusic/core/model/DisplayPreferences.kt) 与 [UserPreferencesStorage.kt](../composeApp/src/commonMain/kotlin/com/xmusic/app/storage/UserPreferencesStorage.kt) 持久化 `MiniPlayerTexture`（原版纯色/黑胶流光/流动声波）与 `miniFloatingNotes`；新增 [MiniPlayerEffects.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/MiniPlayerEffects.kt) 接入 [MiniPlayerBar.kt](../feature/player/src/commonMain/kotlin/com/xmusic/feature/player/MiniPlayerBar.kt) 与 [DisplaySettingsScreen.kt](../feature/settings/src/commonMain/kotlin/com/xmusic/feature/settings/DisplaySettingsScreen.kt)。
+- **验证**：H5 构建与 20 项协议/取色测试、Android 单测（含 `SkinModelsTest`、`SkinRenderingBaseTest`、`PlayerFestivalEffectsTest`）、`checkCodeGuardrails`、`:core:model:jvmTest` 与 `:composeApp:assembleDebug` 全部通过。
+
+### 2026-12-29 统一播放复用/预置优先本地缓存、403 保护及高音质缓存自动替换
+
+- **问题根因与全流程修复**：
+  - [DefaultAudioPlayerController.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/DefaultAudioPlayerController.kt)：新增 `upgradeReusableToCachedIfAvailable` 并在 `prefetchNextTrack`（支持 `REPEAT_ONE` 单曲队列）与 `handleTrackEnded` 中将已完整落盘且通过试听时长校验的复用 `Stream` 升级为 `EnginePlayTarget.Cached`；拆分 `HTTP_FORBIDDEN`（403）与 `UNSUPPORTED_FORMAT` 恢复路径，403 时若本地已有完整有效缓存则保留缓存并直切本地秒播，不再误删缓存并强制在线重解析。
+  - [TrackResolver.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/TrackResolver.kt)：放开 `QUALITY_FIRST`（音质优先）模式对本地低音质完整缓存的命中，任何模式下本地存在完整有效缓存即优先秒播（仅手动切换更高音质传入 `preferExactCacheQuality = true` 时精确查找高音质）。
+  - [AudioCacheManager.kt](../core/player/src/commonMain/kotlin/com/xmusic/core/player/AudioCacheManager.kt) & [AndroidAudioCacheManager.kt](../core/player/src/androidMain/kotlin/com/xmusic/core/player/AndroidAudioCacheManager.kt)：新增 `registerCacheUpgradeReplacement` 与 `AudioCacheWritePolicy.evictSupersededCachesLocked`，手动切高音质或换源至更高音质并完整落盘后自动移除同曲/跨平台旧低音质缓存（不递增 `generation`，失败回滚时不删除）。
+- **测试与对抗式审查**：在 [AudioCachePolicyTest.kt](../core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/AudioCachePolicyTest.kt)、[AutoSwitchSourcePlaybackTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/AutoSwitchSourcePlaybackTest.kt)、[PlaybackErrorRecoveryTest.kt](../core/player/src/commonTest/kotlin/com/xmusic/core/player/PlaybackErrorRecoveryTest.kt) 补齐 6 项回归单测；完成锁安全、试听防线、回滚保护与跨平台洁癖审查。
+
+### 2026-12-29 本地音乐扫描与混排（Stage 1 · H5 交互原型）
+
+- 按 `MediaStore 权限 + SAF 目录双轨` 方案完成 H5 原型，未修改 Compose / Android 源码，待用户确认后进入 Stage 2（KMP/Android 内核）。
+- 改动覆盖：[tracks.js](ui-prototype/src/state/mock/tracks.js)（新增 8 首 `LOCAL_TRACKS` 示例曲目及 `findTrackById` 支持）、[store.js](ui-prototype/src/state/store.js)（`localMusic` 双轨与过滤状态）、[icons.js](ui-prototype/src/components/icons.js)、[TrackRow.js](ui-prototype/src/components/TrackRow.js)（失效文件灰态标签）、[AnchoredMenu.js](ui-prototype/src/components/AnchoredMenu.js)（本地曲目隐藏换源并增加「本地文件信息」）、[player.js](ui-prototype/src/pages/player/player.js)（本地曲目跳过无音源检查并显示「本地音乐」标签）、[local-music.js](ui-prototype/src/pages/local-music/local-music.js) & [local-music.css](ui-prototype/src/pages/local-music/local-music.css)（未授权/被拒降级引导、双轨来源摘要、4 分段 Tab、分组子视图、扫描设置弹窗与文件信息弹窗）、[mine.js](ui-prototype/src/pages/mine/mine.js) & [mine.css](ui-prototype/src/pages/mine/mine.css)（我的页入口卡）、[router.js](ui-prototype/src/state/router.js)（`local-music` 路由）、[index.html](ui-prototype/index.html)（控制台快捷跳转与双轨演示按钮）及 [ROADMAP.md](ROADMAP.md) 进度同步。
+- 验证：`npm --prefix docs/ui-prototype run build`（100 modules，653ms）与 `node --test docs/ui-prototype/tests/*.test.mjs`（19/19 通过）。
+
 ### 2026-12-29 歌手与专辑详情页（H5 原型 + KMP 数据源 + Compose 同步）
 
 - 在 `feat/artist-album-detail` 分支完成歌手/专辑详情页 H5 原型、全平台 `artistIds`/`albumId` 解析与 WY/TX 原生详情接口（其余平台及缺 ID 自动回退搜索聚合），以及 Compose 详情页、多歌手选择器、播放页/歌曲更多菜单入口与对抗审查 16 项问题修复。
