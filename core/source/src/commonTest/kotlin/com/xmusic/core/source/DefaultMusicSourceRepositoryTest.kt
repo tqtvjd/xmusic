@@ -3,6 +3,7 @@ package com.xmusic.core.source
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.isSourceCooldown
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
@@ -581,5 +582,178 @@ class DefaultMusicSourceRepositoryTest {
         )
         assertEquals(AudioQuality.HIGH_320K, aggRes.data.quality)
         assertEquals(listOf(AudioQuality.HIGH_320K), aggEngine.attempted)
+
+        // 多线路关键词（apiList + Promise.any）应命中聚合识别
+        val routeAggregateInit = ScriptInitResult(
+            meta = ScriptMeta(
+                id = "custom_agg",
+                name = "自定义多线路脚本",
+                version = "1.0.0",
+                rawScript = "const apiList = []; Promise.any(apiList.map(item => fetch(item)));"
+            ),
+            sources = mapOf(
+                "wy" to ScriptSourceCapability("wy", "网易云"),
+                "tx" to ScriptSourceCapability("tx", "QQ"),
+                "kw" to ScriptSourceCapability("kw", "酷我")
+            )
+        )
+        assertTrue(isAggregateScript(routeAggregateInit))
+
+        // 普通多平台单源脚本即使含 apis 映射与 for/forEach 循环也不应被误判为聚合脚本
+        val normalMultiPlatformInit = ScriptInitResult(
+            meta = ScriptMeta(
+                id = "normal_multi",
+                name = "普通多平台单源",
+                version = "1.0.0",
+                rawScript = "const apis = { wy: 'a', tx: 'b', kw: 'c' }; for (let i = 0; i < 3; i++) {} Object.keys(apis).forEach(k => k);"
+            ),
+            sources = mapOf(
+                "wy" to ScriptSourceCapability("wy", "网易云"),
+                "tx" to ScriptSourceCapability("tx", "QQ"),
+                "kw" to ScriptSourceCapability("kw", "酷我"),
+                "kg" to ScriptSourceCapability("kg", "酷狗"),
+                "mg" to ScriptSourceCapability("mg", "咪咕")
+            )
+        )
+        assertFalse(isAggregateScript(normalMultiPlatformInit))
+
+        // 普通脚本返回含 " | " 的单曲错误不应触发聚合脚本动态升级
+        val plainPipeErrorRepo = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine(normalMultiPlatformInit) { _, _ ->
+                AppResult.Failure(AppError.ScriptExecutionFailed("获取失败 | 403"))
+            }
+        )
+        plainPipeErrorRepo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.HIGH_320K, allowFallback = false)
+        assertFalse(plainPipeErrorRepo.isAggregateScriptActive())
+
+        // 运行时返回多路汇总错误后，后续音质应自适应放宽至 8.5s
+        class RuntimeAggregateEngine : LxScriptEngine {
+            override val currentInitResult = normalInit
+            override val currentSessionGeneration = 2L
+            val attempted = mutableListOf<AudioQuality>()
+            override suspend fun loadScript(rawScript: String, scriptId: String, initTimeoutMs: Long) =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+            override suspend fun resolveMusicUrl(track: Track, quality: AudioQuality, timeoutMs: Long): AppResult<ResolvedMusicUrl> {
+                attempted.add(quality)
+                if (quality == AudioQuality.HIGH_320K) {
+                    return AppResult.Failure(AppError.ScriptExecutionFailed("所有API均失败(320k) [a:失败 | b:失败]"))
+                }
+                delay(4_500L)
+                return AppResult.Success(ResolvedMusicUrl("https://mock.local/${quality.lxKey}.mp3", quality, track.platform))
+            }
+            override fun close() = Unit
+        }
+        val runtimeRepo = DefaultMusicSourceRepository(emptyList(), RuntimeAggregateEngine())
+        val runtimeRes = assertIs<AppResult.Success<ResolvedMusicUrl>>(
+            runtimeRepo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.HIGH_320K, allowFallback = true)
+        )
+        assertEquals(AudioQuality.STANDARD_128K, runtimeRes.data.quality)
+    }
+
+    @Test
+    fun `脚本返回所有线路冷却中时立即短路不再重试剩余音质`() = runTest {
+        val kwTrack = Track(
+            id = "kw_cooldown",
+            songMid = "cooldown_1",
+            name = "晴天",
+            artist = "周杰伦",
+            platform = MusicPlatform.KW
+        )
+        val attempted = mutableListOf<AudioQuality>()
+        val repo = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attempted += quality
+                AppResult.Failure(AppError.ScriptExecutionFailed("所有可用线路均在冷却中，请稍后再试"))
+            }
+        )
+        val res = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.HIGH_320K, allowFallback = true)
+        val fail = assertIs<AppResult.Failure>(res)
+        assertTrue(fail.error.isSourceCooldown())
+        assertEquals(listOf(AudioQuality.HIGH_320K), attempted)
+    }
+
+    @Test
+    fun `聚合脚本返回多音质穷举失败时跳过已声明失败音质不重复请求`() = runTest {
+        val kwTrack = Track(
+            id = "kw_exhausted_all",
+            songMid = "exhausted_all",
+            name = "我偏要",
+            artist = "歌手",
+            platform = MusicPlatform.KW,
+            availableQualities = listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K, AudioQuality.FLAC)
+        )
+        val attempted = mutableListOf<AudioQuality>()
+        val repo = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attempted += quality
+                AppResult.Failure(
+                    AppError.ScriptExecutionFailed(
+                        "所有API均失败(flac) [a:无] || 所有API均失败(320k) [a:无] || 所有API均失败(128k) [a:无]"
+                    )
+                )
+            }
+        )
+        val res = repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.FLAC, allowFallback = true)
+        assertIs<AppResult.Failure>(res)
+        assertEquals(listOf(AudioQuality.FLAC), attempted)
+    }
+
+    @Test
+    fun `聚合脚本仅返回单个音质穷举失败时仍正常降级请求其他音质`() = runTest {
+        val kwTrack = Track(
+            id = "kw_exhausted_single",
+            songMid = "exhausted_single",
+            name = "测试曲",
+            artist = "歌手",
+            platform = MusicPlatform.KW
+        )
+        val attempted = mutableListOf<AudioQuality>()
+        val repo = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attempted += quality
+                if (quality == AudioQuality.FLAC) {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("所有API均失败(flac) [a:不支持]"))
+                } else {
+                    AppResult.Success(ResolvedMusicUrl("https://mock.local/${quality.lxKey}.mp3", quality, MusicPlatform.KW))
+                }
+            }
+        )
+        val res = assertIs<AppResult.Success<ResolvedMusicUrl>>(
+            repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.FLAC, allowFallback = true)
+        )
+        assertEquals(AudioQuality.HIGH_320K, res.data.quality)
+        assertEquals(listOf(AudioQuality.FLAC, AudioQuality.HIGH_320K), attempted)
+    }
+
+    @Test
+    fun `普通单源脚本报错不含穷举标记时保持原有降级链`() = runTest {
+        val kwTrack = Track(
+            id = "kw_normal_fail",
+            songMid = "normal_fail",
+            name = "普通曲",
+            artist = "歌手",
+            platform = MusicPlatform.KW
+        )
+        val attempted = mutableListOf<AudioQuality>()
+        val repo = DefaultMusicSourceRepository(
+            providers = emptyList(),
+            scriptEngine = FakeScriptEngine { _, quality ->
+                attempted += quality
+                if (quality == AudioQuality.STANDARD_128K) {
+                    AppResult.Success(ResolvedMusicUrl("https://mock.local/128k.mp3", quality, MusicPlatform.KW))
+                } else {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("暂无该音质资源(320k)"))
+                }
+            }
+        )
+        val res = assertIs<AppResult.Success<ResolvedMusicUrl>>(
+            repo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.FLAC, allowFallback = true)
+        )
+        assertEquals(AudioQuality.STANDARD_128K, res.data.quality)
+        assertEquals(listOf(AudioQuality.FLAC, AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K), attempted)
     }
 }

@@ -210,4 +210,7 @@ interface MusicSourceRepository {
         artistName: String
     ): AppResult<AlbumDetail> =
         AppResult.Failure(AppError.UnsupportedAction("暂不支持专辑详情：${platform.displayName}"))
+
+    /** 当前激活自定义源是否为多线路聚合脚本（支持静态识别与运行时自适应识别）。 */
+    fun isAggregateScriptActive(): Boolean = false
 }

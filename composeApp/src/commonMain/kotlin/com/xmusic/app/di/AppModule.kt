@@ -33,6 +33,7 @@ import com.xmusic.core.script.ScriptBootstrapper
 import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.ExternalPlaylistImporter
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.TrackSourceMatcher
 import com.xmusic.core.source.comment.DefaultTrackCommentGateway
 import com.xmusic.core.source.comment.KgCommentProvider
 import com.xmusic.core.source.comment.KwCommentProvider
@@ -195,14 +196,18 @@ val commonAppModule = module {
                 coverProvider = TrackCoverProvider { track, onStale ->
                     get<MusicSourceRepository>().getCoverWithCache(track, onStale)
                 },
-                networkStatus = networkMonitor?.status
+                networkStatus = networkMonitor?.status,
+                cachedTrackMatchScore = { target, candidate ->
+                    TrackSourceMatcher.matchScore(target, candidate, strictDurationFilter = true)
+                }
             ),
             policy = PlaybackPolicyConfig(
                 prefetchDelayMs = 2_500L,
                 pluginSettings = settings,
                 scriptGeneration = { scripts.currentSessionGeneration },
                 scriptChanges = scripts.diagnosticsUpdates.map { scripts.currentSessionGeneration }.distinctUntilChanged(),
-                ensureScriptReady = { get<ScriptBootstrapper>().ensureReady() }
+                ensureScriptReady = { get<ScriptBootstrapper>().ensureReady() },
+                isAggregateScript = { get<MusicSourceRepository>().isAggregateScriptActive() }
             )
         ).also { get<PlaybackControls>().attach(it) }
     }

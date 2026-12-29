@@ -1,6 +1,8 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.isSourceCooldown
 import com.xmusic.core.model.isSourceMaintenance
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
@@ -8,6 +10,7 @@ import com.xmusic.core.model.AutoSwitchSourceMode
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.NetworkStatus
+import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.Job
@@ -21,12 +24,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.TimeSource
 
+private const val MIN_CACHED_CROSS_PLATFORM_MATCH_SCORE = 5
+private const val PERF_TAG = "TrackResolver"
+
 internal sealed interface EnginePlayTarget {
     data class Stream(val resolvedUrl: ResolvedMusicUrl) : EnginePlayTarget
     data class Cached(val quality: AudioQuality) : EnginePlayTarget
 }
 
-internal enum class FailureKind { UNAVAILABLE, GLOBAL, NETWORK_OFFLINE, UNKNOWN_DURATION, MISMATCH, MAINTENANCE }
+internal enum class FailureKind { UNAVAILABLE, COOLDOWN, GLOBAL, NETWORK_OFFLINE, UNKNOWN_DURATION, MISMATCH, MAINTENANCE }
 
 internal sealed interface Resolution {
     data class Ready(
@@ -35,7 +41,12 @@ internal sealed interface Resolution {
         /** true 表示已通过起播前时长校验（L1）或无需探测；false 表示时长未知兜底放行（L2）。 */
         val durationVerified: Boolean = true
     ) : Resolution
-    data class Failed(val error: AppError, val kind: FailureKind = FailureKind.UNAVAILABLE) : Resolution
+    data class Failed(
+        val error: AppError,
+        val kind: FailureKind = FailureKind.UNAVAILABLE,
+        /** 若为完整曲目版本时长不匹配（实测 > 90s），无需对同一曲目轮询其他音质。 */
+        val retryAlternateQualities: Boolean = true
+    ) : Resolution
 }
 
 /** 只返回可用资源。播放意图、重试次数、跳曲与引擎提交由会话决定。 */
@@ -53,7 +64,10 @@ internal class TrackResolver(
     },
     private val networkStatus: StateFlow<NetworkStatus>? = null,
     private val scriptGeneration: () -> Long? = { null },
-    private val ensureScriptReady: suspend () -> Boolean = { true }
+    private val ensureScriptReady: suspend () -> Boolean = { true },
+    private val cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
+    private val isAggregateScript: () -> Boolean = { false },
+    private val logger: AppLogger = NoOpAppLogger
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -101,6 +115,7 @@ internal class TrackResolver(
         excludedPlatforms: Set<MusicPlatform> = emptySet(),
         strictQualityCandidates: List<AudioQuality>? = null,
         allowQualityFallback: Boolean = true,
+        preferExactCacheQuality: Boolean = false,
         onLoadingStatus: (String) -> Unit = {},
         onScriptReadyGeneration: (Long?) -> Unit = {}
     ): Resolution {
@@ -113,18 +128,98 @@ internal class TrackResolver(
         val mode = runCatching(autoSwitchMode).getOrDefault(AutoSwitchSourceMode.DISABLED)
         // 临时降级后的重试仍可换源，但不能通过缓存或脚本的双向回退再次升至无损。
         val qualityFirst = allowQualityFallback && auto && mode == AutoSwitchSourceMode.QUALITY_FIRST
-        val primaryCacheQualities = if (qualityFirst || !allowQualityFallback) listOf(quality) else quality.fallbackOrder()
+        // 除手动升音质等精确匹配场景外，只要本地存在任意完整有效缓存即优先秒播。
+        val resolveStartMark = TimeSource.Monotonic.markNow()
+        fun logResolveSummary(res: Resolution) {
+            val elapsedMs = resolveStartMark.elapsedNow().inWholeMilliseconds
+            val aggregateNow = runCatching(isAggregateScript).getOrDefault(false)
+            when (res) {
+                is Resolution.Ready -> {
+                    val targetType = when (res.target) {
+                        is EnginePlayTarget.Cached -> "CACHED"
+                        is EnginePlayTarget.Stream -> "STREAM"
+                    }
+                    val actualQuality = when (res.target) {
+                        is EnginePlayTarget.Cached -> res.target.quality.lxKey
+                        is EnginePlayTarget.Stream -> res.target.resolvedUrl.quality.lxKey
+                    }
+                    val switched = res.track.platform != original.platform || res.track.id != original.id
+                    logger.d(
+                        PERF_TAG,
+                        "[PlaybackPerf] event=RESOLVE_SUMMARY platform=${original.platform.id} srcPlatform=${res.track.platform.id} " +
+                            "switched=$switched reqQuality=${quality.lxKey} actualQuality=$actualQuality targetType=$targetType " +
+                            "durationVerified=${res.durationVerified} aggregate=$aggregateNow ms=$elapsedMs outcome=READY errorKind=NONE"
+                    )
+                }
+                is Resolution.Failed -> {
+                    logger.w(
+                        PERF_TAG,
+                        "[PlaybackPerf] event=RESOLVE_SUMMARY platform=${original.platform.id} srcPlatform=none " +
+                            "switched=false reqQuality=${quality.lxKey} actualQuality=none targetType=NONE " +
+                            "durationVerified=false aggregate=$aggregateNow ms=$elapsedMs outcome=FAILED errorKind=${res.kind.name}"
+                    )
+                }
+            }
+        }
+        val primaryCacheQualities = if (!allowQualityFallback || preferExactCacheQuality) {
+            listOf(quality)
+        } else {
+            quality.fallbackOrder()
+        }
+        val l1Mark = TimeSource.Monotonic.markNow()
         val checked = if (!onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms && cache != null) {
             var rejection: Resolution.Failed? = null
             withTimeoutOrNull(2_000L) {
                 checkCache(cache, selected, original, primaryCacheQualities, position) { rejection = it }
             } ?: rejection ?: unknown
         } else null
-        if (checked is Resolution.Ready) return checked
+        val l1Ms = l1Mark.elapsedNow().inWholeMilliseconds
+        if (checked is Resolution.Ready) {
+            val hitQ = (checked.target as? EnginePlayTarget.Cached)?.quality?.lxKey ?: quality.lxKey
+            logger.d(
+                PERF_TAG,
+                "[PlaybackPerf] event=CACHE_CHECK layer=L1_LOCAL platform=${original.platform.id} " +
+                    "srcPlatform=${checked.track.platform.id} quality=$hitQ score=-1 ms=$l1Ms"
+            )
+            logResolveSummary(checked)
+            return checked
+        }
 
-        // 明确离线时：若音质优先未命中偏好音质缓存，仍尝试其他本地完整缓存；全部未命中则直接短路返回，不触发多源竞速与健康分扣减。
+        // 第 2 & 3 层：允许自动换源且非手动指定源/手动升音质时，前置匹配其他平台的本地完整缓存（优先换源记忆，其次同曲打分）。
+        if (auto && !onlineOnly && !alternativesOnly && !preferExactCacheQuality &&
+            cache != null && mode != AutoSwitchSourceMode.DISABLED
+        ) {
+            val crossMark = TimeSource.Monotonic.markNow()
+            var crossLayer = "MISS"
+            var crossScore = -1
+            val crossCached = withTimeoutOrNull(1_000L) {
+                checkCrossPlatformCache(cache, original, selected, quality, position, excludedPlatforms) { layer, score ->
+                    crossLayer = layer
+                    crossScore = score
+                }
+            }
+            val crossMs = crossMark.elapsedNow().inWholeMilliseconds
+            if (crossCached is Resolution.Ready) {
+                val hitQ = (crossCached.target as? EnginePlayTarget.Cached)?.quality?.lxKey ?: quality.lxKey
+                logger.d(
+                    PERF_TAG,
+                    "[PlaybackPerf] event=CACHE_CHECK layer=$crossLayer platform=${original.platform.id} " +
+                        "srcPlatform=${crossCached.track.platform.id} quality=$hitQ score=$crossScore ms=$crossMs"
+                )
+                logResolveSummary(crossCached)
+                return crossCached
+            }
+        }
+        if (!onlineOnly && !alternativesOnly && cache != null) {
+            logger.d(
+                PERF_TAG,
+                "[PlaybackPerf] event=CACHE_CHECK layer=MISS platform=${original.platform.id} srcPlatform=none quality=${quality.lxKey} score=-1 ms=$l1Ms"
+            )
+        }
+
+        // 明确离线时：若此前仅检查了精确音质缓存而未命中，仍尝试其他本地完整缓存；全部未命中则直接短路返回。
         if (networkStatus?.value?.isOffline == true) {
-            if (qualityFirst && !onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms && cache != null) {
+            if (preferExactCacheQuality && !onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms && cache != null) {
                 val fallbackCacheQualities = quality.fallbackOrder().filterNot { it == quality }
                 if (fallbackCacheQualities.isNotEmpty()) {
                     val fallbackCached = withTimeoutOrNull(1_500L) {
@@ -151,7 +246,11 @@ internal class TrackResolver(
             ) {
                 strictResult
             } else {
-                val fallbackCacheQualities = quality.fallbackOrder().filterNot { it == quality }
+                val fallbackCacheQualities = if (preferExactCacheQuality) {
+                    quality.fallbackOrder().filterNot { it == quality }
+                } else {
+                    emptyList()
+                }
                 val fallbackCached = if (!onlineOnly && !alternativesOnly && selected.platform !in excludedPlatforms &&
                     cache != null && fallbackCacheQualities.isNotEmpty()
                 ) {
@@ -162,6 +261,10 @@ internal class TrackResolver(
                 if (fallbackCached is Resolution.Ready) {
                     fallbackCached
                 } else {
+                    logger.d(
+                        PERF_TAG,
+                        "[PlaybackPerf] event=RACE_STAGE stage=QUALITY_FIRST_FALLBACK platform=${original.platform.id} reqQuality=${quality.lxKey} ms=${resolveStartMark.elapsedNow().inWholeMilliseconds}"
+                    )
                     val fallbackResult = withTimeoutOrNull(12_000L) {
                         race(original, selected, quality, auto = true, alternativesOnly, onlineOnly, position,
                             allowFallback = true, excludedPlatforms = excludedPlatforms)
@@ -183,7 +286,7 @@ internal class TrackResolver(
         }
         val rejected = checked as? Resolution.Failed
         val merged = if (result is Resolution.Failed && rejected != null && result.kind < rejected.kind) rejected else result
-        return refineFailureWithNetwork(merged)
+        return refineFailureWithNetwork(merged).also(::logResolveSummary)
     }
 
     /**
@@ -253,7 +356,10 @@ internal class TrackResolver(
     /** 解析失败后结合当前网络可用性细化错误归因（仅在失败路径生效，不硬拦截已连接但未验证的正常请求）。 */
     private fun refineFailureWithNetwork(resolution: Resolution): Resolution {
         if (resolution !is Resolution.Failed) return resolution
-        if (resolution.kind == FailureKind.MAINTENANCE || resolution.kind == FailureKind.MISMATCH) return resolution
+        if (resolution.kind == FailureKind.MAINTENANCE ||
+            resolution.kind == FailureKind.MISMATCH ||
+            resolution.kind == FailureKind.COOLDOWN
+        ) return resolution
         val status = networkStatus?.value ?: return resolution
         return when (status.availability) {
             NetworkAvailability.OFFLINE -> Resolution.Failed(
@@ -317,8 +423,61 @@ internal class TrackResolver(
         return rejected ?: Resolution.Failed(AppError.PlaybackError("无完整缓存"))
     }
 
+    private data class RankedCachedCandidate(
+        val entry: CachedAudioEntry,
+        val isOriginMatch: Boolean,
+        val score: Int
+    )
+
+    private suspend fun checkCrossPlatformCache(
+        cache: AudioCacheManager,
+        original: Track,
+        selected: Track,
+        quality: AudioQuality,
+        position: () -> Long,
+        excludedPlatforms: Set<MusicPlatform>,
+        onHitLayer: (String, Int) -> Unit = { _, _ -> }
+    ): Resolution.Ready? {
+        val entries = attempt { cache.listCompleteCachedEntries() }.orEmpty()
+        if (entries.isEmpty()) return null
+        val originKey = "${original.platform.id}:${original.id}"
+        val qualityOrder = quality.fallbackOrder()
+        val ranked = entries.mapNotNull { entry ->
+            val candidate = entry.track
+            if (candidate.platform in excludedPlatforms) return@mapNotNull null
+            if (candidate.id == selected.id && candidate.platform == selected.platform) return@mapNotNull null
+            val isOriginMatch = originKey in entry.originTrackKeys
+            val score = if (isOriginMatch) {
+                Int.MAX_VALUE
+            } else {
+                runCatching { cachedTrackMatchScore(original, candidate) }.getOrDefault(-1)
+            }
+            if (!isOriginMatch && score < MIN_CACHED_CROSS_PLATFORM_MATCH_SCORE) return@mapNotNull null
+            RankedCachedCandidate(entry, isOriginMatch, score)
+        }.sortedWith(
+            compareByDescending<RankedCachedCandidate> { it.isOriginMatch }
+                .thenBy {
+                    val idx = qualityOrder.indexOf(it.entry.quality)
+                    if (idx >= 0) idx else Int.MAX_VALUE
+                }
+                .thenByDescending { it.score }
+        )
+        for (item in ranked) {
+            val entry = item.entry
+            val measured = entry.durationMs?.takeIf { it > 0L }
+                ?: duration { cache.cachedDurationMs(entry.track.id, entry.track.platform.id, entry.quality.lxKey) }
+                ?: continue
+            if (TrialClipDetector.isTrialClip(measured, original.durationMs)) continue
+            if (position() >= measured) continue
+            onHitLayer(if (item.isOriginMatch) "L2_ORIGIN_MEM" else "L3_CROSS_MATCH", item.score)
+            return Resolution.Ready(entry.track, EnginePlayTarget.Cached(entry.quality), measured, durationVerified = true)
+        }
+        return null
+    }
+
     private suspend fun validateStreamUrl(original: Track, candidate: Track, url: ResolvedMusicUrl): Resolution {
         if (url.url.isBlank()) return Resolution.Failed(AppError.PlaybackError("播放链接为空"))
+        val probeMark = TimeSource.Monotonic.markNow()
         val probe = prober?.let {
             withTimeoutOrNull(STREAM_PROBE_TIMEOUT_MS) {
                 attempt { it.probeStream(url.url, url.headers, url.quality, original.durationMs) }
@@ -329,11 +488,29 @@ internal class TrackResolver(
             duration = null,
             durationVerified = true
         )
+        val probeMs = probeMark.elapsedNow().inWholeMilliseconds
+        val (outcomeLabel, probeDurationMs) = when (probe) {
+            is StreamProbeResult.Duration -> {
+                val isTrial = TrialClipDetector.isTrialClip(probe.durationMs, original.durationMs)
+                (if (isTrial) "TRIAL" else "DURATION") to probe.durationMs
+            }
+            is StreamProbeResult.SuspectedTrial -> "TRIAL" to -1L
+            is StreamProbeResult.Invalid -> "INVALID" to -1L
+            StreamProbeResult.Unknown -> "UNKNOWN" to -1L
+        }
+        logger.d(
+            PERF_TAG,
+            "[PlaybackPerf] event=PROBE platform=${candidate.platform.id} trackId=${candidate.id} quality=${url.quality.lxKey} ms=$probeMs outcome=$outcomeLabel durationMs=$probeDurationMs"
+        )
 
         return when (probe) {
             is StreamProbeResult.Duration -> {
                 if (TrialClipDetector.isTrialClip(probe.durationMs, original.durationMs)) {
-                    mismatch
+                    if (probe.durationMs > MAX_TRIAL_ALT_QUALITY_DURATION_MS) {
+                        mismatch.copy(retryAlternateQualities = false)
+                    } else {
+                        mismatch
+                    }
                 } else {
                     // 实测时长合格（含无标称时长但实测 > 32s）均归为 L1 确定合格。
                     Resolution.Ready(candidate, EnginePlayTarget.Stream(url), probe.durationMs, durationVerified = true)
@@ -397,6 +574,7 @@ internal class TrackResolver(
             is AppResult.Failure -> {
                 val e = result.error
                 if (e.isSourceMaintenance()) return Resolution.Failed(e, FailureKind.MAINTENANCE)
+                if (e.isSourceCooldown()) return Resolution.Failed(e, FailureKind.COOLDOWN)
                 val global = e is AppError.ScriptInitFailed || e is AppError.Network && e.statusCode == null
                 return Resolution.Failed(e, if (global) FailureKind.GLOBAL else FailureKind.UNAVAILABLE)
             }
@@ -408,6 +586,7 @@ internal class TrackResolver(
         val firstChecked = validateStreamUrl(original, candidate, first)
         val shouldTryAlternateQualities = allowFallback &&
             firstChecked is Resolution.Failed &&
+            firstChecked.retryAlternateQualities &&
             (firstChecked.kind == FailureKind.MISMATCH || firstChecked.kind == FailureKind.UNAVAILABLE)
         if (!shouldTryAlternateQualities) {
             return firstChecked
@@ -423,6 +602,10 @@ internal class TrackResolver(
         for (altQuality in alternateQualities) {
             val remaining = remainingBudgetMs()
             if (remaining < MIN_ALTERNATE_QUALITY_BUDGET_MS) break
+            logger.d(
+                PERF_TAG,
+                "[PlaybackPerf] event=RACE_STAGE stage=ALT_QUALITY platform=${candidate.platform.id} from=${first.quality.lxKey} to=${altQuality.lxKey} reason=${firstChecked.kind.name}"
+            )
             val stepTimeout = remaining.coerceAtMost(ALTERNATE_QUALITY_STEP_TIMEOUT_MS)
             val altResult = withTimeoutOrNull(stepTimeout) {
                 urls.resolve(candidate, altQuality, allowFallback = false)
@@ -431,6 +614,9 @@ internal class TrackResolver(
                 is AppResult.Failure -> {
                     if (altResult.error.isSourceMaintenance()) {
                         return Resolution.Failed(altResult.error, FailureKind.MAINTENANCE)
+                    }
+                    if (altResult.error.isSourceCooldown()) {
+                        return Resolution.Failed(altResult.error, FailureKind.COOLDOWN)
                     }
                 }
                 is AppResult.Success -> {
@@ -499,10 +685,23 @@ internal class TrackResolver(
         var attemptedAlternatives = 0
         var candidateArrivalOrder = 0
         var unverifiedOrder = 0
+        fun isAggregateNow(): Boolean = runCatching(isAggregateScript).getOrDefault(false)
         val pendingCandidates = mutableListOf<QueuedCandidate>()
         val queuedTrackKeys = mutableSetOf<Pair<MusicPlatform, String>>()
         val platformRankCounters = mutableMapOf<MusicPlatform, Int>()
         val unverifiedPool = mutableListOf<UnverifiedCandidate>()
+        val blockedPlatforms = mutableSetOf<MusicPlatform>()
+        val raceStartMark = TimeSource.Monotonic.markNow()
+
+        fun blockPlatform(platform: MusicPlatform) {
+            if (blockedPlatforms.add(platform)) {
+                pendingCandidates.removeAll { it.track.platform == platform }
+                logger.w(
+                    PERF_TAG,
+                    "[PlaybackPerf] event=RACE_STAGE stage=BLOCK_PLATFORM platform=${platform.id} aggregate=${isAggregateNow()}"
+                )
+            }
+        }
 
         fun commitRoundScore(winner: MusicPlatform? = null, unverifiedWinner: MusicPlatform? = null) {
             val activeRound = round ?: return
@@ -535,6 +734,12 @@ internal class TrackResolver(
                 var result: Resolution? = null
                 try {
                     result = attempt {
+                        if (!isPrimary && !refresh && cache != null) {
+                            val cached = withTimeoutOrNull(1_000L) {
+                                checkCache(cache, track, original, quality.fallbackOrder(), position) {}
+                            }
+                            if (cached is Resolution.Ready) return@attempt cached
+                        }
                         if (refresh) invalidateUrl(track)
                         val resolveTimeout = if (round != null) ALTERNATIVE_RESOLVE_TIMEOUT_MS else SINGLE_RESOLVE_TIMEOUT_MS
                         online(original, track, quality, resolveTimeout, allowFallback)
@@ -554,14 +759,30 @@ internal class TrackResolver(
 
         fun pumpCandidates() {
             if (!resolveGateOpen) return
+            val aggregateNow = isAggregateNow()
+            val maxConcurrentAlternatives = if (aggregateNow) {
+                AGGREGATE_MAX_CONCURRENT_ALTERNATIVE_RESOLVES
+            } else {
+                MAX_CONCURRENT_ALTERNATIVE_RESOLVES
+            }
+            val maxAttemptedCandidates = if (aggregateNow) {
+                AGGREGATE_MAX_ATTEMPTED_CANDIDATES
+            } else {
+                MAX_ATTEMPTED_CANDIDATES
+            }
             while (
-                activeAlternativeResolves < MAX_CONCURRENT_ALTERNATIVE_RESOLVES &&
-                attemptedAlternatives < MAX_ATTEMPTED_CANDIDATES &&
+                activeAlternativeResolves < maxConcurrentAlternatives &&
+                attemptedAlternatives < maxAttemptedCandidates &&
                 pendingCandidates.isNotEmpty()
             ) {
-                // 按“平台内顺位 rank 升序 -> 平台健康分降序 -> 同分原平台第 2 版优先 -> 匹配顺序”轮转出队：
-                // 多平台时均匀轮转各平台 Top 1 再轮 Top 2；单平台独占多版本时自动吃满总配额。
-                val bestIndex = pendingCandidates.indices.minWithOrNull(
+                // 按“平台内顺位 rank 升序 -> 平台健康分降序 -> 同分原平台第 2 版优先 -> 匹配顺序”轮转出队；
+                // 聚合脚本模式下，额外跳过当前已有在途请求的平台，避免多版本并发撞击脚本线路冷却阈值。
+                val eligibleIndices = pendingCandidates.indices.filter { idx ->
+                    val platform = pendingCandidates[idx].track.platform
+                    platform !in blockedPlatforms &&
+                        (!aggregateNow || (activeResolveCounts[platform] ?: 0) == 0)
+                }
+                val bestIndex = eligibleIndices.minWithOrNull(
                     compareBy<Int> { pendingCandidates[it].rankInPlatform }
                         .thenByDescending { pendingCandidates[it].owner.priority(pendingCandidates[it].track.platform) }
                         .thenByDescending { pendingCandidates[it].isOriginalPlatform }
@@ -569,7 +790,7 @@ internal class TrackResolver(
                 ) ?: break
                 val next = pendingCandidates.removeAt(bestIndex)
                 if (!next.owner.valid) continue
-                if (next.track.platform in excludedPlatforms) continue
+                if (next.track.platform in excludedPlatforms || next.track.platform in blockedPlatforms) continue
                 val key = next.track.platform to next.track.id
                 if (attemptedTracks.add(key)) {
                     attemptedAlternatives++
@@ -630,8 +851,9 @@ internal class TrackResolver(
 
         fun schedulePrimaryGrace(owner: AutoSwitchPlugin.Round) {
             primaryGraceJob?.cancel()
+            val graceMs = if (isAggregateNow()) AGGREGATE_PRIMARY_GRACE_MS else PRIMARY_GRACE_MS
             primaryGraceJob = launch {
-                delay(PRIMARY_GRACE_MS)
+                delay(graceMs)
                 replies.send(Reply.PrimaryGraceElapsed(owner))
             }.also { job ->
                 jobs += job
@@ -694,6 +916,7 @@ internal class TrackResolver(
                         return@coroutineScope fallbackReady
                     }
                     deferredPrimary = false
+                    if (selected.platform in blockedPlatforms) continue
                     startResolve(selected, owner = null, isPrimary = true)
                 }
                 if (available.isEmpty()) {
@@ -730,11 +953,19 @@ internal class TrackResolver(
                     }
                     is Reply.PreSearchElapsed -> {
                         if (reply.owner.valid && round === reply.owner) {
+                            logger.d(
+                                PERF_TAG,
+                                "[PlaybackPerf] event=RACE_STAGE stage=PRE_SEARCH platform=${original.platform.id} aggregate=${isAggregateNow()} ms=${raceStartMark.elapsedNow().inWholeMilliseconds}"
+                            )
                             triggerSearch(reply.owner)
                         }
                     }
                     is Reply.PrimaryGraceElapsed -> {
                         if (reply.owner.valid && round === reply.owner) {
+                            logger.d(
+                                PERF_TAG,
+                                "[PlaybackPerf] event=RACE_STAGE stage=PRIMARY_GRACE platform=${original.platform.id} aggregate=${isAggregateNow()} ms=${raceStartMark.elapsedNow().inWholeMilliseconds}"
+                            )
                             openResolveGate(reply.owner)
                         }
                     }
@@ -747,8 +978,12 @@ internal class TrackResolver(
                     }
                     is Reply.Candidates -> if (reply.owner.valid) {
                         reply.failed?.let(failed::add)
+                        logger.d(
+                            PERF_TAG,
+                            "[PlaybackPerf] event=RACE_STAGE stage=SEARCH_CANDIDATES platform=${original.platform.id} count=${reply.tracks.size} failedPlatform=${reply.failed?.id ?: "none"}"
+                        )
                         val ordered = reply.owner.order(reply.tracks)
-                            .filterNot { it.platform in excludedPlatforms }
+                            .filterNot { it.platform in excludedPlatforms || it.platform in blockedPlatforms }
                         ordered.forEach { candidate ->
                             val key = candidate.platform to candidate.id
                             if (key !in attemptedTracks && queuedTrackKeys.add(key)) {
@@ -769,9 +1004,11 @@ internal class TrackResolver(
                         activeResolveCounts[reply.platform] = ((activeResolveCounts[reply.platform] ?: 1) - 1).coerceAtLeast(0)
                         if (!reply.isPrimary) {
                             activeAlternativeResolves = (activeAlternativeResolves - 1).coerceAtLeast(0)
-                            pumpCandidates()
                         }
-                        if (reply.owner?.valid == false) continue
+                        if (reply.owner?.valid == false) {
+                            pumpCandidates()
+                            continue
+                        }
                         when (val result = reply.result) {
                             null -> {
                                 if (reply.isPrimary) openResolveGate(round)
@@ -783,6 +1020,7 @@ internal class TrackResolver(
                                     if (latest < original.durationMs) failed += reply.platform
                                     if (failure.kind < unknown.kind) failure = unknown
                                     if (reply.isPrimary) openResolveGate(round)
+                                    pumpCandidates()
                                     continue
                                 }
                                 if (result.durationVerified) {
@@ -810,6 +1048,14 @@ internal class TrackResolver(
                             is Resolution.Failed -> {
                                 // 整个脚本不可用，终止本轮并取消仍在路上的候选，不提交平台评分。
                                 if (result.kind == FailureKind.MAINTENANCE) return@coroutineScope result
+                                val isPlatformLevelAggregateFailure = isAggregateNow() && (
+                                    result.kind == FailureKind.GLOBAL ||
+                                        result.error is AppError.Timeout ||
+                                        result.error is AppError.ScriptTimeout
+                                )
+                                if (result.kind == FailureKind.COOLDOWN || isPlatformLevelAggregateFailure) {
+                                    blockPlatform(reply.platform)
+                                }
                                 if (result.kind != FailureKind.GLOBAL) failed += reply.platform
                                 if (result.kind >= failure.kind) failure = result
                                 if (reply.isPrimary) {
@@ -817,6 +1063,7 @@ internal class TrackResolver(
                                 }
                             }
                         }
+                        pumpCandidates()
                     }
                 }
             }
@@ -842,12 +1089,16 @@ internal class TrackResolver(
         const val PRE_SEARCH_DELAY_MS = 800L
         /** 原源未熔断时的宽限等待时长（毫秒），超时未返回才开闸解析跨平台候选。 */
         const val PRIMARY_GRACE_MS = 2_500L
+        /** 聚合脚本模式下健康原源宽限等待时长（毫秒），减少慢首源（如 tx 2.5~4s）被并发抢跑与对冲超时。 */
+        const val AGGREGATE_PRIMARY_GRACE_MS = 4_000L
+        /** 超过此实测时长的 MISMATCH 属于完整错版而非 VIP 试听切片，跳过同曲其他音质轮询。 */
+        const val MAX_TRIAL_ALT_QUALITY_DURATION_MS = 90_000L
         /** 单平台搜源超时（毫秒），与仓库层 6s 含补搜预算对齐。 */
         const val SEARCH_CANDIDATE_TIMEOUT_MS = 6_500L
         /** 已有 L2 时长未知兜底时，继续等待其他平台寻找 L1 的最长预算（毫秒）。 */
         const val UNVERIFIED_FALLBACK_WAIT_MS = 7_000L
         /** 开启自动换源时单候选直链解析总超时（毫秒）。 */
-        const val ALTERNATIVE_RESOLVE_TIMEOUT_MS = 9_500L
+        const val ALTERNATIVE_RESOLVE_TIMEOUT_MS = 12_000L
         /** 未开启自动换源时单曲解析总超时（毫秒）。 */
         const val SINGLE_RESOLVE_TIMEOUT_MS = 15_000L
         /** 试听/失效后单档备选音质请求子超时（毫秒）。 */
@@ -858,8 +1109,12 @@ internal class TrackResolver(
         const val STREAM_PROBE_TIMEOUT_MS = 4_500L
         /** 跨平台候选同时解析直链的并发上限，保护脚本限流与时长探测线程池。 */
         const val MAX_CONCURRENT_ALTERNATIVE_RESOLVES = 3
+        /** 聚合脚本自带内部多线路对冲调度，备选解析降为单并发以防打穿线路冷却。 */
+        const val AGGREGATE_MAX_CONCURRENT_ALTERNATIVE_RESOLVES = 1
         /** 单轮最多尝试的备选候选数（不含原曲自身，跨平台轮转与单平台多版本动态浮动）。 */
         const val MAX_ATTEMPTED_CANDIDATES = 8
+        /** 聚合脚本单轮最多尝试的备选候选数，避免同曲过度消耗冷却额度。 */
+        const val AGGREGATE_MAX_ATTEMPTED_CANDIDATES = 5
         const val OFFLINE_PLAYBACK_MESSAGE = "当前无网络连接，仅可播放已缓存歌曲"
         const val CAPTIVE_PORTAL_PLAYBACK_MESSAGE = "当前 Wi-Fi 需要登录认证，请认证后重试"
         const val NO_INTERNET_PLAYBACK_MESSAGE = "网络已连接但无法访问互联网，请检查网络设置"

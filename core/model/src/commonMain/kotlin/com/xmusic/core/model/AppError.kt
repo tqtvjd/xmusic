@@ -71,3 +71,10 @@ fun AppError.isSourceMaintenance(): Boolean {
     return reason.startsWith("音源正在维护") || reason.startsWith("音源维护中") ||
         reason.startsWith("当前音源正在维护") || reason.startsWith("当前音源维护中")
 }
+
+/** 识别脚本返回的同平台全线路冷却/限流错误，避免同曲或同平台其余版本继续撞墙。 */
+fun AppError.isSourceCooldown(): Boolean {
+    if (this !is AppError.ScriptExecutionFailed) return false
+    val reason = message.trimStart().removePrefix("Error:").trimStart()
+    return reason.contains("所有可用线路均在冷却") || reason.contains("线路均在冷却中")
+}

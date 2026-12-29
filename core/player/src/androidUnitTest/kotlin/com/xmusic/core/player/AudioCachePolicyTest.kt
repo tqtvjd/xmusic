@@ -115,6 +115,64 @@ class AudioCachePolicyTest {
         assertEquals(listOf("free_track"), removed)
     }
 
+    @Test
+    fun `高音质完整缓存落盘后自动清理同曲目低音质缓存，未完整落盘前不清理`() {
+        val media = FakeCache()
+        val policy = AudioCacheWritePolicy(media.cache, AtomicLong(1024L * 1024L))
+        val lowKey = audioCacheKey("wy_1", "wy", "128k")
+        val midKey = audioCacheKey("wy_1", "wy", "320k")
+        val highKey = audioCacheKey("wy_1", "wy", "flac")
+        val otherTrackKey = audioCacheKey("wy_2", "wy", "128k")
+
+        media.entries[lowKey] = CachedAudio(100L, listOf(0L..99L))
+        media.entries[midKey] = CachedAudio(200L, listOf(0L..199L))
+        media.entries[otherTrackKey] = CachedAudio(100L, listOf(0L..99L))
+
+        val highWriter = assertNotNull(policy.cacheForWrite(highKey))
+        // 高音质仅写入前半段（尚未完整落盘）
+        media.entries[highKey] = CachedAudio(400L, listOf(0L..199L))
+        highWriter.commitFile(PendingFile("part1"), 200L)
+        assertTrue(media.cache.coversAudioFile(lowKey), "高音质未完整落盘前不得提前删除旧低音质缓存")
+        assertTrue(media.cache.coversAudioFile(midKey))
+
+        // 高音质完整落盘
+        media.entries[highKey] = CachedAudio(400L, listOf(0L..399L))
+        highWriter.commitFile(PendingFile("part2"), 200L)
+        assertFalse(media.cache.coversAudioFile(lowKey), "高音质完整落盘后应自动移除 128k 旧缓存")
+        assertFalse(media.cache.coversAudioFile(midKey), "高音质完整落盘后应自动移除 320k 旧缓存")
+        assertTrue(media.cache.coversAudioFile(highKey))
+        assertTrue(media.cache.coversAudioFile(otherTrackKey), "不应误删其他曲目缓存")
+    }
+
+    @Test
+    fun `不同平台同一曲目缓存互不删除，且原曲归属列表去重并保留最新8条`() {
+        val media = FakeCache()
+        val policy = AudioCacheWritePolicy(media.cache, AtomicLong(1024L * 1024L))
+        val wyKey = audioCacheKey("wy_1", "wy", "128k")
+        val kwKey = audioCacheKey("kw_9", "kw", "flac")
+        media.entries[wyKey] = CachedAudio(100L, listOf(0L..99L))
+
+        val kwWriter = assertNotNull(policy.cacheForWrite(kwKey))
+        media.entries[kwKey] = CachedAudio(400L, listOf(0L..399L))
+        kwWriter.commitFile(PendingFile("kw_full"), 400L)
+
+        assertTrue(media.cache.coversAudioFile(wyKey), "不同平台同曲目缓存应允许各自保留")
+        assertTrue(media.cache.coversAudioFile(kwKey))
+
+        var merged = ""
+        for (i in 1..10) {
+            merged = mergeOriginTrackKeys(merged, "kg:kg_$i")
+        }
+        // 重复追加已有 key 应去重并移至末尾
+        merged = mergeOriginTrackKeys(merged, "kg:kg_5")
+        val parsed = parseOriginTrackKeys(merged)
+        assertEquals(8, parsed.size)
+        assertFalse("kg:kg_1" in parsed)
+        assertFalse("kg:kg_2" in parsed)
+        assertTrue("kg:kg_5" in parsed)
+        assertTrue("kg:kg_10" in parsed)
+    }
+
     private data class CachedAudio(val length: Long?, val spans: List<LongRange>) {
         val metadata: ContentMetadata
             get() = length?.let {

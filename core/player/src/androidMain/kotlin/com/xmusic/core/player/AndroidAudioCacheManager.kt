@@ -14,8 +14,12 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.SimpleCache
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackPreferences
+import com.xmusic.core.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -131,12 +135,30 @@ class AndroidAudioCacheManager private constructor(
         isFullyCached(audioCacheKey(trackId, platformId, qualityKey))
     }
 
-    override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
-        suspendCancellableCoroutine { continuation ->
-            val key = audioCacheKey(trackId, platformId, qualityKey)
+    override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? {
+        val key = audioCacheKey(trackId, platformId, qualityKey)
+        val cached = synchronized(simpleCache) {
+            if (!isFullyCached(key)) return null
+            simpleCache.getContentMetadata(key).get(META_DURATION_MS, -1L)
+        }
+        if (cached > 0L) return cached
+        return suspendCancellableCoroutine { continuation ->
             val future = try {
                 metadataReaders.submit {
-                    if (continuation.isActive) continuation.resumeWith(runCatching { readDuration(key) })
+                    val measured = readDuration(key)
+                    if (measured != null && measured > 0L) {
+                        synchronized(simpleCache) {
+                            if (isFullyCached(key)) {
+                                runCatching {
+                                    simpleCache.applyContentMetadataMutations(
+                                        key,
+                                        ContentMetadataMutations().set(META_DURATION_MS, measured)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (continuation.isActive) continuation.resumeWith(Result.success(measured))
                 }
             } catch (_: RejectedExecutionException) {
                 if (continuation.isActive) continuation.resumeWith(Result.success(null))
@@ -147,6 +169,7 @@ class AndroidAudioCacheManager private constructor(
                 metadataReaders.purge()
             }
         }
+    }
 
     private fun readDuration(key: String): Long? {
         if (!isFullyCached(key)) return null
@@ -183,6 +206,74 @@ class AndroidAudioCacheManager private constructor(
         val key = audioCacheKey(trackId, platformId, qualityKey)
         runCatching { cacheWrites.evict(key) }
         Unit
+    }
+
+    override suspend fun recordTrackMetadata(
+        track: Track,
+        qualityKey: String,
+        durationMs: Long?,
+        originTrack: Track?
+    ) = withContext(Dispatchers.IO) {
+        val key = audioCacheKey(track.id, track.platform.id, qualityKey)
+        synchronized(simpleCache) {
+            if (!isCacheEnabled()) return@withContext
+            val existing = simpleCache.getContentMetadata(key)
+            val mutations = ContentMetadataMutations()
+                .set(META_TRACK_ID, track.id)
+                .set(META_PLATFORM_ID, track.platform.id)
+                .set(META_QUALITY_KEY, qualityKey)
+                .set(META_NAME, track.name)
+                .set(META_ARTIST, track.artist)
+                .set(META_ALBUM, track.album)
+            val effectiveDuration = durationMs?.takeIf { it > 0L }
+                ?: track.durationMs.takeIf { it > 0L && existing.get(META_DURATION_MS, -1L) <= 0L }
+            if (effectiveDuration != null && durationMs != null && durationMs > 0L) {
+                mutations.set(META_DURATION_MS, durationMs)
+            }
+            if (originTrack != null && (originTrack.id != track.id || originTrack.platform != track.platform)) {
+                val originKey = "${originTrack.platform.id}:${originTrack.id}"
+                val merged = mergeOriginTrackKeys(existing.get(META_ORIGIN_KEYS, null as String?), originKey)
+                mutations.set(META_ORIGIN_KEYS, merged)
+            }
+            runCatching { simpleCache.applyContentMetadataMutations(key, mutations) }
+        }
+        Unit
+    }
+
+    override suspend fun listCompleteCachedEntries(): List<CachedAudioEntry> = synchronized(simpleCache) {
+        if (!isCacheEnabled()) return@synchronized emptyList()
+        buildList {
+            for (key in simpleCache.keys) {
+                if (!simpleCache.coversAudioFile(key)) continue
+                val meta = simpleCache.getContentMetadata(key)
+                val trackId = meta.get(META_TRACK_ID, null as String?)?.takeIf { it.isNotBlank() } ?: continue
+                val platformId = meta.get(META_PLATFORM_ID, null as String?) ?: continue
+                val platform = MusicPlatform.fromId(platformId) ?: continue
+                val qualityKey = meta.get(META_QUALITY_KEY, null as String?) ?: continue
+                val quality = AudioQuality.fromLxKey(qualityKey) ?: continue
+                val name = meta.get(META_NAME, null as String?)?.takeIf { it.isNotBlank() } ?: continue
+                val artist = meta.get(META_ARTIST, "") ?: ""
+                val album = meta.get(META_ALBUM, "") ?: ""
+                val duration = meta.get(META_DURATION_MS, -1L).takeIf { it > 0L }
+                val originKeys = parseOriginTrackKeys(meta.get(META_ORIGIN_KEYS, null as String?))
+                add(
+                    CachedAudioEntry(
+                        track = Track(
+                            id = trackId,
+                            songMid = trackId,
+                            name = name,
+                            artist = artist,
+                            album = album,
+                            durationMs = duration ?: 0L,
+                            platform = platform
+                        ),
+                        quality = quality,
+                        durationMs = duration,
+                        originTrackKeys = originKeys
+                    )
+                )
+            }
+        }
     }
 
     private fun isFullyCached(key: String): Boolean = synchronized(simpleCache) {
@@ -291,6 +382,41 @@ internal fun Cache.coversAudioFile(key: String): Boolean {
     return length > 0 && isCached(key, 0, length)
 }
 
+private const val META_DURATION_MS = "xmusic_duration_ms"
+private const val META_TRACK_ID = "xmusic_track_id"
+private const val META_PLATFORM_ID = "xmusic_platform"
+private const val META_QUALITY_KEY = "xmusic_quality"
+private const val META_NAME = "xmusic_name"
+private const val META_ARTIST = "xmusic_artist"
+private const val META_ALBUM = "xmusic_album"
+private const val META_ORIGIN_KEYS = "xmusic_origin_keys"
+private const val MAX_ORIGIN_TRACK_KEYS = 8
+
+/** 合并并去重换源原曲键列表（保留最新 [maxEntries] 条，避免元数据无限膨胀）。 */
+internal fun mergeOriginTrackKeys(
+    existing: String?,
+    newKey: String,
+    maxEntries: Int = MAX_ORIGIN_TRACK_KEYS
+): String {
+    val trimmedNew = newKey.trim()
+    val items = existing.orEmpty()
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it != trimmedNew }
+        .toMutableList()
+    if (trimmedNew.isNotEmpty()) {
+        items.add(trimmedNew)
+    }
+    return items.takeLast(maxEntries).joinToString("\n")
+}
+
+internal fun parseOriginTrackKeys(raw: String?): Set<String> =
+    raw.orEmpty()
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
 /** 与 SimpleCache 使用同一把锁，清理前开始的写入无法在清理后提交。 */
 @OptIn(UnstableApi::class)
 internal class AudioCacheWritePolicy(
@@ -310,7 +436,22 @@ internal class AudioCacheWritePolicy(
         cache.removeResource(key)
     }
 
-    fun cacheForWrite(): Cache? = synchronized(cache) {
+    /** 仅清理同平台同曲目的更低音质旧缓存（不同平台允许各自保留，不跨平台互删），且不递增 generation。 */
+    private fun evictSupersededCachesLocked(key: String) {
+        val separatorIndex = key.lastIndexOf('_')
+        if (separatorIndex > 0 && separatorIndex + 1 < key.length) {
+            val prefix = key.substring(0, separatorIndex)
+            val quality = AudioQuality.fromLxKey(key.substring(separatorIndex + 1))
+            quality?.lowerQualitiesAscending()?.forEach { lower ->
+                val lowerKey = "${prefix}_${lower.lxKey}"
+                if (lowerKey != key) {
+                    cache.removeResource(lowerKey)
+                }
+            }
+        }
+    }
+
+    fun cacheForWrite(key: String? = null): Cache? = synchronized(cache) {
         if (maxBytesRef.get() == PlaybackPreferences.CACHE_DISABLED) return@synchronized null
         val openedGeneration = generation
         object : Cache by cache {
@@ -318,6 +459,9 @@ internal class AudioCacheWritePolicy(
                 synchronized(cache) {
                     if (openedGeneration == generation && maxBytesRef.get() != PlaybackPreferences.CACHE_DISABLED) {
                         cache.commitFile(file, length)
+                        if (key != null && cache.coversAudioFile(key)) {
+                            evictSupersededCachesLocked(key)
+                        }
                     } else if (!file.delete() && file.exists()) {
                         throw IOException("无法删除已失效的缓存片段")
                     }
@@ -333,7 +477,7 @@ private class DynamicCacheDataSink(private val cacheWrites: AudioCacheWritePolic
     private var current: DataSink? = null
 
     override fun open(dataSpec: DataSpec) {
-        current = cacheWrites.cacheForWrite()?.let { CacheDataSink.Factory().setCache(it).createDataSink() }
+        current = cacheWrites.cacheForWrite(dataSpec.key)?.let { CacheDataSink.Factory().setCache(it).createDataSink() }
         current?.open(dataSpec)
     }
 

@@ -802,9 +802,18 @@ class DefaultMusicSourceRepository(
                 is AppResult.Success -> {
                     anySuccess = true
                     allTracks.addAll(res.data.tracks)
+                    logger.d(
+                        TAG,
+                        "[DiscoverPerf] event=DISCOVER_API api=switch_search platform=${platform.id} ms=-1 ok=true count=${res.data.tracks.size} error=NONE"
+                    )
                 }
                 is AppResult.Failure -> {
                     logger.w(TAG, "换源候选搜索失败 (${platform.displayName}): ${res.error.message}")
+                    val safeMsg = res.error.message.replace('\n', ' ').replace('\r', ' ').replace('=', ':').replace(' ', '_').take(64)
+                    logger.w(
+                        TAG,
+                        "[DiscoverPerf] event=DISCOVER_API api=switch_search platform=${platform.id} ms=-1 ok=false count=0 error=$safeMsg"
+                    )
                     if (firstFailure == null) firstFailure = res
                 }
             }
@@ -837,7 +846,23 @@ class DefaultMusicSourceRepository(
             ?: return AppResult.Failure(
                 AppError.UnsupportedAction("暂不支持平台歌单：${platform.displayName}")
             )
-        return provider.getSongLists(sort = sort, page = page, limit = limit, sortId = sortId, tagId = tagId)
+        val mark = TimeSource.Monotonic.markNow()
+        val res = provider.getSongLists(sort = sort, page = page, limit = limit, sortId = sortId, tagId = tagId)
+        val ms = mark.elapsedNow().inWholeMilliseconds
+        when (res) {
+            is AppResult.Success -> logger.d(
+                TAG,
+                "[DiscoverPerf] event=DISCOVER_API api=song_lists platform=${platform.id} ms=$ms ok=true count=${res.data.items.size} error=NONE"
+            )
+            is AppResult.Failure -> {
+                val safeMsg = res.error.message.replace('\n', ' ').replace('\r', ' ').replace('=', ':').replace(' ', '_').take(64)
+                logger.w(
+                    TAG,
+                    "[DiscoverPerf] event=DISCOVER_API api=song_lists platform=${platform.id} ms=$ms ok=false count=0 error=$safeMsg"
+                )
+            }
+        }
+        return res
     }
 
     override suspend fun getSongListDetail(
@@ -850,7 +875,23 @@ class DefaultMusicSourceRepository(
             ?: return AppResult.Failure(
                 AppError.UnsupportedAction("暂不支持平台歌单详情：${platform.displayName}")
             )
-        return provider.getSongListDetail(listId = listId, page = page, limit = limit)
+        val mark = TimeSource.Monotonic.markNow()
+        val res = provider.getSongListDetail(listId = listId, page = page, limit = limit)
+        val ms = mark.elapsedNow().inWholeMilliseconds
+        when (res) {
+            is AppResult.Success -> logger.d(
+                TAG,
+                "[DiscoverPerf] event=DISCOVER_API api=song_list_detail platform=${platform.id} ms=$ms ok=true count=${res.data.tracks.size} error=NONE"
+            )
+            is AppResult.Failure -> {
+                val safeMsg = res.error.message.replace('\n', ' ').replace('\r', ' ').replace('=', ':').replace(' ', '_').take(64)
+                logger.w(
+                    TAG,
+                    "[DiscoverPerf] event=DISCOVER_API api=song_list_detail platform=${platform.id} ms=$ms ok=false count=0 error=$safeMsg"
+                )
+            }
+        }
+        return res
     }
 
     override fun getLeaderboards(platform: MusicPlatform): List<LeaderboardItem> {
@@ -867,7 +908,23 @@ class DefaultMusicSourceRepository(
             ?: return AppResult.Failure(
                 AppError.UnsupportedAction("暂不支持平台排行榜：${platform.displayName}")
             )
-        return provider.getLeaderboardTracks(bangId = bangId, page = page, limit = limit)
+        val mark = TimeSource.Monotonic.markNow()
+        val res = provider.getLeaderboardTracks(bangId = bangId, page = page, limit = limit)
+        val ms = mark.elapsedNow().inWholeMilliseconds
+        when (res) {
+            is AppResult.Success -> logger.d(
+                TAG,
+                "[DiscoverPerf] event=DISCOVER_API api=leaderboard_tracks platform=${platform.id} ms=$ms ok=true count=${res.data.tracks.size} error=NONE"
+            )
+            is AppResult.Failure -> {
+                val safeMsg = res.error.message.replace('\n', ' ').replace('\r', ' ').replace('=', ':').replace(' ', '_').take(64)
+                logger.w(
+                    TAG,
+                    "[DiscoverPerf] event=DISCOVER_API api=leaderboard_tracks platform=${platform.id} ms=$ms ok=false count=0 error=$safeMsg"
+                )
+            }
+        }
+        return res
     }
 
     override suspend fun resolvePlayUrl(
@@ -879,6 +936,9 @@ class DefaultMusicSourceRepository(
     override fun invalidatePlayUrlCache(track: Track, quality: AudioQuality?) {
         playUrlResolver.invalidate(track, quality)
     }
+
+    override fun isAggregateScriptActive(): Boolean =
+        playUrlResolver.isCurrentScriptAggregate()
 
     override suspend fun getHotSearchKeywords(
         platform: MusicPlatform?,

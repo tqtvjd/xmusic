@@ -1787,4 +1787,494 @@ class AutoSwitchSourcePlaybackTest {
 
         gate.cancel()
     }
+
+    @Test
+    fun `音质优先模式下本地已有低音质完整缓存时优先秒播不走网络`() = runTest {
+        val engine = SimpleFakeEngine()
+        var networkResolveCount = 0
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(
+            com.xmusic.core.model.PlaybackPreferences(
+                autoSwitchSource = true,
+                autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.QUALITY_FIRST
+            )
+        )
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                trackId == wyTrack.id && platformId == wyTrack.platform.id && qualityKey == AudioQuality.STANDARD_128K.lxKey
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long = 269_000L
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { _, _ ->
+                networkResolveCount++
+                AppResult.Failure(AppError.ScriptExecutionFailed("不应发起网络请求"))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache,
+            pluginSettings = settings,
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() }
+        )
+
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        assertEquals(0, networkResolveCount)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+    }
+
+    @Test
+    fun `手动切高音质跳过低音质缓存并记录元数据，手动换源成功时记录原曲归属，失败回滚时不记录`() = runTest {
+        val engine = SimpleFakeEngine()
+        val recordedMetadata = mutableListOf<String>()
+        var failHighQuality = false
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                trackId == wyTrack.id && platformId == wyTrack.platform.id && qualityKey == AudioQuality.STANDARD_128K.lxKey
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long = 269_000L
+            override suspend fun recordTrackMetadata(
+                track: Track,
+                qualityKey: String,
+                durationMs: Long?,
+                originTrack: Track?
+            ) {
+                val originTag = originTrack?.let { "${it.platform.id}:${it.id}" } ?: "none"
+                recordedMetadata += "${track.platform.id}:${track.id}:$qualityKey<-$originTag"
+            }
+        }
+        val kwAlt = wyTrack.copy(id = "kw_99", songMid = "99", platform = MusicPlatform.KW)
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (failHighQuality && quality == AudioQuality.FLAC) {
+                    AppResult.Failure(AppError.ScriptExecutionFailed("无损解析失败"))
+                } else {
+                    val resolvedQuality = if (track.platform == MusicPlatform.KW) AudioQuality.FLAC else quality
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}_${resolvedQuality.lxKey}", resolvedQuality, track.platform))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache
+        )
+
+        // 先以 128k 缓存起播
+        controller.setPreferredQuality(AudioQuality.STANDARD_128K)
+        controller.playTrack(wyTrack)
+        runCurrent()
+        assertEquals(AudioQuality.STANDARD_128K, controller.state.value.activeQuality)
+        assertTrue("wy:wy_1:128k<-none" in recordedMetadata)
+        recordedMetadata.clear()
+
+        // 1. 手动升至 FLAC 失败时，不得记录新音质元数据
+        failHighQuality = true
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        runCurrent()
+        assertTrue(recordedMetadata.isEmpty())
+
+        // 2. 手动升至 FLAC 成功时，应跳过旧 128k 缓存并记录 FLAC 元数据
+        failHighQuality = false
+        controller.setPreferredQuality(AudioQuality.STANDARD_128K)
+        controller.playTrack(wyTrack)
+        runCurrent()
+        recordedMetadata.clear()
+        controller.setPreferredQuality(AudioQuality.FLAC)
+        runCurrent()
+        assertTrue("wy:wy_1:flac<-none" in recordedMetadata)
+
+        // 3. 手动换源至酷我 FLAC 时，应记录原曲归属 wy:wy_1
+        recordedMetadata.clear()
+        controller.switchTrackSource(kwAlt, wyTrack)
+        runCurrent()
+        assertEquals(listOf("kw:kw_99:flac<-wy:wy_1"), recordedMetadata)
+    }
+
+    @Test
+    fun `换源记忆与跨平台本地缓存命中可零网络秒播并正确标记换源状态`() = runTest {
+        val engine = SimpleFakeEngine()
+        var networkCalls = 0
+        val kgTrack = wyTrack.copy(id = "kg_1", songMid = "kg_1", name = "白日梦醒", platform = MusicPlatform.KG)
+        val wyCached = wyTrack.copy(id = "wy_88", songMid = "wy_88", name = "白日梦醒（少年版）", platform = MusicPlatform.WY)
+        val kwCachedHigh = wyTrack.copy(id = "kw_77", songMid = "kw_77", name = "白日梦醒", platform = MusicPlatform.KW)
+        val kwCachedLow = wyTrack.copy(id = "kw_66", songMid = "kw_66", name = "白日梦醒", platform = MusicPlatform.KW)
+
+        val entries = mutableListOf(
+            CachedAudioEntry(
+                track = wyCached,
+                quality = AudioQuality.STANDARD_128K,
+                durationMs = 269_000L,
+                originTrackKeys = setOf("kg:kg_1")
+            ),
+            CachedAudioEntry(
+                track = kwCachedHigh,
+                quality = AudioQuality.HIGH_320K,
+                durationMs = 269_000L
+            ),
+            CachedAudioEntry(
+                track = kwCachedLow,
+                quality = AudioQuality.STANDARD_128K,
+                durationMs = 269_000L
+            )
+        )
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean = false
+            override suspend fun listCompleteCachedEntries(): List<CachedAudioEntry> = entries
+        }
+        val settings = kotlinx.coroutines.flow.MutableStateFlow(
+            com.xmusic.core.model.PlaybackPreferences(
+                autoSwitchSource = true,
+                autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.PLAYABLE_FIRST
+            )
+        )
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { _, _ ->
+                networkCalls++
+                AppResult.Failure(AppError.ScriptExecutionFailed("不应发起网络解析"))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache,
+            pluginSettings = settings,
+            cachedTrackMatchScore = { target, candidate ->
+                if (target.name == candidate.name) 8 else -1
+            }
+        )
+
+        // 1. 通过 originTrackKeys 命中改名后的网易云缓存，零网络秒播且正确标记换源
+        controller.setPreferredQuality(AudioQuality.HIGH_320K)
+        controller.playTrack(kgTrack)
+        runCurrent()
+        assertEquals(0, networkCalls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertTrue(controller.state.value.isSourceSwitched)
+        assertEquals(MusicPlatform.WY, controller.state.value.activeSourcePlatform)
+        assertEquals(wyCached.id, controller.state.value.activeSourceTrack?.id)
+
+        // 2. 无 originTrackKeys 映射时，通过 cachedTrackMatchScore 择优命中更高音质（320k > 128k）
+        val anotherKg = kgTrack.copy(id = "kg_2", songMid = "kg_2")
+        entries[0] = entries[0].copy(originTrackKeys = emptySet())
+        controller.playTrack(anotherKg)
+        runCurrent()
+        assertEquals(0, networkCalls)
+        assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
+        assertEquals(AudioQuality.HIGH_320K, controller.state.value.activeQuality)
+
+        // 3. 关闭自动换源后，绝不跨平台命中别平台缓存
+        settings.value = com.xmusic.core.model.PlaybackPreferences(
+            autoSwitchSource = false,
+            autoSwitchSourceMode = com.xmusic.core.model.AutoSwitchSourceMode.DISABLED
+        )
+        controller.playTrack(anotherKg)
+        runCurrent()
+        assertTrue(networkCalls > 0)
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+    }
+
+    @Test
+    fun `自动换源搜索到的备选曲目若本地已有完整缓存则直接命中不走网络`() = runTest {
+        val engine = SimpleFakeEngine()
+        var kwResolveCalls = 0
+        val kwAlt = wyTrack.copy(id = "kw_local", songMid = "kw_local", platform = MusicPlatform.KW)
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                trackId == kwAlt.id && platformId == MusicPlatform.KW.id && qualityKey == AudioQuality.STANDARD_128K.lxKey
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long = 269_000L
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, _ ->
+                if (track.platform == MusicPlatform.KW) kwResolveCalls++
+                AppResult.Failure(AppError.ScriptExecutionFailed("无直链"))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(kwAlt) }
+        )
+
+        controller.playTrack(wyTrack)
+        runCurrent()
+
+        assertEquals(0, kwResolveCalls, "备选曲目本地已有缓存时不应再发网络解析请求")
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
+    }
+
+    @Test
+    fun `同平台返回线路冷却中时立即跳过该平台剩余版本并换源至其他平台起播`() = runTest {
+        val engine = SimpleFakeEngine()
+        val txAlt1 = wyTrack.copy(id = "tx_1", songMid = "tx_1", platform = MusicPlatform.TX)
+        val txAlt2 = wyTrack.copy(id = "tx_2", songMid = "tx_2", name = "${wyTrack.name} (DJ版)", platform = MusicPlatform.TX)
+        val txAlt3 = wyTrack.copy(id = "tx_3", songMid = "tx_3", name = "${wyTrack.name} (Live)", platform = MusicPlatform.TX)
+        val kgAlt = wyTrack.copy(id = "kg_1", songMid = "kg_1", platform = MusicPlatform.KG)
+        val kwAlt = wyTrack.copy(id = "kw_1", songMid = "kw_1", platform = MusicPlatform.KW)
+        val resolvedIds = mutableListOf<String>()
+
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, _ ->
+                resolvedIds += track.id
+                when (track.platform) {
+                    MusicPlatform.WY -> AppResult.Failure(AppError.ScriptExecutionFailed("原平台无版权"))
+                    MusicPlatform.TX -> AppResult.Failure(AppError.ScriptExecutionFailed("所有可用线路均在冷却中，请稍后再试"))
+                    MusicPlatform.KG -> {
+                        delay(500L)
+                        AppResult.Failure(AppError.ScriptExecutionFailed("酷狗暂无资源"))
+                    }
+                    MusicPlatform.KW -> {
+                        delay(200L)
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kw.mp3", AudioQuality.STANDARD_128K, MusicPlatform.KW))
+                    }
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("不支持"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txAlt1, txAlt2, txAlt3, kgAlt, kwAlt) }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(3_500L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
+        // TX 第 1 首报冷却中后，tx_2 和 tx_3 不应再被尝试
+        assertEquals(1, resolvedIds.count { it.startsWith("tx_") }, "冷却平台其余版本应被立即跳过: $resolvedIds")
+    }
+
+    @Test
+    fun `聚合脚本模式下限制备选解析单并发且平台超时后不再连撞同平台其余版本`() = runTest {
+        val engine = SimpleFakeEngine()
+        val txAlt1 = wyTrack.copy(id = "tx_a1", songMid = "tx_a1", platform = MusicPlatform.TX)
+        val txAlt2 = wyTrack.copy(id = "tx_a2", songMid = "tx_a2", name = "${wyTrack.name} (现场版)", platform = MusicPlatform.TX)
+        val kwAlt = wyTrack.copy(id = "kw_a1", songMid = "kw_a1", platform = MusicPlatform.KW)
+        var activeCount = 0
+        var maxObservedActive = 0
+        val resolvedIds = mutableListOf<String>()
+
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, _ ->
+                if (track.platform != MusicPlatform.WY) {
+                    activeCount++
+                    if (activeCount > maxObservedActive) maxObservedActive = activeCount
+                }
+                try {
+                    resolvedIds += track.id
+                    when (track.platform) {
+                        MusicPlatform.WY -> {
+                            delay(3_000L)
+                            AppResult.Failure(AppError.Timeout("原平台超时"))
+                        }
+                        MusicPlatform.TX -> {
+                            delay(200L)
+                            AppResult.Failure(AppError.Timeout("TX 超时"))
+                        }
+                        MusicPlatform.KW -> {
+                            delay(100L)
+                            AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kw_agg.mp3", AudioQuality.STANDARD_128K, MusicPlatform.KW))
+                        }
+                        else -> AppResult.Failure(AppError.ScriptExecutionFailed("不支持"))
+                    }
+                } finally {
+                    if (track.platform != MusicPlatform.WY) {
+                        activeCount--
+                    }
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txAlt1, txAlt2, kwAlt) }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
+        assertEquals(1, maxObservedActive, "聚合脚本模式下备选解析应严格保持单并发")
+        assertEquals(1, resolvedIds.count { it.startsWith("tx_") }, "聚合脚本下 TX 超时后不应继续连撞 tx_a2: $resolvedIds")
+    }
+
+    @Test
+    fun `聚合脚本模式下同平台单曲快速失败UNAVAILABLE时仍允许串行尝试同平台下一版本`() = runTest {
+        val engine = SimpleFakeEngine()
+        val txAlt1 = wyTrack.copy(id = "tx_u1", songMid = "tx_u1", platform = MusicPlatform.TX)
+        val txAlt2 = wyTrack.copy(id = "tx_u2", songMid = "tx_u2", name = "${wyTrack.name} (Live)", platform = MusicPlatform.TX)
+        var activeCount = 0
+        var maxObservedActive = 0
+        val resolvedIds = mutableListOf<String>()
+
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, _ ->
+                if (track.platform != MusicPlatform.WY) {
+                    activeCount++
+                    if (activeCount > maxObservedActive) maxObservedActive = activeCount
+                }
+                try {
+                    resolvedIds += track.id
+                    when (track.id) {
+                        wyTrack.id -> AppResult.Failure(AppError.ScriptExecutionFailed("原平台无版权"))
+                        txAlt1.id -> {
+                            delay(50L)
+                            AppResult.Failure(AppError.ScriptExecutionFailed("单曲无版权"))
+                        }
+                        txAlt2.id -> {
+                            delay(50L)
+                            AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/tx_u2.mp3", AudioQuality.STANDARD_128K, MusicPlatform.TX))
+                        }
+                        else -> AppResult.Failure(AppError.ScriptExecutionFailed("不支持"))
+                    }
+                } finally {
+                    if (track.platform != MusicPlatform.WY) {
+                        activeCount--
+                    }
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(txAlt1, txAlt2) }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(4_000L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+        assertEquals(1, maxObservedActive, "聚合脚本模式下同平台兜底也应保持单并发")
+        assertEquals(listOf(wyTrack.id, txAlt1.id, txAlt2.id), resolvedIds)
+    }
+
+    @Test
+    fun `候选实测大于90秒的完整错版不再轮询同曲其他音质`() = runTest {
+        val engine = SimpleFakeEngine()
+        val kgWrongVersion = wyTrack.copy(
+            id = "kg_wrong_ver",
+            songMid = "kg_wrong_ver",
+            platform = MusicPlatform.KG,
+            availableQualities = listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K, AudioQuality.FLAC)
+        )
+        val txRightVersion = wyTrack.copy(id = "tx_right", songMid = "tx_right", platform = MusicPlatform.TX)
+        val kgRequestedQualities = mutableListOf<AudioQuality>()
+
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                when (track.id) {
+                    wyTrack.id -> AppResult.Failure(AppError.ScriptExecutionFailed("原平台无版权"))
+                    kgWrongVersion.id -> {
+                        kgRequestedQualities += quality
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kg_wrong_${quality.lxKey}.mp3", quality, MusicPlatform.KG))
+                    }
+                    txRightVersion.id -> AppResult.Success(
+                        ResolvedMusicUrl("https://cdn.example.com/tx_right.flac", quality, MusicPlatform.TX)
+                    )
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("无"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            durationProber = AudioDurationProber { url, _ ->
+                if ("kg_wrong" in url) 205_000L else wyTrack.durationMs
+            },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(kgWrongVersion, txRightVersion) }
+        )
+
+        controller.playTrack(wyTrack)
+        advanceTimeBy(4_000L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(MusicPlatform.TX, controller.state.value.activeSourcePlatform)
+        assertEquals(listOf(AudioQuality.STANDARD_128K), kgRequestedQualities, "大于90秒的完整错版应直接跳过同曲其余音质")
+    }
+
+    @Test
+    fun `聚合脚本健康原源3秒返回时不触发备选解析而快速失败仍立即开闸`() = runTest {
+        val engine = SimpleFakeEngine()
+        val kgAlt = wyTrack.copy(id = "kg_alt_grace", songMid = "kg_alt_grace", platform = MusicPlatform.KG)
+        var altRequested = false
+
+        val slowPrimaryController = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                when (track.id) {
+                    wyTrack.id -> {
+                        delay(3_000L)
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/wy_3s.mp3", quality, MusicPlatform.WY))
+                    }
+                    kgAlt.id -> {
+                        altRequested = true
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kg_fast.mp3", quality, MusicPlatform.KG))
+                    }
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("无"))
+                }
+            },
+            engine = engine,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(kgAlt) }
+        )
+
+        slowPrimaryController.playTrack(wyTrack)
+        advanceTimeBy(4_000L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, slowPrimaryController.state.value.status)
+        assertEquals(MusicPlatform.WY, slowPrimaryController.state.value.activeSourcePlatform)
+        assertFalse(altRequested, "聚合脚本 4s 宽限期内健康原源 3s 返回不应触发备选解析")
+
+        val engine2 = SimpleFakeEngine()
+        var fastFailAltRequested = false
+        val fastFailController = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                when (track.id) {
+                    wyTrack.id -> {
+                        delay(300L)
+                        AppResult.Failure(AppError.ScriptExecutionFailed("无版权"))
+                    }
+                    kgAlt.id -> {
+                        fastFailAltRequested = true
+                        AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kg_fast2.mp3", quality, MusicPlatform.KG))
+                    }
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("无"))
+                }
+            },
+            engine = engine2,
+            scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true },
+            isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { listOf(kgAlt) }
+        )
+
+        fastFailController.playTrack(wyTrack)
+        advanceTimeBy(2_000L)
+        runCurrent()
+
+        assertEquals(PlaybackStatus.PLAYING, fastFailController.state.value.status)
+        assertEquals(MusicPlatform.KG, fastFailController.state.value.activeSourcePlatform)
+        assertTrue(fastFailAltRequested, "原源 300ms 快速失败应立即开闸触发备选平台")
+    }
 }

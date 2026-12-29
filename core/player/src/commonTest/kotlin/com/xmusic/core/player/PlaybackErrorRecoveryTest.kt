@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackErrorKind
+import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
@@ -258,5 +259,127 @@ class PlaybackErrorRecoveryTest {
         runCurrent()
 
         assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+    }
+
+    @Test
+    fun `发生 HTTP 403 时若本地已有完整有效缓存则保留缓存并直切本地秒播`() = runTest {
+        var onlineCalls = 0
+        var cacheReady = false
+        val evicted = mutableListOf<String>()
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                cacheReady && trackId == txTrack.id && platformId == txTrack.platform.id && qualityKey == AudioQuality.HIGH_320K.lxKey
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
+                if (cacheReady) 240_000L else null
+            override suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {
+                evicted += "$platformId:$trackId:$qualityKey"
+            }
+        }
+        val preparedCached = mutableListOf<String>()
+        val raw = RecordingEngine()
+        val engine = object : AudioPlayerEngine by raw {
+            override fun prepareCachedAndPlay(
+                track: Track,
+                quality: AudioQuality,
+                startPositionMs: Long,
+                playWhenReady: Boolean
+            ): Boolean {
+                preparedCached += "cached:${track.id}:${quality.lxKey}"
+                raw.engineState.value = PlayerEngineState(
+                    status = if (playWhenReady) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED,
+                    mediaId = track.id,
+                    instance = raw.engineState.value.instance + 1L,
+                    positionMs = startPositionMs,
+                    durationMs = track.durationMs
+                )
+                return true
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                onlineCalls++
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}?n=$onlineCalls", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache
+        )
+
+        controller.setPreferredQuality(AudioQuality.HIGH_320K)
+        controller.playTrack(txTrack)
+        runCurrent()
+        assertEquals(1, onlineCalls)
+
+        // 模拟播放期间完整缓存已落盘，随后重播/切段时直链过期返回 HTTP 403
+        cacheReady = true
+        raw.engineState.value = raw.engineState.value.copy(
+            status = PlaybackStatus.ERROR,
+            error = AppError.PlaybackError("Response code: 403", kind = PlaybackErrorKind.HTTP_FORBIDDEN)
+        )
+        runCurrent()
+
+        assertTrue(evicted.isEmpty(), "已有完整有效缓存时 403 不应删除本地缓存")
+        assertEquals(1, onlineCalls, "已有完整有效缓存时 403 不应重新发起在线解析")
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        assertEquals(listOf("cached:${txTrack.id}:320k"), preparedCached)
+    }
+
+    @Test
+    fun `单曲循环在缓存写完后预置与重播自动升级为本地缓存而不再复用直链`() = runTest {
+        var onlineCalls = 0
+        var cacheReady = false
+        val cache = object : AudioCacheManager {
+            override suspend fun getCacheSizeBytes(): Long = 0L
+            override fun getMaxCacheSizeBytes(): Long = 512L * 1024 * 1024
+            override suspend fun updateMaxCacheSizeBytes(maxBytes: Long) = Unit
+            override suspend fun clearCache() = Unit
+            override suspend fun isTrackFullyCached(trackId: String, platformId: String, qualityKey: String): Boolean =
+                cacheReady && trackId == txTrack.id && platformId == txTrack.platform.id && qualityKey == AudioQuality.HIGH_320K.lxKey
+            override suspend fun cachedDurationMs(trackId: String, platformId: String, qualityKey: String): Long? =
+                if (cacheReady) 240_000L else null
+        }
+        val appended = mutableListOf<String>()
+        val raw = RecordingEngine()
+        val engine = object : AudioPlayerEngine by raw {
+            override fun appendCachedToPlaylist(track: Track, quality: AudioQuality): Boolean {
+                appended += "cached:${track.id}:${quality.lxKey}"
+                return raw.appendCachedToPlaylist(track, quality)
+            }
+            override fun appendToPlaylist(track: Track, resolvedUrl: ResolvedMusicUrl): Boolean {
+                appended += "stream:${track.id}:${resolvedUrl.quality.lxKey}"
+                return raw.appendToPlaylist(track, resolvedUrl)
+            }
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                onlineCalls++
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${track.id}?n=$onlineCalls", quality, track.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = cache,
+            prefetchDelayMs = 100L
+        )
+
+        controller.setPlaybackMode(PlaybackMode.REPEAT_ONE)
+        controller.setPreferredQuality(AudioQuality.HIGH_320K)
+        controller.playTrack(txTrack)
+        runCurrent()
+        assertEquals(1, onlineCalls)
+
+        // 播放期间缓存写入完成，预置任务触发时应自动升级为 cached 而非 stream
+        cacheReady = true
+        testScheduler.advanceTimeBy(150L)
+        runCurrent()
+        assertTrue(appended.contains("cached:${txTrack.id}:320k"), "单曲循环预置应升级为本地缓存: $appended")
+
+        // 即使直接走到自然结束重播分支，也应升级为本地缓存而非重复发起在线解析
+        raw.ended?.invoke()
+        runCurrent()
+        assertEquals(1, onlineCalls)
     }
 }

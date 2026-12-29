@@ -28,7 +28,8 @@ data class PlaybackCollaborators(
     val platformPriorityTracker: PlatformPriorityTracker = PlatformPriorityTracker(),
     val invalidateUrl: (Track) -> Unit = {},
     val coverProvider: TrackCoverProvider? = null,
-    val networkStatus: StateFlow<NetworkStatus>? = null
+    val networkStatus: StateFlow<NetworkStatus>? = null,
+    val cachedTrackMatchScore: (target: Track, candidate: Track) -> Int = { _, _ -> -1 }
 )
 
 /**
@@ -43,6 +44,7 @@ data class PlaybackPolicyConfig(
     val scriptGeneration: () -> Long? = { null },
     val scriptChanges: Flow<Long?>? = null,
     val ensureScriptReady: suspend () -> Boolean = { true },
+    val isAggregateScript: () -> Boolean = { false },
     val networkAutoResumeDelayMs: Long = DEFAULT_NETWORK_AUTO_RESUME_DELAY_MS,
     val networkAutoResumeWindowMs: Long = DEFAULT_NETWORK_AUTO_RESUME_WINDOW_MS,
     val monotonicTimeMs: (() -> Long)? = null

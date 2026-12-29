@@ -1,7 +1,17 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.Track
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+
+/** 本地完整缓存条目元数据（由底层缓存引擎原子持久化，用于快速命中、跨平台匹配与缓存管理）。 */
+data class CachedAudioEntry(
+    val track: Track,
+    val quality: AudioQuality,
+    val durationMs: Long?,
+    val originTrackKeys: Set<String> = emptySet()
+)
 
 /**
  * 跨平台本地音频缓存管理接口。
@@ -22,6 +32,17 @@ interface AudioCacheManager {
 
     /** 移除指定曲目与音质的本地缓存（用于自愈清理老版本遗留的 30 秒试听脏缓存）。 */
     suspend fun evictTrackCache(trackId: String, platformId: String, qualityKey: String) {}
+
+    /** 记录缓存曲目元数据（实测时长、歌名/歌手/专辑及换源原曲归属），用于后续 O(1) 秒取与跨平台缓存匹配。 */
+    suspend fun recordTrackMetadata(
+        track: Track,
+        qualityKey: String,
+        durationMs: Long? = null,
+        originTrack: Track? = null
+    ) {}
+
+    /** 列出当前所有完整缓存条目及其元数据。 */
+    suspend fun listCompleteCachedEntries(): List<CachedAudioEntry> = emptyList()
 }
 
 /** 保留既有 Media3 缓存键，允许升级后继续使用完整的旧缓存。 */
