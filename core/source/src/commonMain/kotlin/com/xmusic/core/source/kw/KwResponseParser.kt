@@ -7,6 +7,7 @@ import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
 import kotlinx.serialization.json.Json
@@ -116,6 +117,14 @@ internal object KwResponseParser {
         val durationSec = obj["DURATION"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
         val coverUrl = resolveCoverUrl(obj)
         val qualities = parseQualities(obj["N_MINFO"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        val extra = buildMap {
+            obj["ARTISTID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                put(TrackMetadataKeys.ARTIST_IDS, it)
+            }
+            obj["ALBUMID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                put(TrackMetadataKeys.ALBUM_ID, it)
+            }
+        }
 
         return Track(
             id = "kw_$songMid",
@@ -126,7 +135,8 @@ internal object KwResponseParser {
             durationMs = durationSec * 1000L,
             coverUrl = coverUrl,
             platform = MusicPlatform.KW,
-            availableQualities = qualities
+            availableQualities = qualities,
+            extra = extra
         )
     }
 

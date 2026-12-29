@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.component.LocalTrackDetailActions
 import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
@@ -142,6 +143,7 @@ fun FullPlayerScreen(
     val ink = playerColors()
     val playback = state.playback
     val track = playback.currentTrack ?: return
+    val detailActions = LocalTrackDetailActions.current
     val lyricDimAlpha by animateFloatAsState(
         targetValue = if (state.showLyrics && skin.usesCoverPalette("player")) 0.27f else 0f,
         animationSpec = tween(240),
@@ -296,7 +298,13 @@ fun FullPlayerScreen(
                     transition = transition,
                     onToggleFavorite = { onToggleFavorite(track) },
                     onLongClickFavorite = { onOpenFavoriteCategories(track) },
-                    onSwitchToLyrics = onToggleLyricsView
+                    onSwitchToLyrics = onToggleLyricsView,
+                    onArtistClick = {
+                        if (detailActions != null && track.artist.isNotBlank()) {
+                            onCollapse()
+                            detailActions.onViewArtist(track)
+                        }
+                    }
                 )
                 val lyricDisplayStyle = remember(
                     lyricTextAlign,
@@ -457,7 +465,21 @@ fun FullPlayerScreen(
             onToggleBluetoothLyric = {
                 showMoreSheet = false
                 onToggleBluetoothLyric(!bluetoothLyricEnabled)
-            }
+            },
+            onViewArtist = if (detailActions != null && track.artist.isNotBlank()) {
+                {
+                    showMoreSheet = false
+                    onCollapse()
+                    detailActions.onViewArtist(track)
+                }
+            } else null,
+            onViewAlbum = if (detailActions != null && track.album.isNotBlank()) {
+                {
+                    showMoreSheet = false
+                    onCollapse()
+                    detailActions.onViewAlbum(track)
+                }
+            } else null
         )
     }
 
@@ -816,7 +838,9 @@ private fun PlayerMoreBottomSheet(
     onAddToPlaylist: () -> Unit,
     onOpenSpeed: () -> Unit,
     onToggleDesktopLyric: () -> Unit,
-    onToggleBluetoothLyric: () -> Unit
+    onToggleBluetoothLyric: () -> Unit,
+    onViewArtist: (() -> Unit)? = null,
+    onViewAlbum: (() -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val speedLabel = formatPlaybackSpeed(playbackSpeed)
@@ -921,6 +945,49 @@ private fun PlayerMoreBottomSheet(
                         tint = tint,
                         modifier = Modifier.size(22.dp)
                     )
+                }
+            }
+            if (onViewArtist != null || onViewAlbum != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onViewArtist != null) {
+                        PlayerMoreGridTile(
+                            label = "查看歌手",
+                            active = false,
+                            onClick = onViewArtist,
+                            modifier = Modifier.weight(1f)
+                        ) { tint ->
+                            Icon(
+                                imageVector = XMusicIcons.Artist,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    if (onViewAlbum != null) {
+                        PlayerMoreGridTile(
+                            label = "查看专辑",
+                            active = false,
+                            onClick = onViewAlbum,
+                            modifier = Modifier.weight(1f)
+                        ) { tint ->
+                            Icon(
+                                imageVector = XMusicIcons.Album,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    val fillerCount = 4 - listOfNotNull(onViewArtist, onViewAlbum).size
+                    repeat(fillerCount) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
                 }
             }
         }

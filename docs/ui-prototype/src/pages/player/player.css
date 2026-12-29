@@ -16,6 +16,12 @@
   pointer-events: none;
   visibility: hidden;
 }
+#fp-artist {
+  cursor: pointer;
+}
+#fp-artist:active {
+  opacity: 0.72;
+}
 .full-player.active { opacity: 1; pointer-events: auto; visibility: visible; }
 .fp-backdrop-art { display:none; }
 

@@ -34,11 +34,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,8 +93,18 @@ val LocalPlaybackWaveVisible = compositionLocalOf { true }
 expect fun XMusicPlaybackWave(active: Boolean, style: WaveStyle, modifier: Modifier = Modifier)
 
 /**
- * 标准歌曲列表行：支持序号模式（可开启 Top 3 主色高亮）或 46.dp 封面模式，
- * 正在播放时显示 primaryContainer 底色与主色播放指示，内含填充式音质徽标。
+ * 全局歌曲更多菜单与播放页共用的「查看歌手 / 查看专辑」导航动作。
+ */
+@Immutable
+data class TrackDetailActions(
+    val onViewArtist: (Track) -> Unit,
+    val onViewAlbum: (Track) -> Unit
+)
+
+val LocalTrackDetailActions = staticCompositionLocalOf<TrackDetailActions?> { null }
+
+/**
+ * 统一的歌曲列表行组件，展示序号/封面、歌名、歌手·专辑及右侧「⋮」更多菜单。
  */
 @Composable
 fun XMusicTrackRow(
@@ -104,6 +116,8 @@ fun XMusicTrackRow(
     onManageFavorite: (() -> Unit)? = null,
     onRemoveFromCategory: (() -> Unit)? = null,
     onSwitchSource: (() -> Unit)? = null,
+    onViewArtist: (() -> Unit)? = null,
+    onViewAlbum: (() -> Unit)? = null,
     favoriteCategoryCount: Int = 0,
     index: Int? = null,
     showCover: Boolean = false,
@@ -115,6 +129,13 @@ fun XMusicTrackRow(
     trailingContent: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val detailActions = LocalTrackDetailActions.current
+    val effectiveViewArtist = onViewArtist ?: detailActions?.takeIf { track.artist.isNotBlank() }?.let { actions ->
+        { actions.onViewArtist(track) }
+    }
+    val effectiveViewAlbum = onViewAlbum ?: detailActions?.takeIf { track.album.isNotBlank() }?.let { actions ->
+        { actions.onViewAlbum(track) }
+    }
     val isCurrent = playback?.platform == track.platform && playback.id == track.id
     val active = playback?.status == PlaybackStatus.PLAYING
     val skin = if (isCurrent) LocalFestivalSkin.current else null
@@ -261,7 +282,15 @@ fun XMusicTrackRow(
 
         if (trailingContent != null) {
             trailingContent()
-        } else if (onPlayNext != null || onAddToQueue != null || onManageFavorite != null || onRemoveFromCategory != null || onSwitchSource != null) {
+        } else if (
+            onPlayNext != null ||
+            onAddToQueue != null ||
+            onManageFavorite != null ||
+            onRemoveFromCategory != null ||
+            onSwitchSource != null ||
+            effectiveViewArtist != null ||
+            effectiveViewAlbum != null
+        ) {
             TrackMoreMenuButton(
                 onPlayNext = onPlayNext,
                 onAddToQueue = onAddToQueue,
@@ -269,6 +298,8 @@ fun XMusicTrackRow(
                 onRemoveFromCategory = onRemoveFromCategory,
                 removeFromCategoryLabel = removeFromCategoryLabel,
                 onSwitchSource = onSwitchSource,
+                onViewArtist = effectiveViewArtist,
+                onViewAlbum = effectiveViewAlbum,
                 favoriteCategoryCount = favoriteCategoryCount
             )
         }
@@ -286,9 +317,19 @@ private fun TrackMoreMenuButton(
     onRemoveFromCategory: (() -> Unit)?,
     removeFromCategoryLabel: String,
     onSwitchSource: (() -> Unit)?,
+    onViewArtist: (() -> Unit)?,
+    onViewAlbum: (() -> Unit)?,
     favoriteCategoryCount: Int
 ) {
-    val itemCount = listOfNotNull(onPlayNext, onAddToQueue, onManageFavorite, onRemoveFromCategory, onSwitchSource).size
+    val itemCount = listOfNotNull(
+        onPlayNext,
+        onAddToQueue,
+        onManageFavorite,
+        onRemoveFromCategory,
+        onSwitchSource,
+        onViewArtist,
+        onViewAlbum
+    ).size
     XMusicMoreMenu("更多操作", itemCount) { dismiss ->
         if (onPlayNext != null) {
             XMusicMenuItem(
@@ -329,6 +370,26 @@ private fun TrackMoreMenuButton(
                 onClick = {
                     dismiss()
                     onSwitchSource()
+                }
+            )
+        }
+        if (onViewArtist != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.Artist,
+                label = "查看歌手",
+                onClick = {
+                    dismiss()
+                    onViewArtist()
+                }
+            )
+        }
+        if (onViewAlbum != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.Album,
+                label = "查看专辑",
+                onClick = {
+                    dismiss()
+                    onViewAlbum()
                 }
             )
         }

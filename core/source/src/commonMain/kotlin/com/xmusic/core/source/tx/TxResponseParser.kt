@@ -1,17 +1,23 @@
 package com.xmusic.core.source.tx
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistAlbumItem
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -143,38 +149,52 @@ internal object TxResponseParser {
             ?.trim()
             ?: return null
 
-        val singerList = obj["singer"]?.jsonArray.orEmpty()
-        val artists = singerList.mapNotNull {
-            (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.let(::stripHighlightTags)?.trim()
-        }.filter { it.isNotEmpty() }.joinToString(" / ")
+        val singerList = (obj["singer"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val validSingers = singerList.mapNotNull { s ->
+            val singerName = (s["name"] as? JsonPrimitive)?.contentOrNull
+                ?.let(::stripHighlightTags)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val singerId = (s["mid"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                ?: (s["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            singerName to singerId
+        }
+        val artists = validSingers.joinToString(" / ") { it.first }
+        val artistIds = if (validSingers.any { it.second.isNotEmpty() }) {
+            validSingers.joinToString(",") { it.second }
+        } else {
+            ""
+        }
 
         val albumObj = obj["album"] as? JsonObject
-        val albumName = (albumObj?.get("name")?.jsonPrimitive?.contentOrNull
-            ?: obj["albumname"]?.jsonPrimitive?.contentOrNull)
+        val albumName = ((albumObj?.get("name") as? JsonPrimitive)?.contentOrNull
+            ?: (obj["albumname"] as? JsonPrimitive)?.contentOrNull)
             ?.let(::stripHighlightTags)
             ?.trim().orEmpty()
-        val albumMid = (albumObj?.get("mid")?.jsonPrimitive?.contentOrNull
-            ?: obj["albummid"]?.jsonPrimitive?.contentOrNull)
+        val albumMid = ((albumObj?.get("mid") as? JsonPrimitive)?.contentOrNull
+            ?: (obj["albummid"] as? JsonPrimitive)?.contentOrNull)
             ?.trim().orEmpty()
         val coverUrl = if (albumMid.isNotEmpty()) {
             "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg"
         } else null
 
-        val intervalSec = obj["interval"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+        val intervalSec = (obj["interval"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
         val fileObj = obj["file"] as? JsonObject
         val qualities = buildList {
-            val size128 = fileObj?.get("size_128mp3")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                ?: obj["size128"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-            val size320 = fileObj?.get("size_320mp3")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                ?: obj["size320"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-            val sizeFlac = fileObj?.get("size_flac")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                ?: obj["sizeflac"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-            val sizeHires = fileObj?.get("size_hires")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+            val size128 = (fileObj?.get("size_128mp3") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                ?: (obj["size128"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            val size320 = (fileObj?.get("size_320mp3") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                ?: (obj["size320"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            val sizeFlac = (fileObj?.get("size_flac") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+                ?: (obj["sizeflac"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            val sizeHires = (fileObj?.get("size_hires") as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
             if (size128 > 0) add(AudioQuality.STANDARD_128K)
             if (size320 > 0) add(AudioQuality.HIGH_320K)
             if (sizeFlac > 0) add(AudioQuality.FLAC)
             if (sizeHires > 0) add(AudioQuality.FLAC_24BIT)
             if (isEmpty()) add(AudioQuality.STANDARD_128K)
+        }
+        val extra = buildMap {
+            if (artistIds.isNotEmpty()) put(TrackMetadataKeys.ARTIST_IDS, artistIds)
+            if (albumMid.isNotEmpty()) put(TrackMetadataKeys.ALBUM_ID, albumMid)
         }
 
         return Track(
@@ -186,8 +206,139 @@ internal object TxResponseParser {
             durationMs = intervalSec * 1000L,
             coverUrl = coverUrl,
             platform = MusicPlatform.TX,
-            availableQualities = qualities
+            availableQualities = qualities,
+            extra = extra
         )
+    }
+
+    fun parseArtistDetailResponse(
+        rawJson: String,
+        fallbackId: String,
+        fallbackName: String
+    ): AppResult<ArtistDetail> {
+        return try {
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("QQ音乐歌手响应格式异常"))
+            val code = (root["code"] as? JsonPrimitive)?.intOrNull ?: -1
+            val detailData = (root["singer"] as? JsonObject)?.get("data") as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("QQ音乐歌手数据缺失 (code=$code)"))
+            val singerInfo = detailData["singer_info"] as? JsonObject
+            val id = (singerInfo?.get("mid") as? JsonPrimitive)?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: fallbackId
+            val name = (singerInfo?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: fallbackName
+            val bio = (singerInfo?.get("desc") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val totalSong = (detailData["total_song"] as? JsonPrimitive)?.intOrNull ?: 0
+            val totalAlbum = (detailData["total_album"] as? JsonPrimitive)?.intOrNull ?: 0
+            val avatarUrl = id.takeIf { it.isNotEmpty() && !it.all(Char::isDigit) }
+                ?.let { "https://y.gtimg.cn/music/photo_new/T001R500x500M000$it.jpg" }
+
+            val hotTracks = (detailData["songlist"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::parseMusicuTrack) }
+            val albumData = (root["album"] as? JsonObject)?.get("data") as? JsonObject
+            val albums = (albumData?.get("albumList") as? JsonArray).orEmpty().mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val mid = (obj["albumMid"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?: (obj["albumMID"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?: return@mapNotNull null
+                val alName = (obj["albumName"] as? JsonPrimitive)?.contentOrNull?.trim() ?: return@mapNotNull null
+                val date = (obj["publishDate"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val cnt = (obj["totalNum"] as? JsonPrimitive)?.intOrNull ?: 0
+                ArtistAlbumItem(
+                    id = mid,
+                    name = alName,
+                    artist = name,
+                    coverUrl = "https://y.gtimg.cn/music/photo_new/T002R500x500M000$mid.jpg",
+                    releaseDate = date,
+                    trackCount = cnt,
+                    platform = MusicPlatform.TX
+                )
+            }
+
+            AppResult.Success(
+                ArtistDetail(
+                    id = id,
+                    name = name,
+                    avatarUrl = avatarUrl,
+                    platform = MusicPlatform.TX,
+                    songCount = maxOf(totalSong, hotTracks.size),
+                    albumCount = maxOf(totalAlbum, albums.size),
+                    bio = bio,
+                    hotTracks = hotTracks,
+                    albums = albums
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐歌手详情解析失败", e))
+        }
+    }
+
+    fun parseAlbumDetailResponse(
+        rawJson: String,
+        fallbackId: String,
+        fallbackName: String,
+        fallbackArtist: String
+    ): AppResult<AlbumDetail> {
+        return try {
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("QQ音乐专辑响应格式异常"))
+            val rootCode = (root["code"] as? JsonPrimitive)?.intOrNull ?: 0
+            if (rootCode != 0) {
+                return AppResult.Failure(AppError.ParseError("QQ音乐专辑响应异常 (code=$rootCode)"))
+            }
+            val infoObj = root["info"] as? JsonObject
+            val infoCode = (infoObj?.get("code") as? JsonPrimitive)?.intOrNull ?: 0
+            if (infoCode != 0) {
+                return AppResult.Failure(AppError.ParseError("QQ音乐专辑信息异常 (code=$infoCode)"))
+            }
+            val infoData = infoObj?.get("data") as? JsonObject
+            val basicInfo = infoData?.get("basicInfo") as? JsonObject
+            val songData = (root["songs"] as? JsonObject)?.get("data") as? JsonObject
+            val tracks = (songData?.get("songList") as? JsonArray).orEmpty().mapNotNull { el ->
+                val item = el as? JsonObject ?: return@mapNotNull null
+                val songInfo = (item["songInfo"] as? JsonObject) ?: item
+                parseMusicuTrack(songInfo)
+            }
+            if (basicInfo == null && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("QQ音乐专辑数据为空"))
+            }
+            val id = (basicInfo?.get("albumMid") as? JsonPrimitive)?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: fallbackId
+            val name = (basicInfo?.get("albumName") as? JsonPrimitive)?.contentOrNull?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: fallbackName
+            val releaseDate = (basicInfo?.get("publishDate") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val company = ((infoData?.get("company") as? JsonObject)?.get("name") as? JsonPrimitive)
+                ?.contentOrNull?.trim().orEmpty()
+            val bio = (basicInfo?.get("desc") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val singerArr = ((infoData?.get("singer") as? JsonObject)?.get("singerList") as? JsonArray)
+                .orEmpty().mapNotNull { it as? JsonObject }
+            val artist = singerArr.mapNotNull { (it["name"] as? JsonPrimitive)?.contentOrNull?.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" / ")
+                .ifEmpty { fallbackArtist }
+            val artistIds = singerArr.mapNotNull {
+                (it["mid"] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { m -> m.isNotEmpty() }
+            }
+            val coverUrl = id.takeIf { it.isNotEmpty() }
+                ?.let { "https://y.gtimg.cn/music/photo_new/T002R500x500M000$it.jpg" }
+
+            AppResult.Success(
+                AlbumDetail(
+                    id = id,
+                    name = name,
+                    artist = artist,
+                    artistIds = artistIds,
+                    coverUrl = coverUrl,
+                    platform = MusicPlatform.TX,
+                    releaseDate = releaseDate,
+                    company = company,
+                    bio = bio,
+                    tracks = tracks
+                )
+            )
+        } catch (e: Exception) {
+            AppResult.Failure(AppError.ParseError("QQ音乐专辑详情解析失败", e))
+        }
     }
 
     private val highlightTagRegex = Regex("<[^>]+>")

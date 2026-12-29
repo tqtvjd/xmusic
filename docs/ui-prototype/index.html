@@ -94,6 +94,10 @@
       <!-- 二级页：歌单详情（延伸至沉浸式状态栏 + 共享元素淡入） -->
       <section id="overlay-detail" class="overlay-screen shared-fade"></section>
 
+      <!-- 二级页：歌手详情 & 专辑详情 -->
+      <section id="overlay-artist-detail" class="overlay-screen shared-fade"></section>
+      <section id="overlay-album-detail" class="overlay-screen shared-fade"></section>
+
       <!-- 底部悬浮 MiniPlayerBar + 三栏导航 -->
       <div class="bottom-dock">
         <div class="mini-player-wrap">
@@ -404,6 +408,11 @@
       <!-- 收藏排序选择抽屉 -->
       <div id="fav-sort-scrim" class="scrim" onclick="if(event.target===this) closeFavSortSheet()" onkeydown="if(event.key==='Escape') closeFavSortSheet()">
         <div id="fav-sort-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="fav-sort-sheet-title"></div>
+      </div>
+
+      <!-- 多歌手选择抽屉 -->
+      <div id="artist-picker-scrim" class="scrim" onclick="if(event.target===this) closeArtistPickerSheet()" onkeydown="if(event.key==='Escape') closeArtistPickerSheet()">
+        <div id="artist-picker-sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="artist-picker-title"></div>
       </div>
 
       <div id="lyric-align-scrim" class="scrim popover-mode" onclick="if(event.target===this) closeLyricAlignment()">

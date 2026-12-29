@@ -149,11 +149,18 @@ import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.UserFeedbackReporter
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
+import com.xmusic.core.designsystem.component.LocalTrackDetailActions
+import com.xmusic.core.designsystem.component.TrackDetailActions
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.AudioPlayerEngine
 import com.xmusic.core.player.SleepTimer
+import com.xmusic.feature.discover.AlbumDetailScreen
+import com.xmusic.feature.discover.ArtistAlbumDetailViewModel
+import com.xmusic.feature.discover.ArtistDetailScreen
+import com.xmusic.feature.discover.ArtistPickerBottomSheet
+import com.xmusic.feature.discover.DetailPageType
 import com.xmusic.feature.discover.LeaderboardScreen
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListDetailScreen
@@ -297,6 +304,7 @@ fun App(
         if (showSkinSettings) skinRepository.refreshIndex()
     }
     val songListViewModel: SongListViewModel = koinInject()
+    val artistAlbumDetailViewModel: ArtistAlbumDetailViewModel = koinInject()
     val leaderboardViewModel: LeaderboardViewModel = koinInject()
     val sourceViewModel: SourceViewModel = koinInject()
     val searchViewModel: SearchViewModel = koinInject()
@@ -315,6 +323,7 @@ fun App(
 
     val songListState by songListViewModel.state.collectAsState()
     val detailState by songListViewModel.detailState.collectAsState()
+    val artistAlbumState by artistAlbumDetailViewModel.uiState.collectAsState()
     val leaderboardState by leaderboardViewModel.state.collectAsState()
     val sourceState by sourceViewModel.state.collectAsState()
     LaunchedEffect(sourceState.importToast) {
@@ -388,6 +397,7 @@ fun App(
     fun openSourceManagerForImport() {
         sourceImportHighlightToken += 1
         songListViewModel.clearDetail()
+        artistAlbumDetailViewModel.closeAll()
         onShowFullPlayerChange(false)
         onShowFavoritesChange(false)
         onShowHistoryChange(false)
@@ -447,9 +457,8 @@ fun App(
         }
     }
 
-    val hasMainSubOverlay = showFavorites ||
-        showHistory ||
-        showSettings ||
+    var artistAlbumImmersiveStatusBar by remember { mutableStateOf(false) }
+    val hasSettingsSubOverlay = showSettings ||
         showDisplaySettings ||
         showSkinSettings ||
         showBackgroundProtection ||
@@ -458,11 +467,16 @@ fun App(
         showWebDavSettings ||
         showLocalBackup ||
         showAgreementDocument
-    val hasOverlay = detailState.songList != null || hasMainSubOverlay || showSearch
+    val hasMainSubOverlay = showFavorites || showHistory || hasSettingsSubOverlay
+    val hasOverlay = detailState.songList != null || artistAlbumState.activePage != null || hasMainSubOverlay || showSearch
     // 详情吸顶后使用内容背景的明暗，离开时交还给皮肤的首页顶栏策略。
-    val detailLightIcons = if (detailState.songList != null && !showFullPlayer && !hasMainSubOverlay) {
-        detailImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
-    } else null
+    val detailLightIcons = when {
+        artistAlbumState.activePage != null && !showFullPlayer && !hasSettingsSubOverlay ->
+            artistAlbumImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
+        detailState.songList != null && !showFullPlayer && !hasMainSubOverlay ->
+            detailImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
+        else -> null
+    }
     LaunchedEffect(detailLightIcons) { onDetailLightIconsChange(detailLightIcons) }
     LaunchedEffect(detailState.songList?.id, detailState.songList?.platform) {
         if (detailState.songList == null) {
@@ -588,6 +602,16 @@ fun App(
         favoriteCountByTrack[track.favoriteTrackKey()] ?: 0
     }
 
+    val trackDetailActions = remember(artistAlbumDetailViewModel) {
+        TrackDetailActions(
+            onViewArtist = { track -> artistAlbumDetailViewModel.openArtistFromTrack(track) },
+            onViewAlbum = { track -> artistAlbumDetailViewModel.openAlbumFromTrack(track) }
+        )
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTrackDetailActions provides trackDetailActions
+    ) {
     XMusicTheme(
         themeMode = displayPrefs.themeMode,
         dynamicColor = displayPrefs.dynamicColorEnabled,
@@ -1101,6 +1125,82 @@ fun App(
                                     onManageFavorite = { track -> categoryPickerTrack = track },
                                     onSwitchSource = playerViewModel::openSwitchSource,
                                     favoriteCountProvider = favoriteCountProvider
+                                )
+                            }
+
+                            // 3.8 二级全屏页：歌手详情 & 专辑详情（置于收藏/试听记录之上，与 H5 层级一致）
+                            when (artistAlbumState.activePage) {
+                                DetailPageType.ARTIST -> {
+                                    ArtistDetailScreen(
+                                        state = artistAlbumState.artistState,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = overlayBottomPadding,
+                                        favoriteCountProvider = favoriteCountProvider,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            artistAlbumImmersiveStatusBar = immersive
+                                        },
+                                        onBack = { artistAlbumDetailViewModel.handleBack() },
+                                        onRetry = artistAlbumDetailViewModel::retry,
+                                        onSelectTab = artistAlbumDetailViewModel::switchArtistTab,
+                                        onOpenSearch = { artistAlbumDetailViewModel.setArtistSearchOpen(true) },
+                                        onSearchQueryChange = artistAlbumDetailViewModel::updateArtistSearchQuery,
+                                        onCloseSearch = { artistAlbumDetailViewModel.setArtistSearchOpen(false) },
+                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                        onTrackClick = { tracks, idx ->
+                                            tracks.getOrNull(idx)?.let { track ->
+                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
+                                            }
+                                        },
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                        onAlbumClick = { album ->
+                                            artistAlbumDetailViewModel.openAlbum(
+                                                platform = album.platform,
+                                                albumId = album.id,
+                                                albumName = album.name,
+                                                artistName = album.artist.ifBlank { artistAlbumState.artistState.artistName },
+                                                pushToBackStack = true
+                                            )
+                                        }
+                                    )
+                                }
+                                DetailPageType.ALBUM -> {
+                                    AlbumDetailScreen(
+                                        state = artistAlbumState.albumState,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = overlayBottomPadding,
+                                        favoriteCountProvider = favoriteCountProvider,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            artistAlbumImmersiveStatusBar = immersive
+                                        },
+                                        onBack = { artistAlbumDetailViewModel.handleBack() },
+                                        onRetry = artistAlbumDetailViewModel::retry,
+                                        onArtistClick = artistAlbumDetailViewModel::openArtistFromCurrentAlbum,
+                                        onOpenSearch = { artistAlbumDetailViewModel.setAlbumSearchOpen(true) },
+                                        onSearchQueryChange = artistAlbumDetailViewModel::updateAlbumSearchQuery,
+                                        onCloseSearch = { artistAlbumDetailViewModel.setAlbumSearchOpen(false) },
+                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                        onTrackClick = { tracks, idx ->
+                                            tracks.getOrNull(idx)?.let { track ->
+                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
+                                            }
+                                        },
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource
+                                    )
+                                }
+                                null -> Unit
+                            }
+
+                            if (artistAlbumState.pendingArtistPickerTrack != null) {
+                                ArtistPickerBottomSheet(
+                                    artists = artistAlbumState.pendingArtistRefs,
+                                    onSelect = artistAlbumDetailViewModel::selectArtistFromPicker,
+                                    onDismiss = artistAlbumDetailViewModel::dismissArtistPicker
                                 )
                             }
 
@@ -1789,6 +1889,7 @@ fun App(
                 )
             }
         }
+    }
     }
 }
 

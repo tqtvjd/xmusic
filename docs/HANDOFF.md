@@ -31,6 +31,11 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-29 歌手与专辑详情页（H5 原型 + KMP 数据源 + Compose 同步）
+
+- 在 `feat/artist-album-detail` 分支完成歌手/专辑详情页 H5 原型、全平台 `artistIds`/`albumId` 解析与 WY/TX 原生详情接口（其余平台及缺 ID 自动回退搜索聚合），以及 Compose 详情页、多歌手选择器、播放页/歌曲更多菜单入口与对抗审查 16 项问题修复。
+- 全量 Gradle 门禁（`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug --rerun-tasks`）及 H5 构建与 19 项测试全部通过。
+
 ### 2026-12-29 迷你播放器三档背景预览
 
 - H5 控制台可切换原版纯色、黑胶流光和流动声波。独立入口 `/?preview=mini-texture` 默认模拟播放并显示黑胶流光，普通入口保留原版。待用户确认，未改 Compose。

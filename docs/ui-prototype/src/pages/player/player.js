@@ -697,6 +697,29 @@ dockObserver.observe(dock);
 dockObserver.observe(phoneFrame.querySelector('.mini-player'));
 requestAnimationFrame(tickPlayer);
 
+const fpArtistEl = document.getElementById('fp-artist');
+if (fpArtistEl) {
+  fpArtistEl.setAttribute('role', 'button');
+  fpArtistEl.setAttribute('tabindex', '0');
+  fpArtistEl.setAttribute('title', '查看歌手详情');
+  const triggerArtist = () => {
+    const track = currentTrack();
+    if (!track || state.playbackError) return;
+    closeFullPlayer(true);
+    globalThis.openArtistFromTrack?.(track.id);
+  };
+  fpArtistEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    triggerArtist();
+  });
+  fpArtistEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      triggerArtist();
+    }
+  });
+}
+
 function openPlayerMoreSheet() {
   closeCoverEffectsPopover();
   const scrim = document.getElementById('player-more-scrim');
@@ -730,7 +753,19 @@ function openPlayerMoreSheet() {
       active: Boolean(state.bluetoothLyricEnabled),
       onclick: "closePlayerMoreSheet();state.bluetoothLyricEnabled=!state.bluetoothLyricEnabled;renderSettings();showProtoToast(state.bluetoothLyricEnabled ? '已开启蓝牙车载歌词' : '已关闭蓝牙车载歌词')",
       icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.8l9 8.2-4.5 4V4l4.5 4-9 8.2"/></svg>`
-    }
+    },
+    {
+      label: '查看歌手',
+      active: false,
+      onclick: `closePlayerMoreSheet();closeFullPlayer(true);openArtistFromTrack('${t.id}')`,
+      icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>`
+    },
+    ...(t.album ? [{
+      label: '查看专辑',
+      active: false,
+      onclick: `closePlayerMoreSheet();closeFullPlayer(true);openAlbumFromTrack('${t.id}')`,
+      icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>`
+    }] : [])
   ];
 
   sheet.innerHTML = `

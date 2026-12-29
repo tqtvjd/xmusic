@@ -1,7 +1,9 @@
 package com.xmusic.core.source.wy
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
@@ -21,6 +23,8 @@ import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
@@ -399,6 +403,84 @@ class WyMetadataProvider(
             }
         }
         return AppResult.Success(result)
+    }
+
+    override suspend fun getArtistDetail(
+        artistId: String,
+        artistName: String
+    ): AppResult<ArtistDetail> {
+        val safeId = artistId.trim().takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("网易云歌手 ID 无效"))
+        return coroutineScope {
+            val detailDeferred = async {
+                httpClient.execute(
+                    HttpRequestSpec(
+                        url = "https://music.163.com/api/v1/artist/$safeId",
+                        headers = mapOf("Referer" to "https://music.163.com/")
+                    )
+                )
+            }
+            val albumsDeferred = async {
+                httpClient.execute(
+                    HttpRequestSpec(
+                        url = "https://music.163.com/api/artist/albums/$safeId?offset=0&limit=30",
+                        headers = mapOf("Referer" to "https://music.163.com/")
+                    )
+                )
+            }
+            val detailResp = when (val res = detailDeferred.await()) {
+                is AppResult.Failure -> {
+                    albumsDeferred.cancel()
+                    return@coroutineScope res
+                }
+                is AppResult.Success -> res.data
+            }
+            if (detailResp.statusCode !in 200..299) {
+                albumsDeferred.cancel()
+                return@coroutineScope AppResult.Failure(
+                    AppError.Network("网易云歌手请求失败 (HTTP ${detailResp.statusCode})", detailResp.statusCode)
+                )
+            }
+            val parsed = WyResponseParser.parseArtistDetailResponse(detailResp.body, safeId, artistName)
+            if (parsed !is AppResult.Success) {
+                albumsDeferred.cancel()
+                return@coroutineScope parsed
+            }
+            val albumsResp = (albumsDeferred.await() as? AppResult.Success)?.data
+                ?.takeIf { it.statusCode in 200..299 }
+            val albums = albumsResp?.let { WyResponseParser.parseArtistAlbumsResponse(it.body) }.orEmpty()
+            AppResult.Success(
+                parsed.data.copy(
+                    albums = albums,
+                    albumCount = maxOf(parsed.data.albumCount, albums.size)
+                )
+            )
+        }
+    }
+
+    override suspend fun getAlbumDetail(
+        albumId: String,
+        albumName: String,
+        artistName: String
+    ): AppResult<AlbumDetail> {
+        val safeId = albumId.trim().takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("网易云专辑 ID 无效"))
+        val request = HttpRequestSpec(
+            url = "https://music.163.com/api/v1/album/$safeId",
+            headers = mapOf("Referer" to "https://music.163.com/")
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("网易云专辑请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    WyResponseParser.parseAlbumDetailResponse(response.data.body, safeId, albumName, artistName)
+                }
+            }
+        }
     }
 
     private companion object {

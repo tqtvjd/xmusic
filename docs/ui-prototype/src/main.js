@@ -15,6 +15,8 @@ import './components/Gallery.js';
 // 独立页面模块（各页面内部自动引入各自独有的 .css）
 import './pages/discover/discover.js';
 import './pages/songlist-detail/songlist-detail.js';
+import './pages/artist-detail/artist-detail.js';
+import './pages/album-detail/album-detail.js';
 import './pages/leaderboard/leaderboard.js';
 import './pages/search/search.js';
 import './pages/mine/mine.js';

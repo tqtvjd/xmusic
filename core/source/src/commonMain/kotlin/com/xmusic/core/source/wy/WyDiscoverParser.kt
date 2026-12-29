@@ -7,6 +7,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -216,13 +217,22 @@ internal object WyDiscoverParser {
         if (songMid.isEmpty()) return null
         val name = obj.str("name") ?: return null
 
-        val artists = (obj["ar"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.str("name") }
-            .filter { it.isNotEmpty() }
-            .joinToString(" / ")
+        val artistList = (obj["ar"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val validArtists = artistList.mapNotNull { artistObj ->
+            val artistName = artistObj.str("name")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val artistId = artistObj.str("id").orEmpty()
+            artistName to artistId
+        }
+        val artists = validArtists.joinToString(" / ") { it.first }
+        val artistIds = if (validArtists.any { it.second.isNotEmpty() }) {
+            validArtists.joinToString(",") { it.second }
+        } else {
+            ""
+        }
 
         val albumObj = obj["al"] as? JsonObject
         val albumName = albumObj?.str("name").orEmpty()
+        val albumId = albumObj?.str("id").orEmpty()
         val coverUrl = albumObj?.str("picUrl")
         val durationMs = obj.str("dt")?.toLongOrNull() ?: 0L
 
@@ -231,6 +241,10 @@ internal object WyDiscoverParser {
             if (isPresent(obj["h"])) add(AudioQuality.HIGH_320K)
             if (isPresent(obj["sq"])) add(AudioQuality.FLAC)
             if (isPresent(obj["hr"])) add(AudioQuality.FLAC_24BIT)
+        }
+        val extra = buildMap {
+            if (artistIds.isNotEmpty()) put(TrackMetadataKeys.ARTIST_IDS, artistIds)
+            if (albumId.isNotEmpty()) put(TrackMetadataKeys.ALBUM_ID, albumId)
         }
 
         return Track(
@@ -242,7 +256,8 @@ internal object WyDiscoverParser {
             durationMs = durationMs,
             coverUrl = coverUrl,
             platform = MusicPlatform.WY,
-            availableQualities = qualities
+            availableQualities = qualities,
+            extra = extra
         )
     }
 

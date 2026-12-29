@@ -78,6 +78,7 @@ fun PlayerVinylSection(
     onToggleFavorite: () -> Unit,
     onLongClickFavorite: () -> Unit = {},
     onSwitchToLyrics: () -> Unit,
+    onArtistClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val skin = LocalFestivalSkin.current
@@ -121,9 +122,22 @@ fun PlayerVinylSection(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(Modifier.weight(1f).height(50.dp).then(
-                transition.anchor(PlayerSlot.CoverText, "${track.name} · ${track.artist} · ${track.album.orEmpty()}")
-            ))
+            Spacer(
+                Modifier
+                    .weight(1f)
+                    .height(50.dp)
+                    .clickable(
+                        enabled = track.artist.isNotBlank(),
+                        role = Role.Button,
+                        onClickLabel = "查看歌手详情",
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onArtistClick
+                    )
+                    .then(
+                        transition.anchor(PlayerSlot.CoverText, "${track.name} · ${track.artist} · ${track.album.orEmpty()}")
+                    )
+            )
             AnimatedFavoriteHeartButton(
                 isFavorite = isFavorite,
                 enableGhostFloat = true,

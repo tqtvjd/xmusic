@@ -6,6 +6,7 @@ import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.TrackSourceMatcher
@@ -252,10 +253,26 @@ internal object KgResponseParser {
 
         val extra = buildMap {
             obj["AlbumID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                put("albumId", it)
+                put(TrackMetadataKeys.ALBUM_ID, it)
             }
             obj["Audioid"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 put("audioId", it)
+            }
+            val validSingers = (obj["Singers"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                .mapNotNull { el ->
+                    val sObj = el as? JsonObject ?: return@mapNotNull null
+                    val sName = sObj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    val sId = sObj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    sName to sId
+                }
+            val singerIds = if (validSingers.any { it.second.isNotEmpty() }) {
+                validSingers.joinToString(",") { it.second }
+            } else {
+                obj["SingerId"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            }
+            if (singerIds.isNotEmpty()) {
+                put(TrackMetadataKeys.ARTIST_IDS, singerIds)
             }
         }
 

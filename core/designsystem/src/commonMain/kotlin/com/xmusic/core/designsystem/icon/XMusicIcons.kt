@@ -874,6 +874,24 @@ object XMusicIcons {
         )
     }
 
+    /** 查看歌手详情图标（对齐 H5 `artistAction`）。 */
+    val Artist: ImageVector by lazy {
+        icon(
+            "Artist",
+            Shape("M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M4.5 20a7.5 7.5 0 0 1 15 0", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
+    /** 查看专辑详情图标（对齐 H5 `albumAction`）。 */
+    val Album: ImageVector by lazy {
+        icon(
+            "Album",
+            Shape("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z", fillAlpha = 0f, strokeWidth = 1.9f),
+            Shape("M12 9.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2Z", fillAlpha = 0f, strokeWidth = 1.9f)
+        )
+    }
+
     private data class Shape(
         val data: String,
         val fillAlpha: Float = 1f,

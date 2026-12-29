@@ -1,7 +1,9 @@
 package com.xmusic.core.source
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
@@ -86,4 +88,23 @@ interface MusicMetadataProvider {
      */
     suspend fun getSearchSuggestions(keyword: String): AppResult<List<String>> =
         AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持搜索联想"))
+
+    /**
+     * 获取歌手详情（含热门歌曲与专辑列表）。
+     */
+    suspend fun getArtistDetail(
+        artistId: String,
+        artistName: String
+    ): AppResult<ArtistDetail> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持歌手详情"))
+
+    /**
+     * 获取专辑详情（含专辑信息与曲目列表）。
+     */
+    suspend fun getAlbumDetail(
+        albumId: String,
+        albumName: String,
+        artistName: String
+    ): AppResult<AlbumDetail> =
+        AppResult.Failure(AppError.UnsupportedAction("${platform.displayName} 暂不支持专辑详情"))
 }

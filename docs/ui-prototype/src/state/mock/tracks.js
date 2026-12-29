@@ -87,35 +87,35 @@ const PLAYLISTS = [
 ];
 
 const TRACKS = [
-  { id: 't1', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: 'SQ', duration: '04:29', grad: 0, platform: '网易云音乐' },
-  { id: 't2', name: '兰亭序', artist: '周杰伦', album: '魔杰座', quality: '24bit', duration: '04:13', grad: 2, platform: 'QQ音乐' },
-  { id: 't3', name: '红豆', artist: '王菲', album: '唱游', quality: 'SQ', duration: '04:19', grad: 4, platform: '酷我音乐' },
-  { id: 't4', name: '富士山下', artist: '陈奕迅', album: 'What\'s Going On...?', quality: 'HQ', duration: '04:19', grad: 5, platform: '酷狗音乐' },
-  { id: 't5', name: '起风了', artist: '买辣椒也用券', album: '起风了', quality: 'SQ', duration: '05:25', grad: 1, platform: '网易云音乐' },
-  { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', album: '世界', quality: 'HQ', duration: '04:12', grad: 3, platform: 'QQ音乐' }
+  { id: 't1', name: '晴天 (Live)', artist: '周杰伦', artistIds: ['ar_jay'], album: '依然范特西', albumId: 'al_fantasy_live', releaseDate: '2006-09-05', quality: 'SQ', duration: '04:29', grad: 0, platform: '网易云音乐' },
+  { id: 't2', name: '兰亭序', artist: '周杰伦', artistIds: ['ar_jay'], album: '魔杰座', albumId: 'al_capricorn', releaseDate: '2008-10-15', quality: '24bit', duration: '04:13', grad: 2, platform: 'QQ音乐' },
+  { id: 't3', name: '红豆', artist: '王菲', artistIds: ['ar_faye'], album: '唱游', albumId: 'al_changyou', releaseDate: '1998-10-02', quality: 'SQ', duration: '04:19', grad: 4, platform: '酷我音乐' },
+  { id: 't4', name: '富士山下', artist: '陈奕迅', artistIds: ['ar_eason'], album: 'What\'s Going On...?', albumId: 'al_wgo', releaseDate: '2006-11-23', quality: 'HQ', duration: '04:19', grad: 5, platform: '酷狗音乐' },
+  { id: 't5', name: '起风了', artist: '买辣椒也用券', artistIds: ['ar_chili'], album: '起风了', albumId: 'al_wind', releaseDate: '2018-12-03', quality: 'SQ', duration: '05:25', grad: 1, platform: '网易云音乐' },
+  { id: 't6', name: '夜空中最亮的星', artist: '逃跑计划', artistIds: ['ar_escape'], album: '世界', albumId: 'al_world', releaseDate: '2011-04-08', quality: 'HQ', duration: '04:12', grad: 3, platform: 'QQ音乐' }
 ];
 
 /* 搜索分页演示曲目（3页：8 + 8 + 6 = 22首） */
 const SEARCH_DEMO_TRACKS = [
   ...TRACKS,
-  { id: 'st7', name: '七里香', artist: '周杰伦', album: '七里香', quality: 'SQ', duration: '04:59', grad: 1, platform: '网易云音乐' },
-  { id: 'st8', name: '稻香', artist: '周杰伦', album: '魔杰座', quality: '24bit', duration: '03:43', grad: 3, platform: 'QQ音乐' },
-  { id: 'st9', name: '青花瓷', artist: '周杰伦', album: '我很忙', quality: 'SQ', duration: '03:59', grad: 5, platform: '酷我音乐' },
-  { id: 'st10', name: '夜曲', artist: '周杰伦', album: '十一月的萧邦', quality: 'SQ', duration: '03:46', grad: 0, platform: '网易云音乐' },
-  { id: 'st11', name: '搁浅', artist: '周杰伦', album: '七里香', quality: 'HQ', duration: '04:00', grad: 2, platform: '酷狗音乐' },
-  { id: 'st12', name: '一路向北', artist: '周杰伦', album: '头文字D', quality: 'SQ', duration: '04:55', grad: 4, platform: 'QQ音乐' },
-  { id: 'st13', name: '枫', artist: '周杰伦', album: '十一月的萧邦', quality: '24bit', duration: '04:35', grad: 1, platform: '咪咕音乐' },
-  { id: 'st14', name: '珊瑚海', artist: '周杰伦 / 梁心颐', album: '十一月的萧邦', quality: 'SQ', duration: '04:14', grad: 3, platform: '网易云音乐' },
-  { id: 'st15', name: '简单爱', artist: '周杰伦', album: '范特西', quality: 'HQ', duration: '04:31', grad: 5, platform: '酷我音乐' },
-  { id: 'st16', name: '告白气球', artist: '周杰伦', album: '周杰伦的床边故事', quality: 'SQ', duration: '03:35', grad: 0, platform: 'QQ音乐' },
-  { id: 'st17', name: '花海', artist: '周杰伦', album: '魔杰座', quality: 'SQ', duration: '04:24', grad: 2, platform: '网易云音乐' },
-  { id: 'st18', name: '说好的幸福呢', artist: '周杰伦', album: '魔杰座', quality: 'HQ', duration: '04:16', grad: 4, platform: '酷狗音乐' },
-  { id: 'st19', name: '最长的电影', artist: '周杰伦', album: '我很忙', quality: 'SQ', duration: '03:55', grad: 1, platform: '汽水音乐' },
-  { id: 'st20', name: '蒲公英的约定', artist: '周杰伦', album: '我很忙', quality: '24bit', duration: '04:07', grad: 3, platform: 'QQ音乐' },
-  { id: 'st21', name: '发如雪', artist: '周杰伦', album: '十一月的萧邦', quality: 'SQ', duration: '04:59', grad: 5, platform: '网易云音乐' },
-  { id: 'st22', name: '彩虹', artist: '周杰伦', album: '我很忙', quality: 'HQ', duration: '04:23', grad: 0, platform: '酷我音乐' },
-  { id: 'st23', name: '晴天 (Live)', artist: '周杰伦', album: '依然范特西', quality: '24bit', duration: '04:29', grad: 1, platform: 'QQ音乐' },
-  { id: 'st24', name: '稻香', artist: '周杰伦', album: '魔杰座', quality: 'HQ', duration: '03:43', grad: 4, platform: '酷我音乐' }
+  { id: 'st7', name: '七里香', artist: '周杰伦', artistIds: ['ar_jay'], album: '七里香', albumId: 'al_qilixiang', releaseDate: '2004-08-03', quality: 'SQ', duration: '04:59', grad: 1, platform: '网易云音乐' },
+  { id: 'st8', name: '稻香', artist: '周杰伦', artistIds: ['ar_jay'], album: '魔杰座', albumId: 'al_capricorn', releaseDate: '2008-10-15', quality: '24bit', duration: '03:43', grad: 3, platform: 'QQ音乐' },
+  { id: 'st9', name: '青花瓷', artist: '周杰伦', artistIds: ['ar_jay'], album: '我很忙', albumId: 'al_busy', releaseDate: '2007-11-02', quality: 'SQ', duration: '03:59', grad: 5, platform: '酷我音乐' },
+  { id: 'st10', name: '夜曲', artist: '周杰伦', artistIds: ['ar_jay'], album: '十一月的萧邦', albumId: 'al_chopin', releaseDate: '2005-11-01', quality: 'SQ', duration: '03:46', grad: 0, platform: '网易云音乐' },
+  { id: 'st11', name: '搁浅', artist: '周杰伦', artistIds: ['ar_jay'], album: '七里香', albumId: 'al_qilixiang', releaseDate: '2004-08-03', quality: 'HQ', duration: '04:00', grad: 2, platform: '酷狗音乐' },
+  { id: 'st12', name: '一路向北', artist: '周杰伦', artistIds: ['ar_jay'], album: '头文字D', albumId: 'al_initiald', releaseDate: '2005-06-23', quality: 'SQ', duration: '04:55', grad: 4, platform: 'QQ音乐' },
+  { id: 'st13', name: '枫', artist: '周杰伦', artistIds: ['ar_jay'], album: '十一月的萧邦', albumId: 'al_chopin', releaseDate: '2005-11-01', quality: '24bit', duration: '04:35', grad: 1, platform: '咪咕音乐' },
+  { id: 'st14', name: '珊瑚海', artist: '周杰伦 / 梁心颐', artistIds: ['ar_jay', 'ar_lara'], album: '十一月的萧邦', albumId: 'al_chopin', releaseDate: '2005-11-01', quality: 'SQ', duration: '04:14', grad: 3, platform: '网易云音乐' },
+  { id: 'st15', name: '简单爱', artist: '周杰伦', artistIds: ['ar_jay'], album: '范特西', albumId: 'al_fantasy', releaseDate: '2001-09-14', quality: 'HQ', duration: '04:31', grad: 5, platform: '酷我音乐' },
+  { id: 'st16', name: '告白气球', artist: '周杰伦', artistIds: ['ar_jay'], album: '周杰伦的床边故事', albumId: 'al_bedtime', releaseDate: '2016-06-24', quality: 'SQ', duration: '03:35', grad: 0, platform: 'QQ音乐' },
+  { id: 'st17', name: '花海', artist: '周杰伦', artistIds: ['ar_jay'], album: '魔杰座', albumId: 'al_capricorn', releaseDate: '2008-10-15', quality: 'SQ', duration: '04:24', grad: 2, platform: '网易云音乐' },
+  { id: 'st18', name: '说好的幸福呢', artist: '周杰伦', artistIds: ['ar_jay'], album: '魔杰座', albumId: 'al_capricorn', releaseDate: '2008-10-15', quality: 'HQ', duration: '04:16', grad: 4, platform: '酷狗音乐' },
+  { id: 'st19', name: '最长的电影', artist: '周杰伦', artistIds: ['ar_jay'], album: '我很忙', albumId: 'al_busy', releaseDate: '2007-11-02', quality: 'SQ', duration: '03:55', grad: 1, platform: '汽水音乐' },
+  { id: 'st20', name: '蒲公英的约定', artist: '周杰伦', artistIds: ['ar_jay'], album: '我很忙', albumId: 'al_busy', releaseDate: '2007-11-02', quality: '24bit', duration: '04:07', grad: 3, platform: 'QQ音乐' },
+  { id: 'st21', name: '发如雪', artist: '周杰伦', artistIds: ['ar_jay'], album: '十一月的萧邦', albumId: 'al_chopin', releaseDate: '2005-11-01', quality: 'SQ', duration: '04:59', grad: 5, platform: '网易云音乐' },
+  { id: 'st22', name: '彩虹', artist: '周杰伦', artistIds: ['ar_jay'], album: '我很忙', albumId: 'al_busy', releaseDate: '2007-11-02', quality: 'HQ', duration: '04:23', grad: 0, platform: '酷我音乐' },
+  { id: 'st23', name: '千里之外', artist: '周杰伦 / 费玉清', artistIds: ['ar_jay', 'ar_fei'], album: '依然范特西', albumId: 'al_fantasy_live', releaseDate: '2006-09-05', quality: '24bit', duration: '04:16', grad: 1, platform: 'QQ音乐' },
+  { id: 'st24', name: '因为爱情', artist: '陈奕迅 / 王菲', artistIds: ['ar_eason', 'ar_faye'], album: 'Stranger Under My Skin', albumId: 'al_stranger', releaseDate: '2011-02-22', quality: 'HQ', duration: '03:38', grad: 4, platform: '酷我音乐' }
 ];
 
 // 精修图演示数据独立于皮肤，换肤不改变任何业务封面。
@@ -433,6 +433,224 @@ function agreementDocumentHtml() {
   `;
 }
 
+const ALBUM_DETAILS = {
+  al_fantasy_live: {
+    id: 'al_fantasy_live',
+    name: '依然范特西',
+    artist: '周杰伦',
+    artistIds: ['ar_jay'],
+    platform: '网易云音乐',
+    coverGrad: 0,
+    releaseDate: '2006-09-05',
+    company: '杰威尔音乐',
+    bio: '周杰伦第七张个人录音室专辑，延续《范特西》天马行空的音乐想象，收录《千里之外》《听妈妈的话》《菊花台》等代表作。',
+    trackIds: ['t1', 'st23', 'st7', 'st9', 'st10'],
+    fallbackMode: false
+  },
+  al_capricorn: {
+    id: 'al_capricorn',
+    name: '魔杰座',
+    artist: '周杰伦',
+    artistIds: ['ar_jay'],
+    platform: 'QQ音乐',
+    coverGrad: 2,
+    releaseDate: '2008-10-15',
+    company: '杰威尔音乐',
+    bio: '以魔术师与小丑为灵感，融合民谣、中国风与摇滚元素，包含《稻香》《兰亭序》《说好的幸福呢》《花海》。',
+    trackIds: ['t2', 'st8', 'st17', 'st18'],
+    fallbackMode: false
+  },
+  al_chopin: {
+    id: 'al_chopin',
+    name: '十一月的萧邦',
+    artist: '周杰伦',
+    artistIds: ['ar_jay'],
+    platform: '网易云音乐',
+    coverGrad: 3,
+    releaseDate: '2005-11-01',
+    company: '阿尔发音乐',
+    bio: '向古典钢琴诗人致敬的经典专辑，古典弦乐与 R&B 旋律交织，收录《夜曲》《发如雪》《枫》《珊瑚海》。',
+    trackIds: ['st10', 'st13', 'st14', 'st21'],
+    fallbackMode: false
+  },
+  al_busy: {
+    id: 'al_busy',
+    name: '我很忙',
+    artist: '周杰伦',
+    artistIds: ['ar_jay'],
+    platform: '酷我音乐',
+    coverGrad: 5,
+    releaseDate: '2007-11-02',
+    company: '杰威尔音乐',
+    bio: '开启乡村牛仔与轻松民谣曲风的新篇章，涵盖《青花瓷》《彩虹》《蒲公英的约定》《最长的电影》。',
+    trackIds: ['st9', 'st19', 'st20', 'st22'],
+    fallbackMode: false
+  },
+  al_qilixiang: {
+    id: 'al_qilixiang',
+    name: '七里香',
+    artist: '周杰伦',
+    artistIds: ['ar_jay'],
+    platform: '网易云音乐',
+    coverGrad: 1,
+    releaseDate: '2004-08-03',
+    company: '阿尔发音乐',
+    bio: '夏日风物诗般的经典唱片，《七里香》《搁浅》勾勒出纯粹温柔的青春画面。',
+    trackIds: ['st7', 'st11'],
+    fallbackMode: false
+  },
+  al_changyou: {
+    id: 'al_changyou',
+    name: '唱游',
+    artist: '王菲',
+    artistIds: ['ar_faye'],
+    platform: '酷我音乐',
+    coverGrad: 4,
+    releaseDate: '1998-10-02',
+    company: 'EMI 百代唱片',
+    bio: '华语乐坛极具先锋色彩的专辑，收录传唱至今的抒情经典《红豆》。',
+    trackIds: ['t3'],
+    fallbackMode: false
+  },
+  al_wgo: {
+    id: 'al_wgo',
+    name: 'What\'s Going On...?',
+    artist: '陈奕迅',
+    artistIds: ['ar_eason'],
+    platform: '酷狗音乐',
+    coverGrad: 5,
+    releaseDate: '2006-11-23',
+    company: '新艺宝唱片',
+    bio: '陈奕迅粤语代表作专辑之一，探讨都市情感与人际温度，《富士山下》成为时代金曲。',
+    trackIds: ['t4', 'st24'],
+    fallbackMode: false
+  }
+};
+
+const ARTIST_DETAILS = {
+  ar_jay: {
+    id: 'ar_jay',
+    name: '周杰伦',
+    alias: 'Jay Chou',
+    platform: '网易云音乐',
+    avatarGrad: 0,
+    songCount: 186,
+    albumCount: 15,
+    bio: '华语流行乐男歌手、音乐人、演员、导演。将 R&B、嘻哈与中国风融入华语流行音乐，代表作《晴天》《七里香》《青花瓷》《夜曲》。',
+    hotTrackIds: ['t1', 't2', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16', 'st17', 'st18', 'st19', 'st20', 'st21', 'st22', 'st23'],
+    albumIds: ['al_fantasy_live', 'al_capricorn', 'al_chopin', 'al_busy', 'al_qilixiang'],
+    fallbackMode: false
+  },
+  ar_eason: {
+    id: 'ar_eason',
+    name: '陈奕迅',
+    alias: 'Eason Chan',
+    platform: '酷狗音乐',
+    avatarGrad: 5,
+    songCount: 312,
+    albumCount: 28,
+    bio: '华语流行乐男歌手、演员。以细腻饱满的嗓音与极富感染力的叙事唱腔著称，代表作《富士山下》《十年》《浮夸》《因为爱情》。',
+    hotTrackIds: ['t4', 'st24'],
+    albumIds: ['al_wgo'],
+    fallbackMode: false
+  },
+  ar_faye: {
+    id: 'ar_faye',
+    name: '王菲',
+    alias: 'Faye Wong',
+    platform: '酷我音乐',
+    avatarGrad: 4,
+    songCount: 224,
+    albumCount: 20,
+    bio: '华语流行乐女歌手、词曲作者，声线空灵澄澈，横跨另类流行与抒情经典，代表作《红豆》《匆匆那年》《因为爱情》。',
+    hotTrackIds: ['t3', 'st24'],
+    albumIds: ['al_changyou'],
+    fallbackMode: false
+  },
+  ar_lara: {
+    id: 'ar_lara',
+    name: '梁心颐',
+    alias: 'Lara Veronin',
+    platform: '网易云音乐',
+    avatarGrad: 3,
+    songCount: 48,
+    albumCount: 6,
+    bio: '华语流行乐女歌手，前南拳妈妈主唱成员，清亮甜美的声线极具辨识度，曾与周杰伦合唱《珊瑚海》《蛇舞》。',
+    hotTrackIds: ['st14'],
+    albumIds: ['al_chopin'],
+    fallbackMode: false
+  },
+  ar_fei: {
+    id: 'ar_fei',
+    name: '费玉清',
+    alias: 'Yu-Ching Fei',
+    platform: 'QQ音乐',
+    avatarGrad: 1,
+    songCount: 280,
+    albumCount: 32,
+    bio: '华语乐坛经典男高音歌手，唱腔温润清亮，与周杰伦跨界合作的《千里之外》成为中西合璧经典。',
+    hotTrackIds: ['st23'],
+    albumIds: ['al_fantasy_live'],
+    fallbackMode: false
+  }
+};
+
+function getArtistDetailData(nameOrId, preferredPlatform = '聚合搜索') {
+  const key = String(nameOrId || '').trim();
+  const matched = ARTIST_DETAILS[key]
+    || Object.values(ARTIST_DETAILS).find(a => a.name === key || a.alias === key);
+  if (matched) return matched;
+  const matchedTracks = SEARCH_DEMO_TRACKS.filter(t =>
+    t.artist.split(/[/、,&]/).map(s => s.trim()).includes(key)
+  );
+  const albumNames = [...new Set(matchedTracks.map(t => t.album).filter(Boolean))];
+  return {
+    id: `fallback_artist_${key}`,
+    name: key || '未知歌手',
+    alias: '',
+    platform: preferredPlatform || '聚合搜索',
+    avatarGrad: key.length % COVER_GRADIENTS.length,
+    songCount: matchedTracks.length,
+    albumCount: albumNames.length,
+    bio: '',
+    hotTrackIds: matchedTracks.map(t => t.id),
+    albumIds: [],
+    fallbackAlbums: albumNames.map((alb, idx) => ({
+      id: `fallback_album_${alb}`,
+      name: alb,
+      artist: key || '未知歌手',
+      platform: preferredPlatform || '聚合搜索',
+      coverGrad: (idx + 2) % COVER_GRADIENTS.length,
+      releaseDate: matchedTracks.find(t => t.album === alb)?.releaseDate || '',
+      trackCount: matchedTracks.filter(t => t.album === alb).length,
+      fallbackMode: true
+    })),
+    fallbackMode: true
+  };
+}
+
+function getAlbumDetailData(nameOrId, fallbackArtist = '', preferredPlatform = '聚合搜索') {
+  const key = String(nameOrId || '').trim();
+  const matched = ALBUM_DETAILS[key]
+    || Object.values(ALBUM_DETAILS).find(a => a.name === key);
+  if (matched) return matched;
+  const matchedTracks = SEARCH_DEMO_TRACKS.filter(t => t.album === key);
+  const first = matchedTracks[0];
+  return {
+    id: `fallback_album_${key}`,
+    name: key || '未知专辑',
+    artist: first?.artist || fallbackArtist || '未知歌手',
+    artistIds: first?.artistIds || [],
+    platform: first?.platform || preferredPlatform || '聚合搜索',
+    coverGrad: first ? first.grad : key.length % COVER_GRADIENTS.length,
+    releaseDate: first?.releaseDate || '',
+    company: '',
+    bio: '',
+    trackIds: matchedTracks.map(t => t.id),
+    fallbackMode: true
+  };
+}
+
 registerGlobals({
   THEME_PRESETS,
   DYNAMIC_SIM,
@@ -442,6 +660,10 @@ registerGlobals({
   TRACKS,
   SEARCH_DEMO_TRACKS,
   SEARCH_DEMO_PLAYLISTS,
+  ARTIST_DETAILS,
+  ALBUM_DETAILS,
+  getArtistDetailData,
+  getAlbumDetailData,
   DISCOVER_PLATFORMS,
   PLATFORM_DISCOVER_CONFIG,
   SOURCES,
@@ -463,6 +685,10 @@ export {
   TRACKS,
   SEARCH_DEMO_TRACKS,
   SEARCH_DEMO_PLAYLISTS,
+  ARTIST_DETAILS,
+  ALBUM_DETAILS,
+  getArtistDetailData,
+  getAlbumDetailData,
   DISCOVER_PLATFORMS,
   PLATFORM_DISCOVER_CONFIG,
   SOURCES,

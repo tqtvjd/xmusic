@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.xmusic.core.network.UpdateRoute
+import com.xmusic.feature.discover.ArtistAlbumDetailViewModel
 import com.xmusic.feature.discover.SongListViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -196,6 +197,8 @@ class MainActivity : ComponentActivity() {
             val activeSkin by skinRepository.activeSkin.collectAsState()
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
+            val artistAlbumDetailViewModel: ArtistAlbumDetailViewModel = koinInject()
+            val artistAlbumState by artistAlbumDetailViewModel.uiState.collectAsState()
 
             var showFullPlayer by rememberSaveable { mutableStateOf(false) }
             var dockPanelExpanded by remember { mutableStateOf(false) }
@@ -376,7 +379,9 @@ class MainActivity : ComponentActivity() {
                 showFavorites ||
                 showHistory ||
                 showAgreementDocument ||
-                detailState.songList != null
+                detailState.songList != null ||
+                artistAlbumState.activePage != null ||
+                artistAlbumState.pendingArtistPickerTrack != null
 
             BackHandler(enabled = hasOverlay || dockPanelExpanded) {
                 when {
@@ -390,6 +395,8 @@ class MainActivity : ComponentActivity() {
                     showLocalBackup -> showLocalBackup = false
                     showAgreementDocument -> showAgreementDocument = false
                     showSettings -> showSettings = false
+                    artistAlbumState.pendingArtistPickerTrack != null || artistAlbumState.activePage != null ->
+                        artistAlbumDetailViewModel.handleBack()
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
                     detailState.songList != null && detailSearchBackIntercept -> detailSearchCloseSignal++

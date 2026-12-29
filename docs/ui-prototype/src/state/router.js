@@ -30,6 +30,10 @@ function switchTab(tab) {
   const enteringMine = tab === 'mine' && state.tab !== tab;
   state.tab = tab;
   state.selectedDetailPlaylist = null;
+  state.selectedArtistDetail = null;
+  state.selectedAlbumDetail = null;
+  state.detailBackStack = [];
+  globalThis.closeArtistPickerSheet?.();
   state.showFavoritesOverlay = false;
   state.showHistoryOverlay = false;
   state.showSettingsOverlay = false;
@@ -114,6 +118,8 @@ function syncChromeVisibility(routeMs) {
   const galleryActive = Boolean(document.getElementById('overlay-gallery')?.classList.contains('active'));
   const hasOverlay = Boolean(
     state.selectedDetailPlaylist ||
+    state.selectedArtistDetail ||
+    state.selectedAlbumDetail ||
     state.showFavoritesOverlay ||
     state.showHistoryOverlay ||
     state.showSettingsOverlay ||
@@ -293,6 +299,8 @@ function renderAll() {
   renderHistoryOverlay();
   renderSettings();
   renderDetail();
+  globalThis.renderArtistDetail?.();
+  globalThis.renderAlbumDetail?.();
   renderSkinOverlay();
   renderDisplayOverlay();
   renderBackgroundProtectionOverlay();

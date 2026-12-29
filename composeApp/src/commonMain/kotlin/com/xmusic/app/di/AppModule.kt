@@ -45,6 +45,7 @@ import com.xmusic.core.source.kw.KwMetadataProvider
 import com.xmusic.core.source.mg.MgMetadataProvider
 import com.xmusic.core.source.tx.TxMetadataProvider
 import com.xmusic.core.source.wy.WyMetadataProvider
+import com.xmusic.feature.discover.ArtistAlbumDetailViewModel
 import com.xmusic.feature.discover.LeaderboardViewModel
 import com.xmusic.feature.discover.SongListViewModel
 import com.xmusic.core.player.LyricController
@@ -214,6 +215,12 @@ val commonAppModule = module {
             scope = get(),
             initialPlatform = displayPrefs.lastSongListPlatform,
             cacheStorage = get()
+        )
+    }
+    single {
+        ArtistAlbumDetailViewModel(
+            sourceRepository = get(),
+            scope = get()
         )
     }
     single {

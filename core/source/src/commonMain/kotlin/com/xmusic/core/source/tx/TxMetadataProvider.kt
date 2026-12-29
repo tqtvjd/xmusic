@@ -1,7 +1,9 @@
 package com.xmusic.core.source.tx
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
@@ -594,6 +596,113 @@ class TxMetadataProvider(
         }
     }
 
+    override suspend fun getArtistDetail(
+        artistId: String,
+        artistName: String
+    ): AppResult<ArtistDetail> {
+        val safeMid = artistId.trim().takeIf { it.matches(TX_MID_REGEX) && !it.all(Char::isDigit) }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("QQ音乐歌手 MID 无效"))
+        val body = buildJsonObject {
+            putJsonObject("singer") {
+                put("module", "music.web_singer_info_svr")
+                put("method", "get_singer_detail_info")
+                putJsonObject("param") {
+                    put("singermid", safeMid)
+                    put("sin", 0)
+                    put("num", 30)
+                }
+            }
+            putJsonObject("album") {
+                put("module", "music.homepage.ArtistAlbumList")
+                put("method", "get_artist_album")
+                putJsonObject("param") {
+                    put("singermid", safeMid)
+                    put("begin", 0)
+                    put("num", 20)
+                }
+            }
+            putJsonObject("comm") {
+                put("ct", 24)
+                put("cv", 0)
+            }
+        }.toString()
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("QQ音乐歌手请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    TxResponseParser.parseArtistDetailResponse(response.data.body, safeMid, artistName)
+                }
+            }
+        }
+    }
+
+    override suspend fun getAlbumDetail(
+        albumId: String,
+        albumName: String,
+        artistName: String
+    ): AppResult<AlbumDetail> {
+        val safeMid = albumId.trim().takeIf { it.matches(TX_MID_REGEX) && !it.all(Char::isDigit) }
+            ?: return AppResult.Failure(AppError.UnsupportedAction("QQ音乐专辑 MID 无效"))
+        val body = buildJsonObject {
+            putJsonObject("info") {
+                put("module", "music.musichallAlbum.AlbumInfoServer")
+                put("method", "GetAlbumDetail")
+                putJsonObject("param") {
+                    put("albumMid", safeMid)
+                }
+            }
+            putJsonObject("songs") {
+                put("module", "music.musichallAlbum.AlbumSongList")
+                put("method", "GetAlbumSongList")
+                putJsonObject("param") {
+                    put("albumMid", safeMid)
+                    put("begin", 0)
+                    put("num", 50)
+                }
+            }
+            putJsonObject("comm") {
+                put("ct", 24)
+                put("cv", 0)
+            }
+        }.toString()
+        val request = HttpRequestSpec(
+            url = "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method = "POST",
+            headers = mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+                "Referer" to "https://y.qq.com/",
+                "User-Agent" to DEFAULT_UA
+            ),
+            body = body
+        )
+        return when (val response = httpClient.execute(request)) {
+            is AppResult.Failure -> response
+            is AppResult.Success -> {
+                if (response.data.statusCode !in 200..299) {
+                    AppResult.Failure(
+                        AppError.Network("QQ音乐专辑请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
+                    )
+                } else {
+                    TxResponseParser.parseAlbumDetailResponse(response.data.body, safeMid, albumName, artistName)
+                }
+            }
+        }
+    }
+
     private companion object {
         const val DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -602,5 +711,6 @@ class TxMetadataProvider(
         const val RETRY_DELAY_MS = 300L
         const val MAX_HOT_RETRY_ATTEMPTS = 6
         const val HOT_RETRY_DELAY_MS = 150L
+        val TX_MID_REGEX = Regex("^[A-Za-z0-9]+$")
     }
 }

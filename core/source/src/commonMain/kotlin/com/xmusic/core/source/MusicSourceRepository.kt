@@ -1,7 +1,9 @@
 package com.xmusic.core.source
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
@@ -187,4 +189,25 @@ interface MusicSourceRepository {
         limit: Int = 50
     ): AppResult<SearchResult> =
         AppResult.Failure(AppError.UnsupportedAction("暂不支持平台排行榜：${platform.displayName}"))
+
+    /**
+     * 获取歌手详情，缺失 ID 或平台受限时自动降级按歌手名聚合检索。
+     */
+    suspend fun getArtistDetail(
+        platform: MusicPlatform,
+        artistId: String?,
+        artistName: String
+    ): AppResult<ArtistDetail> =
+        AppResult.Failure(AppError.UnsupportedAction("暂不支持歌手详情：${platform.displayName}"))
+
+    /**
+     * 获取专辑详情，缺失 ID 或平台受限时自动降级按专辑名检索。
+     */
+    suspend fun getAlbumDetail(
+        platform: MusicPlatform,
+        albumId: String?,
+        albumName: String,
+        artistName: String
+    ): AppResult<AlbumDetail> =
+        AppResult.Failure(AppError.UnsupportedAction("暂不支持专辑详情：${platform.displayName}"))
 }

@@ -1,8 +1,11 @@
 package com.xmusic.core.source
 
+import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistAlbumItem
+import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
@@ -18,6 +21,8 @@ import com.xmusic.core.model.SongListSortOption
 import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
+import com.xmusic.core.model.parseTrackArtistRefs
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -1006,6 +1011,140 @@ class DefaultMusicSourceRepository(
             throw e
         } catch (e: Exception) {
             AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 热搜异常", e))
+        }
+    }
+
+    override suspend fun getArtistDetail(
+        platform: MusicPlatform,
+        artistId: String?,
+        artistName: String
+    ): AppResult<ArtistDetail> {
+        val cleanName = artistName.trim()
+        val cleanId = artistId?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("fallback_") }
+        val provider = providerMap[platform]
+        if (cleanId != null && provider != null) {
+            val nativeRes = try {
+                provider.getArtistDetail(cleanId, cleanName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppResult.Failure(AppError.Unknown("歌手详情请求异常", e))
+            }
+            if (nativeRes is AppResult.Success &&
+                (nativeRes.data.hotTracks.isNotEmpty() || nativeRes.data.albums.isNotEmpty())
+            ) {
+                return nativeRes
+            }
+        }
+        if (cleanName.isEmpty()) {
+            return AppResult.Failure(AppError.ParseError("缺少歌手名称"))
+        }
+        val searchRes = searchWithFallback(platform, cleanName, limit = 30)
+        if (searchRes is AppResult.Failure) return searchRes
+        val allTracks = (searchRes as AppResult.Success).data.tracks
+        val matchedTracks = allTracks.filter { track ->
+            parseTrackArtistRefs(track).any { it.name.equals(cleanName, ignoreCase = true) }
+        }.ifEmpty {
+            allTracks.filter { it.artist.contains(cleanName, ignoreCase = true) }
+        }
+        val aggregatedAlbums = matchedTracks
+            .filter { it.album.isNotBlank() }
+            .groupBy { it.album.trim() }
+            .entries
+            .map { (albumTitle, tracks) ->
+                val sample = tracks.first()
+                ArtistAlbumItem(
+                    id = sample.extra[TrackMetadataKeys.ALBUM_ID].orEmpty(),
+                    name = albumTitle,
+                    artist = cleanName,
+                    coverUrl = sample.coverUrl,
+                    trackCount = tracks.size,
+                    platform = sample.platform
+                )
+            }
+        return AppResult.Success(
+            ArtistDetail(
+                id = cleanId ?: "fallback_artist_$cleanName",
+                name = cleanName,
+                avatarUrl = matchedTracks.firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl,
+                platform = platform,
+                songCount = matchedTracks.size,
+                albumCount = aggregatedAlbums.size,
+                hotTracks = matchedTracks,
+                albums = aggregatedAlbums,
+                isFallbackSearch = true
+            )
+        )
+    }
+
+    override suspend fun getAlbumDetail(
+        platform: MusicPlatform,
+        albumId: String?,
+        albumName: String,
+        artistName: String
+    ): AppResult<AlbumDetail> {
+        val cleanAlbum = albumName.trim()
+        val cleanArtist = artistName.trim()
+        val cleanId = albumId?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("fallback_") }
+        val provider = providerMap[platform]
+        if (cleanId != null && provider != null) {
+            val nativeRes = try {
+                provider.getAlbumDetail(cleanId, cleanAlbum, cleanArtist)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppResult.Failure(AppError.Unknown("专辑详情请求异常", e))
+            }
+            if (nativeRes is AppResult.Success && nativeRes.data.tracks.isNotEmpty()) {
+                return nativeRes
+            }
+        }
+        val query = listOf(cleanAlbum, cleanArtist).filter { it.isNotEmpty() }.joinToString(" ")
+        if (query.isEmpty()) {
+            return AppResult.Failure(AppError.ParseError("缺少专辑名称"))
+        }
+        val searchRes = searchWithFallback(platform, query, limit = 30)
+        if (searchRes is AppResult.Failure) return searchRes
+        val allTracks = (searchRes as AppResult.Success).data.tracks
+        val matchedTracks = if (cleanAlbum.isNotEmpty()) {
+            allTracks.filter { it.album.equals(cleanAlbum, ignoreCase = true) }
+                .ifEmpty { allTracks.filter { it.album.contains(cleanAlbum, ignoreCase = true) } }
+        } else {
+            allTracks
+        }
+        val sample = matchedTracks.firstOrNull()
+        return AppResult.Success(
+            AlbumDetail(
+                id = cleanId ?: "fallback_album_$cleanAlbum",
+                name = cleanAlbum.ifEmpty { sample?.album.orEmpty() },
+                artist = cleanArtist.ifEmpty { sample?.artist.orEmpty() },
+                artistIds = sample?.extra?.get(TrackMetadataKeys.ARTIST_IDS)
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                coverUrl = sample?.coverUrl,
+                platform = sample?.platform ?: platform,
+                tracks = matchedTracks,
+                isFallbackSearch = true
+            )
+        )
+    }
+
+    private suspend fun searchWithFallback(
+        platform: MusicPlatform,
+        keyword: String,
+        limit: Int
+    ): AppResult<SearchResult> {
+        val primary = search(platform, keyword, page = 1, limit = limit)
+        if (primary is AppResult.Success && primary.data.tracks.isNotEmpty()) {
+            return primary
+        }
+        val fallback = searchAll(keyword, page = 1, limit = limit)
+        return when {
+            fallback is AppResult.Success && fallback.data.tracks.isNotEmpty() -> fallback
+            primary is AppResult.Success -> primary
+            else -> fallback
         }
     }
 

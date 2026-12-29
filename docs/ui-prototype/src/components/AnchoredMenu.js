@@ -45,6 +45,16 @@ function openTrackMoreSheet(id, anchorEl, favContext = null) {
         ${ICONS.switchSourceAction}
         <span>换源播放</span>
       </button>
+      <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openArtistFromTrack('${t.id}')">
+        ${ICONS.artistAction}
+        <span>查看歌手</span>
+      </button>
+      ${t.album ? `
+      <button class="track-more-item" role="menuitem" onclick="closeTrackMoreSheet();openAlbumFromTrack('${t.id}')">
+        ${ICONS.albumAction}
+        <span>查看专辑</span>
+      </button>
+      ` : ''}
       ${removeItemHtml}
     </div>
   `);
