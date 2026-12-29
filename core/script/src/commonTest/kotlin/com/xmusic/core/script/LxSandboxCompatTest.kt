@@ -34,7 +34,7 @@ class LxSandboxCompatTest {
     }
 
     private class FakeNetworkHttpClient(
-        private val responder: (HttpRequestSpec) -> AppResult<HttpResponseData>
+        private val responder: suspend (HttpRequestSpec) -> AppResult<HttpResponseData>
     ) : NetworkHttpClient {
         val requests = mutableListOf<HttpRequestSpec>()
         override suspend fun execute(request: HttpRequestSpec): AppResult<HttpResponseData> {
@@ -660,5 +660,134 @@ class LxSandboxCompatTest {
         assertIs<AppResult.Failure>(wyUnsupported)
         assertIs<com.xmusic.core.model.AppError.UnsupportedAction>(wyUnsupported.error)
         engine.close()
+    }
+
+    @Test
+    fun `HTTP 回调内自取消自身请求不会中断微任务与返回结果`() = runTest {
+        val http = FakeNetworkHttpClient { req ->
+            if (req.method == "HEAD") {
+                AppResult.Success(HttpResponseData(200, mapOf("Content-Type" to "audio/mpeg"), ""))
+            } else {
+                AppResult.Success(HttpResponseData(200, mapOf("Content-Type" to "application/json"), """{"url":"https://cdn.test/ok.mp3"}"""))
+            }
+        }
+        val engine = QuickJsLxScriptEngine(http)
+        val script = """
+            const { EVENT_NAMES, on, send, request } = globalThis.lx;
+            function reqPromise(url, opts) {
+              return new Promise((resolve, reject) => {
+                const abort = request(url, opts, (err, resp) => {
+                  if (err) reject(err); else resolve(resp);
+                });
+                abortHandles.push(abort);
+              });
+            }
+            const abortHandles = [];
+            on(EVENT_NAMES.request, async () => {
+              try {
+                const r1 = await reqPromise('https://api.test/song', { method: 'GET' });
+                const url = r1.body.url;
+                await reqPromise(url, { method: 'HEAD' });
+                return url;
+              } finally {
+                while (abortHandles.length) {
+                  abortHandles.pop()();
+                }
+              }
+            });
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '酷我', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+        """.trimIndent()
+
+        assertIs<AppResult.Success<*>>(engine.loadScript(script))
+        val res = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K, timeoutMs = 2_000L)
+        engine.close()
+        val ok = assertIs<AppResult.Success<com.xmusic.core.model.ResolvedMusicUrl>>(res)
+        assertEquals("https://cdn.test/ok.mp3", ok.data.url)
+    }
+
+    @Test
+    fun `定时器回调内自取消自身定时器不会中断 Promise 结算`() = runTest {
+        val http = FakeNetworkHttpClient { AppResult.Success(HttpResponseData(200, emptyMap(), "{}")) }
+        val engine = QuickJsLxScriptEngine(http)
+        val script = """
+            const { EVENT_NAMES, on, send } = globalThis.lx;
+            on(EVENT_NAMES.request, () => {
+              return new Promise((resolve) => {
+                let timerId = 0;
+                timerId = setTimeout(() => {
+                  clearTimeout(timerId);
+                  resolve('https://cdn.test/timer-ok.mp3');
+                }, 20);
+              });
+            });
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '酷我', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+        """.trimIndent()
+
+        assertIs<AppResult.Success<*>>(engine.loadScript(script))
+        val res = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K, timeoutMs = 2_000L)
+        engine.close()
+        val ok = assertIs<AppResult.Success<com.xmusic.core.model.ResolvedMusicUrl>>(res)
+        assertEquals("https://cdn.test/timer-ok.mp3", ok.data.url)
+    }
+
+    @Test
+    fun `宿主超时取消派发后脚本 pending 缓存可正常回收且不产生孤儿请求`() = runTest {
+        var attemptCount = 0
+        val http = FakeNetworkHttpClient { req ->
+            attemptCount++
+            if (req.url.contains("slow=1")) {
+                kotlinx.coroutines.delay(1_500L)
+            }
+            AppResult.Success(HttpResponseData(200, emptyMap(), """{"url":"https://cdn.test/recovered.mp3"}"""))
+        }
+        val engine = QuickJsLxScriptEngine(http)
+        val script = """
+            const { EVENT_NAMES, on, send, request } = globalThis.lx;
+            const pending = new Map();
+            let round = 0;
+            on(EVENT_NAMES.request, ({ info }) => {
+              const key = info.musicInfo.id;
+              if (pending.has(key)) return pending.get(key);
+              round++;
+              const slowFlag = round === 1 ? '1' : '0';
+              const work = (async () => {
+                try {
+                  return await new Promise((resolve, reject) => {
+                    request('https://api.test/url?slow=' + slowFlag, { method: 'GET' }, (err, resp) => {
+                      if (err) reject(err); else resolve(resp.body.url);
+                    });
+                  });
+                } catch (e) {
+                  // 模拟脚本在 catch 中尝试重试（如果处于宿主 abort 清理态，不应发出孤儿请求）
+                  request('https://api.test/orphan', { method: 'GET' }, () => {});
+                  throw e;
+                } finally {
+                  pending.delete(key);
+                }
+              })();
+              pending.set(key, work);
+              return work;
+            });
+            send(EVENT_NAMES.inited, {
+              sources: { kw: { name: '酷我', type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } }
+            });
+        """.trimIndent()
+
+        assertIs<AppResult.Success<*>>(engine.loadScript(script))
+        val first = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K, timeoutMs = 150L)
+        assertIs<AppResult.Failure>(first)
+        assertIs<com.xmusic.core.model.AppError.ScriptTimeout>(first.error)
+        // 验证 catch 里的孤儿请求未打到真实网络客户端
+        assertTrue(http.requests.none { it.url.contains("orphan") })
+
+        // 第二次同曲请求应拿到新结果，而不是卡在第一次的僵尸 Promise
+        val second = engine.resolveMusicUrl(sampleTrack(), AudioQuality.STANDARD_128K, timeoutMs = 2_000L)
+        engine.close()
+        val ok = assertIs<AppResult.Success<com.xmusic.core.model.ResolvedMusicUrl>>(second)
+        assertEquals("https://cdn.test/recovered.mp3", ok.data.url)
     }
 }

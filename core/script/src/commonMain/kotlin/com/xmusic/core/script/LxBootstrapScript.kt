@@ -323,9 +323,11 @@ internal object LxBootstrapScript {
 
           let nextTimerId = 1;
           const timerCallbacks = Object.create(null);
+          let abortingCallbacksDepth = 0;
 
           if (typeof globalThis.setTimeout === 'undefined') {
             globalThis.setTimeout = function(fn, ms, ...args) {
+              if (abortingCallbacksDepth > 0) return 0;
               const id = nextTimerId++;
               const delayMs = Math.max(0, Number(ms) || 0);
               timerCallbacks[id] = function() {
@@ -667,9 +669,30 @@ internal object LxBootstrapScript {
           }
 
           lockGlobal('__lxForgetCallbacks', function(httpIds, timerIds, zlibIds) {
-            if (Array.isArray(httpIds)) httpIds.forEach(id => { delete pendingHttpCallbacks[id]; });
-            if (Array.isArray(timerIds)) timerIds.forEach(id => { delete timerCallbacks[id]; });
-            if (Array.isArray(zlibIds)) zlibIds.forEach(id => { delete pendingZlibCallbacks[id]; });
+            abortingCallbacksDepth++;
+            try {
+              if (Array.isArray(timerIds)) timerIds.forEach(id => { delete timerCallbacks[id]; });
+              if (Array.isArray(httpIds)) {
+                httpIds.forEach(id => {
+                  const cb = pendingHttpCallbacks[id];
+                  delete pendingHttpCallbacks[id];
+                  if (typeof cb === 'function') {
+                    try { cb(new Error('请求已取消'), null, null); } catch (_) {}
+                  }
+                });
+              }
+              if (Array.isArray(zlibIds)) {
+                zlibIds.forEach(id => {
+                  const cb = pendingZlibCallbacks[id];
+                  delete pendingZlibCallbacks[id];
+                  if (cb && typeof cb.reject === 'function') {
+                    try { cb.reject(new Error('zlib 任务已取消')); } catch (_) {}
+                  }
+                });
+              }
+            } finally {
+              abortingCallbacksDepth--;
+            }
           });
 
           function request(url, optionsOrCallback, maybeCallback) {
@@ -679,6 +702,15 @@ internal object LxBootstrapScript {
               callback = optionsOrCallback;
             } else if (optionsOrCallback && typeof optionsOrCallback === 'object') {
               options = optionsOrCallback;
+            }
+
+            if (abortingCallbacksDepth > 0) {
+              if (typeof callback === 'function') {
+                Promise.resolve().then(() => {
+                  try { callback(new Error('请求已取消'), null, null); } catch (_) {}
+                });
+              }
+              return function cancel() {};
             }
 
             const headers = Object.assign({}, options.headers || {});

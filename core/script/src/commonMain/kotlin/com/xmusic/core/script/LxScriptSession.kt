@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -63,10 +64,17 @@ internal class LxScriptSession(
         pendingDispatches.value[id]?.complete(result)
     }
 
+    fun isAbortingOwner(): Boolean = evaluationOwner == ABORTED_OWNER
+
+    fun isDispatchPending(id: String): Boolean = pendingDispatches.value.containsKey(id)
+
     suspend fun evaluateOwned(dispatchId: String?, code: String) {
         if (closed.value) throw CancellationException("脚本会话已关闭")
         val previous = evaluationOwner
-        evaluationOwner = dispatchId?.takeIf(pendingDispatches.value::containsKey)
+        evaluationOwner = when (dispatchId) {
+            ABORTED_OWNER -> ABORTED_OWNER
+            else -> dispatchId?.takeIf(pendingDispatches.value::containsKey)
+        }
         try {
             engine.evaluate<Any?>(code)
         } finally {
@@ -88,6 +96,8 @@ internal class LxScriptSession(
         return launchTracked(activeHttpRequests, id, MAX_ACTIVE_HTTP_REQUESTS, block)
     }
 
+    suspend fun claimHttpForCallback(id: String): Boolean = claimForCallback(activeHttpRequests, id)
+
     fun cancelHttpRequest(id: String) {
         activeHttpRequests.getAndUpdate { it - id }[id]?.job?.cancel()
     }
@@ -96,11 +106,15 @@ internal class LxScriptSession(
         return launchTracked(activeZlibTasks, id, MAX_ACTIVE_ZLIB_TASKS, block)
     }
 
+    suspend fun claimZlibForCallback(id: String): Boolean = claimForCallback(activeZlibTasks, id)
+
     fun tryMarkUpdateAlertEmitted(): Boolean = updateAlertEmitted.compareAndSet(false, true)
 
     fun launchTimer(id: Long, block: suspend (String?) -> Unit): Boolean {
         return launchTracked(activeTimers, id, MAX_ACTIVE_TIMERS, block)
     }
+
+    suspend fun claimTimerForCallback(id: Long): Boolean = claimForCallback(activeTimers, id)
 
     fun cancelTimer(id: Long) {
         activeTimers.getAndUpdate { it - id }[id]?.job?.cancel()
@@ -132,13 +146,27 @@ internal class LxScriptSession(
             .onFailure { logger.e("LxScriptSession", "释放音源脚本实例失败", it) }
     }
 
+    private suspend fun <Key> claimForCallback(
+        jobs: MutableStateFlow<Map<Key, OwnedJob>>,
+        id: Key
+    ): Boolean {
+        if (closed.value) return false
+        val currentJob = currentCoroutineContext()[Job] ?: return false
+        while (true) {
+            val current = jobs.value
+            val owned = current[id] ?: return false
+            if (owned.job !== currentJob) return false
+            if (jobs.compareAndSet(current, current - id)) return true
+        }
+    }
+
     private fun <Key> launchTracked(
         jobs: MutableStateFlow<Map<Key, OwnedJob>>,
         id: Key,
         maxActive: Int,
         block: suspend (String?) -> Unit
     ): Boolean {
-        if (closed.value) return false
+        if (closed.value || evaluationOwner == ABORTED_OWNER) return false
         val owner = evaluationOwner
         val job = scope.launch(start = CoroutineStart.LAZY) { block(owner) }
         var accepted = false
@@ -169,6 +197,7 @@ internal class LxScriptSession(
     }
 
     companion object {
+        const val ABORTED_OWNER: String = "__lx_aborted__"
         const val MAX_MEMORY_BYTES: Long = 32L * 1024L * 1024L
         const val MAX_STACK_BYTES: Long = 512L * 1024L
         const val MAX_ACTIVE_HTTP_REQUESTS: Int = 32

@@ -328,7 +328,10 @@ class QuickJsLxScriptEngine(
                 val timers = json.encodeToString(callbacks.timerIds)
                 val zlibs = json.encodeToString(callbacks.zlibIds)
                 runCatching {
-                    session.engine.evaluate<Any?>("globalThis.__lxForgetCallbacks($http, $timers, $zlibs)")
+                    session.evaluateOwned(
+                        LxScriptSession.ABORTED_OWNER,
+                        "globalThis.__lxForgetCallbacks($http, $timers, $zlibs)"
+                    )
                 }.onFailure { logger.w(TAG, "清理已结束的脚本派发回调失败") }
             }
         }
@@ -552,12 +555,23 @@ class QuickJsLxScriptEngine(
                 val rawReq = args.getOrNull(2)?.toString().orEmpty()
                 val accepted = session.launchHttpRequest(reqId) { owner ->
                     val rawResult = handleBridgeHttpRequest(rawReq)
+                    if (!session.claimHttpForCallback(reqId)) return@launchHttpRequest
                     try {
                         val escapedReqId = json.encodeToString(reqId)
                         val escapedResult = json.encodeToString(rawResult)
                         session.evalMutex.withLock {
                             if (runtime.value.session === session) {
-                                session.evaluateOwned(owner, "globalThis.__lxOnHttpResult($escapedReqId, $escapedResult)")
+                                if (owner != null && !session.isDispatchPending(owner)) {
+                                    val canceledResult = json.encodeToString(
+                                        json.encodeToString(BridgeHttpResponse(error = "请求已取消"))
+                                    )
+                                    session.evaluateOwned(
+                                        LxScriptSession.ABORTED_OWNER,
+                                        "globalThis.__lxOnHttpResult($escapedReqId, $canceledResult)"
+                                    )
+                                } else {
+                                    session.evaluateOwned(owner, "globalThis.__lxOnHttpResult($escapedReqId, $escapedResult)")
+                                }
                             }
                         }
                     } catch (e: CancellationException) {
@@ -567,10 +581,14 @@ class QuickJsLxScriptEngine(
                     }
                 }
                 if (!accepted) {
-                    logger.w(TAG, "脚本并发 HTTP 请求超过上限，已拒绝: reqId=$reqId")
+                    val aborting = session.isAbortingOwner()
+                    if (!aborting) {
+                        logger.w(TAG, "脚本并发 HTTP 请求超过上限，已拒绝: reqId=$reqId")
+                    }
                     val escapedReqId = json.encodeToString(reqId)
+                    val rejectMsg = if (aborting) "请求已取消" else "并发网络请求超过安全上限"
                     val escapedResult = json.encodeToString(
-                        json.encodeToString(BridgeHttpResponse(error = "并发网络请求超过安全上限"))
+                        json.encodeToString(BridgeHttpResponse(error = rejectMsg))
                     )
                     session.launchDetachedCallback { owner ->
                         runCatching {
@@ -598,10 +616,18 @@ class QuickJsLxScriptEngine(
                 val ms = args.getOrNull(2)?.toString()?.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
                 val accepted = session.launchTimer(timerId) { owner ->
                     delay(ms)
+                    if (!session.claimTimerForCallback(timerId)) return@launchTimer
                     try {
                         session.evalMutex.withLock {
                             if (runtime.value.session === session) {
-                                session.evaluateOwned(owner, "globalThis.__lxOnTimer($timerId)")
+                                if (owner != null && !session.isDispatchPending(owner)) {
+                                    session.evaluateOwned(
+                                        LxScriptSession.ABORTED_OWNER,
+                                        "globalThis.__lxForgetCallbacks([], [$timerId], [])"
+                                    )
+                                } else {
+                                    session.evaluateOwned(owner, "globalThis.__lxOnTimer($timerId)")
+                                }
                             }
                         }
                     } catch (e: CancellationException) {
@@ -610,7 +636,7 @@ class QuickJsLxScriptEngine(
                         logger.w(TAG, "执行 JS 定时器回调异常: timerId=$timerId", e)
                     }
                 }
-                if (!accepted) {
+                if (!accepted && !session.isAbortingOwner()) {
                     logger.w(TAG, "脚本并发定时器超过上限，已忽略: timerId=$timerId")
                 }
                 Unit
@@ -714,12 +740,23 @@ class QuickJsLxScriptEngine(
                     }.getOrElse { e ->
                         BridgeBinaryResult(ok = false, error = e.message ?: "zlib 处理失败")
                     }
+                    if (!session.claimZlibForCallback(opId)) return@launchZlibTask
                     try {
                         val escapedId = json.encodeToString(opId)
                         val escapedResult = json.encodeToString(json.encodeToString(opResult))
                         session.evalMutex.withLock {
                             if (runtime.value.session === session) {
-                                session.evaluateOwned(owner, "globalThis.__lxOnZlibResult($escapedId, $escapedResult)")
+                                if (owner != null && !session.isDispatchPending(owner)) {
+                                    val canceledResult = json.encodeToString(
+                                        json.encodeToString(BridgeBinaryResult(ok = false, error = "zlib 任务已取消"))
+                                    )
+                                    session.evaluateOwned(
+                                        LxScriptSession.ABORTED_OWNER,
+                                        "globalThis.__lxOnZlibResult($escapedId, $canceledResult)"
+                                    )
+                                } else {
+                                    session.evaluateOwned(owner, "globalThis.__lxOnZlibResult($escapedId, $escapedResult)")
+                                }
                             }
                         }
                     } catch (e: CancellationException) {
@@ -730,8 +767,9 @@ class QuickJsLxScriptEngine(
                 }
                 if (!accepted) {
                     val escapedId = json.encodeToString(opId)
+                    val rejectMsg = if (session.isAbortingOwner()) "zlib 任务已取消" else "并发 zlib 任务超过安全上限"
                     val escapedResult = json.encodeToString(
-                        json.encodeToString(BridgeBinaryResult(ok = false, error = "并发 zlib 任务超过安全上限"))
+                        json.encodeToString(BridgeBinaryResult(ok = false, error = rejectMsg))
                     )
                     session.launchDetachedCallback { owner ->
                         runCatching {
