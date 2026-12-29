@@ -41,10 +41,14 @@ object SkinSchemaConstants {
         "dockPanelSurface", "dockSecondaryInk", "dockHighlight"
     )
 
+    private val sceneSlot = Regex("^scene[A-Z][a-zA-Z0-9]{1,31}$")
+    fun acceptsAsset(slot: String): Boolean = slot in ASSET_SLOTS || sceneSlot.matches(slot)
+
     val ASSET_SLOTS: Set<String> = setOf(
         "preview", "headerHome", "headerLite", "playerDecor", "vinylTexture", "vinylFrame",
         "tonearm", "miniVinyl", "headerChart", "headerLibrary", "coverA", "coverB", "coverC",
-        "emptyDecor", "featureDecor", "chartDecor", "libraryDecor"
+        "emptyDecor", "featureDecor", "chartDecor", "libraryDecor",
+        "sceneChartHanging", "sceneMineHanging"
     )
 }
 
@@ -121,11 +125,62 @@ data class PlayerPalettePolicy(
 )
 
 /**
+ * 首页三页沉浸场景模板配置（由应用内置渲染器按预设与色值驱动）。
+ */
+@Serializable
+data class SkinHomeScenePolicy(
+    val preset: String = "none",
+    val immersiveStatusBar: Boolean = false,
+    val controlSurface: String? = null,
+    val titleShadow: String? = null,
+    val bottomPaddingDp: Map<String, Int> = emptyMap(),
+    val discoverSky: List<String> = emptyList(),
+    val chartSky: List<String> = emptyList(),
+    val mineSky: List<String> = emptyList(),
+    val accentColor: String? = null
+)
+
+/**
+ * 全局可复用氛围粒子遮罩配置（飘雪、花瓣、星尘）。
+ */
+@Serializable
+data class SkinAmbientOverlayPolicy(
+    val preset: String = "none",
+    val color: String? = null,
+    val targets: List<String> = emptyList()
+)
+
+/**
+ * 全屏播放器场景与特效模板配置。
+ */
+@Serializable
+data class SkinPlayerScenePolicy(
+    val preset: String = "none",
+    val backdropMode: String = "legacy",
+    val ambientPreset: String = "wave",
+    val ringPreset: String = "interlace",
+    val favoriteBurst: String = "none",
+    val accentColor: String? = null
+)
+
+/**
+ * 声明式多皮肤场景模板聚合策略。
+ */
+@Serializable
+data class SkinScenesPolicy(
+    val layers: Map<String, List<SceneLayer>> = emptyMap(),
+    val home: SkinHomeScenePolicy = SkinHomeScenePolicy(),
+    val ambientOverlay: SkinAmbientOverlayPolicy = SkinAmbientOverlayPolicy(),
+    val player: SkinPlayerScenePolicy = SkinPlayerScenePolicy()
+)
+
+/**
  * 皮肤组件级覆盖配置。
  */
 @Serializable
 data class SkinComponents(
     val layout: SkinLayoutPresets? = null,
+    val scenes: SkinScenesPolicy? = null,
     val scene: Map<String, String> = emptyMap(),
     val categorySelector: Map<String, String> = emptyMap(),
     val miniPlayer: Map<String, String> = emptyMap(),
@@ -255,6 +310,14 @@ object SkinManifestValidator {
     private val MATERIAL_TYPES = setOf("linearGradient", "radialGradient")
     private val MATERIAL_SLOTS = setOf("header", "miniPlayer", "player", "selected", "playButton")
     private val PALETTE_MODES = setOf("adaptive", "blended", "fixed")
+    private val SCENE_HOME_PRESETS = setOf("none", "spring")
+    private val SCENE_AMBIENT_OVERLAY_PRESETS = setOf("none", "snowfall", "petals", "stardust")
+    private val SCENE_AMBIENT_TARGETS = setOf("minePinned", "playlistDetail")
+    private val SCENE_PLAYER_PRESETS = setOf("none", "spring")
+    private val SCENE_BACKDROP_MODES = setOf("legacy", "independent")
+    private val SCENE_PLAYER_AMBIENT_PRESETS = setOf("wave", "warm_glow")
+    private val SCENE_PLAYER_RING_PRESETS = setOf("interlace", "golden_pulse")
+    private val SCENE_FAVORITE_BURSTS = setOf("none", "firework")
 
     /**
      * 校验 [manifest] 所有声明字段是否符合协议白名单与安全边界，失败返回 [Result.failure]。
@@ -290,6 +353,11 @@ object SkinManifestValidator {
             require(layout.feature in LAYOUT_FEATURE) { "非法的推荐布局预设: ${layout.feature}" }
             require(layout.chartArt in LAYOUT_CHART_ART) { "非法的榜单封面预设: ${layout.chartArt}" }
             require(layout.ornamentMotion in LAYOUT_MOTION) { "非法的装饰动效预设: ${layout.ornamentMotion}" }
+        }
+
+        manifest.components.scenes?.let { scenes ->
+            validateScenes(scenes)
+            scenes.validateLayers()
         }
 
         manifest.components.player?.let { player ->
@@ -335,8 +403,11 @@ object SkinManifestValidator {
             listOf("start", "end", "foreground", "highlight")
         )
 
+        require(manifest.assets.values.distinct().size < SkinSchemaConstants.MAX_ZIP_ENTRIES) {
+            "皮肤文件数超出上限"
+        }
         for ((slot, path) in manifest.assets) {
-            if (slot in SkinSchemaConstants.ASSET_SLOTS) {
+            if (SkinSchemaConstants.acceptsAsset(slot)) {
                 require(SkinSchemaConstants.ASSET_PATH_REGEX.matches(path)) { "非法的资源路径: $path" }
             }
         }
@@ -358,6 +429,43 @@ object SkinManifestValidator {
                 require(weight.fullscreen.isFinite() && weight.fullscreen in 0.0..1.0) { "themeWeight.fullscreen 越界" }
             }
         }
+    }
+
+    private fun validateScenes(scenes: SkinScenesPolicy) {
+        val home = scenes.home
+        require(home.preset in SCENE_HOME_PRESETS) { "非法的首页场景预设: ${home.preset}" }
+        validateSkyStops("discoverSky", home.discoverSky)
+        validateSkyStops("chartSky", home.chartSky)
+        validateSkyStops("mineSky", home.mineSky)
+        home.accentColor?.let {
+            require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(it)) { "home.accentColor 非法: $it" }
+        }
+
+        val ambient = scenes.ambientOverlay
+        require(ambient.preset in SCENE_AMBIENT_OVERLAY_PRESETS) { "非法的氛围粒子预设: ${ambient.preset}" }
+        ambient.color?.let {
+            require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(it)) { "ambientOverlay.color 非法: $it" }
+        }
+        require(ambient.targets.size <= 8) { "ambientOverlay.targets 数量超出上限" }
+        for (target in ambient.targets) {
+            require(target in SCENE_AMBIENT_TARGETS) { "非法的氛围粒子目标: $target" }
+        }
+
+        val player = scenes.player
+        require(player.preset in SCENE_PLAYER_PRESETS) { "非法的播放器场景预设: ${player.preset}" }
+        require(player.backdropMode in SCENE_BACKDROP_MODES) { "非法的播放器背景模式: ${player.backdropMode}" }
+        require(player.ambientPreset in SCENE_PLAYER_AMBIENT_PRESETS) { "非法的播放器氛围预设: ${player.ambientPreset}" }
+        require(player.ringPreset in SCENE_PLAYER_RING_PRESETS) { "非法的播放器光环预设: ${player.ringPreset}" }
+        require(player.favoriteBurst in SCENE_FAVORITE_BURSTS) { "非法的收藏粒子预设: ${player.favoriteBurst}" }
+        player.accentColor?.let {
+            require(SkinSchemaConstants.HEX_COLOR_REGEX.matches(it)) { "player.accentColor 非法: $it" }
+        }
+    }
+
+    private fun validateSkyStops(name: String, stops: List<String>) {
+        if (stops.isEmpty()) return
+        require(stops.size in 2..6) { "$name 色标数量须为 2..6" }
+        require(stops.all { SkinSchemaConstants.HEX_COLOR_REGEX.matches(it) }) { "$name 包含非法颜色" }
     }
 
     private fun validateComponentColors(

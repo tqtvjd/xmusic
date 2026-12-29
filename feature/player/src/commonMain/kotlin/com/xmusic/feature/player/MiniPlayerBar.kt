@@ -33,6 +33,7 @@ import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.floatingSurface
 import com.xmusic.core.designsystem.theme.rememberDockTokens
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
+import com.xmusic.core.model.MiniPlayerTexture
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.player.actions
@@ -57,6 +58,8 @@ internal expect fun fullPalette(): DerivedPlayerPalette?
 internal expect fun playerBackground(mini: Boolean): Modifier
 
 interface PlayerTransition {
+    /** 相对播放器根容器的最终布局，不随共享转场的逐帧缩放移动。 */
+    fun rect(slot: PlayerSlot): androidx.compose.ui.geometry.Rect? = null
     fun anchor(slot: PlayerSlot, description: String? = null): Modifier
     fun surfaceAnchor(cornerRadius: Dp): Modifier = anchor(PlayerSlot.MiniSurface)
     fun panelSource(slot: PlayerSlot): Modifier
@@ -94,6 +97,8 @@ fun MiniPlayerBar(
     panelExpanded: Boolean = false,
     onTogglePanel: () -> Unit = {},
     horizontalPadding: Dp = 16.dp,
+    texture: MiniPlayerTexture = MiniPlayerTexture.PLAIN,
+    floatingNotesEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val track = playback.currentTrack ?: return
@@ -137,30 +142,42 @@ fun MiniPlayerBar(
             .height(54.dp)
     }
 
-    Surface(
-        border = BorderStroke(1.dp, dockTokens.miniBorder),
-        onClick = {
-            if (compactFoldProvider != null && compactFoldProvider() > 0.5f) {
-                onTogglePanel()
-            } else {
-                onOpenFullPlayer()
-            }
-        },
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.floatingSurface,
-        modifier = modifier
-            .then(capsuleModifier)
-            .then(if (panelExpanded) Modifier else transition.surfaceAnchor(if (isFoldedNow) 28.dp else 27.dp))
-            .then(transition.drag)
-            .xmusicFloatingShadow(CircleShape, XMusicFloatingLevel.MiniBar)
-    ) {
-        Row(
+    Box(modifier = modifier) {
+        Surface(
+            border = BorderStroke(1.dp, dockTokens.miniBorder),
+            onClick = {
+                if (compactFoldProvider != null && compactFoldProvider() > 0.5f) {
+                    onTogglePanel()
+                } else {
+                    onOpenFullPlayer()
+                }
+            },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.floatingSurface,
             modifier = Modifier
-                .fillMaxSize()
-                .then(miniBackground)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .then(capsuleModifier)
+                .then(if (panelExpanded) Modifier else transition.surfaceAnchor(if (isFoldedNow) 28.dp else 27.dp))
+                .then(transition.drag)
+                .xmusicFloatingShadow(CircleShape, XMusicFloatingLevel.MiniBar)
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(miniBackground)
+            ) {
+                MiniPlayerTextureOverlay(
+                    texture = texture,
+                    playing = playback.status == PlaybackStatus.PLAYING,
+                    tintColor = dockTokens.miniInk,
+                    foldProvider = compactFoldProvider,
+                    modifier = Modifier.matchParentSize()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
             val discModifier = if (compactFoldProvider != null) {
                 Modifier
                     .size(40.dp)
@@ -232,6 +249,16 @@ fun MiniPlayerBar(
                     .clip(CircleShape)
                     .clickable(enabled = extrasEnabled, onClick = onOpenQueue)
                     .then(transition.anchor(PlayerSlot.MiniQueue, "播放队列"))
+            )
+        }
+        }
+        }
+        if (floatingNotesEnabled && !isFoldedNow && !panelExpanded) {
+            MiniFloatingNotesOverlay(
+                enabled = true,
+                playing = playback.status == PlaybackStatus.PLAYING,
+                tintColor = dockTokens.miniAccent,
+                modifier = Modifier.padding(horizontal = horizontalPadding)
             )
         }
     }

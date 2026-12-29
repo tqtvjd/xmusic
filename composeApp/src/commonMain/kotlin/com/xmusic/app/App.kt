@@ -56,6 +56,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
+import com.xmusic.core.designsystem.theme.SceneMotionGate
 import com.xmusic.core.designsystem.theme.SkinGradient
 import com.xmusic.core.designsystem.theme.SkinRepository
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
@@ -636,7 +638,12 @@ fun App(
         }
         CompositionLocalProvider(
             LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName,
-            LocalPlaybackWaveVisible provides isAppForeground
+            LocalPlaybackWaveVisible provides isAppForeground,
+            LocalSceneMotionGate provides SceneMotionGate(
+                playing = playerState.playback.status == PlaybackStatus.PLAYING,
+                animationsAllowed = isAppForeground,
+                homeVisible = isAppForeground && !hasOverlay && !showFullPlayer && !showAgreementDocument
+            )
         ) {
             Box(
                 modifier = Modifier
@@ -1283,6 +1290,8 @@ fun App(
                                     onToggleCompactNav = userPrefsViewModel::setCompactNavigationBar,
                                     onToggleShowOriginalPlatformName = userPrefsViewModel::setShowOriginalPlatformName,
                                     onToggleShowCommentEntry = userPrefsViewModel::setShowCommentEntry,
+                                    onSelectMiniPlayerTexture = userPrefsViewModel::setMiniPlayerTexture,
+                                    onToggleMiniFloatingNotes = userPrefsViewModel::setMiniFloatingNotes,
                                     onSelectThemeMode = userPrefsViewModel::setThemeMode,
                                     onToggleDynamicColor = userPrefsViewModel::setDynamicColorEnabled,
                                     onSelectThemePreset = userPrefsViewModel::setThemePreset
@@ -1584,6 +1593,8 @@ fun App(
                                                 panelExpanded = dockPanelExpanded && compactDockSplit,
                                                 onTogglePanel = { onDockPanelExpandedChange(!dockPanelExpanded) },
                                                 horizontalPadding = 0.dp,
+                                                texture = displayPrefs.miniPlayerTexture,
+                                                floatingNotesEnabled = displayPrefs.miniFloatingNotes,
                                                 modifier = Modifier.then(motion.fade(PlayerFade.DockShell))
                                             )
                                         }
@@ -1610,7 +1621,9 @@ fun App(
                                                     onOpenFullPlayer = { onShowFullPlayerChange(true) },
                                                     onTogglePlayPause = togglePlayback,
                                                     onSkipToNext = skipToNext,
-                                                    onOpenQueue = { showQueueSheet = true }
+                                                    onOpenQueue = { showQueueSheet = true },
+                                                    texture = displayPrefs.miniPlayerTexture,
+                                                    floatingNotesEnabled = displayPrefs.miniFloatingNotes
                                                 )
                                                 PlaybackErrorBar(
                                                     playerState.playbackNotice,

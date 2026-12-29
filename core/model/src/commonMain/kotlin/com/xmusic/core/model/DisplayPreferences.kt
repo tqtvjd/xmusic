@@ -46,6 +46,16 @@ enum class LyricTextAlign(val displayName: String) {
     RIGHT("右对齐")
 }
 
+/**
+ * 迷你播放器背景材质档位（全皮肤与默认主题通用）。
+ */
+@Serializable
+enum class MiniPlayerTexture(val displayName: String) {
+    PLAIN("原版纯色"),
+    VINYL("黑胶流光"),
+    WAVE("流动声波")
+}
+
 /** 封面动效互相独立，关闭双线时仍保留配色选择。 */
 @Serializable
 data class CoverEffects(
@@ -111,6 +121,8 @@ data class DisplayPreferences(
     val showLyricRomaji: Boolean = false,
     val bluetoothLyricEnabled: Boolean = false,
     val coverEffects: CoverEffects = CoverEffects(),
+    val miniPlayerTexture: MiniPlayerTexture = MiniPlayerTexture.PLAIN,
+    val miniFloatingNotes: Boolean = false,
     val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences(),
     val favoriteSortBy: FavoriteSortBy = FavoriteSortBy.MANUAL,
     val favoriteSortOrder: FavoriteSortOrder = FavoriteSortOrder.ASC,

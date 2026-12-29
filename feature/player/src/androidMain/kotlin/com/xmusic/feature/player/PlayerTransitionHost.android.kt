@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +89,7 @@ internal class AndroidPlayerTransition(initial: PlayerPage) : PlayerTransition {
     var onExpanded: (Boolean) -> Unit = {}
     var scale by mutableFloatStateOf(1f)
 
-    fun rect(slot: PlayerSlot): Rect? = bounds[slot]?.translate(-root)
+    override fun rect(slot: PlayerSlot): Rect? = bounds[slot]?.translate(-root)
 
     override fun surfaceAnchor(cornerRadius: Dp): Modifier =
         Modifier.onGloballyPositioned {
@@ -363,7 +364,12 @@ actual fun PlayerTransitionHost(
     val showDetail = hasTrack && (expanded || motion.present || motion.moving || motion.dragging)
     val homeWaveVisible = waveVisible && (!showDetail || motion.moving || motion.dragging)
     val palette = rememberPlayerPalette(playback.currentTrack?.coverUrl)
-    CompositionLocalProvider(LocalPlayerPalette provides palette) {
+    CompositionLocalProvider(
+        LocalPlayerPalette provides palette,
+        LocalSceneMotionGate provides LocalSceneMotionGate.current.copy(
+            isTransitioning = motion.moving || motion.dragging
+        )
+    ) {
         Box(Modifier.fillMaxSize().onGloballyPositioned {
             motion.root = it.positionInRoot()
             motion.height = it.size.height.toFloat()

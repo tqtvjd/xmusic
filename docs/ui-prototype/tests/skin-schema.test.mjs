@@ -13,12 +13,12 @@ test('目录、清单、版本和全部静态资源一致', async () => {
   assert.equal(entries.length, index.skins.length);
   const spring = entries.find(e => e.id === 'spring-2027');
   assert.ok(spring);
-  assert.equal(spring.version, 5);
+  assert.equal(spring.version, 7);
   assert.ok(spring.sizeBytes > 0);
   for (const entry of entries.slice(1)) {
     const skin = readManifest(await json(entry.manifest), entry);
     assert.ok(skin.assets.preview, '正式包应包含 preview 图槽');
-    assert.equal(Object.keys(skin.assets).length, 17);
+    assert.equal(Object.keys(skin.assets).length, 31);
     const files = Object.values(skin.assets).map(file => entry.id + '/' + file);
     if (entry.preview && !files.includes(entry.preview)) files.push(entry.preview);
     for (const file of files) {
@@ -110,18 +110,22 @@ test('从带装饰的预设切换到纯配色或默认主题，不残留布局�
   const skin = readManifest(tide, tide);
   const images = { miniVinyl: 'mini.webp', vinylTexture: 'vinyl.webp', tonearm: 'arm.webp' };
   const layered = { ...skin, materials: { ...skin.materials, header: { type: 'linearGradient', colors: ['#752030', '#902120'] } },
+    components: { ...skin.components, scenes: { home: { preset: 'spring' }, player: { preset: 'spring' } } },
     images: { headerHome: 'home.webp', headerChart: 'chart.webp', headerLibrary: 'mine.webp' } };
-  for (const [id, next] of [[tide.id, layered], ['spring-2027', { ...layered, images: {} }], ['default', null]]) {
-    paintSkin('spring-2027', layered, 'light');
+  // 任意声明 scenes 的皮肤 ID 均可激活，不再依赖硬编码 ID；切至无 scenes 或缺图皮肤立即清理。
+  for (const [id, next] of [[tide.id, skin], ['custom-spring', { ...layered, images: {} }], ['default', null]]) {
+    paintSkin('custom-spring', layered, 'light');
     assert.equal(phone.dataset.homeScene, 'spring');
+    assert.ok(!style.has('--skin-scenes-home'));
     paintSkin(id, next, 'dark');
     assert.equal(phone.dataset.homeScene, undefined);
   }
-  const playerOnly = { ...skin, images:{}, materials:{ player:layered.materials.header } };
-  paintSkin('spring-2027', playerOnly, 'light');
+  const playerOnly = { ...skin, images:{}, materials:{ player:layered.materials.header },
+    components: { ...skin.components, scenes: { player: { preset: 'spring' } } } };
+  paintSkin('custom-spring', playerOnly, 'light');
   assert.equal(phone.dataset.playerScene, 'spring');
   assert.equal(phone.dataset.homeScene, undefined);
-  paintSkin(tide.id, playerOnly, 'light');
+  paintSkin(tide.id, skin, 'light');
   assert.equal(phone.dataset.playerScene, undefined);
   paintSkin(tide.id, { ...skin, images, legacyMini: true }, 'dark');
   assert.match(phone.dataset.materials, /\bsplitMini\b/);
@@ -156,7 +160,7 @@ test('无插图主题可独立定义主视觉，拒绝非法颜色和跨目录�
   assert.throws(() => readManifest(tide, target));
 });
 
-test('合并后的新春正式包包含 V4–V7 全部配置与 17 张 WebP 资源', async () => {
+test('合并后的新春正式包包含 V4–V7 及场景模板配置与 31 张 WebP 资源', async () => {
   const spring = readIndex(index).find(item => item.id === 'spring-2027');
   const data = await json(spring.manifest);
   const skin = readManifest(data, spring);
@@ -165,13 +169,49 @@ test('合并后的新春正式包包含 V4–V7 全部配置与 17 张 WebP 资�
     themeWeight: { mini: 0.8, fullscreen: 0.6 }
   });
   assert.deepEqual(skin.components.layout, { feature: 'standard', chartArt: 'record', ornamentMotion: 'reveal' });
+  assert.equal(skin.components.scenes.home.preset, 'spring');
+  assert.equal(skin.components.scenes.ambientOverlay.preset, 'snowfall');
+  assert.equal(skin.components.scenes.player.backdropMode, 'independent');
   assert.equal(skin.colors.light.onPrimary, '#FFFFFF');
   assert.equal(skin.colors.dark.onPrimary, '#450910');
   assert.equal(skin.colors.amoled.background, '#000000');
   assert.equal(skin.colors.light.dockInk, '#501823');
   assert.equal(skin.colors.dark.dockAccent, '#FFD992');
   assert.equal(skin.ratio, data.components.player.coverRatio);
-  assert.equal(Object.keys(skin.assets).length, 17);
+  assert.equal(Object.keys(skin.assets).length, 31);
+});
+
+test('scenes 协议校验合法预设、忽略未知字段、支持预览合并并拒绝非法输入', () => {
+  const validScenes = {
+    home: { preset: 'spring', immersiveStatusBar: true, discoverSky: ['#F4431E', '#5B0925A6'], accentColor: '#FFEFAE', extra: 1 },
+    ambientOverlay: { preset: 'snowfall', color: '#FFFFFF', targets: ['minePinned', 'playlistDetail'] },
+    player: { preset: 'spring', backdropMode: 'independent', ambientPreset: 'warm_glow', ringPreset: 'golden_pulse', favoriteBurst: 'firework' }
+  };
+  const parsed = readManifest({ ...minimal, components: { scenes: validScenes } }, entry);
+  assert.equal(parsed.components.scenes.home.extra, undefined);
+  assert.deepEqual(parsed.components.scenes.ambientOverlay.targets, ['minePinned', 'playlistDetail']);
+
+  const patch = { ...minimal, baseVersion: 1, version: 2, components: { scenes: { player: { favoriteBurst: 'none' } } } };
+  const merged = readPreview({ ...minimal, components: { scenes: validScenes } }, entry, patch).skin;
+  assert.equal(merged.components.scenes.player.favoriteBurst, 'none');
+  assert.equal(merged.components.scenes.player.ambientPreset, 'warm_glow');
+  assert.equal(validScenes.player.favoriteBurst, 'firework');
+
+  for (const badScenes of [
+    null, [], 'spring',
+    { home: { preset: 'unknown' } },
+    { home: { immersiveStatusBar: 'yes' } },
+    { home: { discoverSky: ['#112233'] } },
+    { home: { chartSky: ['#112233', 'red'] } },
+    { ambientOverlay: { preset: 'rain' } },
+    { ambientOverlay: { targets: ['settings'] } },
+    { player: { backdropMode: 'floating' } },
+    { player: { ambientPreset: 'aurora' } },
+    { player: { ringPreset: 'rainbow' } },
+    { player: { favoriteBurst: 'confetti' } }
+  ]) {
+    assert.throws(() => readManifest({ ...minimal, components: { scenes: badScenes } }, entry));
+  }
 });
 
 test('支持纯远程索引条目，拒绝非 HTTPS、非法 sha256 及越界 sizeBytes', () => {
@@ -232,4 +272,30 @@ test('拒绝错包、大写图片路径、非静态路径及非法配色参数',
     ...['../a.webp', 'assets/A.webp', 'assets/a.js', 'https://example.org/a.png', 'assets/%2e%2e/a.png'].map(headerHome => ({ assets: { headerHome } }))]) {
     assert.throws(() => readManifest({ ...minimal, ...bad }, entry));
   }
+});
+
+test('场景扩展拒绝越界、任意路径、非法动画和过量实例', async () => {
+  const entry = index.skins[1];
+  const data = await json(entry.manifest);
+  const stack = data.components.scenes.layers.discover;
+  const lantern = stack.find(l => l.type === 'repeater');
+  assert.equal(lantern.points.length,10);
+  for (const bad of [{asset:'../x'}, {points:Array(17).fill(lantern.points[0])},
+    {motion:{type:'spin', periodSec:0}}, {opacity:NaN}, {motion:{type:'js',periodSec:3}}]) {
+    stack[0] = {...lantern,...bad};
+    assert.throws(() => readManifest(data,entry));
+  }
+  stack[0] = lantern;
+  data.assets.sceneMoon = '../paths.png';
+  assert.throws(() => readManifest(data,entry));
+});
+
+test('无春节预设的图层包可使用自定义槽位，限制合计文件数', () => {
+  const data = {schemaVersion:1,id:'moon',version:1,assets:{sceneMoon:'assets/moon.webp'},
+    components:{scenes:{layers:{playerBackdrop:[{type:'image',asset:'sceneMoon',
+      motion:{type:'drift',periodSec:10}}]}}}};
+  const skin = readManifest(data,data);
+  assert.equal(skin.components.scenes.layers.playerBackdrop[0].asset,'sceneMoon');
+  for (let i=0; i<49; i++) data.assets['sceneCloud'+i] = 'assets/cloud'+i+'.webp';
+  assert.throws(() => readManifest(data,data));
 });

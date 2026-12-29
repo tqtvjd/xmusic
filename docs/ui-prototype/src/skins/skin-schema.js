@@ -15,10 +15,21 @@ const roles = ['primary', 'onPrimary', 'background', 'surface', 'onSurface', 'on
   'dockSurface', 'dockInk', 'dockAccent', 'dockLine', 'dockShadow', 'dockTint',
   'dockPanelSurface', 'dockSecondaryInk', 'dockHighlight'];
 const slots = ['preview', 'headerHome', 'headerLite', 'playerDecor', 'vinylTexture', 'vinylFrame', 'tonearm', 'miniVinyl',
-  'headerChart', 'headerLibrary', 'coverA', 'coverB', 'coverC', 'emptyDecor', 'featureDecor', 'chartDecor', 'libraryDecor'];
+  'headerChart', 'headerLibrary', 'coverA', 'coverB', 'coverC', 'emptyDecor', 'featureDecor', 'chartDecor', 'libraryDecor',
+  'sceneChartHanging', 'sceneMineHanging'];
 // 只在应用已有的呈现方式间选择。主题不能定义尺寸、元素或事件。
 const layoutPresets = {
   feature: ['standard', 'compact', 'grid'], chartArt: ['covers', 'record'], ornamentMotion: ['still', 'reveal']
+};
+const scenePresets = {
+  home: ['none', 'spring'],
+  ambientOverlay: ['none', 'snowfall', 'petals', 'stardust'],
+  ambientTargets: ['minePinned', 'playlistDetail'],
+  player: ['none', 'spring'],
+  backdropMode: ['legacy', 'independent'],
+  ambientPreset: ['wave', 'warm_glow'],
+  ringPreset: ['interlace', 'golden_pulse'],
+  favoriteBurst: ['none', 'firework']
 };
 const componentKeys = {
   categorySelector: ['selectedText'], miniPlayer: ['borderColor', 'progressColor', 'foreground', 'secondary'],
@@ -102,6 +113,123 @@ function readPlayerPalette(value) {
   return policy;
 }
 
+function readSkyStops(value) {
+  if (value === undefined) return undefined;
+  check(Array.isArray(value) && (value.length === 0 || (value.length >= 2 && value.length <= 6)) &&
+    value.every(c => typeof c === 'string' && hex.test(c)));
+  return [...value];
+}
+
+const sceneSlot = /^scene[A-Z][a-zA-Z0-9]{1,31}$/;
+const tabs = ['discover','chart','mine'];
+const record = v => v && typeof v === 'object' && !Array.isArray(v);
+const between = (v,a,b) => Number.isFinite(v) && v >= a && v <= b;
+function ranges(obj, rules) {
+  check(record(obj));
+  for (const [keys,a,b] of rules) for (const key of keys.split(' ')) {
+    if (obj[key] !== undefined) check(between(obj[key],a,b));
+  }
+}
+function numbers(list, max, a, b) {
+  check(Array.isArray(list) && list.length <= max && list.every(v => between(v,a,b)));
+}
+function validateLayer(l) {
+  ranges(l, [['left top offsetYWidth',-2,2],['anchorX inset opacity',0,1],['widthRatio',.01,3],
+    ['maxWidthDp',1,2048],['aspectRatio',.1,20],['narrowScale',.1,1]]);
+  const {type, asset, colors=[], points=[], motion:m, effect:e, gradient='vertical',tile=false} = l;
+  check(['image','repeater','gradient','effect'].includes(type) && typeof tile === 'boolean');
+  check(['vertical','horizontal','radial'].includes(gradient));
+  check(Array.isArray(colors) && colors.length <= 8 && colors.every(c => typeof c === 'string' && hex.test(c)));
+  check(!tile || type === 'image');
+  numbers(l.ropes ?? [],8,-512,512);
+  if (type === 'image' || type === 'repeater') check(typeof asset === 'string' && (slots.includes(asset) || sceneSlot.test(asset)));
+  else check(asset === undefined && m === undefined && colors.length >= 2);
+  check(Array.isArray(points) && points.length <= 16 && (type === 'repeater') === !!points.length);
+  for (const p of points) {
+    ranges(p, [['scale',.1,4],['phaseSec',-120,120],['periodSec',.2,120]]);
+    check(between(p.xRatio,-1,2) && between(p.yRatio,-1,2));
+  }
+  if (m !== undefined) {
+    ranges(m, [['pivotX pivotY minAlpha',0,1],['minScale',.1,1],['minDeg maxDeg',-360,360],['phaseSec',-120,120]]);
+    check(['sway','breathe','burstCycle','spin','drift'].includes(m.type) && between(m.periodSec,.2,120));
+    check(typeof (m.onlyWhenPlaying ?? false) === 'boolean');
+    numbers(m.clip ?? [],32,0,1);
+    check(!m.clip?.length || (m.clip.length >= 6 && m.clip.length % 2 === 0));
+  }
+  check((type === 'effect') === (e !== undefined));
+  if (e !== undefined) {
+    ranges(e, [['count',1,144],['sizeDp',.1,64],['wind',-128,128],['fadeStart fadeEnd',0,1],
+      ['periodSec',.2,120],['jitterSec',0,30]]);
+    check(Number.isInteger(e.count ?? 24) && (e.fadeStart ?? .78) < (e.fadeEnd ?? 1));
+    check(['fallingParticles','fireworks','bezierGlow','ambientGlow','pulseRing'].includes(e.type));
+    check(['snow','petals','leaves','rain','stardust','confetti'].includes(e.shape ?? 'snow'));
+    numbers(e.regions ?? [],16,0,1);
+    numbers(e.curve ?? [],8,-2,2);
+    check(!(e.regions?.length % 4) && (e.type !== 'bezierGlow' || e.curve?.length === 8));
+  }
+}
+
+function readScenes(value) {
+  if (value === undefined) return undefined;
+  check(value && typeof value === 'object' && !Array.isArray(value));
+  const result = {};
+  if (value.home !== undefined) {
+    const h = value.home;
+    check(h && typeof h === 'object' && !Array.isArray(h));
+    const home = {};
+    if (h.preset !== undefined) { check(scenePresets.home.includes(h.preset)); home.preset = h.preset; }
+    if (h.immersiveStatusBar !== undefined) { check(typeof h.immersiveStatusBar === 'boolean'); home.immersiveStatusBar = h.immersiveStatusBar; }
+    for (const skyKey of ['discoverSky', 'chartSky', 'mineSky']) {
+      const stops = readSkyStops(h[skyKey]);
+      if (stops !== undefined) home[skyKey] = stops;
+    }
+    if (h.accentColor !== undefined) { check(typeof h.accentColor === 'string' && hex.test(h.accentColor)); home.accentColor = h.accentColor; }
+    for (const key of ['titleShadow','controlSurface']) if (h[key] !== undefined) {
+      check(typeof h[key] === 'string' && hex.test(h[key]));
+      home[key] = h[key];
+    }
+    if (h.bottomPaddingDp !== undefined) {
+      check(record(h.bottomPaddingDp));
+      for (const [tab,dp] of Object.entries(h.bottomPaddingDp)) check(tabs.includes(tab) && Number.isInteger(dp) && between(dp,0,96));
+      home.bottomPaddingDp = h.bottomPaddingDp;
+    }
+    result.home = home;
+  }
+  if (value.layers !== undefined) {
+    check(record(value.layers));
+    for (const [key, stack] of Object.entries(value.layers)) {
+      check([...tabs,'playerBackdrop'].includes(key) && Array.isArray(stack) && between(stack.length,1,20));
+      stack.forEach(validateLayer);
+    }
+    result.layers = value.layers;
+  }
+  if (value.ambientOverlay !== undefined) {
+    const a = value.ambientOverlay;
+    check(a && typeof a === 'object' && !Array.isArray(a));
+    const ambientOverlay = {};
+    if (a.preset !== undefined) { check(scenePresets.ambientOverlay.includes(a.preset)); ambientOverlay.preset = a.preset; }
+    if (a.color !== undefined) { check(typeof a.color === 'string' && hex.test(a.color)); ambientOverlay.color = a.color; }
+    if (a.targets !== undefined) {
+      check(Array.isArray(a.targets) && a.targets.length <= 8 && a.targets.every(t => scenePresets.ambientTargets.includes(t)));
+      ambientOverlay.targets = [...a.targets];
+    }
+    result.ambientOverlay = ambientOverlay;
+  }
+  if (value.player !== undefined) {
+    const p = value.player;
+    check(p && typeof p === 'object' && !Array.isArray(p));
+    const player = {};
+    if (p.preset !== undefined) { check(scenePresets.player.includes(p.preset)); player.preset = p.preset; }
+    if (p.backdropMode !== undefined) { check(scenePresets.backdropMode.includes(p.backdropMode)); player.backdropMode = p.backdropMode; }
+    if (p.ambientPreset !== undefined) { check(scenePresets.ambientPreset.includes(p.ambientPreset)); player.ambientPreset = p.ambientPreset; }
+    if (p.ringPreset !== undefined) { check(scenePresets.ringPreset.includes(p.ringPreset)); player.ringPreset = p.ringPreset; }
+    if (p.favoriteBurst !== undefined) { check(scenePresets.favoriteBurst.includes(p.favoriteBurst)); player.favoriteBurst = p.favoriteBurst; }
+    if (p.accentColor !== undefined) { check(typeof p.accentColor === 'string' && hex.test(p.accentColor)); player.accentColor = p.accentColor; }
+    result.player = player;
+  }
+  return result;
+}
+
 export function readManifest(data, entry) {
   check(data?.schemaVersion === 1 && data.id === entry.id && data.version === entry.version);
   const colors = {}, materials = {}, assets = {}, components = {};
@@ -131,7 +259,11 @@ export function readManifest(data, entry) {
       components.layout[key] = layout[key];
     }
   }
-  for (const key of slots) {
+  const scenes = readScenes(data.components?.scenes);
+  if (scenes !== undefined) components.scenes = scenes;
+  check(new Set(Object.values(data.assets ?? {})).size < 50);
+  for (const key of Object.keys(data.assets ?? {})) {
+    if (!slots.includes(key) && !sceneSlot.test(key)) continue;
     const path = data.assets?.[key];
     if (path === undefined) continue;
     check(typeof path === 'string' && imagePath.test(path));
@@ -158,7 +290,16 @@ export function readPreview(data, entry, preview) {
   // 基础包降级为纯配色时，不凭预览补丁重新启用缺失的材质。
   if (Object.keys(patch.materials).some(key => !skin.materials[key])) return { skin };
   for (const group of ['colors', 'components']) {
-    for (const [key, values] of Object.entries(patch[group])) Object.assign(skin[group][key], values);
+    for (const [key, values] of Object.entries(patch[group])) {
+      if (group === 'components' && key === 'scenes') {
+        skin.components.scenes ??= {};
+        for (const [subKey, subVal] of Object.entries(values)) {
+          skin.components.scenes[subKey] = { ...skin.components.scenes[subKey], ...subVal };
+        }
+      } else {
+        Object.assign(skin[group][key], values);
+      }
+    }
   }
   Object.assign(skin.materials, patch.materials);
   Object.assign(skin.assets, patch.assets);

@@ -26,7 +26,7 @@ internal fun AssetManager.readBundledSkin(): FestivalSkin? = try {
     val data = skinJson.decodeFromString<SkinManifest>(open("$id/manifest.json").bufferedReader().use { it.readText() })
     SkinManifestValidator.validate(data, expectedId = id, expectedVersion = entry.version).getOrThrow()
 
-    val validAssets = data.assets.filterKeys { it in SkinSchemaConstants.ASSET_SLOTS }
+    val validAssets = data.assets.filterKeys { SkinSchemaConstants.acceptsAsset(it) }
         .filterValues { SkinSchemaConstants.ASSET_PATH_REGEX.matches(it) }
         .toMutableMap()
     if ("preview" !in validAssets) {

@@ -40,6 +40,7 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.DisplayPreferences
+import com.xmusic.core.model.MiniPlayerTexture
 import com.xmusic.core.model.ThemeMode
 import com.xmusic.core.model.ThemePreset
 
@@ -54,6 +55,8 @@ fun DisplaySettingsScreen(
     onToggleCompactNav: (Boolean) -> Unit,
     onToggleShowOriginalPlatformName: (Boolean) -> Unit,
     onToggleShowCommentEntry: (Boolean) -> Unit = {},
+    onSelectMiniPlayerTexture: (MiniPlayerTexture) -> Unit = {},
+    onToggleMiniFloatingNotes: (Boolean) -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectThemePreset: (ThemePreset) -> Unit,
@@ -227,6 +230,87 @@ fun DisplaySettingsScreen(
                         Switch(
                             checked = preferences.showCommentEntry,
                             onCheckedChange = onToggleShowCommentEntry
+                        )
+                    }
+                }
+
+                // 2.4 迷你播放器背景与音符
+                DisplayCard {
+                    Text(
+                        text = "迷你播放器背景材质",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "选择底部迷你播放胶囊的动态背景纹理",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MiniPlayerTexture.entries.forEach { texture ->
+                            val selected = preferences.miniPlayerTexture == texture
+                            val optionShape = RoundedCornerShape(12.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(optionShape)
+                                    .background(
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        }
+                                    )
+                                    .clickable { onSelectMiniPlayerTexture(texture) }
+                                    .padding(vertical = 10.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = texture.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "播放时飘动音符",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "播放音乐时在迷你唱片上方飘出轻量音符",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = preferences.miniFloatingNotes,
+                            onCheckedChange = onToggleMiniFloatingNotes
                         )
                     }
                 }

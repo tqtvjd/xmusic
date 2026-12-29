@@ -1,5 +1,5 @@
 // 单朵烟花共用归一化时间轴，粒子轨迹在一次绽放中保持稳定。
-export function drawFirework(ctx, x, y, radius, age, seed) {
+export function drawFirework(ctx, x, y, radius, age, seed, palette) {
   if (age < 0 || age >= 1) return;
   ctx.save();
   ctx.translate(x, y);
@@ -7,7 +7,7 @@ export function drawFirework(ctx, x, y, radius, age, seed) {
   if (age < .3) {
     const u = age / .3;
     const h = radius * 1.6 * (1 - u) ** 2;
-    ctx.strokeStyle = '#ffd479';
+    ctx.strokeStyle = palette?.[0] ?? '#ffd479';
     for (let j = 0; j < 10; j++) {
       ctx.globalAlpha = (1 - j / 10) * u;
       ctx.beginPath();
@@ -24,7 +24,7 @@ export function drawFirework(ctx, x, y, radius, age, seed) {
       const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
       const fall = radius * .32 * u * u;
       const tail = Math.max(0, spread - .28 * (1 - u));
-      ctx.strokeStyle = ['#fff5bb','#ffb04c','#ff7551'][i % 3];
+      ctx.strokeStyle = palette?.[i % palette.length] ?? ['#fff5bb','#ffb04c','#ff7551'][i % 3];
       ctx.globalAlpha = (1 - u ** 1.4) * (.8 + .2 * Math.cos(i + u * 22));
       ctx.lineWidth = 1.65 - u;
       ctx.beginPath();

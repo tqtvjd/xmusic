@@ -11,17 +11,17 @@
     {
       "id": "spring-2027",
       "name": "新春版",
-      "version": 5,
+      "version": 7,
       "minSchemaVersion": 1,
       "maxSchemaVersion": 1,
       "minAppVersion": "1.4.0",
       "description": "2027 · 丁未羊年",
       "manifest": "spring-2027/manifest.json",
       "preview": "spring-2027/assets/preview.webp",
-      "previewUrl": "https://cdn.xmusic.app/skins/spring-2027/v5/preview.webp",
-      "downloadUrl": "https://cdn.xmusic.app/skins/spring-2027/v5/spring-2027-v5.zip",
-      "sha256": "5c1d7e4b6c9a2f8d0e3b1a9c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e",
-      "sizeBytes": 524905,
+      "previewUrl": "https://cdn.xmusic.app/skins/spring-2027/v7/preview.webp",
+      "downloadUrl": "https://cdn.xmusic.app/skins/spring-2027/v7/spring-2027-v7.zip",
+      "sha256": "7e74aa8d4509e9011abf8f64196ac607187c768f4b77b50ed7a74435cb29f392",
+      "sizeBytes": 748785,
       "updatedAt": "2026-12-28T08:00:00Z"
     }
   ]

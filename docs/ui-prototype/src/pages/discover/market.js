@@ -43,7 +43,8 @@ function paint(now) {
 // 复用首页图层。皮肤退出或页面重新渲染时断开旧画布。
 export function syncMarket() {
   const scene = screen.querySelector('.home-scene');
-  const enabled = phone.dataset.homeScene === 'spring' && scene;
+  const shared = phone.sceneLayers?.discover?.every(l => !l.asset || phone.sceneImages?.[l.asset]);
+  const enabled = !shared && phone.dataset.homeScene === 'spring' && scene;
   if (layer && (!enabled || !scene.contains(layer))) {
     size.disconnect();
     layer.closest('.home-scene')?.querySelector('.scene-distance').replaceChildren();

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.xmusic.core.designsystem.component.XMusicCoverImage
+import com.xmusic.core.designsystem.component.HomeSceneTab
 import com.xmusic.core.designsystem.component.XMusicHomeHeaderContainer
 import com.xmusic.core.designsystem.component.homeTabContentEnter
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
@@ -102,7 +103,7 @@ fun LeaderboardScreen(
     var boardTabRecenterKey by remember { mutableIntStateOf(0) }
 
     Column(modifier = modifier.fillMaxSize()) {
-        XMusicHomeHeaderContainer {
+        XMusicHomeHeaderContainer(sceneTab = HomeSceneTab.CHART, scroll = listState) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -152,7 +153,7 @@ fun LeaderboardScreen(
 
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(),
+            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(listState, HomeSceneTab.CHART),
             contentPadding = PaddingValues(
                 start = XMusicSpacing.lg,
                 top = 6.dp,

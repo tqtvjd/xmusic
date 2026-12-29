@@ -11,6 +11,7 @@ import com.xmusic.core.model.FavoriteSortOrder
 import com.xmusic.core.model.FavoriteTrackKey
 import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
+import com.xmusic.core.model.MiniPlayerTexture
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackPreferences
 import com.xmusic.core.model.PlaybackSnapshot
@@ -147,6 +148,14 @@ class UserPreferencesViewModel(
 
     fun setShowCommentEntry(show: Boolean) {
         updateDisplay { it.copy(showCommentEntry = show) }
+    }
+
+    fun setMiniPlayerTexture(texture: MiniPlayerTexture) {
+        updateDisplay { it.copy(miniPlayerTexture = texture) }
+    }
+
+    fun setMiniFloatingNotes(enabled: Boolean) {
+        updateDisplay { it.copy(miniFloatingNotes = enabled) }
     }
 
     fun setLastSongListPlatform(platform: MusicPlatform) {

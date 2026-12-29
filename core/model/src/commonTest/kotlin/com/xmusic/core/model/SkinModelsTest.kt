@@ -142,4 +142,94 @@ class SkinModelsTest {
         assertEquals(5, index.skins[1].version)
         assertEquals(524905L, index.skins[1].sizeBytes)
     }
+
+    @Test
+    fun 场景模板协议支持正常解析与向后兼容并拦截非法枚举与色值() {
+        val fullScenes = SkinScenesPolicy(
+            home = SkinHomeScenePolicy(
+                preset = "spring",
+                immersiveStatusBar = true,
+                discoverSky = listOf("#F4431E", "#5B0925A6"),
+                chartSky = listOf("#D02E22", "#540E30", "#941327"),
+                mineSky = listOf("#DC3925", "#6F0C24"),
+                accentColor = "#FFEFAE"
+            ),
+            ambientOverlay = SkinAmbientOverlayPolicy(
+                preset = "snowfall",
+                color = "#FFFFFF",
+                targets = listOf("minePinned", "playlistDetail")
+            ),
+            player = SkinPlayerScenePolicy(
+                preset = "spring",
+                backdropMode = "independent",
+                ambientPreset = "warm_glow",
+                ringPreset = "golden_pulse",
+                favoriteBurst = "firework",
+                accentColor = "#FFD78A"
+            )
+        )
+        val valid = SkinManifest(
+            schemaVersion = 1,
+            id = "custom-festival",
+            version = 1,
+            components = SkinComponents(scenes = fullScenes),
+            assets = mapOf(
+                "sceneChartHanging" to "assets/hanging_chart.webp",
+                "sceneMineHanging" to "assets/hanging_mine.webp"
+            )
+        )
+        assertTrue(SkinManifestValidator.validate(valid).isSuccess)
+
+        // 旧版缺省 scenes 向后兼容
+        val legacy = SkinManifest(schemaVersion = 1, id = "legacy-skin", version = 1)
+        assertTrue(SkinManifestValidator.validate(legacy).isSuccess)
+        assertNull(legacy.components.scenes)
+
+        // 非法枚举、单色天空数组、非法色值、非法 target、路径穿越均被拒绝
+        val invalidCases = listOf(
+            fullScenes.copy(home = fullScenes.home.copy(preset = "unknown")),
+            fullScenes.copy(home = fullScenes.home.copy(discoverSky = listOf("#FF0000"))),
+            fullScenes.copy(home = fullScenes.home.copy(chartSky = listOf("#FF0000", "red"))),
+            fullScenes.copy(home = fullScenes.home.copy(accentColor = "url(x)")),
+            fullScenes.copy(ambientOverlay = fullScenes.ambientOverlay.copy(preset = "rain")),
+            fullScenes.copy(ambientOverlay = fullScenes.ambientOverlay.copy(color = "bad")),
+            fullScenes.copy(ambientOverlay = fullScenes.ambientOverlay.copy(targets = listOf("settings"))),
+            fullScenes.copy(player = fullScenes.player.copy(preset = "neon")),
+            fullScenes.copy(player = fullScenes.player.copy(backdropMode = "floating")),
+            fullScenes.copy(player = fullScenes.player.copy(ambientPreset = "aurora")),
+            fullScenes.copy(player = fullScenes.player.copy(ringPreset = "rainbow")),
+            fullScenes.copy(player = fullScenes.player.copy(favoriteBurst = "confetti")),
+            fullScenes.copy(player = fullScenes.player.copy(accentColor = "#12345"))
+        )
+        for (badScenes in invalidCases) {
+            assertTrue(
+                SkinManifestValidator.validate(valid.copy(components = SkinComponents(scenes = badScenes))).isFailure
+            )
+        }
+        assertTrue(
+            SkinManifestValidator.validate(
+                valid.copy(assets = mapOf("sceneChartHanging" to "../outside.webp"))
+            ).isFailure
+        )
+
+        val legacyPrefs = json.decodeFromString<DisplayPreferences>("""{"playlistColumns":2,"skinId":"spring-2027"}""")
+        assertEquals(MiniPlayerTexture.PLAIN, legacyPrefs.miniPlayerTexture)
+        assertFalse(legacyPrefs.miniFloatingNotes)
+    }
+
+    @Test
+    fun 场景扩展限制槽位路径和动画预算() {
+        val layer = SceneLayer("repeater", "sceneMoon", points = listOf(ScenePoint(.1f, .2f)))
+        fun valid(item: SceneLayer, path: String = "assets/moon.webp") =
+            SkinManifestValidator.validate(SkinManifest(
+                schemaVersion = 1, id = "moon", version = 1, assets = mapOf("sceneMoon" to path),
+                components = SkinComponents(scenes = SkinScenesPolicy(layers = mapOf("mine" to listOf(item))))
+            )).isSuccess
+        assertTrue(valid(layer))
+        assertTrue(!valid(layer, "../moon.webp"))
+        assertTrue(!valid(layer.copy(points = List(17) { layer.points.first() })))
+        assertTrue(!valid(layer.copy(motion = LayerMotion("spin", 0f))))
+        assertTrue(!valid(layer.copy(opacity = Float.NaN)))
+        assertTrue(!valid(layer.copy(asset = "scene_bad")))
+    }
 }

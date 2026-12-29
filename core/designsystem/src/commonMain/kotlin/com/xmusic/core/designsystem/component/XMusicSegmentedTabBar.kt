@@ -229,7 +229,7 @@ fun <T> XMusicSegmentedTabBar(
 
     val skin = LocalFestivalSkin.current
     val selection = skin?.brush("selected") ?: SolidColor(MaterialTheme.colorScheme.primary)
-    val trackColor = skin?.color("header.glass") ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    val trackColor = LocalHomeControlSurface.current ?: skin?.color("header.glass") ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val outline = skin?.color("header.outline")
 
     Box(

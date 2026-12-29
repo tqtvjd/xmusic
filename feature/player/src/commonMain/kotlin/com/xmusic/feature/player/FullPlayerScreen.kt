@@ -73,6 +73,7 @@ import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.component.festivalSelection
+import com.xmusic.core.designsystem.component.parseHexColorOrDefault
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.usesCoverPalette
@@ -164,16 +165,40 @@ fun FullPlayerScreen(
                     .then(transition.fade(PlayerFade.SurfaceDepth))
                     .then(playerBackground(mini = false))
             ) {
+                val playerScene = skin?.scenes?.player
+                val independentDecor = if (playerScene?.backdropMode == "independent") {
+                    skin.image("playerDecor")
+                } else null
+                val stack = skin?.scenes?.layers?.get("playerBackdrop")
+                if (stack != null) {
+                    com.xmusic.core.designsystem.component.SkinSceneRenderer(
+                        stack, !state.showLyrics, Modifier.matchParentSize()
+                    )
+                } else if (independentDecor != null) {
+                    PlayerIndependentBackdropDecor(
+                        decor = independentDecor,
+                        transition = transition,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
                 Canvas(Modifier.matchParentSize()) {
                     if (lyricDimAlpha > 0f) drawRect(Color.Black.copy(alpha = lyricDimAlpha))
                 }
                 if (!state.showLyrics && coverEffects.ambient) {
-                    XMusicPlaybackWave(
-                        active = playback.status == PlaybackStatus.PLAYING,
-                        style = WaveStyle.Background,
-                        modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Wave))
-                            .alpha(if (skin == null) 1f else .48f)
-                    )
+                    if (playerScene?.ambientPreset == "warm_glow") {
+                        PlayerWarmGlowAmbient(
+                            active = playback.status == PlaybackStatus.PLAYING,
+                            accentColor = parseHexColorOrDefault(playerScene.accentColor, Color(0xFFFFD78A)),
+                            modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Wave))
+                        )
+                    } else {
+                        XMusicPlaybackWave(
+                            active = playback.status == PlaybackStatus.PLAYING,
+                            style = WaveStyle.Background,
+                            modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Wave))
+                                .alpha(if (skin == null) 1f else .48f)
+                        )
+                    }
                 }
             }
         }

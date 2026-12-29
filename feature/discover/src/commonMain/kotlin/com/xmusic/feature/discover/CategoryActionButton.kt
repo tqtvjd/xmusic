@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.xmusic.core.designsystem.component.LocalHomeControlSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ internal fun CategoryActionButton(
     val selectedFill = if (label != null) skin?.brush("selected") else null
     val selectedInk = skin?.color("categorySelector.selectedText") ?: colors.onPrimaryContainer
     val background = animateColorAsState(
-        if (label == null) skin?.color("header.glass") ?: colors.surfaceContainerHigh else colors.primaryContainer,
+        if (label == null) LocalHomeControlSurface.current ?: skin?.color("header.glass") ?: colors.surfaceContainerHigh else colors.primaryContainer,
         tween(categoryMotionMillis(label)),
         label = "分类操作底色"
     )

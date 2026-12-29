@@ -9,7 +9,7 @@
     animation:snow-appear .45s ease-out;
     &::before,&::after {
       content:""; position:absolute; inset:-100% -15px 0;
-      background:url("../styles/spring/snow.svg") 50% 0/100% 50% repeat-y;
+      background:var(--skin-scene-snow,url("../styles/spring/snow.svg")) 50% 0/100% 50% repeat-y;
       animation:snow-fall 9s linear -3s infinite;
     }
     &::after {

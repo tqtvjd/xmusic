@@ -39,13 +39,13 @@
       text-shadow:0 1px 3px #53031d90;
     }
   }
-  --scene-near:url("./spring/glints.svg");
+  --scene-near:var(--skin-scene-glints,url("./spring/glints.svg"));
   --scene-sky:linear-gradient(180deg,transparent,#5b0925a6),
     radial-gradient(ellipse at 52% 50%,#f4431e,transparent 72%);
-  .home-head { padding-top:calc(24px + var(--scene-inset)); padding-bottom:26px; }
-  .home-head .page-title { text-shadow:0 2px 6px #640514aa; }
+  .home-head { padding-top:calc(24px + var(--scene-inset)); padding-bottom:var(--scene-padding-discover,26px); }
+  .home-head .page-title { text-shadow:0 2px 6px var(--scene-title-shadow,#640514aa); }
   .home-head :is(.search-launch span,.platform-trigger,.unified-tab-track,.tag-filter-btn:not(.active)):not(:hover,:active) {
-    background-color:#600c2299;
+    background-color:var(--scene-control,#600c2299);
   }
   .home-head .page-header > .icon-btn { filter:drop-shadow(0 1px 2px #59061e88); }
   .home-scene::after {
@@ -55,12 +55,12 @@
   }
   .home-scene::before {
     content:""; position:absolute; inset:0;
-    background:url("./spring-paper.svg") center/42px;
+    background:var(--skin-scene-paper,url("./spring-paper.svg")) center/42px;
     opacity:.06;
   }
   .home-scene .scene-light { opacity:.78; top:var(--scene-inset); }
   #screen-playlist {
-    --scene-west:url("./spring/melody.svg");
+    --scene-west:var(--skin-scene-melody,url("./spring/melody.svg"));
     --scene-main:var(--skin-header-home);
     .scene-left { opacity:.48; top:var(--scene-inset); }
     .scene-subject {
@@ -70,10 +70,11 @@
     }
   }
   #screen-leaderboard {
-    --scene-far:url("./spring/melody.svg");
-    --scene-west:url("./spring/burst.svg");
+    .home-head { padding-bottom:var(--scene-padding-chart,26px); }
+    --scene-far:var(--skin-scene-melody,url("./spring/melody.svg"));
+    --scene-west:var(--skin-scene-burst,url("./spring/burst.svg"));
     --scene-east:var(--scene-west);
-    --scene-main:url("./hanging-chart.webp");
+    --scene-main:var(--skin-scene-chart-hanging, url("./hanging-chart.webp"));
     --scene-sky:radial-gradient(ellipse at 58% 48%,#d02e22,transparent 62%),
       linear-gradient(180deg,transparent,#540e30 74%,#941327);
     .scene-distance { opacity:.44; top:var(--scene-inset); }
@@ -90,24 +91,25 @@
     }
   }
   #screen-mine {
-    --scene-far:url("./spring/window.svg");
-    --scene-east:url("./spring/plum.svg");
-    --scene-main:url("./hanging-mine.webp");
+    --scene-far:var(--skin-scene-window,url("./spring/window.svg"));
+    --scene-east:var(--skin-scene-plum,url("./spring/plum.svg"));
+    --scene-main:var(--skin-scene-mine-hanging, url("./hanging-mine.webp"));
     --scene-sky:radial-gradient(ellipse at 55% 40%,#dc3925,transparent 60%),
       linear-gradient(180deg,transparent,#6f0c24);
-    .home-head { padding-bottom:45px; }
+    .home-head { padding-bottom:var(--scene-padding-mine,45px); }
     .scene-distance { opacity:.37; top:calc(var(--scene-inset) * .5); }
     .scene-right { opacity:.85; }
     /* 灯笼挂点跟随梅枝坐标。单独取出灯笼，裁去原图越过树枝的引线。 */
     .scene-right::after {
       content:""; position:absolute; left:40%; top:29.5%; translate:-50% 0;
       width:22px; height:52px;
-      background:var(--scene-main) -48px -11px / 198px 88px no-repeat;
+      background:var(--skin-scene-mine-lantern,none) center/100% 100% no-repeat,
+        var(--scene-main) -48px -11px / 198px 88px no-repeat;
       transform-origin:50% 0;
       @container (max-width:340px) { scale:.82; }
     }
     .scene-subject {
-      inset:var(--scene-inset) 0 auto; height:88px; background-size:198px 88px;
+      inset:var(--scene-inset) 0 auto; height:88px; background:var(--skin-scene-mine-fu,var(--scene-main)) center/198px 88px no-repeat;
       transform-origin:calc(50% - 3px) 14%;
       clip-path:polygon(0 0,calc(50% - 51px) 0,calc(50% - 51px) 100%,
         calc(50% - 29px) 100%,calc(50% - 29px) 0,100% 0,100% 100%,0 100%);
@@ -139,4 +141,21 @@
   50% { opacity:.28; transform:scale(1.12); }
   72% { opacity:0; transform:scale(1.14); }
   75% { opacity:0; transform:scale(.4); }
+}
+
+/* 声明式绘制接管装饰，旧预设仅在素材缺失时显示。 */
+#phone[data-home-scene] .home-scene.has-stack {
+  background:none;
+  &::before,&::after,> i { display:none; }
+}
+#phone #full-player.has-stack .fp-backdrop-art { display:none; }
+#phone[data-home-scene="layers"] {
+  .home-head { padding-top:24px; }
+  #screen-playlist .home-head { padding-bottom:var(--scene-padding-discover,26px); }
+  #screen-leaderboard .home-head { padding-bottom:var(--scene-padding-chart,26px); }
+  #screen-mine .home-head { padding-bottom:var(--scene-padding-mine,45px); }
+  .home-head .page-title { text-shadow:0 2px 6px var(--scene-title-shadow,transparent); }
+  .home-head :is(.search-launch span,.platform-trigger,.unified-tab-track,.tag-filter-btn:not(.active)) {
+    background-color:var(--scene-control,var(--skin-header-glass));
+  }
 }

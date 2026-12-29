@@ -1,6 +1,9 @@
 package com.xmusic.feature.discover
 
+import com.xmusic.core.designsystem.component.AmbientParticleOverlay
+import com.xmusic.core.designsystem.component.parseHexColorOrDefault
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -738,6 +741,22 @@ private fun DetailImmersiveHero(
                 .graphicsLayer { alpha = closingAlphaState.value }
                 .background(scrim)
         )
+
+        val detailSkin = LocalFestivalSkin.current
+        val detailMotionGate = LocalSceneMotionGate.current
+        val detailAmbient = detailSkin?.scenes?.ambientOverlay
+        if (detailAmbient != null &&
+            detailAmbient.preset != "none" &&
+            "playlistDetail" in detailAmbient.targets
+        ) {
+            AmbientParticleOverlay(
+                preset = detailAmbient.preset,
+                active = detailMotionGate.animationsAllowed && revealed && !isClosing,
+                tintColor = parseHexColorOrDefault(detailAmbient.color, Color.White),
+                visible = revealed && !isClosing,
+                modifier = Modifier.matchParentSize()
+            )
+        }
 
         // Layer 3：底部锚定文案区（无入场动画；随面板上滑柔和淡暗，增强纵深遮盖感）
         Column(

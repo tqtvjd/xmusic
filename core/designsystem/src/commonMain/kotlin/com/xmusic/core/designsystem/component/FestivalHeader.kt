@@ -5,6 +5,8 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -21,6 +25,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
@@ -32,7 +38,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as floatLerp
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.theme.XMusicSpacing
+import com.xmusic.core.designsystem.theme.isReducedMotionOrPowerSave
 
 /** 补齐容器两侧既有留白，不改变返回按钮、搜索锚点和列表的位置。 */
 @Composable
@@ -72,10 +80,14 @@ fun Modifier.secondaryHeader(art: String? = null): Modifier {
     }
 }
 
+val LocalHomeControlSurface = staticCompositionLocalOf<Color?> { null }
+internal val LocalHomeSceneActive = staticCompositionLocalOf { false }
+internal val LocalHomeTitleShadow = staticCompositionLocalOf<Color?> { null }
+
 @Composable
 internal fun Modifier.festivalGlass(shape: Shape): Modifier {
     val skin = LocalFestivalSkin.current ?: return this
-    val glass = skin.colorOrNull("header.glass") ?: return this
+    val glass = LocalHomeControlSurface.current ?: skin.colorOrNull("header.glass") ?: return this
     val outline = skin.colorOrNull("header.outline") ?: MaterialTheme.colorScheme.outlineVariant
     return background(glass, shape).border(1.dp, outline, shape)
 }
@@ -98,11 +110,14 @@ fun Modifier.festivalSelection(selected: Boolean, shape: Shape): Modifier {
 @Composable
 fun XMusicHomeHeaderContainer(
     modifier: Modifier = Modifier,
+    sceneTab: HomeSceneTab? = null,
+    scroll: ScrollableState? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val skin = LocalFestivalSkin.current
     val colors = MaterialTheme.colorScheme
     val headerBrush = skin?.brushOrNull("header")
+    val activeSceneTab = sceneTab?.takeIf { skin.hasActiveHomeScene(it) }
     val background = colors.background
     val surface = colors.surface
     val defaultBrush = remember(background, surface) {
@@ -111,31 +126,60 @@ fun XMusicHomeHeaderContainer(
     }
     val archHeight = if (headerBrush != null) 14.dp else 10.dp
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
                 drawRect(headerBrush ?: defaultBrush)
-                val archPx = archHeight.toPx()
-                val top = size.height - archPx
-                clipRect(0f, top, size.width, size.height) {
-                    drawRoundRect(
-                        color = background,
-                        topLeft = Offset(0f, top),
-                        size = Size(size.width, archPx * 2f),
-                        cornerRadius = CornerRadius(24.dp.toPx(), 17.dp.toPx())
-                    )
-                }
             }
-            .statusBarsPadding()
-            .padding(
-                start = XMusicSpacing.lg,
-                end = XMusicSpacing.lg,
-                top = 6.dp,
-                bottom = archHeight + 6.dp
-            ),
-        content = content
-    )
+    ) {
+        if (activeSceneTab != null) {
+            HomeSceneLayer(
+                tab = activeSceneTab,
+                interacting = remember(scroll) { { scroll?.isScrollInProgress == true } },
+                modifier = Modifier.matchParentSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    val archPx = archHeight.toPx()
+                    val top = size.height - archPx
+                    clipRect(0f, top, size.width, size.height) {
+                        drawRoundRect(
+                            color = background,
+                            topLeft = Offset(0f, top),
+                            size = Size(size.width, archPx * 2f),
+                            cornerRadius = CornerRadius(24.dp.toPx(), 17.dp.toPx())
+                        )
+                    }
+                }
+        )
+        val policy = skin?.scenes?.home?.takeIf { activeSceneTab != null }
+        val padding = policy?.bottomPaddingDp?.get(activeSceneTab?.name?.lowercase())
+        CompositionLocalProvider(
+            LocalHomeSceneActive provides (activeSceneTab != null),
+            LocalHomeControlSurface provides policy?.controlSurface?.let { parseHexColorOrDefault(it, Color.Transparent) },
+            LocalHomeTitleShadow provides policy?.titleShadow?.let { parseHexColorOrDefault(it, Color.Transparent) }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (activeSceneTab == null) Modifier else Modifier.graphicsLayer {
+                        compositingStrategy = sceneLayerStrategy(size.width, size.height)
+                    })
+                    .statusBarsPadding()
+                    .padding(
+                        start = XMusicSpacing.lg,
+                        end = XMusicSpacing.lg,
+                        top = if (padding != null) 24.dp else 6.dp,
+                        bottom = padding?.dp ?: (archHeight + 6.dp)
+                    ),
+                content = content
+            )
+        }
+    }
 }
 
 private val HOME_TAB_ENTER_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -144,7 +188,16 @@ private val HOME_TAB_ENTER_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
  * 首页 Tab 切换时仅内容区执行轻微上移淡入（对应 H5 `.tab-content-anim`），
  * 顶部标题栏保持完全静止不抖动；在绘制阶段读取进度，零重组与零布局重测。
  */
-fun Modifier.homeTabContentEnter(): Modifier = composed {
+fun Modifier.homeTabContentEnter(scroll: ScrollableState, tab: HomeSceneTab): Modifier = composed {
+    val gate = LocalSceneMotionGate.current
+    val skin = LocalFestivalSkin.current
+    val animated = remember(skin, tab, gate.playing) {
+        skin.hasActiveHomeScene(tab) && skin?.scenes?.layers?.get(tab.name.lowercase())?.any {
+            it.effect != null || it.motion?.let { motion -> gate.playing || !motion.onlyWhenPlaying } == true
+        } == true
+    }
+    val cacheIdle = animated && gate.animationsAllowed && gate.homeVisible && !gate.isTransitioning &&
+        !isReducedMotionOrPowerSave()
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(
@@ -154,6 +207,10 @@ fun Modifier.homeTabContentEnter(): Modifier = composed {
     }
     graphicsLayer {
         val p = progress.value
+        // 仅在动画页头下缓存静止列表。触摸、惯性滚动和超大窗口走直接绘制。
+        compositingStrategy = if (cacheIdle && p == 1f && !scroll.isScrollInProgress &&
+            size.width * size.height <= 2_100_000f
+        ) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         alpha = floatLerp(0.45f, 1f, p)
         translationY = (1f - p) * 6.dp.toPx()
     }

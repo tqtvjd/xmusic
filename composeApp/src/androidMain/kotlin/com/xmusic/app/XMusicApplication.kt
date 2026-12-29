@@ -23,6 +23,7 @@ import com.xmusic.app.storage.AndroidWebDavRestoreStore
 import com.xmusic.app.bluetooth.BluetoothLyricBroadcaster
 import com.xmusic.app.overlay.DesktopLyricManager
 import com.xmusic.app.widget.PlaybackWidget
+import com.xmusic.core.designsystem.theme.evictSkinBitmapCache
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.CrashReporter
 import com.xmusic.core.model.containsDefaultFavorite
@@ -57,6 +58,13 @@ import java.io.File
  * XMusic Android 应用入口，负责初始化 Koin 依赖注入容器。
  */
 class XMusicApplication : Application(), KoinComponent {
+    @Suppress("DEPRECATION") // 旧版 Android 仍会在前台发出 RUNNING_LOW。
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // 后台或系统内存紧张时释放缓存引用，仍在显示的位图由 Compose 自行管理。
+        if (level >= TRIM_MEMORY_RUNNING_LOW) evictSkinBitmapCache()
+    }
+
     private val playerEntry by lazy {
         PendingIntent.getActivity(
             this,

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.xmusic.core.model.PlayerPalettePolicy
 import com.xmusic.core.model.SkinLayoutPresets
+import com.xmusic.core.model.SkinScenesPolicy
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -54,6 +55,7 @@ class FestivalSkin(
     val coverRatio: Float = 1f,
     private val imageUris: Map<String, String> = emptyMap(),
     val layout: SkinLayoutPresets = SkinLayoutPresets(),
+    val scenes: SkinScenesPolicy = SkinScenesPolicy(),
     val playerPalette: PlayerPalettePolicy = PlayerPalettePolicy(),
     val hasPlayerPalette: Boolean = false,
     val isGlassCategorySelector: Boolean = false,

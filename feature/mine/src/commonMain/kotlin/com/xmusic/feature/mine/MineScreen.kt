@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,10 +73,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.xmusic.core.designsystem.component.AmbientParticleOverlay
+import com.xmusic.core.designsystem.component.HomeSceneTab
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicHomeHeaderContainer
 import com.xmusic.core.designsystem.component.homeTabContentEnter
+import com.xmusic.core.designsystem.component.parseHexColorOrDefault
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.festivalHeader
@@ -117,37 +122,67 @@ fun MineScreen(
     val recent = remember(historyTracks) { RecentPlayback(historyTracks) }
     val scene = rememberSceneTokens()
     val skin = LocalFestivalSkin.current
+    val motionGate = LocalSceneMotionGate.current
+    val ambientPolicy = skin?.scenes?.ambientOverlay
+    val pinnedAmbient = ambientPolicy?.takeIf {
+        it.preset != "none" && "minePinned" in it.targets
+    }
     var showAllGroupsSheet by remember { mutableStateOf(false) }
 
+    val hero: @Composable () -> Unit = {
+        MineFavoriteHeroCard(
+            favoriteCount = favoriteCount,
+            songListCount = songListCount,
+            coverUrls = favoriteCoverUrls,
+            libraryDecorUri = skin?.imageUri("libraryDecor"),
+            cacheContent = pinnedAmbient != null && motionGate.homeVisible,
+            onClick = { onOpenFavorites(null, false) }
+        )
+    }
     Column(modifier = modifier.fillMaxSize()) {
-        XMusicHomeHeaderContainer {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                XMusicSearchTitle("我的", onOpenSearch, art = "headerLibrary")
-                if (onOpenFeedback != null) {
-                    IconButton(onClick = onOpenFeedback) {
-                        Icon(
-                            XMusicIcons.Feedback,
-                            "意见反馈",
-                            tint = skin?.colorOrNull("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        Box(Modifier.fillMaxWidth()) {
+            Column {
+                XMusicHomeHeaderContainer(sceneTab = HomeSceneTab.MINE, scroll = listState) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        XMusicSearchTitle("我的", onOpenSearch, art = "headerLibrary")
+                        if (onOpenFeedback != null) {
+                            IconButton(onClick = onOpenFeedback) {
+                                Icon(
+                                    XMusicIcons.Feedback,
+                                    "意见反馈",
+                                    tint = skin?.colorOrNull("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                XMusicIcons.Settings,
+                                "设置",
+                                tint = skin?.colorOrNull("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        XMusicIcons.Settings,
-                        "设置",
-                        tint = skin?.colorOrNull("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (pinnedAmbient != null) {
+                    Box(Modifier.padding(horizontal = XMusicSpacing.lg).padding(top = 6.dp)) { hero() }
                 }
             }
+            if (pinnedAmbient != null) {
+                AmbientParticleOverlay(
+                    preset = pinnedAmbient.preset,
+                    active = motionGate.animationsAllowed && motionGate.homeVisible && !motionGate.isTransitioning,
+                    tintColor = parseHexColorOrDefault(pinnedAmbient.color, Color.White),
+                    visible = true,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
         }
-
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(),
+            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(listState, HomeSceneTab.MINE),
             contentPadding = PaddingValues(
                 start = XMusicSpacing.lg,
                 top = 6.dp,
@@ -155,136 +190,128 @@ fun MineScreen(
                 bottom = bottomContentPadding
             )
         ) {
-            item(key = "mine_hero") {
-                MineFavoriteHeroCard(
-                    favoriteCount = favoriteCount,
-                    songListCount = songListCount,
-                    coverUrls = favoriteCoverUrls,
-                    libraryDecorUri = skin?.imageUri("libraryDecor"),
-                    onClick = { onOpenFavorites(null, false) }
+            if (pinnedAmbient == null) item(key = "mine_hero") { hero() }
+
+            item(key = "mine_groups") {
+                MineGroupHeading(
+                    count = categories.size,
+                    onOpenAll = { showAllGroupsSheet = true },
+                    onCreate = { onOpenFavorites(null, true) }
+                )
+                if (categories.isEmpty()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "新建分组，整理喜欢的歌曲",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val gap = 12.dp
+                        val coverSize = (maxWidth - gap * 2) / 3f
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            itemsIndexed(categories, key = { _, group -> group.id }) { _, group ->
+                                MineGroupCard(
+                                    group = group,
+                                    coverSize = coverSize,
+                                    onClick = { onOpenFavorites(group.id, false) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "mine_recent_heading") {
+                MineRecentHeading(
+                    totalCount = historyTracks.size,
+                    showPlayAll = recent.tracks.isNotEmpty(),
+                    onOpenHistory = onOpenHistory,
+                    onPlayAll = { onPlay(historyTracks, 0) }
                 )
             }
 
-        item(key = "mine_groups") {
-            MineGroupHeading(
-                count = categories.size,
-                onOpenAll = { showAllGroupsSheet = true },
-                onCreate = { onOpenFavorites(null, true) }
-            )
-            if (categories.isEmpty()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(vertical = 24.dp, horizontal = 16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "新建分组，整理喜欢的歌曲",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 14.sp
-                    )
+            if (recent.tracks.isEmpty()) {
+                item(key = "mine_recent_empty") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(19.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, scene.stroke, RoundedCornerShape(19.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        RecentPlaybackEmpty(emptyDecorUri = skin?.imageUri("emptyDecor"))
+                    }
                 }
             } else {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val gap = 12.dp
-                    val coverSize = (maxWidth - gap * 2) / 3f
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        itemsIndexed(categories, key = { _, group -> group.id }) { _, group ->
-                            MineGroupCard(
-                                group = group,
-                                coverSize = coverSize,
-                                onClick = { onOpenFavorites(group.id, false) }
+                itemsIndexed(
+                    items = recent.tracks,
+                    key = { idx, t -> "recent_${t.platform.id}_${t.id}_$idx" },
+                    contentType = { _, _ -> "recent_track" }
+                ) { index, track ->
+                    val isFirst = index == 0
+                    val isLast = index == recent.tracks.lastIndex
+                    val rowShape = when {
+                        isFirst && isLast -> RoundedCornerShape(19.dp)
+                        isFirst -> RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp)
+                        isLast -> RoundedCornerShape(bottomStart = 19.dp, bottomEnd = 19.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 10.dp)
+                            .padding(
+                                top = if (isFirst) 6.dp else 0.dp,
+                                bottom = if (isLast) 6.dp else 0.dp
                             )
+                    ) {
+                        if (!isFirst) {
+                            HorizontalDivider(Modifier.padding(horizontal = 4.dp), color = scene.stroke)
+                        }
+                        XMusicTrackRow(
+                            track = track,
+                            showCover = true,
+                            playback = rowPlayback,
+                            onClick = { onPlay(recent.tracks, index) },
+                            onAddToQueue = { onAddToQueue(track) },
+                            onPlayNext = { onPlayNext(track) },
+                            onManageFavorite = { onManageFavorite(track) },
+                            onSwitchSource = { onSwitchSource(track) },
+                            favoriteCategoryCount = favoriteCountProvider(track)
+                        )
+                    }
+                }
+            }
+
+            if (recent.hasMore) {
+                item(key = "mine_recent_more") {
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        TextButton(
+                            onClick = onOpenHistory,
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "查看全部试听记录" },
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            Text("查看全部", color = tint, fontSize = 14.sp)
+                            Spacer(Modifier.width(2.dp))
+                            Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(16.dp), tint = tint)
                         }
                     }
                 }
             }
         }
-
-        item(key = "mine_recent_heading") {
-            MineRecentHeading(
-                totalCount = historyTracks.size,
-                showPlayAll = recent.tracks.isNotEmpty(),
-                onOpenHistory = onOpenHistory,
-                onPlayAll = { onPlay(historyTracks, 0) }
-            )
-        }
-
-        if (recent.tracks.isEmpty()) {
-            item(key = "mine_recent_empty") {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(19.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, scene.stroke, RoundedCornerShape(19.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    RecentPlaybackEmpty(emptyDecorUri = skin?.imageUri("emptyDecor"))
-                }
-            }
-        } else {
-            itemsIndexed(
-                items = recent.tracks,
-                key = { idx, t -> "recent_${t.platform.id}_${t.id}_$idx" },
-                contentType = { _, _ -> "recent_track" }
-            ) { index, track ->
-                val isFirst = index == 0
-                val isLast = index == recent.tracks.lastIndex
-                val rowShape = when {
-                    isFirst && isLast -> RoundedCornerShape(19.dp)
-                    isFirst -> RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp)
-                    isLast -> RoundedCornerShape(bottomStart = 19.dp, bottomEnd = 19.dp)
-                    else -> RoundedCornerShape(0.dp)
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(rowShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 10.dp)
-                        .padding(
-                            top = if (isFirst) 6.dp else 0.dp,
-                            bottom = if (isLast) 6.dp else 0.dp
-                        )
-                ) {
-                    if (!isFirst) {
-                        HorizontalDivider(Modifier.padding(horizontal = 4.dp), color = scene.stroke)
-                    }
-                    XMusicTrackRow(
-                        track = track,
-                        showCover = true,
-                        playback = rowPlayback,
-                        onClick = { onPlay(recent.tracks, index) },
-                        onAddToQueue = { onAddToQueue(track) },
-                        onPlayNext = { onPlayNext(track) },
-                        onManageFavorite = { onManageFavorite(track) },
-                        onSwitchSource = { onSwitchSource(track) },
-                        favoriteCategoryCount = favoriteCountProvider(track)
-                    )
-                }
-            }
-        }
-
-        if (recent.hasMore) {
-            item(key = "mine_recent_more") {
-                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = onOpenHistory,
-                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "查看全部试听记录" },
-                        contentPadding = PaddingValues(horizontal = 16.dp)
-                    ) {
-                        val tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        Text("查看全部", color = tint, fontSize = 14.sp)
-                        Spacer(Modifier.width(2.dp))
-                        Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(16.dp), tint = tint)
-                    }
-                }
-            }
-        }
-    }
     }
 
     if (showAllGroupsSheet) {
@@ -465,6 +492,7 @@ private fun MineFavoriteHeroCard(
     songListCount: Int,
     coverUrls: List<String?>,
     libraryDecorUri: String?,
+    cacheContent: Boolean,
     onClick: () -> Unit
 ) {
     val scene = rememberSceneTokens()
@@ -481,6 +509,10 @@ private fun MineFavoriteHeroCard(
             .fillMaxWidth()
             .shadow(4.dp, shape, ambientColor = scene.stroke, spotColor = scene.stroke)
             .clip(shape)
+            // 阴影留在缓存外，避免缓存边界裁掉卡片下沿的投影。
+            .then(if (cacheContent) Modifier.graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            } else Modifier)
             .background(scene.heroBrush)
             .clickable(role = Role.Button, onClick = onClick)
     ) {

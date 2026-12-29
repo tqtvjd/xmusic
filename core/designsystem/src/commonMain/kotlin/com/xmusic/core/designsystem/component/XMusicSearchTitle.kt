@@ -52,7 +52,11 @@ fun searchCircleColor() = MaterialTheme.colorScheme.run {
 @Composable
 fun RowScope.XMusicSearchTitle(title: String, onSearch: ((Offset) -> Unit)?, art: String? = null) {
     val skin = LocalFestivalSkin.current
-    Text(title, style = MaterialTheme.typography.headlineMedium, color = skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurface)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val shadow = LocalHomeTitleShadow.current?.let {
+        androidx.compose.ui.graphics.Shadow(it, Offset(0f, 2f * density.density), 6f * density.density)
+    }
+    Text(title, style = MaterialTheme.typography.headlineMedium.copy(shadow = shadow), color = skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurface)
     Spacer(Modifier.width(5.dp))
     var center by remember { mutableStateOf(Offset.Zero) }
     val interaction = remember { MutableInteractionSource() }
@@ -80,8 +84,12 @@ fun RowScope.XMusicSearchTitle(title: String, onSearch: ((Offset) -> Unit)?, art
             }
         }
     }
-    // 装饰只占标题与操作按钮间的余量，窄屏、放大字体时随可用空间缩小；专属图槽缺失时回退 headerLite。
-    val decoration = art?.let { skin?.image(it) ?: if (it != "headerHome") skin?.image("headerLite") else null }
+    // 装饰只占标题与操作按钮间的余量，窄屏、放大字体时随可用空间缩小；全宽场景启用时隐藏旧行内小贴图。
+    val decoration = if (LocalHomeSceneActive.current) {
+        null
+    } else {
+        art?.let { skin?.image(it) ?: if (it != "headerHome") skin?.image("headerLite") else null }
+    }
     Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
         if (decoration != null && art == "headerHome") {
             // 图案底边对齐标题，向上延伸至状态栏。窄屏按两侧按钮间的实际空隙等比收缩。

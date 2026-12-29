@@ -33,6 +33,7 @@ import './styles/skin-components.css';
 import './styles/skin-surfaces.css';
 import './styles/skin-home.css';
 import './styles/home-scene.css';
+import './skins/scene-stack.js';
 import './styles/player-template.css';
 import './pages/player/mini-texture.css';
 import './pages/player/immersive.css';

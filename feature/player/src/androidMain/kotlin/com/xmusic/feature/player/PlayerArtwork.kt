@@ -63,7 +63,7 @@ internal fun PlayerArtwork(motion: AndroidPlayerTransition, playback: PlaybackSt
     val colors = playerColors()
     val skin = LocalFestivalSkin.current
     val dockTokens = rememberDockTokens(miniPalette()?.accent)
-    val decor = skin?.image("playerDecor")
+    val decor = if (skin?.scenes?.player?.backdropMode == "independent") null else skin?.image("playerDecor")
     val texture = skin?.image("vinylTexture")
     val frame = skin?.image("vinylFrame")
     val mini = skin?.image("miniVinyl")

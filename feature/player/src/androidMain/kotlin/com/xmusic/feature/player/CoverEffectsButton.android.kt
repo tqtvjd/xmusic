@@ -88,7 +88,12 @@ internal actual fun CoverEffectsButton(
                     EffectOption("双线交织", Glyph.Ring, effects.ring) {
                         onChange(effects.copy(ring = it))
                     }
-                    EffectOption("氛围背景音波", Glyph.Wave, effects.ambient) {
+                    val ambientLabel = if (LocalFestivalSkin.current?.scenes?.player?.ambientPreset == "warm_glow") {
+                        "暖光与金色律动"
+                    } else {
+                        "氛围背景音波"
+                    }
+                    EffectOption(ambientLabel, Glyph.Wave, effects.ambient) {
                         onChange(effects.copy(ambient = it))
                     }
                     HorizontalDivider(color = colors.outlineVariant)

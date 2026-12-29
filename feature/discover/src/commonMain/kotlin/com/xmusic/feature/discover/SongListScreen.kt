@@ -88,6 +88,7 @@ import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.component.XMusicGridItemSkeleton
+import com.xmusic.core.designsystem.component.HomeSceneTab
 import com.xmusic.core.designsystem.component.XMusicHomeHeaderContainer
 import com.xmusic.core.designsystem.component.homeTabContentEnter
 import com.xmusic.core.designsystem.component.XMusicPlatformSelector
@@ -179,7 +180,7 @@ fun SongListScreen(
     }
     val sortLabel = state.availableSorts.firstOrNull { it.id == state.selectedSortId }?.name ?: "推荐"
     Column(modifier = modifier.fillMaxSize()) {
-        XMusicHomeHeaderContainer {
+        XMusicHomeHeaderContainer(sceneTab = HomeSceneTab.DISCOVER, scroll = gridState) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 6.dp).height(44.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -214,7 +215,7 @@ fun SongListScreen(
             ),
             horizontalArrangement = Arrangement.spacedBy(gridGap),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter()
+            modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(gridState, HomeSceneTab.DISCOVER)
         ) {
             if (state.errorMessage != null && state.items.isNotEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "refresh_error") {

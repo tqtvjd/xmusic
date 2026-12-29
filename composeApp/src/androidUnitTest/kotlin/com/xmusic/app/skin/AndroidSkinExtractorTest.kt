@@ -76,6 +76,25 @@ class AndroidSkinExtractorTest {
     """.trimIndent().toByteArray(Charsets.UTF_8)
 
     @Test
+    fun 共享新春包通过真实解压校验且每个场景引用都可解析() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { it.resolve("docs/ui-prototype/public/skins/spring-2027") }
+            .first { it.isDirectory }
+        val entries = root.walkTopDown().filter { it.isFile }.map {
+            it.relativeTo(root).invariantSeparatorsPath to it.readBytes()
+        }.toList()
+        val (zip, sha) = buildZip(entries)
+        val staging = tempRoot.resolve("spring")
+        val manifest = AndroidSkinExtractor.extractAndVerify(zip, "spring-2027", 7, sha, staging)
+        val layers = requireNotNull(manifest.components.scenes).layers
+        assertEquals(10, layers.getValue("discover").single { it.type == "repeater" }.points.size)
+        assertEquals(3, layers.getValue("chart").sumOf { it.ropes.size })
+        layers.values.flatten().mapNotNull { it.asset }.forEach {
+            assertTrue(staging.resolve(manifest.assets.getValue(it)).isFile, it)
+        }
+    }
+
+    @Test
     fun 合法皮肤ZIP包通过全部校验并正确解压() {
         val (zip, sha) = buildZip(
             listOf(

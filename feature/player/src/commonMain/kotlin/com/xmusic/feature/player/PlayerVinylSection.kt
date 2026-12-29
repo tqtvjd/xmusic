@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -47,8 +48,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+import com.xmusic.core.designsystem.component.FireworkRays
+import com.xmusic.core.designsystem.component.drawFireworkBurst
+import com.xmusic.core.designsystem.component.parseHexColorOrDefault
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.isReducedMotionOrPowerSave
 import com.xmusic.core.model.CoverEffects
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.Track
@@ -107,6 +112,13 @@ fun PlayerVinylSection(
             val haloSize = minOf(target, maxWidth, (maxHeight - 30.dp - clearance).coerceAtLeast(0.dp))
             Box(Modifier.padding(top = 30.dp, bottom = clearance).size(haloSize)) {
                 Spacer(Modifier.matchParentSize().then(transition.anchor(PlayerSlot.Disc)))
+                if (selected && effects.ambient && skin?.scenes?.player?.ringPreset == "golden_pulse") {
+                    PlayerGoldenPulseRing(
+                        active = playing,
+                        accentColor = parseHexColorOrDefault(skin.scenes.player.accentColor, Color(0xFFFFE2A2)),
+                        modifier = Modifier.matchParentSize().then(transition.fade(PlayerFade.Favorite))
+                    )
+                }
                 if (selected && effects.ring) {
                     XMusicPlaybackWave(
                         active = playing,
@@ -242,10 +254,41 @@ internal fun AnimatedFavoriteHeartButton(
     }
 
     val skin = LocalFestivalSkin.current
+    val burstColors = remember(skin) {
+        skin?.scenes?.layers?.get("discover")?.firstOrNull { it.effect?.type == "fireworks" }
+            ?.colors?.map { parseHexColorOrDefault(it, Color.White) }
+    }
+    val fireworkEnabled = skin?.scenes?.player?.favoriteBurst == "firework" && !isReducedMotionOrPowerSave()
+    val sparkProgress = remember { Animatable(1f) }
+    LaunchedEffect(isFavorite) {
+        if (!isFavorite) sparkProgress.snapTo(1f)
+    }
+    LaunchedEffect(pulseToken, fireworkEnabled) {
+        if (pulseToken > 0 && fireworkEnabled) {
+            sparkProgress.snapTo(0f)
+            sparkProgress.animateTo(1f, tween(durationMillis = 680))
+        }
+    }
     Box(
         modifier = modifier.size(44.dp),
         contentAlignment = Alignment.Center
     ) {
+        if (fireworkEnabled && isFavorite && pulseToken > 0) {
+            val rays = remember { FireworkRays() }
+            Canvas(Modifier.matchParentSize()) {
+                val t = sparkProgress.value
+                if (t < 0.995f) {
+                    drawFireworkBurst(
+                        center = center,
+                        radius = 42.dp.toPx(),
+                        age = 0.32f + 0.68f * t,
+                        seed = 2f,
+                        rays = rays,
+                        palette = burstColors
+                    )
+                }
+            }
+        }
         if (enableGhostFloat && pulseToken > 0) {
             Icon(
                 imageVector = XMusicIcons.Favorite,

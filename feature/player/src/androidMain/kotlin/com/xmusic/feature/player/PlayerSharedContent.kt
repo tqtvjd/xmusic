@@ -19,10 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -68,7 +66,7 @@ internal fun SharedPlayerLabels(motion: AndroidPlayerTransition, track: Track) {
     val album = remember(measure, track.album, artistStyle) {
         measure.measure(track.album.takeUnless { it.isBlank() }?.let { " · $it" }.orEmpty(), artistStyle, softWrap = false)
     }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+    Canvas(Modifier.fillMaxSize().graphicsLayer()) {
         val fallback = motion.rect(PlayerSlot.MiniText)
             ?: motion.rect(PlayerSlot.MiniDisc)?.let { disc ->
                 Rect(disc.right + 9.dp.toPx(), disc.top, disc.right + 160.dp.toPx(), disc.bottom)
@@ -133,15 +131,16 @@ private fun DrawScope.drawLabel(
     val y = cy - text.size.height * ratio / 2
     clipRect(left = x, right = x + width) {
         scale(ratio, ratio, Offset(x, y)) {
-            drawText(text, color = color, topLeft = Offset(x, y), alpha = alpha)
-        }
-        if (text.size.width * ratio > width + 1f) {
-            val fade = minOf(width / 2, 18.dp.toPx())
-            val left = x + width - fade
-            drawRect(
-                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), left, left + fade),
-                Offset(left, y), Size(fade, text.size.height * ratio), blendMode = BlendMode.DstOut
-            )
+            val origin = Offset(x, y)
+            // 渐隐只影响当前文字。画笔使用缩放前的文字局部坐标，避免离屏合成整块屏幕。
+            if (text.size.width * ratio > width + 1f) {
+                val end = width / ratio
+                val fade = minOf(width / 2, 18.dp.toPx()) / ratio
+                val brush = Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)), end - fade, end)
+                drawText(text, brush = brush, topLeft = origin, alpha = alpha)
+            } else {
+                drawText(text, color = color, topLeft = origin, alpha = alpha)
+            }
         }
     }
 }

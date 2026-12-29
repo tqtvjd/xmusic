@@ -9,11 +9,13 @@ export function paintSkin(id, skin, mode) {
   const arm = document.getElementById('skin-tonearm');
   for (const key of owned) phone.style.removeProperty(key);
   owned.clear();
-  if (!skin?.images.tonearm) arm.removeAttribute('href');
+  if (!skin?.images?.tonearm) arm.removeAttribute('href');
   delete phone.dataset.materials;
   delete phone.dataset.featureLayout;
   delete phone.dataset.chartArt;
   delete phone.dataset.ornamentMotion;
+  delete phone.sceneImages;
+  delete phone.sceneLayers;
   delete phone.dataset.homeScene;
   delete phone.dataset.playerScene;
   document.documentElement.dataset.skin = id;
@@ -23,11 +25,22 @@ export function paintSkin(id, skin, mode) {
     phone.style.setProperty(property, value);
     owned.add(property);
   };
-  const { colors, materials, components:{ layout, ...components }, images } = skin;
-  // H5 本地模板白名单，不向皮肤包开放样式或脚本注入。
-  if (id === 'spring-2027' && materials.header && images.headerHome &&
-      images.headerChart && images.headerLibrary) phone.dataset.homeScene = 'spring';
-  if (id === 'spring-2027' && materials.player) phone.dataset.playerScene = 'spring';
+  const { colors, materials, components:{ layout, scenes, ...components }, images = {} } = skin;
+  // 按清单声明的场景预设数据驱动启用模板，不再硬编码皮肤 ID。
+  const home = scenes?.home;
+  phone.sceneLayers = scenes?.layers;
+  phone.sceneImages = skin.sceneImages;
+  if (home?.controlSurface) set('scene-control',home.controlSurface);
+  if (home?.titleShadow) set('scene-title-shadow',home.titleShadow);
+  for (const [tab,dp] of Object.entries(home?.bottomPaddingDp ?? {})) set('scene-padding-' + tab,dp + 'px');
+  const homePreset = home?.preset && home.preset !== 'none' ? home.preset :
+    (Object.keys(scenes?.layers ?? {}).some(k => k !== 'playerBackdrop') ? 'layers' : undefined);
+  const legacy = images.headerHome && images.headerChart && images.headerLibrary;
+  const hasStack = Object.entries(scenes?.layers ?? {}).some(([key,layers]) =>
+    key !== 'playerBackdrop' && layers.every(l => !l.asset || images[l.asset]));
+  if (homePreset && materials.header && (legacy || hasStack)) phone.dataset.homeScene = homePreset;
+  const playerPreset = scenes?.player?.preset;
+  if (playerPreset && playerPreset !== 'none' && materials.player) phone.dataset.playerScene = playerPreset;
   if (layout.feature) phone.dataset.featureLayout = layout.feature;
   if (layout.chartArt) phone.dataset.chartArt = layout.chartArt;
   if (layout.ornamentMotion) phone.dataset.ornamentMotion = layout.ornamentMotion;

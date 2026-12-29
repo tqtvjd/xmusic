@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "spring-2027",
-  "version": 5,
+  "version": 7,
   "name": "新春版",
   "playerPalette": {
     "mode": "blended",
@@ -114,6 +114,73 @@
       "chartArt": "record",
       "ornamentMotion": "reveal"
     },
+    "scenes": {
+      "layers": {
+        "discover": [
+          {"type": "gradient", "colors": ["#F4431E", "#F4431E00"], "gradient": "radial", "left": 0.52, "top": 0.5},
+          {"type": "gradient", "colors": ["#00000000", "#5B0925A6"]},
+          {"type": "image", "asset": "scenePaper", "maxWidthDp": 42, "aspectRatio": 1, "tile": true, "opacity": 0.06},
+          {"type": "image", "asset": "sceneMarketBg"},
+          {"type": "repeater", "asset": "sceneLanternUnit", "widthRatio": 0.038835, "aspectRatio": 0.66667, "anchorX": 0.5, "points": [{"xRatio": 0.024272, "yRatio": 0.165746, "scale": 1.25, "phaseSec": 0.0, "periodSec": 6.2}, {"xRatio": 0.116505, "yRatio": 0.209945, "scale": 1, "phaseSec": 0.83, "periodSec": 7.16}, {"xRatio": 0.201456, "yRatio": 0.220994, "scale": 0.72, "phaseSec": 1.66, "periodSec": 8.12}, {"xRatio": 0.288835, "yRatio": 0.198895, "scale": 1, "phaseSec": 2.49, "periodSec": 9.08}, {"xRatio": 0.36165, "yRatio": 0.160221, "scale": 0.7, "phaseSec": 3.32, "periodSec": 6.2}, {"xRatio": 0.745146, "yRatio": 0.226519, "scale": 0.72, "phaseSec": 4.15, "periodSec": 7.16}, {"xRatio": 0.82767, "yRatio": 0.243094, "scale": 1, "phaseSec": 4.98, "periodSec": 8.12}, {"xRatio": 0.941748, "yRatio": 0.21547, "scale": 1.5, "phaseSec": 5.81, "periodSec": 9.08}, {"xRatio": 0.436893, "yRatio": 0.088398, "scale": 0.84, "phaseSec": 6.64, "periodSec": 6.2}, {"xRatio": 0.56068, "yRatio": 0.066298, "scale": 0.78, "phaseSec": 7.47, "periodSec": 7.16}], "motion": {"type": "sway", "periodSec": 6.2, "pivotY": 0, "minDeg": -9, "maxDeg": 10, "minAlpha": 0.78}},
+          {"type": "image", "asset": "sceneMelody", "opacity": 0.48, "inset": 1},
+          {"type": "effect", "colors": ["#FFEFAE", "#FFB43C", "#FFF3DF"], "effect": {"type": "fireworks", "periodSec": 2.4, "jitterSec": 2.6, "regions": [0.06, 0.15, 0.301, 0.354, 0.697, 0.15, 0.937, 0.354]}},
+          {"type": "effect", "colors": ["#FFEFAE", "#FFB43C", "#FFF3DF"], "effect": {"type": "bezierGlow", "curve": [-0.029, 0.371, 0.24, 1.207, 0.558, -0.029, 1.053, 0.486], "count": 3, "periodSec": 8}},
+          {"type": "image", "asset": "headerHome", "left": 0.51, "inset": 0.64, "anchorX": 0.5, "widthRatio": 0.42, "maxWidthDp": 169, "aspectRatio": 1.693548},
+          {"type": "image", "asset": "sceneDisc", "left": 0.531, "anchorX": 0.5, "inset": 0.64, "widthRatio": 0.0798, "maxWidthDp": 32.11, "aspectRatio": 1, "motion": {"type": "spin", "periodSec": 9, "onlyWhenPlaying": true, "clip": [0, 0, 1, 0, 1, 1, 0.16, 1, 0.16, 0.7, 0.35, 0.63, 0.34, 0.56, 0.2, 0.49, 0, 0.43]}, "offsetYWidth": 0.576491},
+          {"type": "image", "asset": "sceneGlints", "inset": 1, "opacity": 0.78, "motion": {"type": "breathe", "periodSec": 7.6, "minAlpha": 0.32}},
+          {"type": "gradient", "colors": ["#4E081E80", "#4E081E00"], "aspectRatio": 15},
+          {"type": "gradient", "colors": ["#4907213B", "#49072100", "#49072100", "#49072142"], "gradient": "horizontal"}
+        ],
+        "chart": [
+          {"type": "gradient", "colors": ["#00000000", "#540E30", "#941327"]},
+          {"type": "gradient", "colors": ["#D02E22", "#D02E2200"], "gradient": "radial", "left": 0.58, "top": 0.48},
+          {"type": "image", "asset": "scenePaper", "maxWidthDp": 42, "aspectRatio": 1, "tile": true, "opacity": 0.06},
+          {"type": "image", "asset": "sceneMelody", "opacity": 0.44, "inset": 1},
+          {"type": "image", "asset": "sceneBurst", "left": -0.05, "top": -0.1, "widthRatio": 0.43, "maxWidthDp": 185, "aspectRatio": 1, "opacity": 0.42, "motion": {"type": "burstCycle", "periodSec": 5.6, "phaseSec": 1}},
+          {"type": "image", "asset": "sceneBurst", "left": 1.04, "anchorX": 1, "widthRatio": 0.36, "maxWidthDp": 158, "aspectRatio": 1, "opacity": 0.55, "motion": {"type": "burstCycle", "periodSec": 5.6, "phaseSec": 3.8}},
+          {"type": "image", "asset": "sceneChartHanging", "left": 0.535, "inset": 1, "anchorX": 0.5, "maxWidthDp": 189, "aspectRatio": 2.25, "ropes": [-27.55, -5.25, 30.15], "colors": ["#FFAD57"]},
+          {"type": "image", "asset": "sceneGlints", "inset": 1, "opacity": 0.78, "motion": {"type": "breathe", "periodSec": 7.6, "minAlpha": 0.32}},
+          {"type": "gradient", "colors": ["#4E081E80", "#4E081E00"], "aspectRatio": 15},
+          {"type": "gradient", "colors": ["#4907213B", "#49072100", "#49072100", "#49072142"], "gradient": "horizontal"}
+        ],
+        "mine": [
+          {"type": "gradient", "colors": ["#DC3925", "#DC392500"], "gradient": "radial", "left": 0.55, "top": 0.4},
+          {"type": "gradient", "colors": ["#00000000", "#6F0C24"]},
+          {"type": "image", "asset": "scenePaper", "maxWidthDp": 42, "aspectRatio": 1, "tile": true, "opacity": 0.06},
+          {"type": "image", "asset": "sceneWindow", "opacity": 0.37, "inset": 0.5},
+          {"type": "image", "asset": "scenePlum", "opacity": 0.85},
+          {"type": "image", "asset": "sceneMineLantern", "left": 0.4, "top": 0.295, "anchorX": 0.5, "maxWidthDp": 22, "aspectRatio": 0.423077, "narrowScale": 0.82, "opacity": 0.85},
+          {"type": "image", "asset": "sceneMineFu", "inset": 1, "left": 0.5, "anchorX": 0.5, "maxWidthDp": 198, "aspectRatio": 2.25, "motion": {"type": "sway", "periodSec": 9.6, "pivotX": 0.48485, "pivotY": 0.14}},
+          {"type": "image", "asset": "sceneGlints", "inset": 1, "opacity": 0.78, "motion": {"type": "breathe", "periodSec": 7.6, "minAlpha": 0.32}},
+          {"type": "gradient", "colors": ["#4E081E80", "#4E081E00"], "aspectRatio": 15},
+          {"type": "gradient", "colors": ["#4907213B", "#49072100", "#49072100", "#49072142"], "gradient": "horizontal"}
+        ]
+      },
+      "home": {
+        "preset": "spring",
+        "immersiveStatusBar": true,
+        "controlSurface": "#600C2299",
+        "titleShadow": "#640514AA",
+        "bottomPaddingDp": {"discover": 26, "chart": 26, "mine": 45},
+        "discoverSky": ["#F4431E", "#5B0925A6"],
+        "chartSky": ["#D02E22", "#540E30", "#941327"],
+        "mineSky": ["#DC3925", "#6F0C24"],
+        "accentColor": "#FFEFAE"
+      },
+      "ambientOverlay": {
+        "preset": "snowfall",
+        "color": "#FFFFFF",
+        "targets": ["minePinned", "playlistDetail"]
+      },
+      "player": {
+        "preset": "spring",
+        "backdropMode": "independent",
+        "ambientPreset": "warm_glow",
+        "ringPreset": "golden_pulse",
+        "favoriteBurst": "firework",
+        "accentColor": "#FFD78A"
+      }
+    },
     "scene": {
       "start": "#571323",
       "end": "#A81724",
@@ -151,6 +218,18 @@
     }
   },
   "assets": {
+    "sceneBurst": "assets/scene_burst.webp",
+    "sceneDisc": "assets/scene_disc.webp",
+    "sceneGlints": "assets/scene_glints.webp",
+    "sceneLanternUnit": "assets/scene_lantern_unit.webp",
+    "sceneMarketBg": "assets/scene_market_bg.webp",
+    "sceneMelody": "assets/scene_melody.webp",
+    "sceneMineFu": "assets/scene_mine_fu.webp",
+    "sceneMineLantern": "assets/scene_mine_lantern.webp",
+    "scenePaper": "assets/scene_paper.webp",
+    "scenePlum": "assets/scene_plum.webp",
+    "sceneSnow": "assets/scene_snow.webp",
+    "sceneWindow": "assets/scene_window.webp",
     "preview": "assets/preview.webp",
     "headerHome": "assets/header_home.webp",
     "headerLite": "assets/header_lite.webp",
@@ -167,6 +246,8 @@
     "coverA": "assets/ridge.webp",
     "coverB": "assets/plum.webp",
     "coverC": "assets/lake.webp",
-    "emptyDecor": "assets/clouds.webp"
+    "emptyDecor": "assets/clouds.webp",
+    "sceneChartHanging": "assets/hanging_chart.webp",
+    "sceneMineHanging": "assets/hanging_mine.webp"
   }
 }

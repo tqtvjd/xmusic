@@ -4,6 +4,7 @@ import android.content.Context
 import com.xmusic.app.readBundledSkin
 import com.xmusic.core.designsystem.theme.FestivalSkin
 import com.xmusic.core.designsystem.theme.SkinRepository
+import com.xmusic.core.designsystem.theme.evictSkinBitmapCache
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.InstalledSkinRecord
 import com.xmusic.core.model.MissingSkinHint
@@ -162,7 +163,7 @@ class AndroidSkinRepository(
         initJob.join()
         if (id == SkinSchemaConstants.BUILTIN_SKIN_ID) {
             onSkinIdPersist(SkinSchemaConstants.BUILTIN_SKIN_ID)
-            _activeSkin.value = null
+            applyActiveSkin(null)
             val snapshot = storageMutex.withLock { installedRecords.toMap() }
             recomputeInstallStates(snapshot)
             return
@@ -171,7 +172,7 @@ class AndroidSkinRepository(
         val skin = withContext(Dispatchers.IO) { loadInstalledOrBundledSkin(id, snapshot) }
         if (skin != null) {
             onSkinIdPersist(id)
-            _activeSkin.value = skin
+            applyActiveSkin(skin)
             if (_missingSkinHint.value?.id == id) {
                 _missingSkinHint.value = null
             }
@@ -225,10 +226,10 @@ class AndroidSkinRepository(
         if (currentSkinIdProvider() == id) {
             val fallback = bundledFallback?.takeIf { it.id == id }
             if (fallback != null) {
-                _activeSkin.value = fallback
+                applyActiveSkin(fallback)
             } else {
                 onSkinIdPersist(SkinSchemaConstants.BUILTIN_SKIN_ID)
-                _activeSkin.value = null
+                applyActiveSkin(null)
             }
         }
         refreshLocalPreviewUris(snapshot)
@@ -239,22 +240,27 @@ class AndroidSkinRepository(
         _missingSkinHint.value = null
     }
 
+    private fun applyActiveSkin(skin: FestivalSkin?) {
+        _activeSkin.value = skin
+        evictSkinBitmapCache(keepSkinId = skin?.id)
+    }
+
     private suspend fun reconcileActiveSkin(
         desiredId: String,
         snapshot: Map<String, InstalledSkinRecord>,
         availableEntries: List<SkinIndexEntry>
     ) {
         if (desiredId == SkinSchemaConstants.BUILTIN_SKIN_ID) {
-            _activeSkin.value = null
+            applyActiveSkin(null)
             return
         }
         val loaded = withContext(Dispatchers.IO) { loadInstalledOrBundledSkin(desiredId, snapshot) }
         if (loaded != null) {
-            _activeSkin.value = loaded
+            applyActiveSkin(loaded)
             if (_missingSkinHint.value?.id == desiredId) _missingSkinHint.value = null
         } else {
             onSkinIdPersist(SkinSchemaConstants.BUILTIN_SKIN_ID)
-            _activeSkin.value = null
+            applyActiveSkin(null)
             val hintName = availableEntries.firstOrNull { it.id == desiredId }?.name ?: desiredId
             _missingSkinHint.value = MissingSkinHint(desiredId, hintName)
         }
@@ -342,7 +348,7 @@ class AndroidSkinRepository(
                     val newSkin = loadSkinFromDirectory(targetDir, entry.name, entry.description, logger)
                         ?: throw SkinInstallException("加载已安装皮肤失败")
                     onSkinIdPersist(id)
-                    _activeSkin.value = newSkin
+                    applyActiveSkin(newSkin)
                     if (_missingSkinHint.value?.id == id) {
                         _missingSkinHint.value = null
                     }

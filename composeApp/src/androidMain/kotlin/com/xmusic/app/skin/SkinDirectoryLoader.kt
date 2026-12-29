@@ -14,6 +14,7 @@ import com.xmusic.core.model.SkinImageHeaderValidator
 import com.xmusic.core.model.SkinLayoutPresets
 import com.xmusic.core.model.SkinManifest
 import com.xmusic.core.model.SkinManifestValidator
+import com.xmusic.core.model.SkinScenesPolicy
 import com.xmusic.core.model.SkinSchemaConstants
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -100,6 +101,7 @@ internal fun buildFestivalSkinFromManifest(
         coverRatio = coverRatio,
         imageUris = imageUris,
         layout = data.components.layout ?: SkinLayoutPresets(),
+        scenes = data.components.scenes ?: SkinScenesPolicy(),
         playerPalette = data.playerPalette ?: PlayerPalettePolicy(),
         hasPlayerPalette = data.playerPalette != null,
         isGlassCategorySelector = data.components.categorySelector["style"] == "glass",
@@ -122,7 +124,7 @@ internal fun loadSkinFromDirectory(
         val data = directorySkinJson.decodeFromString<SkinManifest>(manifestFile.readText(Charsets.UTF_8))
         SkinManifestValidator.validate(data).getOrThrow()
 
-        val validAssets = data.assets.filterKeys { it in SkinSchemaConstants.ASSET_SLOTS }
+        val validAssets = data.assets.filterKeys { SkinSchemaConstants.acceptsAsset(it) }
             .filterValues { SkinSchemaConstants.ASSET_PATH_REGEX.matches(it) }
         val imageUris = buildMap {
             for ((slot, relPath) in validAssets) {
