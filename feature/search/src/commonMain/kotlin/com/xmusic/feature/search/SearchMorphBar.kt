@@ -1,5 +1,9 @@
 package com.xmusic.feature.search
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.festivalHeader
+import androidx.compose.material3.LocalContentColor
+import com.xmusic.core.designsystem.theme.XMusicSpacing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -64,7 +68,7 @@ internal fun SearchMorphBar(
     val primary = MaterialTheme.colorScheme.primary
     var position by remember { mutableStateOf(Offset.Zero) }
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().festivalHeader(gutter = XMusicSpacing.lg, bottom = 6.dp).padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -73,7 +77,7 @@ internal fun SearchMorphBar(
                 alpha = progress().phase(.5f, .9f)
             }
         ) {
-            Icon(XMusicIcons.ArrowBack, "返回上一页", Modifier.size(22.dp))
+            Icon(XMusicIcons.ArrowBack, "返回上一页", Modifier.size(22.dp), tint = LocalFestivalSkin.current?.color("header.foreground") ?: LocalContentColor.current)
         }
         Box(
             Modifier.weight(1f).height(46.dp)

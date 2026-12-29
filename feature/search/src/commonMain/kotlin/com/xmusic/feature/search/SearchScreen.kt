@@ -1,5 +1,8 @@
 package com.xmusic.feature.search
 
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.festivalHeader
+import com.xmusic.core.designsystem.component.festivalSelection
 import com.xmusic.core.designsystem.component.popupDismissArea
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -18,7 +21,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.clickable
@@ -144,6 +150,7 @@ fun SearchScreen(
     onSwitchSource: ((Track) -> Unit)? = null,
     favoriteCountProvider: (Track) -> Int = { 0 },
     onPlaylistClick: (SongListItem) -> Unit = {},
+    onPlaylistClickWithBounds: ((SongListItem, Rect, Dp) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -342,13 +349,18 @@ fun SearchScreen(
             }
         ) {
             if (!state.showHistory) {
-                XMusicSegmentedTabBar(
-                    items = SEARCH_CATEGORY_TABS,
-                    selectedId = state.selectedCategory,
-                    isLoading = state.activeIsLoading,
-                    onSelect = onSelectCategory,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp)
-                )
+                Box(
+                    Modifier.fillMaxWidth().festivalHeader(gutter = XMusicSpacing.lg, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    XMusicSegmentedTabBar(
+                        items = SEARCH_CATEGORY_TABS,
+                        selectedId = state.selectedCategory,
+                        isLoading = state.activeIsLoading,
+                        onSelect = onSelectCategory,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
             }
             state.keywordError?.let { message ->
                 Text(
@@ -494,7 +506,10 @@ fun SearchScreen(
                                 SearchPlaylistRow(
                                     playlist = playlist,
                                     showPlatformTag = state.isAggregateSearch,
-                                    onClick = { onPlaylistClick(playlist) }
+                                    onClick = { onPlaylistClick(playlist) },
+                                    onClickWithBounds = onPlaylistClickWithBounds?.let { cb ->
+                                        { coverBounds -> cb(playlist, coverBounds, 12.dp) }
+                                    }
                                 )
                             }
 
@@ -613,8 +628,10 @@ private fun SearchListFooter(
 private fun SearchPlaylistRow(
     playlist: SongListItem,
     showPlatformTag: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onClickWithBounds: ((Rect) -> Unit)? = null
 ) {
+    val coverBoundsHolder = remember { object { var cover: Rect = Rect.Zero } }
     val subText = remember(playlist.author, playlist.trackCount, playlist.playCount) {
         buildList {
             if (playlist.author.isNotBlank()) add(playlist.author)
@@ -628,7 +645,13 @@ private fun SearchPlaylistRow(
             .fillMaxWidth()
             .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button) {
+                if (onClickWithBounds != null) {
+                    onClickWithBounds(coverBoundsHolder.cover)
+                } else {
+                    onClick()
+                }
+            }
             .padding(horizontal = 4.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -639,7 +662,9 @@ private fun SearchPlaylistRow(
             shape = RoundedCornerShape(12.dp),
             placeholderIconSize = 22.dp,
             borderWidth = 0.dp,
-            modifier = Modifier.size(56.dp)
+            modifier = Modifier
+                .size(56.dp)
+                .onGloballyPositioned { coverBoundsHolder.cover = it.boundsInRoot() }
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -767,6 +792,12 @@ private fun SearchDiscoveryContent(
 ) {
     val platformBadgeText = selectedPlatform?.localizedName() ?: "综合热榜"
     var confirmClear by remember { mutableStateOf(false) }
+    var historyExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(history.size) {
+        if (history.size <= 4 && historyExpanded) {
+            historyExpanded = false
+        }
+    }
     if (confirmClear) {
         XMusicClearDialog(
             "清空搜索历史？", "将删除所有搜索记录，此操作无法撤销。",
@@ -795,80 +826,83 @@ private fun SearchDiscoveryContent(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Box(
-                            modifier = Modifier
-                                .height(30.dp)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = { confirmClear = true })
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(
-                                text = "清空",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (history.size > 4) {
+                                Box(
+                                    modifier = Modifier
+                                        .height(30.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button, onClick = { historyExpanded = !historyExpanded })
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (historyExpanded) "收起" else "展开 (${history.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = { confirmClear = true })
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "清空",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
 
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        history.forEach { entry ->
-                            val platformFull = entry.platform?.localizedName() ?: "聚合搜索"
-                            val platformShort = entry.platform?.localizedName()?.removeSuffix("音乐")
-                            Row(
-                                modifier = Modifier
-                                    .height(28.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                    if (!historyExpanded && history.size > 4) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            history.take(4).chunked(2).forEach { pair ->
                                 Row(
-                                    modifier = Modifier
-                                        .height(28.dp)
-                                        .clickable(role = Role.Button) { onSearchHistoryEntry(entry) }
-                                        .padding(start = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = entry.keyword,
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 144.dp)
-                                    )
-                                    if (!platformShort.isNullOrEmpty()) {
-                                        Text(
-                                            text = "· $platformShort",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
+                                    pair.forEach { entry ->
+                                        SearchHistoryChip(
+                                            entry = entry,
+                                            compactGrid = true,
+                                            onSelect = { onSearchHistoryEntry(entry) },
+                                            onRemove = { onRemoveHistoryEntry(entry) },
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 26.dp, height = 28.dp)
-                                        .clip(CircleShape)
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClickLabel = "删除搜索记录 ${entry.keyword}（$platformFull）"
-                                        ) { onRemoveHistoryEntry(entry) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = XMusicIcons.Close,
-                                        contentDescription = "删除搜索记录 ${entry.keyword}（$platformFull）",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                            }
+                        }
+                    } else {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            history.forEach { entry ->
+                                SearchHistoryChip(
+                                    entry = entry,
+                                    compactGrid = false,
+                                    onSelect = { onSearchHistoryEntry(entry) },
+                                    onRemove = { onRemoveHistoryEntry(entry) }
+                                )
                             }
                         }
                     }
@@ -1012,7 +1046,7 @@ private fun HotKeywordCell(
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             color = when (rank) {
-                1 -> MaterialTheme.colorScheme.onPrimary
+                1 -> LocalFestivalSkin.current?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimary
                 2, 3 -> MaterialTheme.colorScheme.onPrimaryContainer
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
@@ -1022,7 +1056,7 @@ private fun HotKeywordCell(
                     1 -> MaterialTheme.colorScheme.primary
                     2, 3 -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surface
-                }).padding(vertical = 4.dp)
+                }).festivalSelection(rank == 1, RoundedCornerShape(9.dp)).padding(vertical = 4.dp)
         )
         Text(
             text = item.keyword,
@@ -1184,6 +1218,70 @@ private fun SearchSuggestionsList(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchHistoryChip(
+    entry: SearchHistoryEntry,
+    compactGrid: Boolean,
+    onSelect: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val platformFull = entry.platform?.localizedName() ?: "聚合搜索"
+    val platformShort = entry.platform?.localizedName()?.removeSuffix("音乐")
+    Row(
+        modifier = modifier
+            .height(28.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .then(if (compactGrid) Modifier.weight(1f) else Modifier)
+                .height(28.dp)
+                .clickable(role = Role.Button, onClick = onSelect)
+                .padding(start = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = entry.keyword,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (compactGrid) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 144.dp)
+            )
+            if (!platformShort.isNullOrEmpty()) {
+                Text(
+                    text = "· $platformShort",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(width = 26.dp, height = 28.dp)
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "删除搜索记录 ${entry.keyword}（$platformFull）",
+                    onClick = onRemove
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = XMusicIcons.Close,
+                contentDescription = "删除搜索记录 ${entry.keyword}（$platformFull）",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
         }
     }
 }
