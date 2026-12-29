@@ -317,6 +317,21 @@ class Media3AudioPlayerEngine(
         bridge.expectedWindow = null
         bridge.pending = target
         bridge.showTarget?.invoke(target)
+        if (target == null || target.failed) {
+            updateLoadingStatus(null)
+        } else if (target.statusHint != null) {
+            updateLoadingStatus(target.statusHint)
+        }
+    }
+
+    override fun updateLoadingStatus(statusText: String?) {
+        mainExecutor.execute {
+            if (isReleased.get()) return@execute
+            val bridge = XMusicPlaybackService.MediaActionBridge
+            if (bridge.loadingStatus == statusText) return@execute
+            bridge.loadingStatus = statusText
+            bridge.refreshNotification?.invoke()
+        }
     }
 
     override fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl) {
@@ -542,6 +557,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun stop() {
+        updateLoadingStatus(null)
         showTarget(null)
         // 会话尚未连接时，不能在重连后重放已经取消的准备、播放或预置命令。
         val generation = commandGeneration.incrementAndGet()
@@ -565,6 +581,7 @@ class Media3AudioPlayerEngine(
     }
 
     override fun release() {
+        updateLoadingStatus(null)
         showTarget(null)
         if (!isReleased.compareAndSet(false, true)) return
         commandGeneration.incrementAndGet()

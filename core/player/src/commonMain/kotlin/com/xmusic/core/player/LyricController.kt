@@ -26,7 +26,9 @@ data class LyricSessionState(
     val lyricError: String? = null,
     val lyricOffsetMs: Long = 0L,
     /** 当前歌词是否包含逐字卡拉 OK 时间轴。 */
-    val isWordByWord: Boolean = false
+    val isWordByWord: Boolean = false,
+    /** 用户手动选定的歌词来源曲目（未手选或切歌后为 null）。 */
+    val manualLyricSource: Track? = null
 )
 
 /**
@@ -52,6 +54,7 @@ class LyricController(
     private var lastPositionMs: Long = 0L
     private var loadedLyricTrackKey: String? = null
     private var loadedOffsetTrackKey: String? = null
+    private var manualLyricTrackKey: String? = null
 
     /** 用户点击歌词后的高亮接管区间；为空时高亮完全由播放位置推导。 */
     private var lyricPin: LyricHighlightPin? = null
@@ -65,10 +68,10 @@ class LyricController(
     fun attach(playerController: AudioPlayerController) {
         if (playbackCollectJob?.isActive == true) return
         val initial = playerController.state.value
-        onPlaybackChanged(initial.currentTrack, initial.positionMs)
+        onPlaybackChanged(initial.activeSourceTrack ?: initial.currentTrack, initial.positionMs)
         playbackCollectJob = scope.launch {
             playerController.state.collect { playback ->
-                onPlaybackChanged(playback.currentTrack, playback.positionMs)
+                onPlaybackChanged(playback.activeSourceTrack ?: playback.currentTrack, playback.positionMs)
             }
         }
     }
@@ -116,6 +119,10 @@ class LyricController(
         }
         val track = currentTrack ?: return
         val key = track.lyricOffsetKey()
+        if (manualLyricTrackKey == key) {
+            loadedLyricTrackKey = key
+            return
+        }
         if (loadedLyricTrackKey != key) {
             loadedLyricTrackKey = key
             loadLyricForTrack(track)
@@ -145,6 +152,7 @@ class LyricController(
 
         if (track == null) {
             loadedLyricTrackKey = null
+            manualLyricTrackKey = null
             lyricJob?.cancel()
             lyricJob = null
             _state.update {
@@ -154,14 +162,21 @@ class LyricController(
                     activeLyricIndex = -1,
                     isLyricLoading = false,
                     lyricError = null,
-                    isWordByWord = false
+                    isWordByWord = false,
+                    manualLyricSource = null
                 )
             }
             return
         }
 
         if (trackKey != loadedLyricTrackKey) {
-            if (demandActive) {
+            if (manualLyricTrackKey != null && manualLyricTrackKey != trackKey) {
+                manualLyricTrackKey = null
+                _state.update { it.copy(manualLyricSource = null) }
+            }
+            if (manualLyricTrackKey == trackKey) {
+                loadedLyricTrackKey = trackKey
+            } else if (demandActive) {
                 loadedLyricTrackKey = trackKey
                 loadLyricForTrack(track)
             } else {
@@ -171,7 +186,8 @@ class LyricController(
                     lyricJob != null ||
                     _state.value.lyricLines.isNotEmpty() ||
                     _state.value.isLyricLoading ||
-                    _state.value.lyricError != null
+                    _state.value.lyricError != null ||
+                    _state.value.manualLyricSource != null
                 loadedLyricTrackKey = null
                 if (needClear) {
                     lyricJob?.cancel()
@@ -184,7 +200,8 @@ class LyricController(
                             activeLyricIndex = -1,
                             isLyricLoading = false,
                             lyricError = null,
-                            isWordByWord = false
+                            isWordByWord = false,
+                            manualLyricSource = null
                         )
                     }
                 }
@@ -207,6 +224,43 @@ class LyricController(
     /** 手动重试拉取当前曲目歌词。 */
     fun retryLoadLyric() {
         val track = currentTrack ?: return
+        manualLyricTrackKey = null
+        loadedLyricTrackKey = track.lyricOffsetKey()
+        loadLyricForTrack(track)
+    }
+
+    /**
+     * 应用用户手动选定的歌词源，不覆盖自动缓存且仅对当前曲目会话生效；切歌时自动清空。
+     */
+    fun applyManualLyric(sourceTrack: Track, lyric: LyricData) {
+        val track = currentTrack ?: return
+        val key = track.lyricOffsetKey()
+        lyricJob?.cancel()
+        lyricJob = null
+        lyricPin = null
+        manualLyricTrackKey = key
+        loadedLyricTrackKey = key
+        _state.update { state ->
+            state.copy(
+                trackKey = key,
+                lyricLines = lyric.lines,
+                activeLyricIndex = resolveActiveLyricIndex(
+                    lyric.lines,
+                    lastPositionMs,
+                    state.lyricOffsetMs
+                ),
+                isLyricLoading = false,
+                lyricError = null,
+                isWordByWord = lyric.isWordByWord,
+                manualLyricSource = sourceTrack
+            )
+        }
+    }
+
+    /** 清除手动选定的歌词源并恢复默认歌词加载。 */
+    fun clearManualLyric() {
+        val track = currentTrack ?: return
+        manualLyricTrackKey = null
         loadedLyricTrackKey = track.lyricOffsetKey()
         loadLyricForTrack(track)
     }
@@ -274,7 +328,8 @@ class LyricController(
                 activeLyricIndex = -1,
                 isLyricLoading = true,
                 lyricError = null,
-                isWordByWord = false
+                isWordByWord = false,
+                manualLyricSource = null
             )
         }
         lyricJob = scope.launch {

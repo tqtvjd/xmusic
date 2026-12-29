@@ -101,6 +101,7 @@ data class DisplayPreferences(
     val dynamicColorEnabled: Boolean = true,
     val compactNavigationBar: Boolean = false,
     val showOriginalPlatformName: Boolean = false,
+    val showCommentEntry: Boolean = true,
     val lastSongListPlatform: MusicPlatform = MusicPlatform.KG,
     val lastLeaderboardPlatform: MusicPlatform = MusicPlatform.KG,
     val lastSearchPlatform: MusicPlatform? = null,
@@ -112,7 +113,9 @@ data class DisplayPreferences(
     val coverEffects: CoverEffects = CoverEffects(),
     val desktopLyric: DesktopLyricPreferences = DesktopLyricPreferences(),
     val favoriteSortBy: FavoriteSortBy = FavoriteSortBy.MANUAL,
-    val favoriteSortOrder: FavoriteSortOrder = FavoriteSortOrder.ASC
+    val favoriteSortOrder: FavoriteSortOrder = FavoriteSortOrder.ASC,
+    // 单独记录皮肤，退出皮肤时恢复原有的动态取色和预设。
+    val skinId: String = "default"
 ) {
     /**
      * 规范化字段边界，确保歌单列数与桌面歌词参数始终在合法区间内。

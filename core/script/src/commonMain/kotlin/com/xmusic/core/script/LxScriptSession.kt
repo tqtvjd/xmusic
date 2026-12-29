@@ -36,12 +36,18 @@ internal class LxScriptSession(
     private val pendingDispatches = MutableStateFlow<Map<String, CompletableDeferred<String>>>(emptyMap())
     private val activeTimers = MutableStateFlow<Map<Long, OwnedJob>>(emptyMap())
     private val activeHttpRequests = MutableStateFlow<Map<String, OwnedJob>>(emptyMap())
+    private val activeZlibTasks = MutableStateFlow<Map<String, OwnedJob>>(emptyMap())
+    private val updateAlertEmitted = MutableStateFlow(false)
     // 所有原生求值在 evalMutex 内。由回调触发的后续求值继承最初的派发。
     private var evaluationOwner: String? = null
 
     private data class OwnedJob(val dispatchId: String?, val job: Job)
 
-    data class AbortedCallbacks(val httpIds: List<String>, val timerIds: List<Long>)
+    data class AbortedCallbacks(
+        val httpIds: List<String>,
+        val timerIds: List<Long>,
+        val zlibIds: List<String> = emptyList()
+    )
 
     fun createDispatch(): Pair<String, CompletableDeferred<String>> {
         val id = nextRequestId.getAndUpdate { it + 1 }.toString()
@@ -71,7 +77,11 @@ internal class LxScriptSession(
     /** 在原生求值锁内回收工作，确保同一派发不能在清理时注册新的回调。 */
     fun abortDispatch(id: String): AbortedCallbacks {
         removeDispatch(id)?.cancel()
-        return AbortedCallbacks(cancelOwned(activeHttpRequests, id), cancelOwned(activeTimers, id))
+        return AbortedCallbacks(
+            httpIds = cancelOwned(activeHttpRequests, id),
+            timerIds = cancelOwned(activeTimers, id),
+            zlibIds = cancelOwned(activeZlibTasks, id)
+        )
     }
 
     fun launchHttpRequest(id: String, block: suspend (String?) -> Unit): Boolean {
@@ -81,6 +91,12 @@ internal class LxScriptSession(
     fun cancelHttpRequest(id: String) {
         activeHttpRequests.getAndUpdate { it - id }[id]?.job?.cancel()
     }
+
+    fun launchZlibTask(id: String, block: suspend (String?) -> Unit): Boolean {
+        return launchTracked(activeZlibTasks, id, MAX_ACTIVE_ZLIB_TASKS, block)
+    }
+
+    fun tryMarkUpdateAlertEmitted(): Boolean = updateAlertEmitted.compareAndSet(false, true)
 
     fun launchTimer(id: Long, block: suspend (String?) -> Unit): Boolean {
         return launchTracked(activeTimers, id, MAX_ACTIVE_TIMERS, block)
@@ -155,7 +171,8 @@ internal class LxScriptSession(
     companion object {
         const val MAX_MEMORY_BYTES: Long = 32L * 1024L * 1024L
         const val MAX_STACK_BYTES: Long = 512L * 1024L
-        const val MAX_ACTIVE_HTTP_REQUESTS: Int = 16
+        const val MAX_ACTIVE_HTTP_REQUESTS: Int = 32
         const val MAX_ACTIVE_TIMERS: Int = 64
+        const val MAX_ACTIVE_ZLIB_TASKS: Int = 16
     }
 }

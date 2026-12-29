@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import androidx.media3.common.Player
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -27,5 +28,43 @@ class XMusicMediaNotificationProviderTest {
     @Test
     fun `通知封面默认不预烘焙圆角以便厂商岛原生裁切`() {
         assertEquals(0f, ARTWORK_CORNER_RATIO)
+    }
+
+    @Test
+    fun `通知栏状态副标题优先显示加载文案并在缓冲期回退为正在缓冲`() {
+        assertEquals(
+            "正在加载音源...",
+            resolveNotificationStatusSubText("正在加载音源...", Player.STATE_IDLE, isLoading = false)
+        )
+        assertEquals(
+            "正在加载歌曲...",
+            resolveNotificationStatusSubText("  正在加载歌曲...  ", Player.STATE_BUFFERING, isLoading = true)
+        )
+        assertEquals(
+            "正在缓冲...",
+            resolveNotificationStatusSubText(null, Player.STATE_BUFFERING, isLoading = true)
+        )
+        assertNull(resolveNotificationStatusSubText("   ", Player.STATE_READY, isLoading = false))
+        assertNull(resolveNotificationStatusSubText(null, Player.STATE_BUFFERING, isLoading = false))
+    }
+
+    @Test
+    fun `控制中心待播放投影卡片歌手栏在加载期拼接状态提示并在失败或空提示时还原`() {
+        assertEquals(
+            "正在加载音源... · 周杰伦",
+            formatPendingArtistWithStatus("周杰伦", "正在加载音源...", failed = false)
+        )
+        assertEquals(
+            "正在加载歌曲...",
+            formatPendingArtistWithStatus("", "正在加载歌曲...", failed = false)
+        )
+        assertEquals(
+            "周杰伦",
+            formatPendingArtistWithStatus("周杰伦", "正在加载歌曲...", failed = true)
+        )
+        assertEquals(
+            "周杰伦",
+            formatPendingArtistWithStatus("周杰伦", null, failed = false)
+        )
     }
 }

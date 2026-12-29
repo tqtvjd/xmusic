@@ -51,3 +51,14 @@ data class LyricData(
     /** 当前歌词是否包含逐字卡拉 OK 时间轴。 */
     val isWordByWord: Boolean get() = lines.any { it.hasWordTimings }
 }
+
+/**
+ * 手动换歌词候选曲目（跨平台/同平台多版本搜索结果，预留供 UI 展示与点选）。
+ */
+@Serializable
+data class LyricSearchCandidate(
+    val track: Track,
+    val score: Int,
+    val matchLabel: String,
+    val isWordByWord: Boolean? = null
+)

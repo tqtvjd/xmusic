@@ -134,21 +134,49 @@ internal object LxBootstrapScript {
             return out;
           }
 
+          function encodeLatin1(str) {
+            const bytes = new Uint8Array(str.length);
+            for (let i = 0; i < str.length; i++) {
+              bytes[i] = str.charCodeAt(i) & 0xff;
+            }
+            return bytes;
+          }
+
+          function decodeLatin1(bytes) {
+            let out = '';
+            for (let i = 0; i < bytes.length; i++) {
+              out += String.fromCharCode(bytes[i]);
+            }
+            return out;
+          }
+
+          function toByteArray(input, encoding) {
+            if (input instanceof Uint8Array) return new Uint8Array(input);
+            if (typeof ArrayBuffer !== 'undefined') {
+              if (input instanceof ArrayBuffer) return new Uint8Array(input);
+              if (ArrayBuffer.isView && ArrayBuffer.isView(input)) {
+                return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+              }
+            }
+            if (Array.isArray(input)) return new Uint8Array(input);
+            const text = String(input == null ? '' : input);
+            const enc = String(encoding || 'utf8').toLowerCase();
+            if (enc === 'base64') return fromBase64(text);
+            if (enc === 'hex') return fromHex(text);
+            if (enc === 'latin1' || enc === 'binary') return encodeLatin1(text);
+            return encodeUtf8(text);
+          }
+
           const bufferUtils = {
             from(input, encoding) {
-              if (input instanceof Uint8Array) return new Uint8Array(input);
-              if (Array.isArray(input)) return new Uint8Array(input);
-              const text = String(input == null ? '' : input);
-              const enc = String(encoding || 'utf8').toLowerCase();
-              if (enc === 'base64') return fromBase64(text);
-              if (enc === 'hex') return fromHex(text);
-              return encodeUtf8(text);
+              return toByteArray(input, encoding);
             },
             bufToString(buf, format) {
-              const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf || []);
+              const bytes = toByteArray(buf, 'utf8');
               const fmt = String(format || 'utf8').toLowerCase();
               if (fmt === 'base64') return toBase64(bytes);
               if (fmt === 'hex') return toHex(bytes);
+              if (fmt === 'latin1' || fmt === 'binary') return decodeLatin1(bytes);
               return decodeUtf8(bytes);
             }
           };
@@ -159,11 +187,86 @@ internal object LxBootstrapScript {
             },
             randomBytes(size) {
               const len = Math.min(65536, Math.max(0, Number(size) || 0));
-              const bytes = new Uint8Array(len);
-              for (let i = 0; i < len; i++) {
-                bytes[i] = Math.floor(Math.random() * 256);
+              if (len === 0) return new Uint8Array(0);
+              return fromBase64(host.randomBytes(hostToken, len));
+            },
+            aesEncrypt(buffer, mode, key, iv) {
+              const dataBytes = bufferUtils.from(buffer == null ? '' : buffer, 'utf8');
+              const keyBytes = bufferUtils.from(key == null ? '' : key, 'utf8');
+              const ivBytes = (iv === undefined || iv === null || iv === '')
+                ? new Uint8Array(0)
+                : bufferUtils.from(iv, 'utf8');
+              const rawRes = host.aesEncrypt(
+                hostToken,
+                toBase64(dataBytes),
+                String(mode == null ? '' : mode),
+                toBase64(keyBytes),
+                toBase64(ivBytes)
+              );
+              let res;
+              try {
+                res = JSON.parse(rawRes);
+              } catch (_) {
+                throw new Error('aesEncrypt 宿主响应格式异常');
               }
-              return bytes;
+              if (!res || !res.ok) {
+                throw new Error((res && res.error) || 'aesEncrypt 失败');
+              }
+              return fromBase64(res.data || '');
+            },
+            rsaEncrypt(buffer, key) {
+              const dataB64 = toBase64(toByteArray(buffer == null ? '' : buffer, 'utf8'));
+              const keyPem = (key instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(key)))
+                ? decodeUtf8(toByteArray(key, 'utf8'))
+                : String(key == null ? '' : key);
+              let res;
+              try {
+                res = JSON.parse(host.rsaEncrypt(hostToken, dataB64, keyPem));
+              } catch (_) {
+                throw new Error('rsaEncrypt 宿主响应格式异常');
+              }
+              if (!res || !res.ok) {
+                throw new Error((res && res.error) || 'rsaEncrypt 失败');
+              }
+              return fromBase64(res.data || '');
+            }
+          };
+
+          let nextZlibId = 1;
+          const pendingZlibCallbacks = Object.create(null);
+
+          lockGlobal('__lxOnZlibResult', function(opId, rawResult) {
+            const cb = pendingZlibCallbacks[opId];
+            delete pendingZlibCallbacks[opId];
+            if (!cb) return;
+            try {
+              const res = JSON.parse(rawResult);
+              if (!res || !res.ok) {
+                cb.reject(new Error((res && res.error) || 'zlib 处理失败'));
+                return;
+              }
+              cb.resolve(fromBase64(res.data || ''));
+            } catch (err) {
+              cb.reject(err instanceof Error ? err : new Error(String(err)));
+            }
+          });
+
+          const zlibUtils = {
+            inflate(buffer) {
+              return new Promise(function(resolve, reject) {
+                const opId = String(nextZlibId++);
+                pendingZlibCallbacks[opId] = { resolve: resolve, reject: reject };
+                const dataB64 = toBase64(toByteArray(buffer == null ? '' : buffer, 'utf8'));
+                host.startZlib(hostToken, opId, 'inflate', dataB64);
+              });
+            },
+            deflate(buffer) {
+              return new Promise(function(resolve, reject) {
+                const opId = String(nextZlibId++);
+                pendingZlibCallbacks[opId] = { resolve: resolve, reject: reject };
+                const dataB64 = toBase64(toByteArray(buffer == null ? '' : buffer, 'utf8'));
+                host.startZlib(hostToken, opId, 'deflate', dataB64);
+              });
             }
           };
 
@@ -316,12 +419,257 @@ internal object LxBootstrapScript {
             };
           }
 
+          if (typeof globalThis.URL === 'undefined') {
+            const normalizePathname = function(path) {
+              const leadingSlash = path.startsWith('/');
+              const parts = path.split('/');
+              const stack = [];
+              for (let i = 0; i < parts.length; i++) {
+                const seg = parts[i];
+                if (seg === '' || seg === '.') {
+                  if (i === parts.length - 1 && (seg === '' || seg === '.')) {
+                    if (stack.length > 0 && stack[stack.length - 1] !== '') stack.push('');
+                  }
+                  continue;
+                }
+                if (seg === '..') {
+                  if (stack.length > 0) {
+                    if (stack[stack.length - 1] === '' && stack.length > 1) stack.pop();
+                    if (stack.length > 0 && stack[stack.length - 1] !== '') stack.pop();
+                  }
+                  if (i === parts.length - 1 && stack.length > 0) stack.push('');
+                  continue;
+                }
+                stack.push(seg);
+              }
+              const joined = stack.join('/');
+              return leadingSlash ? ('/' + joined).replace(/^\/+/, '/') : ('/' + joined);
+            };
+            const parseAbsoluteUrl = function(raw) {
+              const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/.exec(raw);
+              if (!m) return null;
+              const protocol = m[1].toLowerCase() + ':';
+              const authority = m[2];
+              if (!authority) return null;
+              let userinfo = '';
+              let hostPort = authority;
+              const atIdx = authority.lastIndexOf('@');
+              if (atIdx >= 0) {
+                userinfo = authority.slice(0, atIdx);
+                hostPort = authority.slice(atIdx + 1);
+              }
+              let username = '';
+              let password = '';
+              if (userinfo) {
+                const colonIdx = userinfo.indexOf(':');
+                if (colonIdx >= 0) {
+                  username = userinfo.slice(0, colonIdx);
+                  password = userinfo.slice(colonIdx + 1);
+                } else {
+                  username = userinfo;
+                }
+              }
+              let hostname = '';
+              let port = '';
+              if (hostPort.startsWith('[')) {
+                const closeIdx = hostPort.indexOf(']');
+                if (closeIdx < 1) return null;
+                hostname = hostPort.slice(0, closeIdx + 1).toLowerCase();
+                const rest = hostPort.slice(closeIdx + 1);
+                if (rest.startsWith(':')) port = rest.slice(1);
+                else if (rest.length > 0) return null;
+              } else {
+                const colonIdx = hostPort.indexOf(':');
+                if (colonIdx >= 0) {
+                  hostname = hostPort.slice(0, colonIdx).toLowerCase();
+                  port = hostPort.slice(colonIdx + 1);
+                } else {
+                  hostname = hostPort.toLowerCase();
+                }
+              }
+              if (!hostname) return null;
+              if (port && (!/^\d+$/.test(port) || Number(port) > 65535)) return null;
+              if ((protocol === 'http:' && port === '80') || (protocol === 'https:' && port === '443')) {
+                port = '';
+              }
+              const pathname = normalizePathname(m[3] || '/');
+              return {
+                protocol: protocol,
+                username: username,
+                password: password,
+                hostname: hostname,
+                port: port,
+                pathname: pathname,
+                search: m[4] || '',
+                hash: m[5] || ''
+              };
+            };
+            globalThis.URL = class URL {
+              constructor(input, base) {
+                const raw = String(input == null ? '' : input).trim();
+                let parsed = parseAbsoluteUrl(raw);
+                if (!parsed && base !== undefined && base !== null) {
+                  const baseObj = base instanceof globalThis.URL ? base : new globalThis.URL(String(base));
+                  if (raw.startsWith('//')) {
+                    parsed = parseAbsoluteUrl(baseObj.protocol + raw);
+                  } else if (raw.startsWith('#')) {
+                    parsed = {
+                      protocol: baseObj.protocol,
+                      username: baseObj.username,
+                      password: baseObj.password,
+                      hostname: baseObj.hostname,
+                      port: baseObj.port,
+                      pathname: baseObj.pathname,
+                      search: baseObj.search,
+                      hash: raw
+                    };
+                  } else if (raw.startsWith('?')) {
+                    const hashIdx = raw.indexOf('#');
+                    parsed = {
+                      protocol: baseObj.protocol,
+                      username: baseObj.username,
+                      password: baseObj.password,
+                      hostname: baseObj.hostname,
+                      port: baseObj.port,
+                      pathname: baseObj.pathname,
+                      search: hashIdx >= 0 ? raw.slice(0, hashIdx) : raw,
+                      hash: hashIdx >= 0 ? raw.slice(hashIdx) : ''
+                    };
+                  } else {
+                    const m = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(raw);
+                    if (m) {
+                      const relPath = m[1] || '';
+                      let nextPath;
+                      let nextSearch = m[2] || '';
+                      if (!relPath) {
+                        nextPath = baseObj.pathname;
+                        if (!nextSearch) nextSearch = baseObj.search;
+                      } else if (relPath.startsWith('/')) {
+                        nextPath = normalizePathname(relPath);
+                      } else {
+                        const baseDir = baseObj.pathname.slice(0, baseObj.pathname.lastIndexOf('/') + 1);
+                        nextPath = normalizePathname(baseDir + relPath);
+                      }
+                      parsed = {
+                        protocol: baseObj.protocol,
+                        username: baseObj.username,
+                        password: baseObj.password,
+                        hostname: baseObj.hostname,
+                        port: baseObj.port,
+                        pathname: nextPath,
+                        search: nextSearch,
+                        hash: m[3] || ''
+                      };
+                    }
+                  }
+                }
+                if (!parsed) {
+                  throw new TypeError('Invalid URL: ' + raw);
+                }
+                this.protocol = parsed.protocol;
+                this.username = parsed.username;
+                this.password = parsed.password;
+                this.hostname = parsed.hostname;
+                this.port = parsed.port;
+                this.pathname = parsed.pathname;
+                this.search = parsed.search;
+                this.hash = parsed.hash;
+              }
+              get host() {
+                return this.port ? (this.hostname + ':' + this.port) : this.hostname;
+              }
+              get origin() {
+                return this.protocol + '//' + this.host;
+              }
+              get href() {
+                let auth = '';
+                if (this.username || this.password) {
+                  auth = this.username + (this.password ? (':' + this.password) : '') + '@';
+                }
+                return this.protocol + '//' + auth + this.host + this.pathname + this.search + this.hash;
+              }
+              get searchParams() {
+                return new globalThis.URLSearchParams(this.search);
+              }
+              toString() {
+                return this.href;
+              }
+              toJSON() {
+                return this.href;
+              }
+            };
+          }
+
           let nextHttpId = 1;
           const pendingHttpCallbacks = Object.create(null);
 
-          lockGlobal('__lxForgetCallbacks', function(httpIds, timerIds) {
-            httpIds.forEach(id => { delete pendingHttpCallbacks[id]; });
-            timerIds.forEach(id => { delete timerCallbacks[id]; });
+          function sanitizeDispositionParam(str) {
+            return String(str == null ? '' : str).replace(/[\r\n"]/g, '_');
+          }
+
+          function sanitizeHeaderValue(str) {
+            return String(str == null ? '' : str).replace(/[\r\n]/g, ' ');
+          }
+
+          function concatUint8Arrays(arrays) {
+            let total = 0;
+            for (let i = 0; i < arrays.length; i++) total += arrays[i].length;
+            const out = new Uint8Array(total);
+            let offset = 0;
+            for (let i = 0; i < arrays.length; i++) {
+              out.set(arrays[i], offset);
+              offset += arrays[i].length;
+            }
+            return out;
+          }
+
+          function encodeMultipartFormData(formData) {
+            const boundary = '----XMusicFormBoundary' + Math.random().toString(16).slice(2) + Date.now().toString(16);
+            const parts = [];
+            for (const key of Object.keys(formData)) {
+              const entry = formData[key];
+              if (entry === undefined) continue;
+              let value = entry;
+              let filename = null;
+              let contentType = null;
+              if (entry && typeof entry === 'object' && !(entry instanceof Uint8Array) && !Array.isArray(entry) &&
+                  !(typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(entry)) &&
+                  ('value' in entry)) {
+                value = entry.value;
+                if (entry.options && typeof entry.options === 'object') {
+                  if (entry.options.filename != null) filename = String(entry.options.filename);
+                  if (entry.options.contentType != null) contentType = String(entry.options.contentType);
+                }
+              }
+              let header = '--' + boundary + '\r\n' +
+                'Content-Disposition: form-data; name="' + sanitizeDispositionParam(key) + '"';
+              if (filename != null) {
+                header += '; filename="' + sanitizeDispositionParam(filename) + '"';
+              }
+              header += '\r\n';
+              if (contentType != null) {
+                header += 'Content-Type: ' + sanitizeHeaderValue(contentType) + '\r\n';
+              }
+              header += '\r\n';
+              parts.push(encodeUtf8(header));
+              if (value instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(value))) {
+                parts.push(toByteArray(value, 'utf8'));
+              } else {
+                parts.push(encodeUtf8(String(value == null ? '' : value)));
+              }
+              parts.push(encodeUtf8('\r\n'));
+            }
+            parts.push(encodeUtf8('--' + boundary + '--\r\n'));
+            return {
+              boundary: boundary,
+              bodyBytes: concatUint8Arrays(parts)
+            };
+          }
+
+          lockGlobal('__lxForgetCallbacks', function(httpIds, timerIds, zlibIds) {
+            if (Array.isArray(httpIds)) httpIds.forEach(id => { delete pendingHttpCallbacks[id]; });
+            if (Array.isArray(timerIds)) timerIds.forEach(id => { delete timerCallbacks[id]; });
+            if (Array.isArray(zlibIds)) zlibIds.forEach(id => { delete pendingZlibCallbacks[id]; });
           });
 
           function request(url, optionsOrCallback, maybeCallback) {
@@ -335,13 +683,29 @@ internal object LxBootstrapScript {
 
             const headers = Object.assign({}, options.headers || {});
             let reqBody = null;
+            let reqBodyBase64 = null;
             if (options.body != null) {
-              reqBody = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+              if (options.body instanceof Uint8Array || ArrayBuffer.isView(options.body) || options.body instanceof ArrayBuffer) {
+                reqBodyBase64 = toBase64(toByteArray(options.body, 'utf8'));
+              } else {
+                reqBody = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+              }
             } else if (options.form != null) {
               reqBody = typeof options.form === 'string' ? options.form : encodeFormObject(options.form);
               const hasContentType = Object.keys(headers).some(k => k.toLowerCase() === 'content-type');
               if (!hasContentType) {
                 headers['Content-Type'] = 'application/x-www-form-urlencoded';
+              }
+            } else if (options.formData != null) {
+              if (typeof options.formData === 'object') {
+                const mp = encodeMultipartFormData(options.formData);
+                reqBodyBase64 = toBase64(mp.bodyBytes);
+                const hasContentType = Object.keys(headers).some(k => k.toLowerCase() === 'content-type');
+                if (!hasContentType) {
+                  headers['Content-Type'] = 'multipart/form-data; boundary=' + mp.boundary;
+                }
+              } else {
+                reqBody = String(options.formData);
               }
             }
 
@@ -355,7 +719,9 @@ internal object LxBootstrapScript {
               method: String(options.method || 'GET').toUpperCase(),
               headers: headers,
               body: reqBody,
-              timeout: typeof options.timeout === 'number' ? options.timeout : null
+              bodyBase64: reqBodyBase64,
+              timeout: typeof options.timeout === 'number' ? options.timeout : null,
+              binary: Boolean(options.binary)
             });
 
             host.startHttpRequest(hostToken, reqId, payload);
@@ -364,6 +730,15 @@ internal object LxBootstrapScript {
               delete pendingHttpCallbacks[reqId];
               host.cancelHttpRequest(hostToken, reqId);
             };
+          }
+
+          function normalizeHeadersLower(rawHeaders) {
+            const out = {};
+            if (!rawHeaders || typeof rawHeaders !== 'object') return out;
+            for (const key of Object.keys(rawHeaders)) {
+              out[key.toLowerCase()] = rawHeaders[key];
+            }
+            return out;
           }
 
           lockGlobal('__lxOnHttpResult', function(reqId, rawResult) {
@@ -376,10 +751,26 @@ internal object LxBootstrapScript {
                 callback(new Error(res.error), null, null);
                 return;
               }
+              const normalizedHeaders = normalizeHeadersLower(res.headers);
+              if (res.bodyBase64 != null) {
+                const binaryBody = fromBase64(res.bodyBase64);
+                const resp = {
+                  statusCode: res.statusCode,
+                  statusMessage: res.statusMessage || '',
+                  headers: normalizedHeaders,
+                  bytes: binaryBody.length,
+                  body: binaryBody,
+                  raw: binaryBody
+                };
+                callback(null, resp, binaryBody);
+                return;
+              }
               const parsedBody = tryParseJsonBody(res.body);
               const resp = {
                 statusCode: res.statusCode,
-                headers: res.headers || {},
+                statusMessage: res.statusMessage || '',
+                headers: normalizedHeaders,
+                bytes: typeof res.bodyBytes === 'number' ? res.bodyBytes : (typeof res.body === 'string' ? res.body.length : 0),
                 body: parsedBody,
                 raw: res.body
               };
@@ -391,7 +782,8 @@ internal object LxBootstrapScript {
 
           const frozenUtils = Object.freeze({
             buffer: Object.freeze(bufferUtils),
-            crypto: Object.freeze(cryptoUtils)
+            crypto: Object.freeze(cryptoUtils),
+            zlib: Object.freeze(zlibUtils)
           });
 
           globalThis.lx = Object.freeze({
@@ -401,11 +793,11 @@ internal object LxBootstrapScript {
             EVENT_NAMES: Object.freeze(EVENT_NAMES),
             on: function(eventName, handler) {
               if (typeof handler !== 'function') return;
-              if (!listeners[eventName]) listeners[eventName] = [];
-              listeners[eventName].push(handler);
+              listeners[eventName] = [handler];
             },
             send: function(eventName, data) {
               host.onSend(hostToken, String(eventName), JSON.stringify(data || {}));
+              return Promise.resolve();
             },
             request: request,
             utils: frozenUtils

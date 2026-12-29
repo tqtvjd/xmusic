@@ -6,6 +6,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricSearchCandidate
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ResolvedMusicUrl
@@ -32,6 +33,7 @@ import kotlin.time.TimeSource
 
 private const val TAG = "DefaultMusicSourceRepo"
 private const val MAX_LYRIC_FALLBACK_TRIES = 3
+private const val SCRIPT_METADATA_FALLBACK_TIMEOUT_MS = 5_000L
 private const val KARAOKE_UPGRADE_TOTAL_TIMEOUT_MS = 3_200L
 private const val MAX_KARAOKE_UPGRADE_TRIES = 3
 private const val AGGREGATE_PLATFORM_TIMEOUT_MS = 6_000L
@@ -295,6 +297,134 @@ class DefaultMusicSourceRepository(
     override suspend fun getLyricWithCache(track: Track, onStale: (LyricData) -> Unit): AppResult<LyricData> =
         lyricCache.resolve(track.metadataCacheKey(), onStale) { fetchLyric(track, onStale) }
 
+    override suspend fun getLyricDirect(track: Track): AppResult<LyricData> {
+        val provider = providerMap[track.platform]
+            ?: return AppResult.Failure(AppError.UnsupportedAction("暂不支持平台歌词：${track.platform.displayName}"))
+        return provider.getLyric(track)
+    }
+
+    override suspend fun searchLyricCandidates(
+        track: Track,
+        keyword: String?,
+        platforms: List<MusicPlatform>?,
+        limitPerPlatform: Int
+    ): AppResult<List<LyricSearchCandidate>> {
+        val targetProviders = if (platforms.isNullOrEmpty()) {
+            providerMap.values.toList()
+        } else {
+            platforms.mapNotNull { providerMap[it] }
+        }
+        if (targetProviders.isEmpty()) {
+            return AppResult.Success(emptyList())
+        }
+        val customKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
+        val searchKeyword = customKeyword
+            ?: TrackSourceMatcher.buildSearchKeywords(track).primary.ifBlank { track.name.trim() }
+        if (searchKeyword.isEmpty()) {
+            return AppResult.Success(emptyList())
+        }
+
+        val perPlatform = limitPerPlatform.coerceIn(4, 15)
+        val searches = coroutineScope {
+            targetProviders.map { provider ->
+                async {
+                    val outcome = try {
+                        withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                            provider.search(searchKeyword, page = 1, limit = perPlatform)
+                        } ?: AppResult.Failure(AppError.Timeout("${provider.platform.displayName} 歌词搜索超时"))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppResult.Failure(AppError.Unknown("${provider.platform.displayName} 歌词搜索异常", e))
+                    }
+                    provider.platform to outcome
+                }
+            }.awaitAll()
+        }
+
+        val allTracks = mutableListOf<Track>()
+        var anySuccess = false
+        var firstFailure: AppResult.Failure? = null
+        for ((platform, res) in searches) {
+            when (res) {
+                is AppResult.Success -> {
+                    anySuccess = true
+                    allTracks.addAll(res.data.tracks)
+                }
+                is AppResult.Failure -> {
+                    logger.w(TAG, "手动换歌词候选搜索失败 (${platform.displayName}): ${res.error.message}")
+                    if (firstFailure == null) firstFailure = res
+                }
+            }
+        }
+        if (!anySuccess) {
+            return firstFailure ?: AppResult.Failure(AppError.Unknown("跨平台歌词候选搜索失败"))
+        }
+
+        val deduplicated = allTracks.distinctBy { it.platform to it.id }
+        val scored = if (customKeyword != null) {
+            deduplicated.map { candidate ->
+                val rawScore = TrackSourceMatcher.matchScore(
+                    target = track,
+                    candidate = candidate,
+                    strictDurationFilter = false,
+                    allowSingerMismatch = false
+                )
+                val normalizedScore = if (rawScore >= 0) rawScore else 0
+                LyricSearchCandidate(
+                    track = candidate,
+                    score = normalizedScore,
+                    matchLabel = if (rawScore >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) {
+                        TrackSourceMatcher.matchLabel(rawScore)
+                    } else {
+                        "关键词匹配"
+                    }
+                )
+            }
+        } else {
+            deduplicated.mapNotNull { candidate ->
+                val score = TrackSourceMatcher.matchScore(
+                    target = track,
+                    candidate = candidate,
+                    strictDurationFilter = false,
+                    allowSingerMismatch = false
+                )
+                if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) {
+                    LyricSearchCandidate(
+                        track = candidate,
+                        score = score,
+                        matchLabel = TrackSourceMatcher.matchLabel(score)
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+        val sorted = scored.sortedWith(
+            compareByDescending<LyricSearchCandidate> { it.score }
+                .thenByDescending { if (it.track.platform in KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS) 1 else 0 }
+                .thenBy { candidate ->
+                    if (track.durationMs > 0L && candidate.track.durationMs > 0L) {
+                        abs(track.durationMs - candidate.track.durationMs)
+                    } else {
+                        Long.MAX_VALUE
+                    }
+                }
+        )
+        val perPlatformCount = mutableMapOf<MusicPlatform, Int>()
+        val limited = sorted.filter { item ->
+            val current = perPlatformCount[item.track.platform] ?: 0
+            if (current < perPlatform) {
+                perPlatformCount[item.track.platform] = current + 1
+                true
+            } else {
+                false
+            }
+        }
+        return AppResult.Success(limited)
+    }
+
     private suspend fun fetchLyric(
         track: Track,
         onPreliminary: (LyricData) -> Unit = {}
@@ -305,25 +435,101 @@ class DefaultMusicSourceRepository(
             )
         val primary = provider.getLyric(track)
         if (primary is AppResult.Success && primary.data.lines.isNotEmpty()) {
-            if (primary.data.isWordByWord) {
-                return MetadataFetch(primary)
-            }
-            if (isWeakOrOfflineNetwork()) {
-                // 弱网或离线时跳过跨平台并发搜词/拉词热升级，优先保障当前音频流带宽；
-                // 落盘原词但标记过期，待网络恢复后下次播放既可秒出原词又能静默完成逐字升级。
-                return MetadataFetch(primary, markStale = true)
-            }
-            // 原平台仅返回逐行 LRC：先通过回调秒出原词，再在受控预算内静默尝试升级跨平台逐字歌词。
-            onPreliminary(primary.data)
-            val upgraded = tryUpgradeToKaraokeLyric(track, primary.data)
-            return MetadataFetch(upgraded ?: primary)
+            return resolveLyricUpgrades(track, primary, onPreliminary)
         }
-        // 只有原平台与参与兜底的平台均正常返回时，才能把空结果作为短期缓存。
+        val scriptLyric = tryFetchLyricFromScript(track)
+        if (scriptLyric.value != null) {
+            return resolveLyricUpgrades(track, scriptLyric.value, onPreliminary)
+        }
+        // 只有原平台、脚本兜底与参与兜底的平台均正常返回时，才能把空结果作为短期缓存。
         val fallback = findLyricFromOtherPlatforms(track)
         return MetadataFetch(
             result = fallback.result ?: primary,
-            confirmedMissing = primary is AppResult.Success && fallback.completed && fallback.result == null
+            confirmedMissing = primary is AppResult.Success &&
+                scriptLyric.completed &&
+                fallback.completed &&
+                fallback.result == null
         )
+    }
+
+    private suspend fun resolveLyricUpgrades(
+        track: Track,
+        primary: AppResult.Success<LyricData>,
+        onPreliminary: (LyricData) -> Unit
+    ): MetadataFetch<LyricData> {
+        if (primary.data.isWordByWord) {
+            return MetadataFetch(primary)
+        }
+        if (isWeakOrOfflineNetwork()) {
+            // 弱网或离线时跳过跨平台并发搜词/拉词热升级，优先保障当前音频流带宽；
+            // 落盘原词但标记过期，待网络恢复后下次播放既可秒出原词又能静默完成逐字升级。
+            return MetadataFetch(primary, markStale = true)
+        }
+        // 原平台仅返回逐行 LRC：先通过回调秒出原词，再在受控预算内静默尝试升级跨平台逐字歌词。
+        onPreliminary(primary.data)
+        val upgraded = tryUpgradeToKaraokeLyric(track, primary.data)
+        return MetadataFetch(upgraded ?: primary)
+    }
+
+    private data class ScriptFallbackAttempt<T>(
+        val value: T? = null,
+        val completed: Boolean = true
+    )
+
+    private suspend fun tryFetchLyricFromScript(track: Track): ScriptFallbackAttempt<AppResult.Success<LyricData>> {
+        val capability = scriptEngine.currentInitResult?.sources?.get(track.platform.id)
+            ?: return ScriptFallbackAttempt()
+        if (!capability.actions.contains("lyric")) return ScriptFallbackAttempt()
+        val res = try {
+            scriptEngine.resolveLyric(track, timeoutMs = SCRIPT_METADATA_FALLBACK_TIMEOUT_MS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ScriptFallbackAttempt(completed = false)
+        }
+        if (res !is AppResult.Success) {
+            return ScriptFallbackAttempt(completed = false)
+        }
+        val raw = res.data
+        val trans = raw.tlyric.takeIf { it.isNotBlank() }
+        val romaji = raw.rlyric.takeIf { it.isNotBlank() }
+        val parsed = if (raw.lxlyric.isNotBlank()) {
+            val fromLx = KaraokeLyricParser.parseKrc(raw.lxlyric)
+                ?: KaraokeLyricParser.parseYrc(raw.lxlyric, rawTranslation = trans, rawRomaji = romaji)
+                ?: KaraokeLyricParser.parseQrcText(raw.lxlyric, rawTranslation = trans, rawRomaji = romaji)
+                ?: LrcParser.parse(raw.lxlyric, trans, romaji)
+            if (fromLx.lines.isEmpty() && raw.lyric.isNotBlank()) {
+                LrcParser.parse(raw.lyric, trans, romaji)
+            } else {
+                fromLx
+            }
+        } else {
+            LrcParser.parse(raw.lyric, trans, romaji)
+        }
+        return if (parsed.lines.isNotEmpty()) {
+            logger.d(TAG, "歌词已通过自定义脚本兜底获取：${track.platform.id} (${track.name})")
+            ScriptFallbackAttempt(value = AppResult.Success(parsed), completed = true)
+        } else {
+            ScriptFallbackAttempt(completed = true)
+        }
+    }
+
+    private suspend fun tryFetchPicFromScript(track: Track): ScriptFallbackAttempt<String> {
+        val capability = scriptEngine.currentInitResult?.sources?.get(track.platform.id)
+            ?: return ScriptFallbackAttempt()
+        if (!capability.actions.contains("pic")) return ScriptFallbackAttempt()
+        val res = try {
+            scriptEngine.resolvePic(track, timeoutMs = SCRIPT_METADATA_FALLBACK_TIMEOUT_MS)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ScriptFallbackAttempt(completed = false)
+        }
+        if (res !is AppResult.Success) {
+            return ScriptFallbackAttempt(completed = false)
+        }
+        val url = res.data.trim().takeIf { it.isNotEmpty() }
+        return ScriptFallbackAttempt(value = url, completed = true)
     }
 
     /**
@@ -433,11 +639,19 @@ class DefaultMusicSourceRepository(
                 MetadataFetch(AppResult.Failure(AppError.UnsupportedAction("暂不支持平台封面：${track.platform.displayName}")))
             } else {
                 val result = provider.getCover(track)
-                if (result is AppResult.Success) {
-                    val cover = result.data.trim()
-                    MetadataFetch(AppResult.Success(cover), confirmedMissing = cover.isEmpty())
+                val primaryCover = (result as? AppResult.Success)?.data?.trim().orEmpty()
+                if (primaryCover.isNotEmpty()) {
+                    MetadataFetch(AppResult.Success(primaryCover))
                 } else {
-                    MetadataFetch(result)
+                    val scriptCover = tryFetchPicFromScript(track)
+                    if (scriptCover.value != null) {
+                        logger.d(TAG, "封面已通过自定义脚本兜底获取：${track.platform.id} (${track.name})")
+                        MetadataFetch(AppResult.Success(scriptCover.value))
+                    } else if (result is AppResult.Success) {
+                        MetadataFetch(AppResult.Success(""), confirmedMissing = scriptCover.completed)
+                    } else {
+                        MetadataFetch(result)
+                    }
                 }
             }
         }

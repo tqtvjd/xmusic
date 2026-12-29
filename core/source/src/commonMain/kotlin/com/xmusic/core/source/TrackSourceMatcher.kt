@@ -14,6 +14,8 @@ object TrackSourceMatcher {
     const val DEFAULT_MAX_PER_PLATFORM: Int = 6
     private const val TRIAL_DURATION_CEILING_MS: Long = 32_000L
     private const val DURATION_MISMATCH_THRESHOLD_MS: Long = 30_000L
+    private const val PARTIAL_SINGER_MAX_DURATION_DIFF_MS: Long = 6_000L
+    private const val REMIX_MAX_DURATION_DIFF_MS: Long = 10_000L
 
     /**
      * 换源搜索词对：`primary` 为“清洗后歌名 + 主歌手”，`fallbackNameOnly` 为“清洗后纯歌名”（仅在两者不同时非空）。
@@ -57,13 +59,28 @@ object TrackSourceMatcher {
         val targetCore = normalize(stripDecorativeSuffix(target.name, preserveVersionTags = false)).ifEmpty { targetRaw }
         val candidateCore = normalize(stripDecorativeSuffix(candidate.name, preserveVersionTags = false)).ifEmpty { candidateRaw }
 
-        val targetSingers = splitSingers(target.artist)
-        val candidateSingers = splitSingers(candidate.artist)
+        val targetSingerGroups = splitSingerGroups(target.artist)
+        val candidateSingerGroups = splitSingerGroups(candidate.artist)
+        val targetSingers = targetSingerGroups.flatten().distinct()
+        val candidateSingers = candidateSingerGroups.flatten().distinct()
+        val matchedTargetGroups = targetSingerGroups.count { group ->
+            group.any { t ->
+                candidateSingers.any { c -> c == t || c.contains(t) || t.contains(c) }
+            }
+        }
+        val matchedCandidateGroups = candidateSingerGroups.count { group ->
+            group.any { c ->
+                targetSingers.any { t -> c == t || c.contains(t) || t.contains(c) }
+            }
+        }
+        val isPartialSingerOverlap = targetSingerGroups.isNotEmpty() &&
+            candidateSingerGroups.isNotEmpty() &&
+            matchedTargetGroups > 0 &&
+            (matchedTargetGroups < targetSingerGroups.size || matchedCandidateGroups < candidateSingerGroups.size)
+
         val singerScore = when {
             targetSingers.isEmpty() || candidateSingers.isEmpty() -> 1
-            targetSingers.any { t ->
-                candidateSingers.any { c -> c == t || c.contains(t) || t.contains(c) }
-            } -> 3
+            matchedTargetGroups > 0 -> 3
             else -> 0
         }
 
@@ -118,8 +135,19 @@ object TrackSourceMatcher {
                 return -1
             }
             val diff = abs(target.durationMs - candidate.durationMs)
+            // 合唱 vs 独唱等部分歌手重叠时，若时长差超过 6s，极可能是同名异曲（如《月亮照山川 - 窝窝/如風》vs《月亮照山川 - 窝窝》）。
+            if (isPartialSingerOverlap && diff > PARTIAL_SINGER_MAX_DURATION_DIFF_MS) {
+                return -1
+            }
             val hasVariantDifference = targetVariant != null || candidateVariant != null
             if (!hasVariantDifference && diff >= DURATION_MISMATCH_THRESHOLD_MS) {
+                return -1
+            }
+            // 同属 DJ / Remix 变体时，时长差超过 10s 视为不同混音编曲版本。
+            if (targetVariant == VariantKind.REMIX_OR_COVER &&
+                candidateVariant == VariantKind.REMIX_OR_COVER &&
+                diff > REMIX_MAX_DURATION_DIFF_MS
+            ) {
                 return -1
             }
         }
@@ -135,7 +163,17 @@ object TrackSourceMatcher {
             0
         }
 
-        val baseScore = nameScore + singerScore + albumScore + durationScore
+        val effectiveSingerScore = if (
+            isPartialSingerOverlap &&
+            target.durationMs > 0L &&
+            candidate.durationMs > 0L &&
+            abs(target.durationMs - candidate.durationMs) > 3_000L
+        ) {
+            2
+        } else {
+            singerScore
+        }
+        val baseScore = nameScore + effectiveSingerScore + albumScore + durationScore
         return when {
             targetVariant == candidateVariant -> baseScore + if (targetVariant != null) 1 else 0
             candidateVariant == VariantKind.REMIX_OR_COVER || targetVariant == VariantKind.REMIX_OR_COVER ->
@@ -268,7 +306,7 @@ object TrackSourceMatcher {
         return current
     }
 
-    private fun extractPrimaryArtist(rawArtist: String): String {
+    internal fun extractPrimaryArtist(rawArtist: String): String {
         val first = rawArtist.split('/', '、', '&', ',', '，', ';', '；', '|')
             .firstOrNull { it.isNotBlank() }
             ?.trim()
@@ -282,7 +320,10 @@ object TrackSourceMatcher {
         val lower = rawName.lowercase()
         val normalized = normalize(rawName)
         return tags.any { tag ->
-            if (tag.all { it.isLetter() && it.code < 128 }) {
+            if (tag == "dj") {
+                Regex("(?<![a-z0-9])dj(?![a-z0-9])").containsMatchIn(lower) ||
+                    Regex("(?<![A-Za-z0-9])DJ(?=[A-Z0-9]|[^A-Za-z0-9]|$)").containsMatchIn(rawName)
+            } else if (tag.all { it.isLetter() && it.code < 128 }) {
                 Regex("(?<![a-z0-9])$tag(?![a-z0-9])").containsMatchIn(lower)
             } else {
                 normalized.contains(tag)
@@ -309,22 +350,29 @@ object TrackSourceMatcher {
         return sb.toString()
     }
 
-    private fun splitSingers(artist: String): List<String> {
-        val tokens = mutableListOf<String>()
+    internal fun splitSingers(artist: String): List<String> =
+        splitSingerGroups(artist).flatten().distinct()
+
+    private fun splitSingerGroups(artist: String): List<List<String>> {
+        val groups = mutableListOf<List<String>>()
         for (part in artist.split('/', '、', '&', ',', '，', ';', '；', '|')) {
             val trimmed = part.trim()
             if (trimmed.isEmpty()) continue
+            val groupTokens = mutableListOf<String>()
             val full = normalize(trimmed)
-            if (full.isNotEmpty()) tokens += full
+            if (full.isNotEmpty()) groupTokens += full
             // 同时提取括号外主名与括号内别名（如 "陈奕迅 (Eason Chan)"），提升跨平台中英文歌手召回。
             val outside = normalize(PAREN_BRACKET_REGEX.replace(trimmed, " "))
-            if (outside.isNotEmpty() && outside != full) tokens += outside
+            if (outside.isNotEmpty() && outside != full) groupTokens += outside
             PAREN_BRACKET_REGEX.findAll(trimmed).forEach { match ->
                 val inside = normalize(match.groupValues[1])
-                if (inside.isNotEmpty() && inside != full) tokens += inside
+                if (inside.isNotEmpty() && inside != full) groupTokens += inside
+            }
+            if (groupTokens.isNotEmpty()) {
+                groups += groupTokens.distinct()
             }
         }
-        return tokens.distinct()
+        return groups
     }
 
     /** 高频华语歌名与歌手繁体转简体映射表（纯 Kotlin，零平台依赖）。 */

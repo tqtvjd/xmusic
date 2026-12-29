@@ -21,6 +21,20 @@ internal fun pendingPlayWhenReady(
     return !(model == "PLW110" && sdk == 37 && hasLoadedItem && canSkip)
 }
 
+/**
+ * 为待播放投影曲目拼接加载状态与歌手名，确保 Android 13+ 控制中心媒体卡片也能直接展示加载进度。
+ */
+internal fun formatPendingArtistWithStatus(
+    artist: String,
+    statusHint: String?,
+    failed: Boolean
+): String {
+    if (failed) return artist
+    val hint = statusHint?.trim()?.takeIf { it.isNotEmpty() } ?: return artist
+    val trimmedArtist = artist.trim()
+    return if (trimmedArtist.isEmpty()) hint else "$hint · $trimmedArtist"
+}
+
 /** 只向会话投影选中的曲目。实际播放器不接收临时链接，也不能播放上一个资源。 */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class SessionTargetPlayer(private val audio: Player) : ForwardingSimpleBasePlayer(audio) {
@@ -61,7 +75,12 @@ internal class SessionTargetPlayer(private val audio: Player) : ForwardingSimple
         val actual = base.buildUpon().setAvailableCommands(commands).build()
         val pending = target ?: return actual
         val track = pending.track
-        val metadata = buildTrackMediaMetadata(track)
+        val displayArtist = formatPendingArtistWithStatus(
+            artist = track.artist,
+            statusHint = bridge.loadingStatus ?: pending.statusHint,
+            failed = pending.failed
+        )
+        val metadata = buildTrackMediaMetadata(track.copy(artist = displayArtist))
         val item = MediaItem.Builder().setMediaId(track.id).setMediaMetadata(metadata).build()
         val data = MediaItemData.Builder("pending:" + track.id)
             .setMediaItem(item)

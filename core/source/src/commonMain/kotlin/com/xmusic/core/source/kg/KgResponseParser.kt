@@ -8,6 +8,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.SearchResult
+import com.xmusic.core.source.TrackSourceMatcher
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.math.abs
 
 /**
  * 酷狗音乐（kg）搜索与两步歌词响应解析器。
@@ -55,27 +57,105 @@ internal object KgResponseParser {
         }
     }
 
-    fun parseLyricCandidate(rawJson: String): Pair<String, String>? {
-        return (parseLyricCandidateResult(rawJson) as? AppResult.Success)?.data
+    fun parseLyricCandidate(rawJson: String, targetTrack: Track? = null): Pair<String, String>? {
+        return (parseLyricCandidateResult(rawJson, targetTrack) as? AppResult.Success)?.data
     }
 
     /** 区分「响应畸形解析失败（Failure）」与「合法响应但无候选歌词（Success(null)）」，防止解析异常污染负缓存。 */
-    fun parseLyricCandidateResult(rawJson: String): AppResult<Pair<String, String>?> {
+    fun parseLyricCandidateResult(rawJson: String, targetTrack: Track? = null): AppResult<Pair<String, String>?> {
         return try {
             val root = json.parseToJsonElement(rawJson) as? JsonObject
                 ?: return AppResult.Failure(AppError.ParseError("酷狗歌词搜索响应不是有效 JSON 对象"))
-            val candidate = (root["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
+            val candidates = root["candidates"] as? JsonArray
                 ?: return AppResult.Success(null)
-            val id = (candidate["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            val accesskey = (candidate["accesskey"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-            if (id.isNotEmpty() && accesskey.isNotEmpty()) {
-                AppResult.Success(id to accesskey)
-            } else {
-                AppResult.Success(null)
+            if (targetTrack == null) {
+                val candidate = candidates.firstOrNull() as? JsonObject
+                    ?: return AppResult.Success(null)
+                val id = (candidate["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                val accesskey = (candidate["accesskey"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+                return if (id.isNotEmpty() && accesskey.isNotEmpty()) {
+                    AppResult.Success(id to accesskey)
+                } else {
+                    AppResult.Success(null)
+                }
             }
+
+            AppResult.Success(selectBestLyricCandidate(candidates, targetTrack))
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗歌词搜索响应解析失败", e))
         }
+    }
+
+    private fun selectBestLyricCandidate(candidates: JsonArray, targetTrack: Track): Pair<String, String>? {
+        val targetSingers = TrackSourceMatcher.splitSingers(targetTrack.artist)
+        val normTargetSong = TrackSourceMatcher.normalize(targetTrack.name)
+
+        var bestMatched: Pair<Int, Pair<String, String>>? = null
+        var bestStrictFallback: Pair<Int, Pair<String, String>>? = null
+
+        for (element in candidates.take(15)) {
+            val obj = element as? JsonObject ?: continue
+            val id = (obj["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val accesskey = (obj["accesskey"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (id.isEmpty() || accesskey.isEmpty()) continue
+
+            val candSong = (obj["song"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val candSinger = (obj["singer"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val candDuration = (obj["duration"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            val rawScore = (obj["score"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+
+            val candSingers = TrackSourceMatcher.splitSingers(candSinger)
+            val normCandSong = TrackSourceMatcher.normalize(candSong)
+
+            val songScore = when {
+                normTargetSong.isEmpty() || normCandSong.isEmpty() -> 0
+                normTargetSong == normCandSong -> 20
+                normTargetSong.contains(normCandSong) || normCandSong.contains(normTargetSong) -> 10
+                else -> -20
+            }
+
+            val durationDiff = if (targetTrack.durationMs > 0L && candDuration > 0L) {
+                abs(targetTrack.durationMs - candDuration)
+            } else {
+                null
+            }
+            val durationScore = when {
+                durationDiff == null -> 0
+                durationDiff <= 3_000L -> 20
+                durationDiff <= 8_000L -> 10
+                durationDiff <= 15_000L -> 4
+                durationDiff >= 30_000L -> -30
+                else -> 0
+            }
+
+            val kgBonus = (rawScore / 10).coerceIn(0, 10)
+            val pair = id to accesskey
+
+            val singerMatched = targetSingers.isEmpty() || candSingers.isEmpty() ||
+                targetSingers.any { t -> candSingers.any { c -> c == t || c.contains(t) || t.contains(c) } }
+
+            if (singerMatched) {
+                val singerScore = if (targetSingers.isNotEmpty() && candSingers.isNotEmpty()) 40 else 5
+                val total = singerScore + songScore + durationScore + kgBonus
+                if (total >= 0 && (bestMatched == null || total > bestMatched.first)) {
+                    bestMatched = total to pair
+                }
+            } else {
+                // 仅在 hash 高分精准命中、歌名完全一致且时长误差 <= 3s 时作为极严格兜底，防止酷狗卡片漏写/错写艺名误杀
+                val isStrictHashFallback = rawScore >= 60 &&
+                    normTargetSong.isNotEmpty() &&
+                    normCandSong == normTargetSong &&
+                    durationDiff != null &&
+                    durationDiff <= 3_000L
+                if (isStrictHashFallback) {
+                    val total = songScore + durationScore + kgBonus
+                    if (bestStrictFallback == null || total > bestStrictFallback.first) {
+                        bestStrictFallback = total to pair
+                    }
+                }
+            }
+        }
+        return bestMatched?.second ?: bestStrictFallback?.second
     }
 
     @OptIn(ExperimentalEncodingApi::class)

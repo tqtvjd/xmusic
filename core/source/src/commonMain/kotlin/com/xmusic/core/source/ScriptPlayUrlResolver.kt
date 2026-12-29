@@ -6,6 +6,7 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,6 +16,33 @@ import kotlin.time.TimeSource
 
 private const val TAG = "ScriptPlayUrlResolver"
 private const val SINGLE_QUALITY_TIMEOUT_MS = 3_500L
+private const val AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS = 8_500L
+
+private val AGGREGATE_META_KEYWORDS = listOf(
+    "整合", "聚合", "合集", "多源", "多音源", "allinone", "all-in-one", "aggregate"
+)
+
+/** 判断当前已初始化脚本是否为多线路聚合调度脚本，若是则放宽单音质解析超时。 */
+internal fun isAggregateScript(initResult: ScriptInitResult?): Boolean {
+    if (initResult == null) return false
+    val meta = initResult.meta
+    val metaText = "${meta.name} ${meta.description} ${meta.homepage}".lowercase()
+    if (AGGREGATE_META_KEYWORDS.any { it in metaText }) {
+        return true
+    }
+    if (initResult.sources.size >= 3) {
+        val raw = meta.rawScript
+        val hasMultiProviders = raw.contains("providers", ignoreCase = true)
+        val hasProbeOrHedge = (raw.contains("HEAD", ignoreCase = true) &&
+            (raw.contains("bytes=0-", ignoreCase = true) || raw.contains("Range", ignoreCase = true))) ||
+            raw.contains("hedgeDelay", ignoreCase = true) ||
+            raw.contains("totalTimeoutMs", ignoreCase = true)
+        if (hasMultiProviders && hasProbeOrHedge) {
+            return true
+        }
+    }
+    return false
+}
 
 /** 在同一音源运行代次内按请求策略解析和复用播放地址。 */
 internal class ScriptPlayUrlResolver(
@@ -23,6 +51,19 @@ internal class ScriptPlayUrlResolver(
     timeSource: TimeSource
 ) {
     private val cache = PlayUrlCache(timeSource)
+    @kotlin.concurrent.Volatile
+    private var cachedAggregateDecision: Pair<Long, Boolean>? = null
+
+    private fun resolveIsAggregateScript(generation: Long?): Boolean {
+        if (generation != null) {
+            cachedAggregateDecision?.takeIf { it.first == generation }?.let { return it.second }
+        }
+        val decision = isAggregateScript(scriptEngine.currentInitResult)
+        if (generation != null) {
+            cachedAggregateDecision = generation to decision
+        }
+        return decision
+    }
 
     suspend fun resolve(
         track: Track,
@@ -48,11 +89,16 @@ internal class ScriptPlayUrlResolver(
         }
         var lastError: AppError = AppError.ScriptExecutionFailed("无法解析播放链接")
         val totalStartMark = TimeSource.Monotonic.markNow()
+        val singleQualityTimeoutMs = if (resolveIsAggregateScript(generation)) {
+            AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS
+        } else {
+            SINGLE_QUALITY_TIMEOUT_MS
+        }
         for (quality in candidates) {
             if (sessionChanged(generation)) return changedSession()
             val stepStartMark = TimeSource.Monotonic.markNow()
             val result = if (candidates.size > 1) {
-                withTimeoutOrNull(SINGLE_QUALITY_TIMEOUT_MS) {
+                withTimeoutOrNull(singleQualityTimeoutMs) {
                     scriptEngine.resolveMusicUrl(track, quality)
                 } ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
             } else {

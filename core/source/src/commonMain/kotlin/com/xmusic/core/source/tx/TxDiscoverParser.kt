@@ -8,8 +8,11 @@ import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -99,17 +102,111 @@ internal object TxDiscoverParser {
     }
 
     private val htmlTagRegex = Regex("<[^>]+>")
-    private fun stripHtmlTags(text: String): String =
-        text.replace(htmlTagRegex, "")
+    private val htmlBrRegex = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+
+    private fun decodeHtmlEntities(text: String): String =
+        text.replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
 
+    private fun stripHtmlTags(text: String): String =
+        decodeHtmlEntities(text.replace(htmlTagRegex, ""))
+
+    private fun decodeDescText(text: String): String =
+        decodeHtmlEntities(text.replace(htmlBrRegex, "\n"))
+
+    private fun parseSquareBasicItem(basic: JsonObject): SongListItem? {
+        val id = basic["tid"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val name = decodeHtmlEntities(basic["title"]?.jsonPrimitive?.contentOrNull.orEmpty()).trim()
+            .takeIf { it.isNotEmpty() } ?: return null
+        val coverObj = basic["cover"] as? JsonObject
+        val coverUrl = listOf("medium_url", "big_url", "default_url").firstNotNullOfOrNull { key ->
+            coverObj?.get(key)?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        val author = decodeHtmlEntities(
+            (basic["creator"] as? JsonObject)?.get("nick")?.jsonPrimitive?.contentOrNull.orEmpty()
+        ).trim()
+        val playCount = basic["play_cnt"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+        val trackCount = basic["song_cnt"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        val description = decodeDescText(basic["desc"]?.jsonPrimitive?.contentOrNull.orEmpty()).trim()
+        return SongListItem(
+            id = id,
+            name = name,
+            coverUrl = coverUrl,
+            author = author,
+            playCount = playCount,
+            trackCount = trackCount,
+            description = description,
+            platform = MusicPlatform.TX
+        )
+    }
+
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
+            val rootCode = root["code"]?.jsonPrimitive?.intOrNull
+            if (rootCode != null && rootCode != 0) {
+                return AppResult.Failure(AppError.Network("QQ音乐歌单接口返回错误 (code=$rootCode)"))
+            }
+
+            val playlistObj = root["playlist"] as? JsonObject
+            val playlistCode = playlistObj?.get("code")?.jsonPrimitive?.intOrNull
+            if (playlistCode != null && playlistCode != 0) {
+                return AppResult.Failure(AppError.Network("QQ音乐歌单接口返回错误 (code=$playlistCode)"))
+            }
+
+            val playlistData = playlistObj?.get("data") as? JsonObject
+
+            val feedRsp = playlistData?.get("FeedRsp") as? JsonObject
+            if (feedRsp != null) {
+                val items = (feedRsp["List"] as? JsonArray).orEmpty().mapNotNull { element ->
+                    val playlist = (element as? JsonObject)?.get("Playlist") as? JsonObject
+                        ?: return@mapNotNull null
+                    val basic = playlist["basic"] as? JsonObject ?: return@mapNotNull null
+                    parseSquareBasicItem(basic)
+                }
+                val fromLimit = feedRsp["FromLimit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val hasMoreFlag = feedRsp["HasMore"]?.jsonPrimitive?.booleanOrNull
+                val hasMore = when {
+                    items.isEmpty() -> false
+                    hasMoreFlag != null -> hasMoreFlag && (fromLimit == 0 || page * limit < fromLimit)
+                    fromLimit > 0 -> page * limit < fromLimit
+                    else -> items.size >= limit
+                }
+                return AppResult.Success(
+                    SongListPage(
+                        items = items,
+                        total = fromLimit.coerceAtLeast(items.size),
+                        page = page,
+                        pageSize = limit,
+                        hasMore = hasMore
+                    )
+                )
+            }
+
+            val content = playlistData?.get("content") as? JsonObject
+            if (content != null) {
+                val items = (content["v_item"] as? JsonArray).orEmpty().mapNotNull { element ->
+                    val basic = (element as? JsonObject)?.get("basic") as? JsonObject
+                        ?: return@mapNotNull null
+                    parseSquareBasicItem(basic)
+                }
+                val total = content["total_cnt"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val hasMore = items.isNotEmpty() && (if (total > 0) page * limit < total else items.size >= limit)
+                return AppResult.Success(
+                    SongListPage(
+                        items = items,
+                        total = total.coerceAtLeast(items.size),
+                        page = page,
+                        pageSize = limit,
+                        hasMore = hasMore
+                    )
+                )
+            }
 
             val recomData = (root["recomPlaylist"] as? JsonObject)?.get("data") as? JsonObject
             val vHot = recomData?.get("v_hot")?.jsonArray

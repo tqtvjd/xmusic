@@ -113,6 +113,7 @@ kotlin {
 }
 
 android {
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("docs/ui-prototype/public/skins"))
     val releaseKeystorePath = providers.environmentVariable("XMUSIC_RELEASE_KEYSTORE_PATH").orNull
     val releaseSigning = releaseKeystorePath?.let { path ->
         signingConfigs.create("release") {

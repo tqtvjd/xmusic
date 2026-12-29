@@ -15,7 +15,9 @@ data class HttpRequestSpec(
     val method: String = "GET",
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,
-    val timeoutMs: Long = DEFAULT_HTTP_TIMEOUT_MS
+    val timeoutMs: Long = DEFAULT_HTTP_TIMEOUT_MS,
+    val binaryResponse: Boolean = false,
+    val bodyBytesBase64: String? = null
 )
 
 /**
@@ -24,7 +26,9 @@ data class HttpRequestSpec(
 data class HttpResponseData(
     val statusCode: Int,
     val headers: Map<String, String>,
-    val body: String
+    val body: String,
+    val statusMessage: String = "",
+    val bodyBytesBase64: String? = null
 )
 
 /**

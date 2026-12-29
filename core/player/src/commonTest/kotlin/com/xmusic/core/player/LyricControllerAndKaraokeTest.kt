@@ -168,4 +168,66 @@ class LyricControllerAndKaraokeTest {
         assertEquals(DesktopLyricPreferences.MAX_Y_FRACTION, normalized.yFraction)
         assertEquals(DesktopLyricPreferences.MIN_FONT_SIZE_SP, normalized.fontSizeSp)
     }
+
+    @Test
+    fun lyricControllerManualLyricSurvivesBackgroundToggleAndClearsOnTrackChange() = runTest {
+        var fetchCount = 0
+        val controller = LyricController(
+            lyricProvider = LyricProvider { track, _ ->
+                fetchCount++
+                AppResult.Success(
+                    LyricData(
+                        rawLrc = "[00:01.00]自动-${track.name}",
+                        lines = listOf(LyricLine(timeMs = 1_000L, text = "自动-${track.name}"))
+                    )
+                )
+            },
+            scope = this,
+            initialDemandActive = true
+        )
+
+        val trackA = sampleTrack("a")
+        val trackB = sampleTrack("b")
+        val manualSource = Track(
+            id = "kg_manual",
+            songMid = "kg_manual",
+            name = "手工版本",
+            artist = "歌手",
+            platform = MusicPlatform.KG
+        )
+        val manualLyric = LyricData(
+            rawLrc = "[00:01.00]手选歌词",
+            lines = listOf(LyricLine(timeMs = 1_000L, text = "手选歌词"))
+        )
+
+        controller.onPlaybackChanged(trackA, 0L)
+        advanceUntilIdle()
+        assertEquals(1, fetchCount)
+
+        controller.applyManualLyric(manualSource, manualLyric)
+        assertEquals(manualSource, controller.state.value.manualLyricSource)
+        assertEquals("手选歌词", controller.state.value.lyricLines.first().text)
+
+        // 退后台再回前台不得覆盖已手选的歌词
+        controller.setDemandActive(LyricDemandSource.APP_FOREGROUND, false)
+        controller.setDemandActive(LyricDemandSource.APP_FOREGROUND, true)
+        advanceUntilIdle()
+        assertEquals(1, fetchCount)
+        assertEquals("手选歌词", controller.state.value.lyricLines.first().text)
+
+        // 重置手选歌词应恢复自动拉词
+        controller.clearManualLyric()
+        advanceUntilIdle()
+        assertEquals(2, fetchCount)
+        assertEquals(null, controller.state.value.manualLyricSource)
+        assertEquals("自动-歌曲-a", controller.state.value.lyricLines.first().text)
+
+        // 再次手选后切歌 B，手选状态必须自动清空并拉 B 的歌词
+        controller.applyManualLyric(manualSource, manualLyric)
+        controller.onPlaybackChanged(trackB, 0L)
+        advanceUntilIdle()
+        assertEquals(3, fetchCount)
+        assertEquals(null, controller.state.value.manualLyricSource)
+        assertEquals("自动-歌曲-b", controller.state.value.lyricLines.first().text)
+    }
 }

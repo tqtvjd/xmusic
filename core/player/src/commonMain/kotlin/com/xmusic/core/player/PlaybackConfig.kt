@@ -42,6 +42,7 @@ data class PlaybackPolicyConfig(
     val pluginSettings: StateFlow<PlaybackPreferences>? = null,
     val scriptGeneration: () -> Long? = { null },
     val scriptChanges: Flow<Long?>? = null,
+    val ensureScriptReady: suspend () -> Boolean = { true },
     val networkAutoResumeDelayMs: Long = DEFAULT_NETWORK_AUTO_RESUME_DELAY_MS,
     val networkAutoResumeWindowMs: Long = DEFAULT_NETWORK_AUTO_RESUME_WINDOW_MS,
     val monotonicTimeMs: (() -> Long)? = null

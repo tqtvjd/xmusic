@@ -38,6 +38,9 @@ interface AudioPlayerEngine {
     /** 音频未就绪时供系统面板展示的歌曲，空值撤销展示。 */
     fun showTarget(target: PlaybackTarget?) {}
 
+    /** 更新系统媒体通知栏上的加载状态提示（位于应用名称后，传 null 清除）。 */
+    fun updateLoadingStatus(statusText: String?) {}
+
     val engineState: StateFlow<PlayerEngineState>
 
     fun prepareAndPlay(track: Track, resolvedUrl: ResolvedMusicUrl)
@@ -120,4 +123,10 @@ interface AudioPlayerEngine {
     fun setOnSessionReconnectedListener(listener: () -> Unit) {}
 }
 
-data class PlaybackTarget(val track: Track, val positionMs: Long, val failed: Boolean, val retry: () -> Unit)
+data class PlaybackTarget(
+    val track: Track,
+    val positionMs: Long,
+    val failed: Boolean,
+    val retry: () -> Unit,
+    val statusHint: String? = null
+)

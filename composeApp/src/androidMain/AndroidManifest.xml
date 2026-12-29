@@ -19,7 +19,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="true">
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <!-- 合规门禁：禁止 Sentry 默认 ContentProvider 自动初始化，仅在用户同意许可协议后手动初始化。 -->
         <meta-data

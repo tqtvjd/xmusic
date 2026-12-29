@@ -350,43 +350,43 @@ class TxMetadataProvider(
 
     override fun getSongListTags(): SongListTags = SongListTags(
         hotTags = listOf(
-            SongListTag("10000000", "流行"),
-            SongListTag("165", "国语"),
-            SongListTag("136", "经典"),
-            SongListTag("141", "KTV热歌"),
-            SongListTag("52", "治愈"),
-            SongListTag("142", "车载")
+            SongListTag("3152", "流行"),
+            SongListTag("1", "国语"),
+            SongListTag("59", "经典老歌"),
+            SongListTag("64", "KTV金曲"),
+            SongListTag("7", "治愈"),
+            SongListTag("3056", "网络歌曲")
         ),
         groups = listOf(
             SongListTagGroup(
                 "语种",
                 listOf(
-                    SongListTag("165", "国语"),
-                    SongListTag("166", "粤语"),
-                    SongListTag("167", "英语"),
-                    SongListTag("168", "韩语"),
-                    SongListTag("169", "日语")
+                    SongListTag("1", "国语"),
+                    SongListTag("146", "粤语"),
+                    SongListTag("3", "英语"),
+                    SongListTag("4", "韩语"),
+                    SongListTag("5", "日语")
                 )
             ),
             SongListTagGroup(
                 "流派",
                 listOf(
-                    SongListTag("6", "流行"),
-                    SongListTag("8", "R&B"),
-                    SongListTag("15", "Hip-Hop"),
-                    SongListTag("11", "摇滚"),
-                    SongListTag("28", "民谣"),
-                    SongListTag("24", "电音")
+                    SongListTag("3152", "流行"),
+                    SongListTag("43", "R&B"),
+                    SongListTag("42", "说唱"),
+                    SongListTag("41", "摇滚"),
+                    SongListTag("48", "民谣"),
+                    SongListTag("45", "电子")
                 )
             ),
             SongListTagGroup(
                 "心情",
                 listOf(
-                    SongListTag("52", "伤感"),
-                    SongListTag("122", "安静"),
-                    SongListTag("117", "快乐"),
-                    SongListTag("116", "治愈"),
-                    SongListTag("125", "励志")
+                    SongListTag("74", "伤感"),
+                    SongListTag("13", "安静"),
+                    SongListTag("3142", "快乐"),
+                    SongListTag("7", "治愈"),
+                    SongListTag("16", "励志")
                 )
             )
         )
@@ -399,43 +399,52 @@ class TxMetadataProvider(
         sortId: String?,
         tagId: String?
     ): AppResult<SongListPage> {
-        val useHotRecommend = (sortId == "recommend" || sortId == null) && tagId.isNullOrBlank()
-        val body = if (useHotRecommend) {
-            """
-                {
-                  "comm": {"cv": 1602, "ct": 20},
-                  "recomPlaylist": {
-                    "method": "get_hot_recommend",
-                    "param": {"async": 1, "cmd": 2},
-                    "module": "playlist.HotRecommendServer"
-                  }
+        val safePage = page.coerceAtLeast(1)
+        val safeLimit = limit.coerceAtLeast(1)
+        val useRecommendFeed = (sortId == "recommend" || sortId == null) && tagId.isNullOrBlank()
+        val body = if (useRecommendFeed) {
+            buildJsonObject {
+                putJsonObject("comm") {
+                    put("cv", 1602)
+                    put("ct", 20)
                 }
-            """.trimIndent()
+                putJsonObject("playlist") {
+                    put("module", "music.playlist.PlaylistSquare")
+                    put("method", "GetRecommendWhole")
+                    putJsonObject("param") {
+                        put("IsReqFeed", true)
+                        putJsonObject("FeedReq") {
+                            put("From", (safePage - 1) * safeLimit)
+                            put("Size", safeLimit)
+                        }
+                    }
+                }
+            }.toString()
         } else {
-            val orderId = when (sortId) {
-                "new" -> 2
-                "recommend",
-                "hot" -> 5
-                else -> if (sort == SongListSort.NEW) 2 else 5
-            }
-            val categoryId = tagId?.toIntOrNull() ?: 10000000
-            val sin = ((page - 1).coerceAtLeast(0)) * limit
-            """
-                {
-                  "comm": {"cv": 1602, "ct": 20},
-                  "playlist": {
-                    "method": "get_playlist_by_tag",
-                    "param": {
-                      "id": $categoryId,
-                      "sin": $sin,
-                      "size": $limit,
-                      "order": $orderId,
-                      "cur_page": $page
-                    },
-                    "module": "playlist.PlayListPlazaServer"
-                  }
+            val categoryId = tagId?.trim()?.takeIf { it.isNotEmpty() }?.toIntOrNull()
+                ?: when (sortId) {
+                    "new" -> 2
+                    "hot" -> 3
+                    else -> if (sort == SongListSort.NEW) 2 else 3
                 }
-            """.trimIndent()
+            buildJsonObject {
+                putJsonObject("comm") {
+                    put("cv", 1602)
+                    put("ct", 20)
+                }
+                putJsonObject("playlist") {
+                    put("module", "playlist.PlayListCategoryServer")
+                    put("method", "get_category_content")
+                    putJsonObject("param") {
+                        put("titleid", categoryId)
+                        put("caller", "0")
+                        put("category_id", categoryId)
+                        put("size", safeLimit)
+                        put("page", safePage - 1)
+                        put("use_page", 1)
+                    }
+                }
+            }.toString()
         }
 
         val request = HttpRequestSpec(
@@ -459,7 +468,7 @@ class TxMetadataProvider(
                         )
                     )
                 } else {
-                    TxDiscoverParser.parseSongLists(response.data.body, page = page, limit = limit)
+                    TxDiscoverParser.parseSongLists(response.data.body, page = safePage, limit = safeLimit)
                 }
             }
         }

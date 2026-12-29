@@ -44,10 +44,10 @@ internal data class SystemResumeFacts(
         requestId == token && queue == origin.queue && currentIndex == origin.currentIndex &&
             preferredQuality == origin.preferredQuality
 
-    /** 用户未暂停，资源自身有效，且流式资源未跨脚本版本。 */
+    /** 用户未暂停，资源自身有效，且流式资源未跨脚本版本（允许冷启动从 null 首次初始化）。 */
     fun canDeliver(result: Resolution.Ready, generation: Long?): Boolean =
         playAfterResolve && result.eligible() &&
-            !(result.target is EnginePlayTarget.Stream && generation != scriptGeneration)
+            !(result.target is EnginePlayTarget.Stream && generation != null && generation != scriptGeneration)
 }
 
 /**
@@ -101,9 +101,16 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
         host: Host
     ): PlaybackResumeRequest? {
         val requestQuality = host.facts().requestQuality
+        var resolvedGeneration = generation
         val task = scope.async {
             repeat(2) { attempt ->
-                val result = host.resolve(track, requestQuality, onlineOnly = attempt > 0)
+                val result = host.resolve(
+                    track = track,
+                    quality = requestQuality,
+                    onlineOnly = attempt > 0,
+                    onLoadingStatus = host::updateLoadingStatus,
+                    onScriptReadyGeneration = { gen -> if (gen != null) resolvedGeneration = gen }
+                )
                 if (result is Resolution.Ready) return@async result
             }
             null
@@ -112,6 +119,7 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
         try {
             val result = task.await()
             currentCoroutineContext().ensureActive()
+            val effectiveGeneration = resolvedGeneration
             val latest = host.facts()
             if (systemLookup !== task || !latest.playAfterResolve || result == null) return null
             if (!latest.belongsTo(token, snapshot) || latest.requestQuality != requestQuality) return null
@@ -123,21 +131,28 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
                 is EnginePlayTarget.Stream -> PlaybackResumeRequest(resource, target.resolvedUrl.quality,
                     target.resolvedUrl.url, latest.positionMs)
             }
-            if (!latest.canDeliver(result, generation)) return null
+            if (!latest.canDeliver(result, effectiveGeneration)) return null
             val window = host.reserveWindow(resource)
             delivery = token
             fun reject() = host.scheduleReject {
-                if (delivery == token) host.cancelSystemLookup()
+                if (delivery == token) {
+                    host.updateLoadingStatus(null)
+                    host.cancelSystemLookup()
+                }
             }
             deliveryTimeout = scope.launch {
                 delay(PLAYBACK_START_TIMEOUT_MS)
                 reject()
             }
-            val acceptance = SystemResumeAcceptance(token, window, result, resource, latest.positionMs, generation, track)
+            val acceptedGeneration = latest.scriptGeneration ?: effectiveGeneration
+            val acceptance = SystemResumeAcceptance(
+                token, window, result, resource, latest.positionMs, acceptedGeneration, track
+            )
             return request.copy(mediaId = window, reject = ::reject, accept = {
                 host.insert {
                     val current = host.facts()
-                    if (delivery != token || current.requestId != token || !current.canDeliver(result, generation) ||
+                    if (delivery != token || current.requestId != token ||
+                        !current.canDeliver(result, effectiveGeneration) ||
                         current.requestQuality != requestQuality ||
                         current.positionMs != latest.positionMs
                     ) {
@@ -148,6 +163,7 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
                     deliveryTimeout?.cancel()
                     deliveryTimeout = null
                     systemEndPosition = null
+                    host.updateLoadingStatus(null)
                     host.onAccepted(acceptance)
                 }
             })
@@ -158,6 +174,7 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
             task.cancel()
             if (systemLookup === task) {
                 systemLookup = null
+                if (delivery == null) host.updateLoadingStatus(null)
                 if (delivery == null && host.requestId() == token) host.onRejected()
             }
         }
@@ -169,7 +186,14 @@ internal class SystemResumeDelivery(private val scope: CoroutineScope) {
         fun requestId(): Long
         /** 读取当前会话事实。 */
         fun facts(): SystemResumeFacts
-        suspend fun resolve(track: Track, quality: AudioQuality, onlineOnly: Boolean): Resolution?
+        fun updateLoadingStatus(statusText: String?) {}
+        suspend fun resolve(
+            track: Track,
+            quality: AudioQuality,
+            onlineOnly: Boolean,
+            onLoadingStatus: (String) -> Unit = {},
+            onScriptReadyGeneration: (Long?) -> Unit = {}
+        ): Resolution?
         fun reserveWindow(track: Track): String
         fun scheduleReject(action: () -> Unit)
         fun cancelSystemLookup()

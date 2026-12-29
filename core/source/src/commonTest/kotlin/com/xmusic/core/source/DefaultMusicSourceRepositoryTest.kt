@@ -12,9 +12,11 @@ import com.xmusic.core.model.ScriptMeta
 import com.xmusic.core.model.ScriptSourceCapability
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -466,5 +468,118 @@ class DefaultMusicSourceRepositoryTest {
         val rankedResult = repoRanking.getLyric(targetSihai)
         assertIs<AppResult.Success<LyricData>>(rankedResult)
         assertEquals(listOf("四海foresea原版歌词"), rankedResult.data.lines.map { it.text })
+    }
+
+    @Test
+    fun `手动换歌词支持跨平台与同平台多版本搜索并直拉原始歌词不触发热升级`() = runTest {
+        val target = Track(
+            id = "wy_orig",
+            songMid = "orig",
+            name = "月亮照山川 (DJ版)",
+            artist = "窝窝",
+            durationMs = 228_000L,
+            platform = MusicPlatform.WY
+        )
+        val wySamePlatformAlt = target.copy(id = "wy_alt", songMid = "alt", name = "月亮照山川 (DJ版)", durationMs = 228_100L)
+        val kgCand = target.copy(id = "kg_1", songMid = "kg1", name = "月亮照山川 (DJ默涵版)", durationMs = 228_050L, platform = MusicPlatform.KG)
+        val kwOther = target.copy(id = "kw_other", songMid = "kw1", name = "完全不同的歌", artist = "其他歌手", durationMs = 200_000L, platform = MusicPlatform.KW)
+
+        val wyProvider = LyricProvider(
+            platform = MusicPlatform.WY,
+            lyricLines = listOf(LyricLine(1_000L, "原平台直拉歌词")),
+            searchTracks = listOf(wySamePlatformAlt)
+        )
+        val kgProvider = LyricProvider(
+            platform = MusicPlatform.KG,
+            lyricLines = listOf(LyricLine(1_000L, "酷狗歌词")),
+            searchTracks = listOf(kgCand)
+        )
+        val kwProvider = LyricProvider(
+            platform = MusicPlatform.KW,
+            lyricLines = listOf(LyricLine(1_000L, "酷我自定义关键词歌词")),
+            searchTracks = listOf(kwOther)
+        )
+
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(wyProvider, kgProvider, kwProvider),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.ScriptExecutionFailed("unused")) }
+        )
+
+        val autoCandidates = assertIs<AppResult.Success<List<com.xmusic.core.model.LyricSearchCandidate>>>(
+            repo.searchLyricCandidates(target)
+        ).data
+        assertEquals(2, autoCandidates.size, "默认按曲目搜索应包含同平台与跨平台匹配候选并过滤无关曲目")
+        assertTrue(autoCandidates.any { it.track.id == "wy_alt" })
+        assertTrue(autoCandidates.any { it.track.id == "kg_1" })
+
+        val customCandidates = assertIs<AppResult.Success<List<com.xmusic.core.model.LyricSearchCandidate>>>(
+            repo.searchLyricCandidates(target, keyword = "完全不同的歌")
+        ).data
+        assertEquals(3, customCandidates.size, "自定义关键词搜索应保留全部搜索结果供用户挑选")
+
+        val direct = assertIs<AppResult.Success<LyricData>>(repo.getLyricDirect(wySamePlatformAlt)).data
+        assertEquals(listOf("原平台直拉歌词"), direct.lines.map { it.text })
+    }
+
+    @Test
+    fun `聚合脚本识别与放宽单音质解析超时`() = runTest {
+        val normalInit = ScriptInitResult(
+            meta = ScriptMeta("normal", "普通单源脚本"),
+            sources = mapOf(
+                "kw" to ScriptSourceCapability("kw", "酷我", actions = listOf("musicUrl"), qualities = listOf("128k", "320k"))
+            )
+        )
+        val aggregateInit = ScriptInitResult(
+            meta = ScriptMeta("agg", "仓库音源整合", description = "把多个音源合成一个"),
+            sources = mapOf(
+                "kw" to ScriptSourceCapability("kw", "酷我", actions = listOf("musicUrl"), qualities = listOf("128k", "320k"))
+            )
+        )
+        val renamedAggregateInit = ScriptInitResult(
+            meta = ScriptMeta(
+                id = "renamed",
+                name = "我的自定义源",
+                rawScript = "var providers=[]; request({ method: 'HEAD', headers: { Range: 'bytes=0-2047' } });"
+            ),
+            sources = mapOf(
+                "wy" to ScriptSourceCapability("wy", "网易云"),
+                "tx" to ScriptSourceCapability("tx", "QQ"),
+                "kw" to ScriptSourceCapability("kw", "酷我")
+            )
+        )
+        assertFalse(isAggregateScript(normalInit))
+        assertTrue(isAggregateScript(aggregateInit))
+        assertTrue(isAggregateScript(renamedAggregateInit))
+
+        class DelayedScriptEngine(override val currentInitResult: ScriptInitResult?) : LxScriptEngine {
+            override val currentSessionGeneration = 1L
+            val attempted = mutableListOf<AudioQuality>()
+            override suspend fun loadScript(rawScript: String, scriptId: String, initTimeoutMs: Long) =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+            override suspend fun resolveMusicUrl(track: Track, quality: AudioQuality, timeoutMs: Long): AppResult<ResolvedMusicUrl> {
+                attempted.add(quality)
+                if (quality == AudioQuality.HIGH_320K) {
+                    delay(4_500L)
+                }
+                return AppResult.Success(ResolvedMusicUrl("https://mock.local/${quality.lxKey}.mp3", quality, track.platform))
+            }
+            override fun close() = Unit
+        }
+
+        val normalEngine = DelayedScriptEngine(normalInit)
+        val normalRepo = DefaultMusicSourceRepository(emptyList(), normalEngine)
+        val normalRes = assertIs<AppResult.Success<ResolvedMusicUrl>>(
+            normalRepo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.HIGH_320K, allowFallback = true)
+        )
+        assertEquals(AudioQuality.STANDARD_128K, normalRes.data.quality)
+        assertEquals(listOf(AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K), normalEngine.attempted)
+
+        val aggEngine = DelayedScriptEngine(aggregateInit)
+        val aggRepo = DefaultMusicSourceRepository(emptyList(), aggEngine)
+        val aggRes = assertIs<AppResult.Success<ResolvedMusicUrl>>(
+            aggRepo.resolvePlayUrl(kwTrack, preferredQuality = AudioQuality.HIGH_320K, allowFallback = true)
+        )
+        assertEquals(AudioQuality.HIGH_320K, aggRes.data.quality)
+        assertEquals(listOf(AudioQuality.HIGH_320K), aggEngine.attempted)
     }
 }

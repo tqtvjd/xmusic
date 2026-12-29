@@ -195,6 +195,46 @@ class KaraokeLyricUpgradeTest {
     }
 
     @Test
+    fun 跨平台整体偏差达到350ms且残差过高无法自动平移时拒绝升级保留原词() {
+        val wyTrack = Track(
+            id = "wy_2694856702",
+            name = "月亮照山川 (DJ版)",
+            artist = "窝窝",
+            durationMs = 228_046L,
+            platform = MusicPlatform.WY,
+            songMid = "2694856702"
+        )
+        val kgCandidate = wyTrack.copy(id = "kg_423", songMid = "kg_423", platform = MusicPlatform.KG, durationMs = 228_000L)
+        val wyLrc = LrcParser.parse(
+            """
+            [00:10.73]月光它落屋檐
+            [00:17.97]群山下的少年
+            [00:25.34]他的身影浅浅
+            [00:33.56]你看繁星闪啊闪
+            [00:43.15]你看绵延高山
+            """.trimIndent()
+        )
+        // 偏差分布 -820, -1100, -1200, -210, -180（中位数 -820ms，残差中位数 380ms > 250ms，既不能刚性平移也不应原样替换）
+        val kgKrc = KaraokeLyricParser.parseKrc(
+            """
+            [11550,7000]<0,500,0>月光它落屋檐
+            [19070,7000]<0,500,0>群山下的少年
+            [26540,7000]<0,500,0>他的身影浅浅
+            [33770,7000]<0,500,0>你看繁星闪啊闪
+            [43330,2000]<0,500,0>你看绵延高山
+            """.trimIndent()
+        )!!
+
+        val aligned = KaraokeLyricUpgradeMatcher.alignKaraokeUpgrade(
+            targetTrack = wyTrack,
+            primaryLyric = wyLrc,
+            candidateTrack = kgCandidate,
+            candidateLyric = kgKrc
+        )
+        assertEquals(null, aligned, "存在明显整体快慢且残差过大无法校准时必须拒绝替换")
+    }
+
+    @Test
     fun 跨平台时间轴偏移过大或时长差超限时拦截升级保留原词() = runTest {
         val kwTrack = Track(
             id = "kw_2",

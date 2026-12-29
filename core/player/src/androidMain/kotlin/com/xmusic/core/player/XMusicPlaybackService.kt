@@ -97,7 +97,9 @@ class XMusicPlaybackService : MediaLibraryService() {
                 runCatching { host.widgetStartupFailure?.invoke() }
             }
         })
-        setMediaNotificationProvider(createXMusicMediaNotificationProvider(this))
+        setMediaNotificationProvider(
+            createXMusicMediaNotificationProvider(this) { MediaActionBridge.loadingStatus }
+        )
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -240,6 +242,18 @@ class XMusicPlaybackService : MediaLibraryService() {
         val projection = SessionTargetPlayer(exoPlayer)
         MediaActionBridge.refresh = projection::refresh
         MediaActionBridge.showTarget = projection::show
+        MediaActionBridge.refreshNotification = {
+            serviceScope.launch {
+                MediaActionBridge.refresh?.invoke()
+                val session = mediaSession ?: return@launch
+                if (startingForeground != null) {
+                    postResumeForegroundNotification(MediaActionBridge.loadingStatus ?: LOADING_TRACK_STATUS)
+                }
+                if (isPlaybackOngoing || session.player.currentMediaItem != null) {
+                    onUpdateNotification(session, isPlaybackOngoing)
+                }
+            }
+        }
         projection.show(MediaActionBridge.pending)
         val forwardingPlayer = object : ForwardingPlayer(projection) {
             // 先让不支持变速的卸载输出退出，再将变速请求交给播放器。
@@ -525,6 +539,9 @@ class XMusicPlaybackService : MediaLibraryService() {
             return Futures.immediateFailedFuture(IllegalStateException("没有可恢复的播放内容"))
         }
         val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+        if (!isPlaybackOngoing && startingForeground == null) {
+            beginResumeForeground()
+        }
         val job = serviceScope.launch {
             try {
                 val request = checkNotNull(host.resumptionProvider?.createResumeRequest()) { "没有可恢复的播放内容" }
@@ -605,18 +622,37 @@ class XMusicPlaybackService : MediaLibraryService() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun beginResumeForeground(): Boolean {
-        if (isPlaybackOngoing || startingForeground != null) return true
+    private fun buildResumeForegroundNotification(subText: String?): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(RESUME_CHANNEL_ID, "恢复播放", NotificationManager.IMPORTANCE_LOW)
         )
-        val notification = Notification.Builder(this, RESUME_CHANNEL_ID)
+        return Notification.Builder(this, RESUME_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_xmusic_notification)
             .setContentTitle("正在恢复播放")
+            .setSubText(subText)
             .setContentIntent(host.sessionActivity)
             .setOnlyAlertOnce(true)
             .build()
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun postResumeForegroundNotification(subText: String?) {
+        if (startingForeground == null) return
+        val manager = getSystemService(NotificationManager::class.java)
+        runCatching {
+            manager.notify(RESUME_NOTIFICATION_ID, buildResumeForegroundNotification(subText))
+        }.onFailure { error ->
+            reportServiceError("刷新恢复播放临时通知失败", error)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun beginResumeForeground(): Boolean {
+        if (isPlaybackOngoing || startingForeground != null) return true
+        val notification = buildResumeForegroundNotification(
+            MediaActionBridge.loadingStatus ?: LOADING_TRACK_STATUS
+        )
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(RESUME_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -750,6 +786,8 @@ class XMusicPlaybackService : MediaLibraryService() {
             MediaActionBridge.resume = null
             MediaActionBridge.refresh = null
             MediaActionBridge.showTarget = null
+            MediaActionBridge.refreshNotification = null
+            MediaActionBridge.loadingStatus = null
             host.widgetServiceDestroyed?.invoke()
         }
         artworkBitmapLoader?.clearCache()
@@ -787,6 +825,10 @@ class XMusicPlaybackService : MediaLibraryService() {
         internal var expectedWindow: String? = null
         internal var pending: PlaybackTarget? = null
         internal var showTarget: ((PlaybackTarget?) -> Unit)? = null
+        internal var refreshNotification: (() -> Unit)? = null
+
+        @Volatile
+        internal var loadingStatus: String? = null
 
         @Volatile
         var onSkipNext: (() -> Unit)? = null

@@ -21,6 +21,7 @@ import com.xmusic.core.source.LxLeaderboardCatalog
 import com.xmusic.core.source.MusicMetadataProvider
 import com.xmusic.core.source.SearchDiscoveryParser
 import com.xmusic.core.source.SearchResult
+import com.xmusic.core.source.TrackSourceMatcher
 import com.xmusic.core.source.UrlEncoder
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -155,8 +156,14 @@ class KgMetadataProvider(
 
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val hash = UrlEncoder.encodeUrlComponent(track.songMid)
-        val keyword = UrlEncoder.encodeUrlComponent(track.name)
-        val timelength = (track.durationMs / 1000L).coerceAtLeast(0L)
+        val primaryArtist = TrackSourceMatcher.extractPrimaryArtist(track.artist)
+        val rawKeyword = if (primaryArtist.isNotEmpty()) {
+            "$primaryArtist - ${track.name}"
+        } else {
+            track.name
+        }
+        val keyword = UrlEncoder.encodeUrlComponent(rawKeyword)
+        val timelength = track.durationMs.coerceAtLeast(0L)
         val searchReq = HttpRequestSpec(
             url = "https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=$keyword" +
                 "&hash=$hash&timelength=$timelength&lrctxt=1",
@@ -182,7 +189,7 @@ class KgMetadataProvider(
             }
         }
 
-        val candidate = when (val parsed = KgResponseParser.parseLyricCandidateResult(searchRes)) {
+        val candidate = when (val parsed = KgResponseParser.parseLyricCandidateResult(searchRes, targetTrack = track)) {
             is AppResult.Failure -> return parsed
             is AppResult.Success -> parsed.data
                 ?: return AppResult.Success(com.xmusic.core.source.LrcParser.parse(""))

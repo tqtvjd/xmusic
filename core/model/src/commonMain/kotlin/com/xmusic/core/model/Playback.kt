@@ -47,6 +47,8 @@ data class PlaybackState(
     val isSourceSwitched: Boolean = false,
     /** 当前实际播放音频流所属平台（未换源时为原曲平台或 null，换源后为实际生效平台）。 */
     val activeSourcePlatform: MusicPlatform? = null,
+    /** 当前实际播放音频流对应的目标平台原始曲目（仅换源后非空，保留目标平台真实歌名/歌手/ID 供歌词联动）。 */
+    val activeSourceTrack: Track? = null,
     /** 最近一次换源轻提示文案，供 UI 响应并展示 Toast。 */
     val sourceSwitchNotice: String? = null,
     val sourceSwitchRevision: Long = 0L,

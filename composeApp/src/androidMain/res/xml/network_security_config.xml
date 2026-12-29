@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 保留默认明文兼容以支持自定义音源脚本直链、历史接口以及仅支持 HTTP 或证书不匹配的公开评论接口 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

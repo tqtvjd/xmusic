@@ -4,13 +4,25 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ResolvedMusicUrl
+import com.xmusic.core.model.ResolvedScriptLyric
 import com.xmusic.core.model.ScriptInitResult
+import com.xmusic.core.model.ScriptUpdateAlert
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 const val DEFAULT_SCRIPT_INIT_TIMEOUT_MS: Long = 5_000L
 const val DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS: Long = 15_000L
+
+/**
+ * 脚本实际调用到暂不支持的 LX 宿主 API 时的探测记录（仅含脱敏元信息）。
+ */
+data class LxUnsupportedApiInvocation(
+    val api: String,
+    val scriptName: String,
+    val scriptVersion: String = "",
+    val detail: String = ""
+)
 
 /**
  * LX 自定义音源脚本沙箱引擎接口。
@@ -36,6 +48,10 @@ interface LxScriptEngine {
     val diagnosticsUpdates: Flow<LxScriptDiagnostics>
         get() = emptyFlow()
 
+    /** 脚本运行期间发送的更新提示事件流（单次会话最多触发一次）。 */
+    val updateAlerts: Flow<ScriptUpdateAlert>
+        get() = emptyFlow()
+
     /**
      * 加载并初始化一段 LX 自定义音源 JS 脚本，等待其触发 EVENT_NAMES.inited 事件。
      */
@@ -53,6 +69,24 @@ interface LxScriptEngine {
         quality: AudioQuality,
         timeoutMs: Long = DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
     ): AppResult<ResolvedMusicUrl>
+
+    /**
+     * 通过已初始化的脚本解析指定歌曲的歌词（需脚本声明 `lyric` 能力）。
+     */
+    suspend fun resolveLyric(
+        track: Track,
+        timeoutMs: Long = DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
+    ): AppResult<ResolvedScriptLyric> =
+        AppResult.Failure(AppError.UnsupportedAction("当前脚本引擎不支持歌词解析"))
+
+    /**
+     * 通过已初始化的脚本解析指定歌曲的封面图 URL（需脚本声明 `pic` 能力）。
+     */
+    suspend fun resolvePic(
+        track: Track,
+        timeoutMs: Long = DEFAULT_SCRIPT_REQUEST_TIMEOUT_MS
+    ): AppResult<String> =
+        AppResult.Failure(AppError.UnsupportedAction("当前脚本引擎不支持封面解析"))
 
     /**
      * 在独立沙箱中对单个音源脚本做健康检查：先初始化，再按需解析一首样例歌曲。

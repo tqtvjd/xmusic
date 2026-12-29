@@ -32,6 +32,19 @@ interface CrashReporter {
      * 上报已捕获但需关注的非致命异常（如后台前台服务受限、IPC 异常、脚本沙箱崩溃）。
      */
     fun recordNonFatal(throwable: Throwable, tag: String = "NonFatal", message: String? = null)
+
+    /**
+     * 记录按周期限频的特征事件（默认 24 小时同一 category+key 最多上报一次），
+     * 用于统计暂未支持的能力或关键降级路径的真实触发情况。
+     */
+    fun recordRateLimitedEvent(
+        category: String,
+        key: String,
+        message: String,
+        tags: Map<String, String> = emptyMap(),
+        extras: Map<String, String> = emptyMap(),
+        windowMs: Long = 24L * 60L * 60L * 1000L
+    ) = Unit
 }
 
 /**
@@ -91,6 +104,22 @@ class CompositeCrashReporter(
         if (!initialized) return
         activePlugins.forEach { plugin ->
             runCatching { plugin.recordNonFatal(throwable, tag, message) }
+        }
+    }
+
+    override fun recordRateLimitedEvent(
+        category: String,
+        key: String,
+        message: String,
+        tags: Map<String, String>,
+        extras: Map<String, String>,
+        windowMs: Long
+    ) {
+        if (!initialized) return
+        activePlugins.forEach { plugin ->
+            runCatching {
+                plugin.recordRateLimitedEvent(category, key, message, tags, extras, windowMs)
+            }
         }
     }
 }

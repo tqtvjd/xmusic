@@ -271,4 +271,51 @@ class TrackSourceMatcherTest {
             "换源场景在非单曲同专辑且时长差 <= 3s 的极强证据下允许跨语种艺名兜底"
         )
     }
+
+    @Test
+    fun `合唱与独唱部分重叠时时长差超6秒应拦截且不同时长DJ版应拦截`() {
+        val duetTrack = Track(
+            id = "wy_2752391304",
+            songMid = "2752391304",
+            name = "月亮照山川",
+            artist = "窝窝 / 如風",
+            album = "月亮照山川",
+            durationMs = 208_980L,
+            platform = MusicPlatform.WY
+        )
+        val soloDifferentSong = Track(
+            id = "kg_solo",
+            songMid = "kg_solo",
+            name = "月亮照山川",
+            artist = "窝窝",
+            album = "月亮照山川",
+            durationMs = 197_000L,
+            platform = MusicPlatform.KG
+        )
+        val sameDuetMissingFeat = soloDifferentSong.copy(id = "kg_same", durationMs = 204_500L)
+        val exactDuet = duetTrack.copy(id = "kg_duet", platform = MusicPlatform.KG, durationMs = 208_500L)
+
+        assertTrue(
+            TrackSourceMatcher.matchScore(duetTrack, soloDifferentSong, strictDurationFilter = true) < 0,
+            "合唱与独唱部分歌手重叠且时长差 > 6s 应拦截（避免同名异曲）"
+        )
+        val partialScore = TrackSourceMatcher.matchScore(duetTrack, sameDuetMissingFeat, strictDurationFilter = true)
+        val exactScore = TrackSourceMatcher.matchScore(duetTrack, exactDuet, strictDurationFilter = true)
+        assertTrue(partialScore >= TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE, "时长差 <= 6s 的缺标合唱仍允许匹配")
+        assertTrue(exactScore > partialScore, "完整歌手匹配得分应高于部分重叠")
+
+        val dj228 = Track(
+            id = "wy_dj",
+            songMid = "2694856702",
+            name = "月亮照山川 (DJ版)",
+            artist = "窝窝",
+            album = "月亮照山川",
+            durationMs = 228_046L,
+            platform = MusicPlatform.WY
+        )
+        val dj206 = dj228.copy(id = "kg_dj_206", platform = MusicPlatform.KG, name = "月亮照山川 (DJLHN版)", durationMs = 206_000L)
+        val dj228Same = dj228.copy(id = "kg_dj_228", platform = MusicPlatform.KG, name = "月亮照山川 (DJ默涵版)", durationMs = 228_000L)
+        assertTrue(TrackSourceMatcher.matchScore(dj228, dj206, strictDurationFilter = true) < 0, "不同编曲 DJ 版时长差 > 10s 应拦截")
+        assertTrue(TrackSourceMatcher.matchScore(dj228, dj228Same, strictDurationFilter = true) >= TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE)
+    }
 }

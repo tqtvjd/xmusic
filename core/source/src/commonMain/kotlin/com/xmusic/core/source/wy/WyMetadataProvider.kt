@@ -259,24 +259,72 @@ class WyMetadataProvider(
         page: Int,
         limit: Int
     ): AppResult<SongListDetail> {
-        val id = UrlEncoder.encodeUrlComponent(listId.trim())
+        val trimmedId = listId.trim()
+        if (trimmedId.isEmpty()) {
+            return AppResult.Failure(AppError.ParseError("网易云歌单 ID 不能为空"))
+        }
+        val safePage = page.coerceAtLeast(1)
+        val safeLimit = limit.coerceIn(1, MAX_DETAIL_PAGE_LIMIT)
+        val id = UrlEncoder.encodeUrlComponent(trimmedId)
         val request = HttpRequestSpec(
             url = "https://music.163.com/api/v6/playlist/detail?id=$id&n=1000&s=0",
             method = "GET",
             headers = mapOf("Referer" to "https://music.163.com/")
         )
-        return when (val response = httpClient.execute(request)) {
-            is AppResult.Failure -> response
-            is AppResult.Success -> {
-                if (response.data.statusCode !in 200..299) {
-                    AppResult.Failure(
-                        AppError.Network("网易云歌单详情请求失败 (HTTP ${response.data.statusCode})", response.data.statusCode)
-                    )
-                } else {
-                    WyDiscoverParser.parsePlaylistDetail(response.data.body, listId = listId, page = page, limit = limit)
-                }
+        val response = when (val result = httpClient.execute(request)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> result.data
+        }
+        if (response.statusCode !in 200..299) {
+            return AppResult.Failure(
+                AppError.Network("网易云歌单详情请求失败 (HTTP ${response.statusCode})", response.statusCode)
+            )
+        }
+        val parsed = when (val detailResult = WyDiscoverParser.parsePlaylistDetail(response.body, listId = trimmedId)) {
+            is AppResult.Failure -> return detailResult
+            is AppResult.Success -> detailResult.data
+        }
+
+        val totalIds = parsed.ids.size
+        val startIndexLong = (safePage - 1L) * safeLimit
+        if (startIndexLong >= totalIds) {
+            return AppResult.Success(
+                SongListDetail(
+                    info = parsed.info.copy(trackCount = parsed.info.trackCount.coerceAtLeast(totalIds)),
+                    tracks = emptyList(),
+                    total = totalIds,
+                    page = safePage,
+                    pageSize = safeLimit,
+                    hasMore = false
+                )
+            )
+        }
+        val startIndex = startIndexLong.toInt()
+        val endIndex = minOf(startIndexLong + safeLimit, totalIds.toLong()).toInt()
+        val pageIds = parsed.ids.subList(startIndex, endIndex)
+        val hasMore = endIndex < totalIds
+
+        val tracksById = parsed.tracks.associateBy { it.songMid }.toMutableMap()
+        val missingIds = pageIds.filterNot(tracksById::containsKey).distinct()
+        if (missingIds.isNotEmpty()) {
+            when (val fetched = fetchTrackDetailsByIds(missingIds, "网易云歌单曲目请求失败")) {
+                is AppResult.Failure -> return fetched
+                is AppResult.Success -> tracksById.putAll(fetched.data)
             }
         }
+
+        val tracks = pageIds.mapNotNull(tracksById::get)
+        val total = totalIds.coerceAtLeast(tracks.size)
+        return AppResult.Success(
+            SongListDetail(
+                info = parsed.info.copy(trackCount = parsed.info.trackCount.coerceAtLeast(total)),
+                tracks = tracks,
+                total = total,
+                page = safePage,
+                pageSize = safeLimit,
+                hasMore = hasMore
+            )
+        )
     }
 
     override fun getLeaderboards(): List<LeaderboardItem> = LxLeaderboardCatalog.netease
@@ -314,28 +362,47 @@ class WyMetadataProvider(
         val tracksById = board.tracks.associateBy { it.songMid }.toMutableMap()
         // 部分榜单只内嵌前十首的详情，剩余曲目按榜单 ID 和顺序补齐。
         val missingIds = board.ids.filterNot(tracksById::containsKey).distinct()
-        for (batch in missingIds.chunked(50)) {
+        if (missingIds.isNotEmpty()) {
+            when (val fetched = fetchTrackDetailsByIds(missingIds, "网易云榜单曲目请求失败")) {
+                is AppResult.Failure -> return fetched
+                is AppResult.Success -> tracksById.putAll(fetched.data)
+            }
+        }
+        val tracks = board.ids.mapNotNull(tracksById::get)
+        return AppResult.Success(SearchResult(tracks, tracks.size, page, limit, hasMore = false))
+    }
+
+    private suspend fun fetchTrackDetailsByIds(
+        missingIds: List<String>,
+        errorPrefix: String
+    ): AppResult<Map<String, Track>> {
+        val result = mutableMapOf<String, Track>()
+        for (batch in missingIds.distinct().chunked(SONG_DETAIL_BATCH_SIZE)) {
             val ids = batch.joinToString(",", prefix = "[", postfix = "]") { """{"id":$it}""" }
             val query = UrlEncoder.encodeUrlComponent(ids)
             val request = HttpRequestSpec(
                 url = "https://music.163.com/api/v3/song/detail?c=$query",
                 headers = mapOf("Referer" to "https://music.163.com/")
             )
-            val response = when (val result = httpClient.execute(request)) {
-                is AppResult.Failure -> return result
-                is AppResult.Success -> result.data
+            val response = when (val res = httpClient.execute(request)) {
+                is AppResult.Failure -> return res
+                is AppResult.Success -> res.data
             }
             if (response.statusCode !in 200..299) {
                 return AppResult.Failure(
-                    AppError.Network("网易云榜单曲目请求失败 (HTTP ${response.statusCode})", response.statusCode)
+                    AppError.Network("$errorPrefix (HTTP ${response.statusCode})", response.statusCode)
                 )
             }
             when (val details = WyDiscoverParser.parseLeaderboardTrackDetails(response.body)) {
                 is AppResult.Failure -> return details
-                is AppResult.Success -> details.data.forEach { tracksById[it.songMid] = it }
+                is AppResult.Success -> details.data.forEach { result[it.songMid] = it }
             }
         }
-        val tracks = board.ids.mapNotNull(tracksById::get)
-        return AppResult.Success(SearchResult(tracks, tracks.size, page, limit, hasMore = false))
+        return AppResult.Success(result)
+    }
+
+    private companion object {
+        const val SONG_DETAIL_BATCH_SIZE = 50
+        const val MAX_DETAIL_PAGE_LIMIT = 1000
     }
 }

@@ -14,6 +14,11 @@ class HttpRequestSpecTest {
         assertEquals(15_000L, spec.timeoutMs)
         assertEquals(emptyMap(), spec.headers)
         assertNull(spec.body)
+        assertEquals(false, spec.binaryResponse)
+
+        val resp = HttpResponseData(statusCode = 200, headers = emptyMap(), body = "ok")
+        assertEquals("", resp.statusMessage)
+        assertNull(resp.bodyBytesBase64)
     }
 
     @Test
@@ -45,6 +50,32 @@ class HttpRequestSpecTest {
         assertEquals(
             "https://example.com",
             KtorNetworkHttpClient.sanitizeUrlForLog("https://example.com?key=123")
+        )
+    }
+
+    @Test
+    fun `提取 Range 探测读取上限兼容多种格式并钳位`() {
+        val maxBytes = 2 * 1024 * 1024
+        assertNull(KtorNetworkHttpClient.extractRangeReadLimit(emptyMap(), maxBytes))
+        assertEquals(
+            2048,
+            KtorNetworkHttpClient.extractRangeReadLimit(mapOf("Range" to "bytes=0-2047"), maxBytes)
+        )
+        assertEquals(
+            2048,
+            KtorNetworkHttpClient.extractRangeReadLimit(mapOf("range" to "bytes=0-511"), maxBytes)
+        )
+        assertEquals(
+            8192,
+            KtorNetworkHttpClient.extractRangeReadLimit(mapOf("Range" to "bytes=0-8191"), maxBytes)
+        )
+        assertEquals(
+            64 * 1024,
+            KtorNetworkHttpClient.extractRangeReadLimit(mapOf("Range" to "bytes=0-"), maxBytes)
+        )
+        assertEquals(
+            maxBytes,
+            KtorNetworkHttpClient.extractRangeReadLimit(mapOf("Range" to "bytes=0-99999999"), maxBytes)
         )
     }
 }

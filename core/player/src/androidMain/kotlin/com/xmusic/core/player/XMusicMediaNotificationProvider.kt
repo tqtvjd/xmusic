@@ -1,12 +1,18 @@
 package com.xmusic.core.player
 
+import android.app.Notification
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
+import androidx.media3.session.MediaSession
+import com.google.common.collect.ImmutableList
 import com.xmusic.core.model.Track
 
 internal const val MEDIA_NOTIFICATION_CHANNEL_ID = "xmusic.playback.media"
@@ -59,16 +65,34 @@ internal fun buildTrackMediaMetadata(
     .build()
 
 /**
+ * 计算系统媒体通知栏应用名称后的副标题提示文案（位于应用名右侧：`XMusic · 正在加载...`）。
+ * 优先展示显式加载状态（如“正在加载音源...” / “正在加载歌曲...”），其次在播放器缓冲时展示“正在缓冲...”。
+ */
+internal fun resolveNotificationStatusSubText(
+    loadingStatus: String?,
+    playbackState: Int,
+    isLoading: Boolean
+): String? {
+    val explicit = loadingStatus?.trim()?.takeIf { it.isNotEmpty() }
+    if (explicit != null) return explicit
+    if (playbackState == Player.STATE_BUFFERING && isLoading) return "正在缓冲..."
+    return null
+}
+
+/**
  * 创建面向 Android 系统媒体控制与各厂商岛形态（原子岛 / 流体云 / 超级岛）优化的 Media3 通知提供器：
  * - 固定独立媒体通知渠道（IMPORTANCE_LOW，由 DefaultMediaNotificationProvider 创建，避免高优先级弹窗打断上岛动画）；
- * - 使用 XMusic 专属纯白透明底矢量小图标，确保折叠胶囊态与状态栏显示清晰统一。
+ * - 使用 XMusic 专属纯白透明底矢量小图标，确保折叠胶囊态与状态栏显示清晰统一；
+ * - 在加载音源、加载歌曲或缓冲期于应用名称后附加状态提示。
  */
 @OptIn(UnstableApi::class)
 internal fun createXMusicMediaNotificationProvider(
     context: Context,
-    config: MediaNotificationConfig = defaultMediaNotificationConfig()
+    config: MediaNotificationConfig = defaultMediaNotificationConfig(),
+    loadingStatusProvider: () -> String? = { null }
 ): MediaNotification.Provider {
-    return DefaultMediaNotificationProvider.Builder(context)
+    val appContext = context.applicationContext
+    val delegate = DefaultMediaNotificationProvider.Builder(context)
         .setChannelId(config.channelId)
         .setChannelName(config.channelNameResId)
         .setNotificationId(config.notificationId)
@@ -76,4 +100,46 @@ internal fun createXMusicMediaNotificationProvider(
         .apply {
             setSmallIcon(config.smallIconResId)
         }
+
+    fun applySubText(notification: MediaNotification, session: MediaSession): MediaNotification = runCatching {
+        val player = session.player
+        val subText = resolveNotificationStatusSubText(
+            loadingStatus = loadingStatusProvider(),
+            playbackState = player.playbackState,
+            isLoading = player.isLoading
+        )
+        val currentSubText = notification.notification.extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        if (currentSubText == subText) return@runCatching notification
+        val rebuilt = Notification.Builder.recoverBuilder(appContext, notification.notification)
+            .setSubText(subText)
+            .build()
+        MediaNotification(notification.notificationId, rebuilt)
+    }.getOrDefault(notification)
+
+    return object : MediaNotification.Provider {
+        override fun createNotification(
+            mediaSession: MediaSession,
+            mediaButtonPreferences: ImmutableList<CommandButton>,
+            actionFactory: MediaNotification.ActionFactory,
+            onNotificationChangedCallback: MediaNotification.Provider.Callback
+        ): MediaNotification {
+            val base = delegate.createNotification(
+                mediaSession,
+                mediaButtonPreferences,
+                actionFactory
+            ) { updated ->
+                onNotificationChangedCallback.onNotificationChanged(applySubText(updated, mediaSession))
+            }
+            return applySubText(base, mediaSession)
+        }
+
+        override fun handleCustomCommand(
+            session: MediaSession,
+            action: String,
+            extras: Bundle
+        ): Boolean = delegate.handleCustomCommand(session, action, extras)
+
+        override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+            delegate.notificationChannelInfo
+    }
 }

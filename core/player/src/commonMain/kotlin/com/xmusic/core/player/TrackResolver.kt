@@ -51,7 +51,9 @@ internal class TrackResolver(
         if (runCatching(enabled).getOrDefault(false)) AutoSwitchSourceMode.PLAYABLE_FIRST
         else AutoSwitchSourceMode.DISABLED
     },
-    private val networkStatus: StateFlow<NetworkStatus>? = null
+    private val networkStatus: StateFlow<NetworkStatus>? = null,
+    private val scriptGeneration: () -> Long? = { null },
+    private val ensureScriptReady: suspend () -> Boolean = { true }
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -73,16 +75,40 @@ internal class TrackResolver(
         return null
     }
 
+    private suspend fun ensureScriptReadyForOnline(
+        onLoadingStatus: (String) -> Unit,
+        onScriptReadyGeneration: (Long?) -> Unit
+    ) {
+        if (scriptGeneration() == null) {
+            onLoadingStatus(LOADING_SCRIPT_STATUS)
+            try {
+                ensureScriptReady()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // 脚本初始化失败不阻断后续错误归因（由 PlayUrlResolver 返回 ScriptInitFailed）
+            }
+            currentCoroutineContext().ensureActive()
+        }
+        onScriptReadyGeneration(scriptGeneration())
+        onLoadingStatus(LOADING_TRACK_STATUS)
+    }
+
     suspend fun resolve(
         original: Track, quality: AudioQuality, auto: Boolean,
         selected: Track = original, onlineOnly: Boolean = false, alternativesOnly: Boolean = false,
         position: () -> Long = { 0L },
         excludedPlatforms: Set<MusicPlatform> = emptySet(),
         strictQualityCandidates: List<AudioQuality>? = null,
-        allowQualityFallback: Boolean = true
+        allowQualityFallback: Boolean = true,
+        onLoadingStatus: (String) -> Unit = {},
+        onScriptReadyGeneration: (Long?) -> Unit = {}
     ): Resolution {
         if (strictQualityCandidates != null) {
-            return resolveStrictCandidates(original, selected, strictQualityCandidates, onlineOnly, position)
+            return resolveStrictCandidates(
+                original, selected, strictQualityCandidates, onlineOnly, position,
+                onLoadingStatus, onScriptReadyGeneration
+            )
         }
         val mode = runCatching(autoSwitchMode).getOrDefault(AutoSwitchSourceMode.DISABLED)
         // 临时降级后的重试仍可换源，但不能通过缓存或脚本的双向回退再次升至无损。
@@ -115,6 +141,7 @@ internal class TrackResolver(
 
         val result = if (qualityFirst) {
             // 音质优先：第一阶段跨平台严格查找偏好音质（不因曲目缺高音质惩罚平台健康分）；若全部不可用，第二阶段再允许双向音质回退兜底。
+            ensureScriptReadyForOnline(onLoadingStatus, onScriptReadyGeneration)
             val strictResult = withTimeoutOrNull(12_000L) {
                 race(original, selected, quality, auto = true, alternativesOnly, onlineOnly, position,
                     allowFallback = false, excludedPlatforms = excludedPlatforms, recordFailuresOnMiss = false)
@@ -148,6 +175,7 @@ internal class TrackResolver(
                 }
             }
         } else {
+            ensureScriptReadyForOnline(onLoadingStatus, onScriptReadyGeneration)
             withTimeoutOrNull(23_000L) {
                 race(original, selected, quality, auto, alternativesOnly, onlineOnly, position,
                     allowFallback = allowQualityFallback, excludedPlatforms = excludedPlatforms)
@@ -167,7 +195,9 @@ internal class TrackResolver(
         selected: Track,
         candidates: List<AudioQuality>,
         onlineOnly: Boolean,
-        position: () -> Long
+        position: () -> Long,
+        onLoadingStatus: (String) -> Unit,
+        onScriptReadyGeneration: (Long?) -> Unit
     ): Resolution {
         val distinct = candidates.distinct()
         if (distinct.isEmpty()) {
@@ -182,6 +212,7 @@ internal class TrackResolver(
         if (networkStatus?.value?.isOffline == true) {
             return Resolution.Failed(AppError.Network(OFFLINE_PLAYBACK_MESSAGE), FailureKind.NETWORK_OFFLINE)
         }
+        ensureScriptReadyForOnline(onLoadingStatus, onScriptReadyGeneration)
         val available = selected.availableQualities.toSet()
         val ordered = if (available.isNotEmpty()) {
             distinct.filter { it in available }.ifEmpty { distinct }
@@ -816,7 +847,7 @@ internal class TrackResolver(
         /** 已有 L2 时长未知兜底时，继续等待其他平台寻找 L1 的最长预算（毫秒）。 */
         const val UNVERIFIED_FALLBACK_WAIT_MS = 7_000L
         /** 开启自动换源时单候选直链解析总超时（毫秒）。 */
-        const val ALTERNATIVE_RESOLVE_TIMEOUT_MS = 8_000L
+        const val ALTERNATIVE_RESOLVE_TIMEOUT_MS = 9_500L
         /** 未开启自动换源时单曲解析总超时（毫秒）。 */
         const val SINGLE_RESOLVE_TIMEOUT_MS = 15_000L
         /** 试听/失效后单档备选音质请求子超时（毫秒）。 */

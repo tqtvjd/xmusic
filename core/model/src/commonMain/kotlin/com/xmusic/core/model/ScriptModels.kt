@@ -48,3 +48,27 @@ data class ResolvedMusicUrl(
     val platform: MusicPlatform,
     val headers: Map<String, String> = emptyMap()
 )
+
+/**
+ * 自定义音源脚本主动发送的更新提示事件（`EVENT_NAMES.updateAlert`）。
+ */
+@Serializable
+data class ScriptUpdateAlert(
+    val scriptId: String,
+    val scriptName: String,
+    val log: String,
+    val updateUrl: String? = null
+)
+
+/**
+ * 自定义音源脚本通过 `lyric` 动作返回的原始歌词文本集合。
+ */
+@Serializable
+data class ResolvedScriptLyric(
+    val lyric: String = "",
+    val tlyric: String = "",
+    val rlyric: String = "",
+    val lxlyric: String = ""
+) {
+    fun isEmpty(): Boolean = lyric.isBlank() && lxlyric.isBlank()
+}

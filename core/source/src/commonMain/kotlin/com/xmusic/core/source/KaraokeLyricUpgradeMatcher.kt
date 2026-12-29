@@ -26,6 +26,7 @@ internal object KaraokeLyricUpgradeMatcher {
     private const val MAX_COMPATIBLE_RESIDUAL_MEDIAN_MS = 600L
     private const val AUTO_ALIGN_MIN_OFFSET_MS = 250L
     private const val AUTO_ALIGN_MAX_RESIDUAL_MEDIAN_MS = 250L
+    private const val MAX_UNSHIFTED_MEDIAN_OFFSET_MS = 350L
     private const val AUTO_ALIGN_MIN_MATCHED_LINES = 3
     private const val MIN_WORD_BY_WORD_LINES = 3
 
@@ -84,11 +85,14 @@ internal object KaraokeLyricUpgradeMatcher {
             }
         }
         val alignment = analyzeTimelineAlignment(primaryLyric.lines, candidateLyric.lines) ?: return null
-        return if (alignment.shouldAutoShift) {
-            shiftLyricData(candidateLyric, alignment.medianSignedOffsetMs)
-        } else {
-            candidateLyric
+        if (alignment.shouldAutoShift) {
+            return shiftLyricData(candidateLyric, alignment.medianSignedOffsetMs)
         }
+        // 存在明显整体快慢偏差（>= 350ms）但因残差略高未触发刚性平移时，拒绝替换，避免把偏慢/偏快的逐字词覆盖原词。
+        if (abs(alignment.medianSignedOffsetMs) >= MAX_UNSHIFTED_MEDIAN_OFFSET_MS) {
+            return null
+        }
+        return candidateLyric
     }
 
     internal fun isTimelineAligned(

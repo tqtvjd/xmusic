@@ -4,18 +4,16 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
-import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 网易云音乐歌单广场、歌单详情与排行榜响应解析器。
@@ -29,29 +27,31 @@ internal object WyDiscoverParser {
 
     fun parseSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
-            val total = root["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-            val playlists = root["playlists"]?.jsonArray.orEmpty()
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云歌单列表响应格式无效"))
+            checkWyCode(root, "网易云歌单列表")?.let { return AppResult.Failure(it) }
+            val total = root.str("total")?.toIntOrNull() ?: 0
+            val playlists = (root["playlists"] as? JsonArray).orEmpty()
 
             val items = playlists.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val id = obj.str("id") ?: return@mapNotNull null
+                val name = obj.str("name") ?: return@mapNotNull null
                 val creatorObj = obj["creator"] as? JsonObject
 
                 SongListItem(
                     id = id,
                     name = name,
-                    coverUrl = obj["coverImgUrl"]?.jsonPrimitive?.contentOrNull?.trim(),
-                    author = creatorObj?.get("nickname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-                    playCount = obj["playCount"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
-                    trackCount = obj["trackCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                    description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    coverUrl = obj.str("coverImgUrl")?.ifBlank { null },
+                    author = creatorObj?.str("nickname").orEmpty(),
+                    playCount = obj.str("playCount")?.toLongOrNull() ?: 0L,
+                    trackCount = obj.str("trackCount")?.toIntOrNull() ?: 0,
+                    description = obj.str("description").orEmpty(),
                     platform = MusicPlatform.WY
                 )
             }
 
-            val moreFlag = root["more"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+            val moreFlag = root.str("more")?.toBooleanStrictOrNull()
             val hasMore = moreFlag ?: (page * limit < total)
             AppResult.Success(
                 SongListPage(
@@ -69,33 +69,35 @@ internal object WyDiscoverParser {
 
     fun parseSearchSongLists(rawJson: String, page: Int, limit: Int): AppResult<SongListPage> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云歌单搜索响应格式无效"))
+            checkWyCode(root, "网易云歌单搜索")?.let { return AppResult.Failure(it) }
             val result = root["result"] as? JsonObject
                 ?: return AppResult.Success(
                     SongListPage(items = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
                 )
-            val total = result["playlistCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-            val playlists = result["playlists"]?.jsonArray.orEmpty()
+            val total = result.str("playlistCount")?.toIntOrNull() ?: 0
+            val playlists = (result["playlists"] as? JsonArray).orEmpty()
 
             val items = playlists.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
-                val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
-                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: return@mapNotNull null
+                val id = obj.str("id") ?: return@mapNotNull null
+                val name = obj.str("name") ?: return@mapNotNull null
                 val creatorObj = obj["creator"] as? JsonObject
 
                 SongListItem(
                     id = id,
                     name = name,
-                    coverUrl = obj["coverImgUrl"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null },
-                    author = creatorObj?.get("nickname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-                    playCount = obj["playCount"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
-                    trackCount = obj["trackCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                    description = obj["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                    coverUrl = obj.str("coverImgUrl")?.ifBlank { null },
+                    author = creatorObj?.str("nickname").orEmpty(),
+                    playCount = obj.str("playCount")?.toLongOrNull() ?: 0L,
+                    trackCount = obj.str("trackCount")?.toIntOrNull() ?: 0,
+                    description = obj.str("description").orEmpty(),
                     platform = MusicPlatform.WY
                 )
             }
 
-            val hasMore = result["hasMore"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
+            val hasMore = result.str("hasMore")?.toBooleanStrictOrNull()
                 ?: (items.isNotEmpty() && page * limit < total)
             AppResult.Success(
                 SongListPage(
@@ -111,45 +113,47 @@ internal object WyDiscoverParser {
         }
     }
 
+    data class ParsedPlaylistDetail(
+        val info: SongListItem,
+        val ids: List<String>,
+        val tracks: List<Track>
+    )
+
     fun parsePlaylistDetail(
         rawJson: String,
-        listId: String,
-        page: Int,
-        limit: Int
-    ): AppResult<SongListDetail> {
+        listId: String
+    ): AppResult<ParsedPlaylistDetail> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
-            val playlist = root["playlist"]?.jsonObject
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云歌单详情响应格式无效"))
+            checkWyCode(root, "网易云歌单详情")?.let { return AppResult.Failure(it) }
+            val playlist = root["playlist"] as? JsonObject
                 ?: return AppResult.Failure(AppError.ParseError("网易云歌单详情缺少 playlist 字段"))
 
             val creatorObj = playlist["creator"] as? JsonObject
-            val tracksArray = playlist["tracks"]?.jsonArray.orEmpty()
-            val tracks = tracksArray.mapNotNull { element ->
-                val obj = element as? JsonObject ?: return@mapNotNull null
-                parseWyTrack(obj)
-            }
-            val trackCount = playlist["trackCount"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                ?: tracks.size
+            val tracks = parseTracks(playlist["tracks"])
+            val trackIds = extractPositiveIds(playlist["trackIds"], fallback = tracks)
+
+            val rawTrackCount = playlist.str("trackCount")?.toIntOrNull()
+                ?: trackIds.size.coerceAtLeast(tracks.size)
+            val trackCount = rawTrackCount.coerceAtLeast(trackIds.size)
 
             val info = SongListItem(
-                id = playlist["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifEmpty { listId },
-                name = playlist["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifEmpty { "网易云歌单" },
-                coverUrl = playlist["coverImgUrl"]?.jsonPrimitive?.contentOrNull?.trim(),
-                author = creatorObj?.get("nickname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
-                playCount = playlist["playCount"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
+                id = playlist.str("id").orEmpty().ifEmpty { listId },
+                name = playlist.str("name").orEmpty().ifEmpty { "网易云歌单" },
+                coverUrl = playlist.str("coverImgUrl")?.ifBlank { null },
+                author = creatorObj?.str("nickname").orEmpty(),
+                playCount = playlist.str("playCount")?.toLongOrNull() ?: 0L,
                 trackCount = trackCount,
-                description = playlist["description"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+                description = playlist.str("description").orEmpty(),
                 platform = MusicPlatform.WY
             )
 
             AppResult.Success(
-                SongListDetail(
+                ParsedPlaylistDetail(
                     info = info,
-                    tracks = tracks,
-                    total = tracks.size,
-                    page = page,
-                    pageSize = limit,
-                    hasMore = false
+                    ids = trackIds,
+                    tracks = tracks
                 )
             )
         } catch (e: Exception) {
@@ -161,14 +165,13 @@ internal object WyDiscoverParser {
 
     fun parseLeaderboard(rawJson: String): AppResult<LeaderboardTracks> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云榜单响应格式无效"))
+            checkWyCode(root, "网易云榜单")?.let { return AppResult.Failure(it) }
             val playlist = root["playlist"] as? JsonObject
                 ?: return AppResult.Failure(AppError.ParseError("网易云榜单响应缺少 playlist 字段"))
             val tracks = parseTracks(playlist["tracks"])
-            val ids = playlist["trackIds"]?.jsonArray.orEmpty().mapNotNull { item ->
-                (item as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
-                    ?.takeIf { id -> id.toLongOrNull() != null }
-            }.ifEmpty { tracks.map { it.songMid } }
+            val ids = extractPositiveIds(playlist["trackIds"], fallback = tracks)
             AppResult.Success(LeaderboardTracks(ids, tracks))
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云榜单曲目解析失败", e))
@@ -177,33 +180,51 @@ internal object WyDiscoverParser {
 
     fun parseLeaderboardTrackDetails(rawJson: String): AppResult<List<Track>> {
         return try {
-            val root = json.parseToJsonElement(rawJson).jsonObject
-            val songs = root["songs"]
-                ?: return AppResult.Failure(AppError.ParseError("网易云榜单详情响应缺少曲目列表"))
+            val root = json.parseToJsonElement(rawJson) as? JsonObject
+                ?: return AppResult.Failure(AppError.ParseError("网易云曲目详情响应格式无效"))
+            checkWyCode(root, "网易云曲目详情")?.let { return AppResult.Failure(it) }
+            val songs = root["songs"] as? JsonArray
+                ?: return AppResult.Failure(AppError.ParseError("网易云曲目详情响应缺少曲目列表"))
             AppResult.Success(parseTracks(songs))
         } catch (e: Exception) {
-            AppResult.Failure(AppError.ParseError("网易云榜单详情解析失败", e))
+            AppResult.Failure(AppError.ParseError("网易云曲目详情解析失败", e))
         }
     }
 
-    private fun parseTracks(raw: JsonElement?): List<Track> = raw?.jsonArray.orEmpty().mapNotNull { item ->
+    private fun extractPositiveIds(raw: JsonElement?, fallback: List<Track>): List<String> =
+        (raw as? JsonArray).orEmpty().mapNotNull { item ->
+            (item as? JsonObject)?.str("id")?.takeIf(::isPositiveLongId)
+        }.distinct().ifEmpty { fallback.map { it.songMid }.distinct() }
+
+    private fun isPositiveLongId(id: String): Boolean =
+        id.isNotEmpty() && id.all(Char::isDigit) && (id.toLongOrNull() ?: 0L) > 0L
+
+    private fun checkWyCode(root: JsonObject, actionName: String): AppError.ParseError? {
+        val code = root.str("code")?.toIntOrNull() ?: return null
+        if (code == 200) return null
+        val msg = root.str("msg") ?: root.str("message")
+        val detail = if (!msg.isNullOrBlank()) "$actionName 请求异常 (code=$code: $msg)" else "$actionName 请求异常 (code=$code)"
+        return AppError.ParseError(detail)
+    }
+
+    private fun parseTracks(raw: JsonElement?): List<Track> = (raw as? JsonArray).orEmpty().mapNotNull { item ->
         (item as? JsonObject)?.let(::parseWyTrack)
     }
 
     private fun parseWyTrack(obj: JsonObject): Track? {
-        val songMid = obj["id"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
+        val songMid = obj.str("id") ?: return null
         if (songMid.isEmpty()) return null
-        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
+        val name = obj.str("name") ?: return null
 
-        val artists = obj["ar"]?.jsonArray.orEmpty()
-            .mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull?.trim() }
+        val artists = (obj["ar"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.str("name") }
             .filter { it.isNotEmpty() }
             .joinToString(" / ")
 
         val albumObj = obj["al"] as? JsonObject
-        val albumName = albumObj?.get("name")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val coverUrl = albumObj?.get("picUrl")?.jsonPrimitive?.contentOrNull?.trim()
-        val durationMs = obj["dt"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+        val albumName = albumObj?.str("name").orEmpty()
+        val coverUrl = albumObj?.str("picUrl")
+        val durationMs = obj.str("dt")?.toLongOrNull() ?: 0L
 
         val qualities = buildList {
             if (isPresent(obj["l"])) add(AudioQuality.STANDARD_128K)
@@ -224,6 +245,9 @@ internal object WyDiscoverParser {
             availableQualities = qualities
         )
     }
+
+    private fun JsonObject.str(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()
 
     private fun isPresent(element: JsonElement?): Boolean = element != null && element !is JsonNull
 }

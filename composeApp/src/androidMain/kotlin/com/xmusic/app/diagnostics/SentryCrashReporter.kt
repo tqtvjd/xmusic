@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 private const val SENTRY_PLUGIN_TAG = "SentryCrashReporter"
 private const val DIAG_PREFS_NAME = "xmusic_diagnostics"
 private const val KEY_ANON_INSTALL_ID = "anon_install_id"
+private const val KEY_RATE_LIMITED_EVENT_PREFIX = "rate_limited_event_"
+private const val MAX_RATE_LIMITED_PREF_KEYS = 128
 private const val MAX_NON_FATAL_PER_SESSION = 5
 private const val FEEDBACK_COOLDOWN_MS = 60_000L
 private const val FEEDBACK_MIN_LENGTH = 5
@@ -131,6 +133,29 @@ internal class SentryNonFatalQuotaGuard(
 }
 
 /**
+ * 持久化周期限频守卫：保证同一特征事件在指定时间窗口（默认 24 小时）内最多执行一次上报。
+ */
+internal class SentryRateLimitedEventGuard(
+    private val readTimestamp: (String) -> Long,
+    private val writeTimestamp: (String, Long) -> Unit,
+    private val nowMs: () -> Long = System::currentTimeMillis
+) {
+    private val lock = Any()
+
+    fun runIfAllowed(key: String, windowMs: Long, action: () -> Unit): Boolean = synchronized(lock) {
+        val now = nowMs()
+        val effectiveWindow = windowMs.coerceAtLeast(1L)
+        val last = readTimestamp(key)
+        if (last > 0L && now >= last && (now - last) < effectiveWindow) {
+            return@synchronized false
+        }
+        action()
+        writeTimestamp(key, now)
+        true
+    }
+}
+
+/**
  * Sentry 崩溃与用户反馈上报插件实现（仅封装第三方 SDK 细节，外部通过 [CrashReporter] / [UserFeedbackReporter] 契约交互）。
  *
  * 合规与额度说明：
@@ -151,8 +176,30 @@ internal class SentryCrashReporter(
 ) : CrashReporter, UserFeedbackReporter {
 
     private val appContext = context.applicationContext
+    private val diagPrefs by lazy {
+        appContext.getSharedPreferences(DIAG_PREFS_NAME, Context.MODE_PRIVATE)
+    }
     private val initialized = AtomicBoolean(false)
     private val nonFatalGuard = SentryNonFatalQuotaGuard()
+    private val rateLimitedEventGuard = SentryRateLimitedEventGuard(
+        readTimestamp = { key ->
+            diagPrefs.getLong("$KEY_RATE_LIMITED_EVENT_PREFIX$key", 0L)
+        },
+        writeTimestamp = { key, timestamp ->
+            val editor = diagPrefs.edit()
+            val targetPrefKey = "$KEY_RATE_LIMITED_EVENT_PREFIX$key"
+            val existingRateKeys = diagPrefs.all.entries
+                .filter { it.key.startsWith(KEY_RATE_LIMITED_EVENT_PREFIX) && it.key != targetPrefKey }
+                .map { it.key to ((it.value as? Long) ?: 0L) }
+            if (existingRateKeys.size >= MAX_RATE_LIMITED_PREF_KEYS) {
+                existingRateKeys
+                    .sortedBy { it.second }
+                    .take(existingRateKeys.size - MAX_RATE_LIMITED_PREF_KEYS + 1)
+                    .forEach { (oldKey, _) -> editor.remove(oldKey) }
+            }
+            editor.putLong(targetPrefKey, timestamp).apply()
+        }
+    )
     private val lastFeedbackElapsedMs = AtomicLong(-FEEDBACK_COOLDOWN_MS)
 
     override val id: String = "sentry"
@@ -242,6 +289,47 @@ internal class SentryCrashReporter(
         }
     }
 
+    override fun recordRateLimitedEvent(
+        category: String,
+        key: String,
+        message: String,
+        tags: Map<String, String>,
+        extras: Map<String, String>,
+        windowMs: Long
+    ) {
+        if (!initialized.get()) return
+        val safeCategory = DiagnosticLogBuffer.redactSensitiveText(category).trim().take(32).ifBlank { "event" }
+        val safeKey = DiagnosticLogBuffer.redactSensitiveText(key).trim().take(64).ifBlank { "unknown" }
+        val safeMessage = DiagnosticLogBuffer.redactSensitiveText(message).trim().take(256).ifBlank { "$safeCategory:$safeKey" }
+        recordBreadcrumb(safeCategory, safeMessage)
+
+        runCatching {
+            rateLimitedEventGuard.runIfAllowed("$safeCategory:$safeKey", windowMs) {
+                Sentry.captureMessage(safeMessage, SentryLevel.WARNING) { scope ->
+                    scope.fingerprint = listOf(safeCategory, safeKey)
+                    scope.setTag("event_category", safeCategory)
+                    scope.setTag("event_key", safeKey)
+                    tags.forEach { (k, v) ->
+                        val tk = DiagnosticLogBuffer.redactSensitiveText(k).trim().take(32)
+                        val tv = DiagnosticLogBuffer.redactSensitiveText(v).trim().take(64)
+                        if (tk.isNotEmpty() && tv.isNotEmpty()) {
+                            scope.setTag(tk, tv)
+                        }
+                    }
+                    extras.forEach { (k, v) ->
+                        val ek = DiagnosticLogBuffer.redactSensitiveText(k).trim().take(50)
+                        val ev = DiagnosticLogBuffer.redactSensitiveText(v).trim().take(200)
+                        if (ek.isNotEmpty() && ev.isNotEmpty()) {
+                            scope.setExtra(ek, ev)
+                        }
+                    }
+                }
+            }
+        }.onFailure { error ->
+            Log.w(SENTRY_PLUGIN_TAG, "限频事件上报失败: $safeCategory/$safeKey", error)
+        }
+    }
+
     override fun remainingCooldownSeconds(): Int {
         val elapsed = SystemClock.elapsedRealtime() - lastFeedbackElapsedMs.get()
         if (elapsed >= FEEDBACK_COOLDOWN_MS) return 0
@@ -318,7 +406,11 @@ internal class SentryCrashReporter(
     private fun truncateUtf8(text: String, maxBytes: Int): ByteArray {
         val raw = text.toByteArray(Charsets.UTF_8)
         if (raw.size <= maxBytes) return raw
-        return raw.copyOf(maxBytes)
+        var end = maxBytes
+        while (end > 0 && (raw[end].toInt() and 0xC0) == 0x80) {
+            end--
+        }
+        return raw.copyOf(end)
     }
 
     private fun buildDeviceModelLabel(): String {

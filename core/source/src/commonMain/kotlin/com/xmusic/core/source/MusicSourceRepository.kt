@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.LyricSearchCandidate
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.SearchHotKeyword
@@ -89,6 +90,23 @@ interface MusicSourceRepository {
     /** 过期歌词可先交给调用方展示，最终结果在本次刷新后返回。 */
     suspend fun getLyricWithCache(track: Track, onStale: (LyricData) -> Unit): AppResult<LyricData> =
         getCachedLyric(track)?.let { AppResult.Success(it) } ?: getLyric(track)
+
+    /**
+     * 跨平台（含原平台自身）搜索手动换歌词候选列表。
+     * @param keyword 非空时按自定义关键词搜索并保留全部平台结果；为空时按 [track] 歌名与主歌手智能过滤排序。
+     */
+    suspend fun searchLyricCandidates(
+        track: Track,
+        keyword: String? = null,
+        platforms: List<MusicPlatform>? = null,
+        limitPerPlatform: Int = 8
+    ): AppResult<List<LyricSearchCandidate>> =
+        AppResult.Success(emptyList())
+
+    /**
+     * 直接从指定曲目所属平台拉取原始歌词，不触发跨平台逐字热升级或兜底（供手动选定歌词源使用）。
+     */
+    suspend fun getLyricDirect(track: Track): AppResult<LyricData> = getLyric(track)
 
     /**
      * 获取歌曲封面地址，默认返回列表阶段已有的封面。

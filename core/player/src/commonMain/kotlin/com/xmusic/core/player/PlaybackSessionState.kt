@@ -29,6 +29,8 @@ internal class PlaybackSessionState {
     /** 手选换源或弱网临时降级前的已交付资源，用于失败后回滚。 */
     var rollback: Resolution.Ready? = null
         private set
+    /** 换源或降级前实际的源曲目快照（未换源时为 null），用于失败回滚恢复歌词源。 */
+    private var rollbackSourceTrack: Track? = null
     /** 当前回滚点是否属于弱网临时降级（区分于手动换源）。 */
     var isQualityDowngradeRollback: Boolean = false
         private set
@@ -52,6 +54,9 @@ internal class PlaybackSessionState {
         private set
     /** 当前实际播放音频流所属平台（未换源时为原曲平台或 null，换源后为目标平台）。 */
     var activeSourcePlatform: MusicPlatform? = null
+        private set
+    /** 当前实际播放音频流对应的目标平台原始曲目（未换源时为 null，换源后保留真实歌名/歌手/ID）。 */
+    var activeSourceTrack: Track? = null
         private set
     /** 已做过时长核对的引擎时长，避免同一资源重复判定。 */
     var checkedDurationMs: Long? = null
@@ -172,10 +177,15 @@ internal class PlaybackSessionState {
         hasHandledCurrentError = true
     }
 
-    /** 记录当前资源是否来自其他平台以及实际播放平台。 */
-    fun markSourceSwitched(switched: Boolean, platform: MusicPlatform? = activeSourcePlatform) {
+    /** 记录当前资源是否来自其他平台以及实际播放平台与目标曲目。 */
+    fun markSourceSwitched(
+        switched: Boolean,
+        platform: MusicPlatform? = activeSourcePlatform,
+        sourceTrack: Track? = if (switched) activeSourceTrack else null
+    ) {
         isCurrentTrackSwitched = switched
         activeSourcePlatform = platform
+        activeSourceTrack = if (switched) sourceTrack else null
     }
 
     // ---- 切项等待 ----
@@ -211,6 +221,7 @@ internal class PlaybackSessionState {
         if (!preserveSwitchedFlag) {
             isCurrentTrackSwitched = false
             activeSourcePlatform = null
+            activeSourceTrack = null
         }
         resumePositionUntilPlaying = resumeFailurePositionMs
         pendingRestorePositionMs = startPositionMs.takeIf { it > 0L || resumeFailurePositionMs != null }
@@ -224,6 +235,7 @@ internal class PlaybackSessionState {
         }
         if (selected == null) {
             rollback = null
+            rollbackSourceTrack = null
             isQualityDowngradeRollback = false
         }
         manualSelection = selected
@@ -238,12 +250,14 @@ internal class PlaybackSessionState {
     /** 手选换源前记住可回滚的已交付资源。 */
     fun armRollback() {
         rollback = activeResource
+        rollbackSourceTrack = activeSourceTrack
         isQualityDowngradeRollback = false
     }
 
     /** 弱网临时降级前记住可回滚的已交付资源（不污染 manualSelection）。 */
     fun armQualityDowngradeRollback() {
         rollback = activeResource
+        rollbackSourceTrack = activeSourceTrack
         isQualityDowngradeRollback = true
     }
 
@@ -264,6 +278,7 @@ internal class PlaybackSessionState {
     /** 新资源已稳定进入 PLAYING 后清理不再需要的回滚点，防止后续播放中真正断网误触发回滚。 */
     fun clearRollbackOnPlaying() {
         rollback = null
+        rollbackSourceTrack = null
         isQualityDowngradeRollback = false
     }
 
@@ -294,7 +309,9 @@ internal class PlaybackSessionState {
         }
         isCurrentTrackSwitched = switched
         activeSourcePlatform = platform
+        activeSourceTrack = if (switched) rollbackSourceTrack else null
         rollback = null
+        rollbackSourceTrack = null
         isQualityDowngradeRollback = false
         hasPreparedCurrentTrack = true
         pendingRestorePositionMs = null
@@ -313,6 +330,8 @@ internal class PlaybackSessionState {
         activeResource = resource
         isCurrentTrackSwitched = switched
         activeSourcePlatform = resource.track.platform
+        activeSourceTrack = if (switched) rollbackSourceTrack ?: resource.track else null
+        rollbackSourceTrack = null
     }
 
     /** 播完即停：资源不再属于会话，保留媒体 ID 供后续回调归属。 */
@@ -379,8 +398,10 @@ internal class PlaybackSessionState {
         resumePositionUntilPlaying = acceptance.positionMs
         hasPreparedCurrentTrack = true
         activeEngineMediaId = mediaId
-        isCurrentTrackSwitched = acceptance.resource.platform != acceptance.original.platform
+        isCurrentTrackSwitched = acceptance.resource.platform != acceptance.original.platform ||
+            acceptance.resource.id != acceptance.original.id
         activeSourcePlatform = acceptance.resource.platform
+        activeSourceTrack = if (isCurrentTrackSwitched) acceptance.resource else null
     }
 
     /** 系统已在播放队列中的当前曲目：直接绑定到该曲目，不经过解析。 */
@@ -390,6 +411,7 @@ internal class PlaybackSessionState {
         activeGeneration = generation
         activeCachedInvalidated = false
         activeSourcePlatform = platform
+        activeSourceTrack = null
     }
 
     // ---- 通用重置 ----
@@ -412,8 +434,10 @@ internal class PlaybackSessionState {
         hasHandledCurrentError = false
         isCurrentTrackSwitched = false
         activeSourcePlatform = null
+        activeSourceTrack = null
         manualSelection = null
         rollback = null
+        rollbackSourceTrack = null
         isQualityDowngradeRollback = false
         activeResource = null
         confirmDurationVerified()
@@ -427,6 +451,8 @@ internal class PlaybackSessionState {
         checkedDurationMs = null
         isCurrentTrackSwitched = false
         activeSourcePlatform = null
+        activeSourceTrack = null
+        rollbackSourceTrack = null
         activeCachedInvalidated = false
         confirmDurationVerified()
         clearExcludedPlatforms()
@@ -446,6 +472,7 @@ internal class PlaybackSessionState {
         activeResource = resource
         manualSelection = null
         rollback = null
+        rollbackSourceTrack = null
         hasHandledCurrentError = false
         checkedDurationMs = null
         activeCachedInvalidated = false

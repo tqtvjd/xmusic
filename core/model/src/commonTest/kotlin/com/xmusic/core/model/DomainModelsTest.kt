@@ -10,6 +10,16 @@ import kotlin.test.assertTrue
 class DomainModelsTest {
 
     @Test
+    fun `旧版显示设置默认使用原主题且换肤后仍能恢复配色偏好`() {
+        val old = Json.decodeFromString<DisplayPreferences>("""{"dynamicColorEnabled":false,"themeMode":"AMOLED"}""")
+        assertEquals("default", old.skinId)
+        val updated = old.copy(skinId = "spring-2027")
+        val restored = Json.decodeFromString<DisplayPreferences>(Json.encodeToString(updated)).normalized()
+        assertEquals(updated, restored)
+        assertEquals(old, restored.copy(skinId = "default"))
+    }
+
+    @Test
     fun `旧播放偏好默认关闭省电播放且开关可以持久化`() {
         val old = Json.decodeFromString<PlaybackPreferences>("""{"autoPlayOnLaunch":true}""")
         assertEquals(false, old.audioOffload)
