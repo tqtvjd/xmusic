@@ -29,7 +29,8 @@ data class PlaybackCollaborators(
     val invalidateUrl: (Track) -> Unit = {},
     val coverProvider: TrackCoverProvider? = null,
     val networkStatus: StateFlow<NetworkStatus>? = null,
-    val cachedTrackMatchScore: (target: Track, candidate: Track) -> Int = { _, _ -> -1 }
+    val cachedTrackMatchScore: (target: Track, candidate: Track) -> Int = { _, _ -> -1 },
+    val localUriReadable: (suspend (Track) -> Boolean)? = null
 )
 
 /**

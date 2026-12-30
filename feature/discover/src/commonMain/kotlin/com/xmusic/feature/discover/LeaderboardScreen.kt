@@ -58,6 +58,7 @@ import com.xmusic.core.designsystem.component.XMusicHomeHeaderContainer
 import com.xmusic.core.designsystem.component.homeTabContentEnter
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.rememberSceneTokens
+import com.xmusic.core.designsystem.theme.sceneCardShadow
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import com.xmusic.core.designsystem.component.XMusicEmptyState
@@ -261,7 +262,7 @@ private fun LeaderboardSummaryHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 112.dp)
-            .shadow(4.dp, shape, ambientColor = scene.stroke, spotColor = scene.stroke)
+            .sceneCardShadow(shape)
             .clip(shape)
             .background(scene.heroBrush)
     ) {

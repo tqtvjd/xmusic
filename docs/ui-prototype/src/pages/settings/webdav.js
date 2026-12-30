@@ -12,13 +12,10 @@ function renderWebDavOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeWebDavOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">WebDAV 同步</h2>
+      <span id="dav-state" class="source-load-status" role="status"></span>
     </div>
     <div class="overlay-scroll">
-      <div class="sync-title">
-        <h2 class="page-title">WebDAV 同步</h2>
-        <span id="dav-state" class="source-load-status" role="status"></span>
-      </div>
       <p class="webdav-notice" role="status" hidden></p>
       <div class="webdav-notice error" id="webdav-credential-recovery" ${state.webDavCredentialsUnavailable ? '' : 'hidden'}>
         <p role="status">WebDAV 凭据无法读取，请重新输入用户名与密码。服务器地址和远程备份目录已保留。</p>

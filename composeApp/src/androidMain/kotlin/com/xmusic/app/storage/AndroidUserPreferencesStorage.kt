@@ -85,6 +85,12 @@ class AndroidUserPreferencesStorage(
         saveRestorable(KEY_DISPLAY_PREFS) { json.encodeToString(preferences.normalized()) }
     }
 
+    override fun hasSeenSkinInvite(id: String): Boolean = prefs.getBoolean("skin_invite_seen_$id", false)
+
+    override fun markSkinInviteSeen(id: String) {
+        prefs.edit().putBoolean("skin_invite_seen_$id", true).apply()
+    }
+
     override fun loadAcceptedAgreementVersion(): Int {
         return prefs.getInt(KEY_AGREEMENT_VERSION, 0)
     }

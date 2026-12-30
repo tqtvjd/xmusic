@@ -22,8 +22,22 @@
   .skin-missing-actions { display:flex; align-items:center; gap:8px; }
   .skin-row { text-align:left; min-height:84px; cursor:default; }
   .skin-label { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .skin-title-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .skin-badge {
+    display:inline-flex; align-items:center; padding:1px 6px; border-radius:6px;
+    font-size:10px; font-weight:700;
+    background:color-mix(in srgb, var(--color-primary) 14%, transparent);
+    color:var(--color-primary);
+  }
+  .skin-coming-pill {
+    display:inline-flex; align-items:center; padding:6px 12px; border-radius:24px;
+    font-size:12px; font-weight:600;
+    background:var(--color-surface-container-high); color:var(--color-on-surface-variant);
+  }
   .skin-label strong { font-size:16px; }
   .skin-label small { display:block; margin-top:4px; color:var(--color-on-surface-variant); }
+  .skin-label .skin-desc { line-height:1.4; }
+  .skin-label .skin-pkg-meta { margin-top:2px; font-size:11px; line-height:1.35; opacity:.82; }
   .skin-progress-bar {
     display:block; height:4px; margin-top:6px; border-radius:999px;
     background:var(--color-surface-container-high); overflow:hidden;

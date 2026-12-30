@@ -115,6 +115,11 @@ actual fun evictSkinBitmapCache(keepSkinId: String?) {
     SkinBitmapPool.evictExcept(keepSkinId)
 }
 
+internal fun resolveLocalSkinFile(uriString: String): File? {
+    if (!uriString.startsWith("file:") || uriString.startsWith("file:///android_asset/")) return null
+    return runCatching { File(URI(uriString)) }.getOrNull()
+}
+
 private fun decodeSkinUriDownsampled(
     context: Context,
     uriString: String,
@@ -130,9 +135,8 @@ private fun decodeSkinUriDownsampled(
             val assetPath = uriString.removePrefix("file:///android_asset/")
             context.assets.open(assetPath)
         }
-        uriString.startsWith("file://") -> {
-            val file = File(URI(uriString))
-            if (file.isFile) FileInputStream(file) else null
+        uriString.startsWith("file:") -> {
+            resolveLocalSkinFile(uriString)?.takeIf { it.isFile }?.let(::FileInputStream)
         }
         else -> null
     }

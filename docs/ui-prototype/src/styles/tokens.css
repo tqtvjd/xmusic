@@ -11,7 +11,7 @@
    ------------------------------------------------------------ */
 :root, [data-theme="light"] {
   /* 背景与表面阶梯 (Surface Hierarchy) */
-  --color-bg: #F1F2F6;                        /* ↔ ColorScheme.background (0xFFF1F2F6) */
+  --color-bg: #E9EBF1;                        /* ↔ ColorScheme.background (0xFFE9EBF1) */
   --color-surface: #FFFFFF;                   /* ↔ ColorScheme.surface / surfaceContainerLowest (0xFFFFFFFF) */
   --color-surface-container: #E7E9F0;         /* ↔ ColorScheme.surfaceContainer / surfaceContainerLow (0xFFE7E9F0) */
   --color-surface-container-high: #DFE2EB;    /* ↔ ColorScheme.surfaceContainerHigh (0xFFDFE2EB) */
@@ -56,8 +56,8 @@
       对应 Compose: xMusicPresetColorScheme(ThemePreset.CORAL, darkTheme = true)
    ------------------------------------------------------------ */
 [data-theme="dark"] {
-  --color-bg: #111215;                        /* ↔ ColorScheme.background (0xFF111215) */
-  --color-surface: #1A1B20;                   /* ↔ ColorScheme.surface (0xFF1A1B20) */
+  --color-bg: #0D0E12;                        /* ↔ ColorScheme.background (0xFF0D0E12) */
+  --color-surface: #1E2026;                   /* ↔ ColorScheme.surface (0xFF1E2026) */
   --color-surface-container: #22242B;         /* ↔ ColorScheme.surfaceContainer / surfaceContainerLow (0xFF22242B) */
   --color-surface-container-high: #2C2F38;    /* ↔ ColorScheme.surfaceContainerHigh (0xFF2C2F38) */
   --color-surface-container-highest: #353844; /* ↔ ColorScheme.surfaceContainerHighest (0xFF353844) */
@@ -97,7 +97,7 @@
    ------------------------------------------------------------ */
 [data-theme="amoled"] {
   --color-bg: #000000;                        /* ↔ ColorScheme.background (0xFF000000) */
-  --color-surface: #0A0B0D;                   /* ↔ ColorScheme.surface / surfaceContainerLow (0xFF0A0B0D) */
+  --color-surface: #121316;                   /* ↔ ColorScheme.surface / surfaceContainerLow (0xFF121316) */
   --color-surface-container: #14161A;         /* ↔ ColorScheme.surfaceContainer (0xFF14161A) */
   --color-surface-container-high: #1E2128;    /* ↔ ColorScheme.surfaceContainerHigh (0xFF1E2128) */
   --color-surface-container-highest: #282B34; /* ↔ ColorScheme.surfaceContainerHighest (0xFF282B34) */

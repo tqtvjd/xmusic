@@ -115,6 +115,7 @@
       "ornamentMotion": "reveal"
     },
     "scenes": {
+      "secondaryHeader": { "preset": "spring" },
       "layers": {
         "discover": [
           {"type": "gradient", "colors": ["#F4431E", "#F4431E00"], "gradient": "radial", "left": 0.52, "top": 0.5},

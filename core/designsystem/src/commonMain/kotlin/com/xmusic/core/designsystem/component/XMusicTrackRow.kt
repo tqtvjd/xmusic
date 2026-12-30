@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -77,6 +78,8 @@ import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.isLocalMissing
+import com.xmusic.core.model.isLocalTrack
 
 /** 列表只订阅当前歌曲标识和状态，不随播放进度重组。 */
 data class TrackRowPlayback(val platform: MusicPlatform, val id: String, val status: PlaybackStatus)
@@ -104,6 +107,11 @@ data class TrackDetailActions(
 val LocalTrackDetailActions = staticCompositionLocalOf<TrackDetailActions?> { null }
 
 /**
+ * 全局「查看本地文件信息」弹窗动作，供列表行与收藏/队列菜单复用。
+ */
+val LocalTrackInfoAction = staticCompositionLocalOf<((Track) -> Unit)?> { null }
+
+/**
  * 统一的歌曲列表行组件，展示序号/封面、歌名、歌手·专辑及右侧「⋮」更多菜单。
  */
 @Composable
@@ -118,6 +126,7 @@ fun XMusicTrackRow(
     onSwitchSource: (() -> Unit)? = null,
     onViewArtist: (() -> Unit)? = null,
     onViewAlbum: (() -> Unit)? = null,
+    onLocalTrackInfo: (() -> Unit)? = null,
     favoriteCategoryCount: Int = 0,
     index: Int? = null,
     showCover: Boolean = false,
@@ -130,6 +139,16 @@ fun XMusicTrackRow(
     modifier: Modifier = Modifier
 ) {
     val detailActions = LocalTrackDetailActions.current
+    val localInfoAction = LocalTrackInfoAction.current
+    val isLocal = track.isLocalTrack
+    val isMissingLocal = isLocal && track.isLocalMissing
+    val effectiveSwitchSource = if (isLocal) null else onSwitchSource
+    val effectiveLocalInfo = if (isLocal) {
+        onLocalTrackInfo ?: localInfoAction?.let { handler -> { handler(track) } }
+    } else {
+        null
+    }
+    val effectiveExtraTag = extraTag ?: if (isMissingLocal) "文件已失效" else null
     val effectiveViewArtist = onViewArtist ?: detailActions?.takeIf { track.artist.isNotBlank() }?.let { actions ->
         { actions.onViewArtist(track) }
     }
@@ -152,6 +171,7 @@ fun XMusicTrackRow(
             .clip(RoundedCornerShape(XMusicRadius.sm))
             .background(rowBg)
             .festivalPlayingRow(isCurrent)
+            .alpha(if (isMissingLocal) 0.55f else 1f)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -255,22 +275,32 @@ fun XMusicTrackRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = if (!extraTag.isNullOrBlank()) Modifier.weight(1f, fill = false) else Modifier
+                    modifier = if (!effectiveExtraTag.isNullOrBlank()) Modifier.weight(1f, fill = false) else Modifier
                 )
-                if (!extraTag.isNullOrBlank()) {
+                if (!effectiveExtraTag.isNullOrBlank()) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .widthIn(max = 108.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .background(
+                                if (isMissingLocal) {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                }
+                            )
                             .padding(horizontal = 6.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = extraTag,
+                            text = effectiveExtraTag,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isMissingLocal) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -287,7 +317,8 @@ fun XMusicTrackRow(
             onAddToQueue != null ||
             onManageFavorite != null ||
             onRemoveFromCategory != null ||
-            onSwitchSource != null ||
+            effectiveSwitchSource != null ||
+            effectiveLocalInfo != null ||
             effectiveViewArtist != null ||
             effectiveViewAlbum != null
         ) {
@@ -297,7 +328,8 @@ fun XMusicTrackRow(
                 onManageFavorite = onManageFavorite,
                 onRemoveFromCategory = onRemoveFromCategory,
                 removeFromCategoryLabel = removeFromCategoryLabel,
-                onSwitchSource = onSwitchSource,
+                onSwitchSource = effectiveSwitchSource,
+                onLocalTrackInfo = effectiveLocalInfo,
                 onViewArtist = effectiveViewArtist,
                 onViewAlbum = effectiveViewAlbum,
                 favoriteCategoryCount = favoriteCategoryCount
@@ -317,6 +349,7 @@ private fun TrackMoreMenuButton(
     onRemoveFromCategory: (() -> Unit)?,
     removeFromCategoryLabel: String,
     onSwitchSource: (() -> Unit)?,
+    onLocalTrackInfo: (() -> Unit)?,
     onViewArtist: (() -> Unit)?,
     onViewAlbum: (() -> Unit)?,
     favoriteCategoryCount: Int
@@ -327,6 +360,7 @@ private fun TrackMoreMenuButton(
         onManageFavorite,
         onRemoveFromCategory,
         onSwitchSource,
+        onLocalTrackInfo,
         onViewArtist,
         onViewAlbum
     ).size
@@ -370,6 +404,16 @@ private fun TrackMoreMenuButton(
                 onClick = {
                     dismiss()
                     onSwitchSource()
+                }
+            )
+        }
+        if (onLocalTrackInfo != null) {
+            XMusicMenuItem(
+                icon = XMusicIcons.Info,
+                label = "本地文件信息",
+                onClick = {
+                    dismiss()
+                    onLocalTrackInfo()
                 }
             )
         }

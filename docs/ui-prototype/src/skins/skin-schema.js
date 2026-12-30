@@ -53,9 +53,15 @@ export function readIndex(data) {
     if (!Number.isSafeInteger(item.version) || item.version < 1 ||
         minSchema !== 1 || !Number.isSafeInteger(maxSchema) || maxSchema < minSchema) continue;
 
+    const publishStatus = item.status === 'coming_soon' || item.status === 'deprecated'
+      ? item.status
+      : 'available';
+    if (publishStatus === 'deprecated') continue;
+
     const hasLocal = item.manifest === item.id + '/manifest.json';
-    const hasRemote = item.downloadUrl !== undefined || item.sha256 !== undefined || item.sizeBytes !== undefined;
-    if (!hasLocal && !hasRemote) continue;
+    const hasRemote = Boolean(item.downloadUrl) || Boolean(item.sha256) ||
+      (Number.isSafeInteger(item.sizeBytes) && item.sizeBytes > 0);
+    if (!hasLocal && !hasRemote && publishStatus !== 'coming_soon') continue;
     if (hasRemote) {
       if (!httpsUrl(item.downloadUrl) || typeof item.sha256 !== 'string' || !sha256Re.test(item.sha256) ||
           !Number.isSafeInteger(item.sizeBytes) || item.sizeBytes < 1 || item.sizeBytes > maxZipBytes) continue;
@@ -64,10 +70,16 @@ export function readIndex(data) {
     const preview = typeof item.preview === 'string' && item.preview.startsWith(item.id + '/') &&
       imagePath.test(item.preview.slice(item.id.length + 1)) ? item.preview : null;
     const previewUrl = item.previewUrl !== undefined && httpsUrl(item.previewUrl) ? item.previewUrl : null;
+    const sortOrder = Number.isSafeInteger(item.sortOrder) ? item.sortOrder : 100;
     entries.push({
       id: item.id,
       name: item.name.slice(0, 40),
       description: String(item.description ?? '').slice(0, 80),
+      status: publishStatus,
+      statusText: typeof item.statusText === 'string' && item.statusText.trim() ? item.statusText.trim().slice(0, 30) : null,
+      badge: typeof item.badge === 'string' && item.badge.trim() ? item.badge.trim().slice(0, 12) : null,
+      sortOrder,
+      releaseAt: typeof item.releaseAt === 'string' && item.releaseAt.trim() ? item.releaseAt.trim() : null,
       version: item.version,
       minSchemaVersion: minSchema,
       maxSchemaVersion: maxSchema,
@@ -81,7 +93,9 @@ export function readIndex(data) {
       updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : null
     });
   }
-  return entries;
+  const [first, ...rest] = entries;
+  rest.sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
+  return [first, ...rest];
 }
 
 function palette(obj, keys) {
@@ -173,6 +187,13 @@ function readScenes(value) {
   if (value === undefined) return undefined;
   check(value && typeof value === 'object' && !Array.isArray(value));
   const result = {};
+  if (value.secondaryHeader !== undefined) {
+    check(record(value.secondaryHeader));
+    const { preset } = value.secondaryHeader;
+    check(preset === undefined || typeof preset === 'string');
+    // 未知预设按未声明处理，不将任意清单字符串注入页面属性。
+    if (preset === 'spring' || preset === 'none') result.secondaryHeader = { preset };
+  }
   if (value.home !== undefined) {
     const h = value.home;
     check(h && typeof h === 'object' && !Array.isArray(h));

@@ -341,7 +341,9 @@ actual fun PlayerTransitionHost(
     val discVisible = hasTrack && (miniVisible || expanded || motion.present || motion.moving || motion.dragging)
     val shouldSpin = playing && motion.scale > 0f && waveVisible && discVisible && !(expanded && lyrics && !motion.moving && !motion.dragging)
     val isMiniOnly = !expanded && !motion.moving && !motion.dragging
-    val spinFrameIntervalNs = if (isMiniOnly) 33_333_333L else 16_666_666L
+    // 90 Hz 的单帧约 11.1 ms，固定等待 16.7 ms 会退到 45 帧。
+    // 留出时钟抖动余量，60/90 Hz 每帧更新，120 Hz 隔帧更新。角速度仍按实际时间计算。
+    val spinFrameIntervalNs = if (isMiniOnly) 33_333_333L else 10_000_000L
     LaunchedEffect(shouldSpin, lifecycleOwner, spinFrameIntervalNs) {
         if (!shouldSpin) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

@@ -24,6 +24,7 @@ import coil3.compose.AsyncImage
 import com.xmusic.core.designsystem.component.festivalHeader
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.rememberSceneTokens
+import com.xmusic.core.designsystem.theme.sceneCardShadow
 import com.xmusic.core.designsystem.component.XMusicSearchTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -182,7 +183,7 @@ fun SongListScreen(
     Column(modifier = modifier.fillMaxSize()) {
         XMusicHomeHeaderContainer(sceneTab = HomeSceneTab.DISCOVER, scroll = gridState) {
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp).height(44.dp),
+                Modifier.fillMaxWidth().padding(bottom = 8.dp).height(44.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 XMusicSearchTitle("发现", onOpenSearch, art = "headerHome")
@@ -354,8 +355,7 @@ private fun SongListFilterToolbar(
         )
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -616,7 +616,7 @@ private fun FeaturedPlaylistHeroCard(
             .fillMaxWidth()
             .height(cardHeight)
             .onGloballyPositioned { boundsHolder.cardCoords = it }
-            .shadow(4.dp, shape, ambientColor = scene.stroke, spotColor = scene.stroke)
+            .sceneCardShadow(shape)
             .clip(shape)
             .background(scene.heroBrush)
             .clickable(onClick = handleClick)

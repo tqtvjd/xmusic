@@ -2,6 +2,8 @@ package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.isLocalMissing
+import com.xmusic.core.model.isLocalTrack
 import com.xmusic.core.model.isSourceCooldown
 import com.xmusic.core.model.isSourceMaintenance
 import com.xmusic.core.model.AppResult
@@ -13,6 +15,7 @@ import com.xmusic.core.model.NetworkStatus
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.localUri
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -67,6 +70,7 @@ internal class TrackResolver(
     private val ensureScriptReady: suspend () -> Boolean = { true },
     private val cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
     private val isAggregateScript: () -> Boolean = { false },
+    private val localUriReadable: (suspend (Track) -> Boolean)? = null,
     private val logger: AppLogger = NoOpAppLogger
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
@@ -124,6 +128,15 @@ internal class TrackResolver(
                 original, selected, strictQualityCandidates, onlineOnly, position,
                 onLoadingStatus, onScriptReadyGeneration
             )
+        }
+        // 本地曲目直通分支：跳过脚本初始化、在线网络检查、跨平台换源与试听探测。
+        val targetLocalTrack = when {
+            selected.isLocalTrack -> selected
+            original.isLocalTrack -> original
+            else -> null
+        }
+        if (targetLocalTrack != null) {
+            return resolveLocalTrack(targetLocalTrack)
         }
         val mode = runCatching(autoSwitchMode).getOrDefault(AutoSwitchSourceMode.DISABLED)
         // 临时降级后的重试仍可换源，但不能通过缓存或脚本的双向回退再次升至无损。
@@ -1082,6 +1095,39 @@ internal class TrackResolver(
             jobs.forEach { it.cancel() }
             replies.cancel()
         }
+    }
+
+    private suspend fun resolveLocalTrack(track: Track): Resolution {
+        val uri = track.localUri
+        if (track.isLocalMissing || uri.isNullOrBlank()) {
+            return Resolution.Failed(
+                error = AppError.PlaybackError("本地音频文件已失效或已被移除"),
+                kind = FailureKind.UNAVAILABLE,
+                retryAlternateQualities = false
+            )
+        }
+        val readable = localUriReadable?.let { check ->
+            runCatching { check(track) }.getOrDefault(false)
+        } ?: true
+        if (!readable) {
+            return Resolution.Failed(
+                error = AppError.PlaybackError("本地音频文件无法读取，请重新扫描"),
+                kind = FailureKind.UNAVAILABLE,
+                retryAlternateQualities = false
+            )
+        }
+        return Resolution.Ready(
+            track = track,
+            target = EnginePlayTarget.Stream(
+                ResolvedMusicUrl(
+                    url = uri,
+                    quality = AudioQuality.STANDARD_128K,
+                    platform = MusicPlatform.LOCAL
+                )
+            ),
+            duration = track.durationMs.takeIf { it > 0L },
+            durationVerified = true
+        )
     }
 
     private companion object {

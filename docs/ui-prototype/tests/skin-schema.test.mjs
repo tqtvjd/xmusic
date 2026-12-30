@@ -8,6 +8,21 @@ const base = new URL('../public/skins/', import.meta.url);
 const json = async path => JSON.parse(await readFile(new URL(path, base), 'utf8'));
 const index = await json('skins.json');
 
+test('新春本地音乐未选中页签在浅色、深色和纯黑正文底槽上均清晰', async () => {
+  const { colors } = await json('spring-2027/manifest.json');
+  function luminance(hex) {
+    const [r,g,b] = hex.slice(1).match(/../g).map(pair => {
+      const v = parseInt(pair, 16) / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * r + .7152 * g + .0722 * b;
+  }
+  for (const palette of [colors.light, colors.dark, { ...colors.dark, ...colors.amoled }]) {
+    const a = luminance(palette.onSurfaceVariant), b = luminance(palette.container);
+    assert.ok((Math.max(a,b) + .05) / (Math.min(a,b) + .05) >= 4.5);
+  }
+});
+
 test('目录、清单、版本和全部静态资源一致', async () => {
   const entries = readIndex(index);
   assert.equal(entries.length, index.skins.length);
@@ -31,6 +46,37 @@ test('目录、清单、版本和全部静态资源一致', async () => {
 
 const entry = { id: 'test', manifest: 'test/manifest.json', version: 1, name: '测试' };
 const minimal = { id: entry.id, schemaVersion: 1, version: 1 };
+
+test('二级栏独立选择预设，换肤及缺少材质时保留旧模板回退', t => {
+  const phone = { dataset: {}, style: { setProperty() {}, removeProperty() {} } };
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  globalThis.document = { documentElement: { dataset: {} },
+    getElementById: id => id === 'phone' ? phone : { removeAttribute() {} } };
+  const header = { type: 'linearGradient', colors: ['#006655', '#113322'] };
+  const images = { headerLite:'lite.webp', headerHome:'home.webp', headerChart:'chart.webp', headerLibrary:'mine.webp' };
+  function apply(scenes, materials = { header }) {
+    const skin = readManifest({ ...minimal, materials, components: { scenes } }, entry);
+    paintSkin(entry.id, { ...skin, images }, 'light');
+    return phone.dataset.secondaryHeader;
+  }
+  const spring = { secondaryHeader: { preset:'spring' } };
+  assert.equal(apply(spring), 'spring');
+  assert.equal(phone.dataset.homeScene, undefined);
+  assert.equal(apply({ home: { preset:'spring' } }), undefined);
+  assert.equal(phone.dataset.homeScene, 'spring');
+  assert.match(phone.dataset.materials, /\bheaderLite\b/);
+  assert.equal(apply({ secondaryHeader: { preset:'none' } }), 'none');
+  assert.equal(apply({ secondaryHeader: { preset:'future' } }), undefined);
+  assert.equal(apply(spring, {}), undefined);
+  assert.throws(() => apply({ secondaryHeader: { preset:[] } }));
+  apply(spring);
+  paintSkin('default', null, 'dark');
+  assert.equal(phone.dataset.secondaryHeader, undefined);
+});
 
 test('布局仅接受应用内预设，忽略未声明的字段，预览按字段覆盖', () => {
   const data = { ...minimal, components: { layout: { feature: 'compact', chartArt: 'covers', width: '100px' } } };
@@ -125,7 +171,14 @@ test('从带装饰的预设切换到纯配色或默认主题，不残留布局�
   paintSkin('custom-spring', playerOnly, 'light');
   assert.equal(phone.dataset.playerScene, 'spring');
   assert.equal(phone.dataset.homeScene, undefined);
+  // 雪花按目标挂载，不能因换肤带入上一个模板的范围或颜色。
+  const ambientOverlay = { preset:'snowfall', targets:['playlistDetail'], color:'#AABBCC' };
+  paintSkin('snow', { ...skin, components:{ ...skin.components, scenes:{ ambientOverlay } } }, 'light');
+  assert.equal(phone.dataset.snowTargets, 'playlistDetail');
+  assert.equal(style.get('--snow-color'), '#AABBCC');
   paintSkin(tide.id, skin, 'light');
+  assert.equal(phone.dataset.snowTargets, undefined);
+  assert.ok(!style.has('--snow-color'));
   assert.equal(phone.dataset.playerScene, undefined);
   paintSkin(tide.id, { ...skin, images, legacyMini: true }, 'dark');
   assert.match(phone.dataset.materials, /\bsplitMini\b/);
@@ -170,6 +223,7 @@ test('合并后的新春正式包包含 V4–V7 及场景模板配置与 31 张 
   });
   assert.deepEqual(skin.components.layout, { feature: 'standard', chartArt: 'record', ornamentMotion: 'reveal' });
   assert.equal(skin.components.scenes.home.preset, 'spring');
+  assert.equal(skin.components.scenes.secondaryHeader.preset, 'spring');
   assert.equal(skin.components.scenes.ambientOverlay.preset, 'snowfall');
   assert.equal(skin.components.scenes.player.backdropMode, 'independent');
   assert.equal(skin.colors.light.onPrimary, '#FFFFFF');

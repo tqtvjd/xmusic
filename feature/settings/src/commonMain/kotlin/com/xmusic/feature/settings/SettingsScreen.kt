@@ -3,14 +3,16 @@ package com.xmusic.feature.settings
 import com.xmusic.feature.settings.UpdateUiState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import com.xmusic.core.designsystem.theme.sceneCardShadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.SettingsNavigationTitle
 import com.xmusic.core.designsystem.theme.rememberSceneTokens
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +72,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.component.XMusicQualityPickerDialog
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.theme.skinCardShadow
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.AppInfo
@@ -1165,21 +1168,13 @@ private fun SettingsDivider() {
 
 @Composable
 internal fun SettingsGroupCard(content: @Composable () -> Unit) {
-    val skin = LocalFestivalSkin.current
+    val shape = RoundedCornerShape(XMusicRadius.md)
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(XMusicRadius.md),
-        border = skin?.let { BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) },
-        modifier = Modifier.fillMaxWidth()
+        shape = shape,
+        modifier = Modifier.fillMaxWidth().skinCardShadow(shape)
     ) {
-        val accentWash = skin?.colorOrNull("player.accent")?.copy(alpha = .09f)
-        Column(
-            if (accentWash == null) Modifier else Modifier.background(
-                Brush.verticalGradient(listOf(accentWash, Color.Transparent))
-            )
-        ) {
-            content()
-        }
+        Column { content() }
     }
 }
 
@@ -1339,7 +1334,7 @@ private fun SettingsTopHeaderBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .secondaryHeader()
+            .secondaryHeader(showSpringArt = !searchExpanded)
             .height(52.dp)
             .padding(horizontal = XMusicSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
@@ -1422,8 +1417,7 @@ private fun SettingsTopHeaderBar(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = "设置",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
+                style = SettingsNavigationTitle,
                 color = LocalFestivalSkin.current?.color("header.foreground") ?: colors.onSurface,
                 modifier = Modifier.weight(1f)
             )
@@ -1478,8 +1472,8 @@ private fun SettingsHeroTile(
         Modifier.background(
             Brush.linearGradient(
                 listOf(
-                    previewColors.first().copy(alpha = 0.14f),
-                    colors.surface
+                    colors.surface,
+                    colors.primary.copy(alpha = .09f).compositeOver(colors.surface)
                 )
             )
         )
@@ -1489,8 +1483,8 @@ private fun SettingsHeroTile(
     Surface(
         shape = shape,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
         modifier = modifier
+            .sceneCardShadow(shape)
             .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
     ) {

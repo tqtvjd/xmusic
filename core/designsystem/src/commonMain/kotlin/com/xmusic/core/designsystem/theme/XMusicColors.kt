@@ -6,6 +6,22 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.xmusic.core.model.ThemePreset
 
+// 以 8 位 sRGB 加权明度差判断无描边卡片的可见性，与 H5 皮肤渲染保持一致。
+internal fun cardPageBackground(background: Color, surface: Color, dark: Boolean): Color {
+    if (background.alpha != 1f || surface.alpha != 1f) return background
+    fun Color.tone() = red * .2126f + green * .7152f + blue * .0722f
+    val base = background.tone()
+    val gap = surface.tone() - base
+    val target = (if (dark) 17f else 20f) / 255f
+    if (base == 0f || gap < 0f || gap >= target) return background
+    val scale = (1f - (target - gap) / base).coerceAtLeast(0f)
+    return background.copy(
+        red = background.red * scale,
+        green = background.green * scale,
+        blue = background.blue * scale
+    )
+}
+
 /**
  * 6 套主流主题色的预览代表色（用于设置页色块展示）。
  */
@@ -125,7 +141,7 @@ fun xMusicPresetColorScheme(
             onSecondary = accent.onPrimary,
             secondaryContainer = Color(0xFFDFE2EB),
             onSecondaryContainer = Color(0xFF121316),
-            background = Color(0xFFF1F2F6),
+            background = Color(0xFFE9EBF1),
             onBackground = Color(0xFF121316),
             surface = Color(0xFFFFFFFF),
             onSurface = Color(0xFF121316),
@@ -153,13 +169,13 @@ fun xMusicPresetColorScheme(
             onSecondary = accent.onPrimary,
             secondaryContainer = Color(0xFF2C2F38),
             onSecondaryContainer = Color(0xFFF4F5F8),
-            background = Color(0xFF111215),
+            background = Color(0xFF0D0E12),
             onBackground = Color(0xFFF4F5F8),
-            surface = Color(0xFF1A1B20),
+            surface = Color(0xFF1E2026),
             onSurface = Color(0xFFF4F5F8),
             surfaceVariant = Color(0xFF22242B),
             onSurfaceVariant = Color(0xFF9EA2B0),
-            surfaceContainerLowest = Color(0xFF111215),
+            surfaceContainerLowest = Color(0xFF0D0E12),
             surfaceContainerLow = Color(0xFF22242B),
             surfaceContainer = Color(0xFF22242B),
             surfaceContainerHigh = Color(0xFF2C2F38),

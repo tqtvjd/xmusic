@@ -15,8 +15,8 @@
 
 | 语义 Token / CSS 变量 | Material 3 槽位 | 浅色值 | 深色值 | 用途说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| `--color-bg` | `background` | `#F1F2F6` | `#111215` | 页面主背景（浅色带轻微灰度，深色采用温润炭灰） |
-| `--color-surface` | `surface` | `#FFFFFF` | `#1A1B20` | 卡片、弹窗、摘要区底色 |
+| `--color-bg` | `background` | `#E9EBF1` | `#0D0E12` | 页面主背景（浅色带轻微灰度，深色采用温润炭灰） |
+| `--color-surface` | `surface` | `#FFFFFF` | `#1E2026` | 卡片、弹窗、摘要区底色 |
 | `--color-surface-container` | `surfaceContainerLow` | `#E7E9F0` | `#22242B` | 分段控件底色 |
 | `--color-surface-container-high` | `surfaceContainerHigh` | `#DFE2EB` | `#2C2F38` | 次级按钮、中性徽标底色 |
 | `--color-on-surface` | `onSurface` | `#121316` | `#F4F5F8` | 主标题、歌名、正文 |

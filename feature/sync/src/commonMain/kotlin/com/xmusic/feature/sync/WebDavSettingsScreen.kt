@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.SettingsNavigationTitle
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.feature.sync.WebDavSyncUiState
 import com.xmusic.core.designsystem.component.XMusicErrorBanner
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.component.secondaryContentTop
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.WebDavRestoreMode
@@ -130,10 +132,24 @@ fun WebDavSettingsScreen(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "返回设置",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "WebDAV 同步",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    style = SettingsNavigationTitle,
                     color = headerInk ?: MaterialTheme.colorScheme.onSurface
                 )
+                val status = when {
+                    state.isConfigLoading -> "读取中"
+                    state.credentialsUnavailable -> "凭据失效"
+                    state.isBusy -> "连接中"
+                    state.errorMessage != null -> "操作失败"
+                    state.config.isConfigured -> "已配置"
+                    else -> "未配置"
+                }
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
+                    Text(status, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
 
             Column(
@@ -141,23 +157,8 @@ fun WebDavSettingsScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
+                    .padding(top = secondaryContentTop(0.dp))
             ) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("WebDAV 同步", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                    val status = when {
-                        state.isConfigLoading -> "读取中"
-                        state.credentialsUnavailable -> "凭据失效"
-                        state.isBusy -> "连接中"
-                        state.errorMessage != null -> "操作失败"
-                        state.config.isConfigured -> "已配置"
-                        else -> "未配置"
-                    }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface) {
-                        Text(status, Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-
                 state.errorMessage?.takeIf { state.statusMessage == null }?.let { err ->
                     XMusicErrorBanner(
                         message = err,

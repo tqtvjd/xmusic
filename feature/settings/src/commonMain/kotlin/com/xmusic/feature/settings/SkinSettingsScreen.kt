@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,7 +30,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,22 +50,31 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.xmusic.core.designsystem.component.secondaryHeader
 import com.xmusic.core.designsystem.icon.XMusicIcons
+import com.xmusic.core.designsystem.theme.SettingsNavigationTitle
 import com.xmusic.core.designsystem.theme.LocalAvailableFestivalSkin
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.MissingSkinHint
 import com.xmusic.core.model.SkinIndexEntry
 import com.xmusic.core.model.SkinInstallState
+import com.xmusic.core.model.SkinReleaseSchedule
 import com.xmusic.core.model.SkinSchemaConstants
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SettingsBackBar(label: String, onBack: () -> Unit) {
+internal fun SettingsBackBar(
+    title: String,
+    onBack: () -> Unit,
+    backLabel: String = "返回设置",
+    trailingAction: (@Composable () -> Unit)? = null
+) {
     val ink = LocalFestivalSkin.current?.color("header.foreground")
     Row(
         Modifier.fillMaxWidth()
@@ -71,13 +84,17 @@ internal fun SettingsBackBar(label: String, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(XMusicIcons.ArrowBack, label, Modifier.size(22.dp), ink ?: MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(XMusicIcons.ArrowBack, backLabel, Modifier.size(22.dp), ink ?: MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(
-            label, Modifier.padding(start = 4.dp),
-            style = MaterialTheme.typography.titleMedium,
+            title,
+            Modifier.weight(1f).padding(start = 4.dp),
+            style = SettingsNavigationTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             color = ink ?: MaterialTheme.colorScheme.onSurface
         )
+        trailingAction?.invoke()
     }
 }
 
@@ -94,12 +111,35 @@ fun SkinSettingsScreen(
     onCancelDownload: (String) -> Unit = {},
     onUpdate: (String) -> Unit = {},
     onDelete: (String) -> Unit = {},
+    onRefresh: () -> Unit = {},
+    currentEpochMs: () -> Long = { 0L },
     onDismissMissingHint: () -> Unit = {}
 ) {
     val active = LocalFestivalSkin.current
     val available = LocalAvailableFestivalSkin.current
     val colors = MaterialTheme.colorScheme
     var pendingDeleteEntry by remember { mutableStateOf<SkinIndexEntry?>(null) }
+    var nowMs by remember { mutableLongStateOf(currentEpochMs()) }
+    val futureReleases = installStates.values
+        .mapNotNull { (it as? SkinInstallState.ComingSoon)?.releaseAtEpochMs }
+        .filter { it > nowMs }
+    LaunchedEffect(futureReleases, installStates) {
+        nowMs = currentEpochMs()
+        while (true) {
+            val now = nowMs
+            val nextDiff = installStates.values
+                .mapNotNull { (it as? SkinInstallState.ComingSoon)?.releaseAtEpochMs }
+                .filter { it > now }
+                .minOfOrNull { it - now } ?: break
+            val waitMs = if (nextDiff <= 24L * 3_600_000L) {
+                60_000L
+            } else {
+                (nextDiff - 24L * 3_600_000L).coerceIn(60_000L, 30L * 60_000L)
+            }
+            delay(waitMs)
+            nowMs = currentEpochMs()
+        }
+    }
 
     val displayEntries = if (entries.isNotEmpty()) {
         entries
@@ -114,12 +154,25 @@ fun SkinSettingsScreen(
 
     Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
         Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            SettingsBackBar("返回设置", onBack)
+            SettingsBackBar(
+                title = "主题皮肤",
+                onBack = onBack,
+                trailingAction = {
+                    val ink = LocalFestivalSkin.current?.color("header.foreground")
+                    IconButton(onClick = onRefresh) {
+                        Icon(
+                            XMusicIcons.Refresh,
+                            contentDescription = "刷新主题列表",
+                            tint = ink ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            )
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg, vertical = 10.dp)
             ) {
-                Text("主题皮肤", style = MaterialTheme.typography.headlineMedium, color = colors.onSurface)
                 if (missingSkinHint != null) {
                     MissingSkinBanner(
                         hint = missingSkinHint,
@@ -129,7 +182,7 @@ fun SkinSettingsScreen(
                 }
                 if (isOffline) {
                     Text(
-                        "当前离线，仅显示本地已安装主题",
+                        "当前离线，无法获取最新主题列表",
                         Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
@@ -166,6 +219,7 @@ fun SkinSettingsScreen(
                                 entry = entry,
                                 state = state,
                                 previewUri = previewUri,
+                                nowMs = nowMs,
                                 onSelect = { onSelect(entry.id) },
                                 onDownload = { onDownload(entry.id) },
                                 onCancel = { onCancelDownload(entry.id) },
@@ -240,11 +294,13 @@ private fun MissingSkinBanner(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SkinOptionRow(
     entry: SkinIndexEntry,
     state: SkinInstallState,
     previewUri: String?,
+    nowMs: Long,
     onSelect: () -> Unit,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
@@ -253,19 +309,19 @@ private fun SkinOptionRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val sizeText = formatSkinBytes(entry.sizeBytes)
-    val metaLine = buildList {
-        if (entry.description.isNotBlank()) add(entry.description)
-        if (!entry.builtin) {
-            val verText = when (state) {
-                is SkinInstallState.Installed ->
-                    if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
-                is SkinInstallState.Active ->
-                    if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
-                else -> "v${entry.version}"
-            }
-            add(listOfNotNull(verText, sizeText).joinToString(" · "))
+    val descriptionLine = entry.description.trim()
+    val packageMetaLine = if (!entry.builtin) {
+        val verText = when (state) {
+            is SkinInstallState.Installed ->
+                if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
+            is SkinInstallState.Active ->
+                if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
+            else -> "v${entry.version}"
         }
-    }.joinToString(" · ")
+        listOfNotNull(verText, sizeText).joinToString(" · ")
+    } else {
+        ""
+    }
 
     val canSwitchRow = state is SkinInstallState.BuiltIn || state is SkinInstallState.Installed
     val rowModifier = Modifier
@@ -291,19 +347,53 @@ private fun SkinOptionRow(
                 contentDescription = "${entry.name} 预览图"
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    entry.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (metaLine.isNotBlank()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        metaLine,
+                        entry.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                    entry.badge?.takeIf { it.isNotBlank() }?.let { badgeText ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = colors.primary.copy(alpha = 0.14f),
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                if (descriptionLine.isNotEmpty()) {
+                    Text(
+                        descriptionLine,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (packageMetaLine.isNotEmpty()) {
+                    Text(
+                        packageMetaLine,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp
+                        ),
+                        color = colors.onSurfaceVariant.copy(alpha = 0.82f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -320,6 +410,17 @@ private fun SkinOptionRow(
             when (state) {
                 SkinInstallState.BuiltIn -> SkinActionPill("使用", primary = false, onClick = onSelect)
                 SkinInstallState.RemoteAvailable -> SkinActionPill("下载", primary = true, onClick = onDownload)
+                is SkinInstallState.ComingSoon -> {
+                    val label = SkinReleaseSchedule.formatCountdownLabel(
+                        releaseAtEpochMs = state.releaseAtEpochMs,
+                        fallbackLabel = state.label,
+                        nowEpochMs = nowMs
+                    )
+                    SkinStatusBadge(label = label)
+                }
+                is SkinInstallState.RequiresAppUpgrade -> SkinStatusBadge(
+                    label = "需 v${state.minAppVersion}+"
+                )
                 is SkinInstallState.Downloading -> Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -375,6 +476,27 @@ private fun SkinOptionRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SkinStatusBadge(label: String) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .defaultMinSize(minHeight = 32.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainerHigh)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

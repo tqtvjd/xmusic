@@ -261,7 +261,7 @@ fun ListeningHistoryScreen(
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 14.dp),
                                             thickness = 0.5.dp,
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                            color = MaterialTheme.colorScheme.outlineVariant
                                         )
                                     }
                                 }
@@ -291,9 +291,9 @@ private fun HistoryFilterBox(
         modifier = modifier
             .height(42.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surface)
             .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 CircleShape
             )
             .padding(horizontal = 12.dp),

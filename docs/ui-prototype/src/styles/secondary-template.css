@@ -16,10 +16,12 @@
 /* 并列的外观入口直接展示当前主题，避免每次进入子页才看到配色。 */
 #phone #overlay-settings .appearance-pair {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;
-  box-shadow:none; border:0; border-radius:0; background:transparent; overflow:visible;
+  /* 外观入口和容器在所有皮肤下均无描边。 */
+  &, .settings-row { border:0; }
+  box-shadow:none; border-radius:0; background:transparent; overflow:visible;
   .settings-row {
     position:relative; flex-direction:column; align-items:flex-start;
-    padding:12px 14px; gap:7px; border:0; border-radius:var(--scene-radius);
+    padding:12px 14px; gap:7px; border-radius:var(--scene-radius);
     color:var(--scene-ink); background:var(--scene-paper);
     box-shadow:var(--scene-shadow);
     > svg { position:absolute; top:19px; right:12px; }

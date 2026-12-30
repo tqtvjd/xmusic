@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.SettingsNavigationTitle
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -108,13 +109,16 @@ fun LocalBackupScreen(
                     Icon(
                         imageVector = XMusicIcons.ArrowBack,
                         contentDescription = "返回设置",
-                        tint = headerInk ?: androidx.compose.material3.LocalContentColor.current
+                        tint = headerInk ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "返回设置",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "本地导入与导出",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    style = SettingsNavigationTitle,
                     color = headerInk ?: MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -125,13 +129,6 @@ fun LocalBackupScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
             ) {
-                Text(
-                    text = "本地导入与导出",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                )
-
                 val feedbackMessage = state.errorMessage ?: state.statusMessage
                 if (state.isExportFeedback && !feedbackMessage.isNullOrBlank()) {
                     val isError = state.errorMessage != null

@@ -4,6 +4,18 @@ const roleMap = { background:'bg', selectedContainer:'primary-container', onSele
   container:'surface-container', high:'surface-container-high' };
 const kebab = name => name.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
 
+// 仅当皮肤的实色背景与卡片过近时压暗背景，保留原有色相和纯黑底。
+function pageBackground({ background, surface }, mode) {
+  if (mode === 'amoled' || background?.length !== 7 || surface?.length !== 7) return background;
+  const tone = hex => [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) =>
+    sum + weight * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
+  const gap = tone(surface) - tone(background);
+  const missing = (mode === 'light' ? 20 : 17) - gap;
+  if (gap < 0 || missing <= 0) return background;
+  const shade = Math.min(1, missing / Math.max(1, tone(background)));
+  return `color-mix(in srgb, ${background}, black ${shade * 100}%)`;
+}
+
 export function paintSkin(id, skin, mode) {
   const phone = document.getElementById('phone');
   const arm = document.getElementById('skin-tonearm');
@@ -17,6 +29,8 @@ export function paintSkin(id, skin, mode) {
   delete phone.sceneImages;
   delete phone.sceneLayers;
   delete phone.dataset.homeScene;
+  delete phone.dataset.snowTargets;
+  delete phone.dataset.secondaryHeader;
   delete phone.dataset.playerScene;
   document.documentElement.dataset.skin = id;
   if (!skin) return;
@@ -39,6 +53,18 @@ export function paintSkin(id, skin, mode) {
   const hasStack = Object.entries(scenes?.layers ?? {}).some(([key,layers]) =>
     key !== 'playerBackdrop' && layers.every(l => !l.asset || images[l.asset]));
   if (homePreset && materials.header && (legacy || hasStack)) phone.dataset.homeScene = homePreset;
+  const ambient = scenes?.ambientOverlay;
+  if (ambient?.preset === 'snowfall') {
+    phone.dataset.snowTargets = (ambient.targets ?? []).join(' ');
+    if (ambient.color) set('snow-color', ambient.color);
+  } else if (!ambient && phone.dataset.homeScene === 'spring') {
+    // 旧版皮肤没有粒子声明，保留原有雪幕贴图。
+    phone.dataset.snowTargets = 'minePinned playlistDetail legacy';
+  }
+  const secondary = scenes?.secondaryHeader?.preset;
+  if (secondary === 'none' || (secondary === 'spring' && materials.header)) {
+    phone.dataset.secondaryHeader = secondary;
+  }
   const playerPreset = scenes?.player?.preset;
   if (playerPreset && playerPreset !== 'none' && materials.player) phone.dataset.playerScene = playerPreset;
   if (layout.feature) phone.dataset.featureLayout = layout.feature;
@@ -46,6 +72,7 @@ export function paintSkin(id, skin, mode) {
   if (layout.ornamentMotion) phone.dataset.ornamentMotion = layout.ornamentMotion;
   const palette = mode === 'amoled' ? { ...colors.dark, ...colors.amoled } : colors[mode];
   for (const [name, color] of Object.entries(palette)) set('color-' + (roleMap[name] || name), color);
+  if (palette.background) set('color-bg', pageBackground(palette, mode));
   for (const [key, value] of Object.entries(materials)) {
     const fn = value.type === 'linearGradient' ? 'linear-gradient(' + (value.angle ?? 0) + 'deg,' : 'radial-gradient(circle,';
     set('skin-' + key, fn + value.colors.join(',') + ')');

@@ -49,10 +49,9 @@ function renderSourceOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeSourceOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">自定义音源</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin-top:4px;">自定义音源</h2>
       <p class="settings-caption">支持导入 LX 自定义源脚本，脚本在本地沙箱中运行。</p>
       <div class="import-actions">
         <button class="import-tile" onclick="previewLocalScript()">

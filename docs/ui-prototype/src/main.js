@@ -14,6 +14,7 @@ import './components/Gallery.js';
 
 // 独立页面模块（各页面内部自动引入各自独有的 .css）
 import './pages/discover/discover.js';
+import { inviteSpring } from './pages/discover/spring-invite.js';
 import './pages/songlist-detail/songlist-detail.js';
 import './pages/artist-detail/artist-detail.js';
 import './pages/album-detail/album-detail.js';
@@ -46,4 +47,5 @@ import './state/router.js';
 // 所有 CSS 与页面首屏 DOM 就绪后再解除加载遮罩，避免首帧 FOUC 闪烁
 initializeSkins().finally(() => requestAnimationFrame(() => {
   document.documentElement.classList.remove('proto-loading');
+  inviteSpring();
 }));

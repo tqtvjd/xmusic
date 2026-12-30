@@ -359,7 +359,7 @@ if (['mine', 'mine-empty'].includes(previewParams.get('preview'))) {
 const isBackgroundPlaybackPreview = previewParams.get('preview') === 'background-playback';
 const updatePreview = previewParams.get('preview') === 'update';
 const offloadPreview = previewParams.get('preview') === 'audio-offload';
-if (isBackgroundPlaybackPreview || updatePreview || offloadPreview) {
+if (['settings','spring-settings'].includes(previewParams.get('preview')) || isBackgroundPlaybackPreview || updatePreview || offloadPreview) {
   state.firstLaunchVisible = false;
   state.showSettingsOverlay = true;
   document.getElementById('overlay-settings').style.transition = 'none';

@@ -87,12 +87,11 @@ function buildLocalGroups(tracks, mode) {
 function renderLocalSummaryText() {
   const lm = state.localMusic;
   const safCount = lm.safFolders.length;
-  if (lm.authMode === 'both') {
-    return safCount > 0 ? `MediaStore + ${safCount} 个 SAF 文件夹` : 'MediaStore 设备音频库';
-  }
-  if (lm.authMode === 'mediastore') return 'MediaStore 设备音频库';
-  if (lm.authMode === 'saf') return `已授权 ${safCount} 个 SAF 文件夹`;
-  return '未授权扫描';
+  if (lm.authMode === 'both' && safCount) return `设备和 ${safCount} 个文件夹`;
+  if (lm.authMode === 'saf') return `${safCount} 个文件夹`;
+  if (lm.authMode === 'denied') return '未获授权';
+  if (lm.authMode === 'none') return '未导入';
+  return '设备音频';
 }
 
 function renderLocalAuthGuide(isDenied) {
@@ -101,16 +100,11 @@ function renderLocalAuthGuide(isDenied) {
       <div class="local-auth-icon">${ICONS.localMusic(28)}</div>
       <h3>${isDenied ? '未获得音频访问权限' : '导入本地音乐'}</h3>
       <p>${isDenied
-        ? '系统音频读取权限已被拒绝。你可以重新开启设备音频权限，或无需全局权限直接选择特定音乐文件夹。'
-        : '支持扫描设备全部音频，也可仅授权指定文件夹，与在线歌曲自由混排播放与收藏。'}</p>
+        ? '可重新授权，或只选择存放音乐的文件夹。'
+        : '扫描设备上的音乐，或只导入指定文件夹。'}</p>
       <div class="local-auth-actions">
-        ${isDenied ? `
-          <button type="button" class="btn-primary-pill" onclick="grantLocalMediaStore()">重新授权设备音频库</button>
-          <button type="button" class="btn-tonal-pill" onclick="grantLocalSafFolder()">改用选择文件夹（SAF）</button>
-        ` : `
-          <button type="button" class="btn-primary-pill" onclick="grantLocalMediaStore()">扫描设备音乐（MediaStore）</button>
-          <button type="button" class="btn-tonal-pill" onclick="grantLocalSafFolder()">仅选择指定文件夹（SAF）</button>
-        `}
+        <button type="button" class="btn-primary-pill" onclick="grantLocalMediaStore()">${isDenied ? '重新授权' : '扫描设备音乐'}</button>
+        <button type="button" class="btn-tonal-pill" onclick="grantLocalSafFolder()">选择文件夹</button>
       </div>
       <div class="local-auth-footnote">默认自动过滤 30 秒以下提示音与通话录音，支持同名 .lrc 与内嵌歌词</div>
     </div>
@@ -142,18 +136,18 @@ function renderLocalMusicOverlay() {
         <button type="button" class="btn-tonal-pill" onclick="triggerLocalRescan()">重新扫描</button>
       </div>
     `;
-  } else if (!canShowLibrary) {
-    bodyHtml = renderLocalAuthGuide(lm.authMode === 'denied');
   } else {
+    const scanStatus = !canShowLibrary ? '尚未扫描'
+      : lm.scanning ? '正在扫描本地音频…' : `上次更新：${lm.lastScanLabel}`;
     const summaryHtml = `
       <div class="local-summary-bar">
         <div class="local-summary-meta">
-          <strong>${allTracks.length} 首本地歌曲 · ${escapeHtml(renderLocalSummaryText())}</strong>
-          <span>${lm.scanning ? '正在扫描本地音频…' : `上次更新：${lm.lastScanLabel}`}</span>
+          <strong>${allTracks.length} 首 · ${escapeHtml(renderLocalSummaryText())}</strong>
+          <span>${escapeHtml(scanStatus)}</span>
         </div>
         ${lm.authMode === 'saf'
           ? `<button type="button" class="local-summary-action" onclick="grantLocalMediaStore()">开启全库扫描</button>`
-          : `<button type="button" class="local-summary-action" onclick="openLocalScanSettingsDialog()">管理目录</button>`}
+          : `<button type="button" class="local-summary-action" onclick="openLocalScanSettingsDialog()">${canShowLibrary ? '管理目录' : '扫描设置'}</button>`}
       </div>
     `;
 
@@ -180,7 +174,9 @@ function renderLocalMusicOverlay() {
     `;
 
     let contentHtml = '';
-    if (!allTracks.length) {
+    if (!canShowLibrary) {
+      contentHtml = renderLocalAuthGuide(lm.authMode === 'denied');
+    } else if (!allTracks.length) {
       contentHtml = `
         <div class="state-box" role="status">
           <div class="state-icon">${ICONS.localMusic(28)}</div>

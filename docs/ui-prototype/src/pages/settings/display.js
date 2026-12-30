@@ -18,10 +18,9 @@ function renderDisplayOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeDisplayOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">显示设置</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin-top:4px;">显示设置</h2>
       <p style="font-size:13px;color:var(--color-on-surface-variant);margin:4px 0 16px;">自定义首页歌单排版密度、导航栏形态与主题色彩偏好</p>
 
       <div class="display-card">
@@ -72,9 +71,9 @@ function renderDisplayOverlay() {
         <div style="font-size:12px;color:var(--color-on-surface-variant);margin-top:2px;">支持跟随系统、浅色、深色以及适合 OLED 屏的纯黑模式</div>
         <div class="appearance-grid">
           ${[
-            { k: 'system', label: '跟随系统', bg: 'linear-gradient(135deg,#F1F2F6 50%,#111215 50%)' },
-            { k: 'light', label: '浅色', bg: '#F1F2F6' },
-            { k: 'dark', label: '深色', bg: '#1A1B20' },
+            { k: 'system', label: '跟随系统', bg: 'linear-gradient(135deg,#E9EBF1 50%,#0D0E12 50%)' },
+            { k: 'light', label: '浅色', bg: '#E9EBF1' },
+            { k: 'dark', label: '深色', bg: '#1E2026' },
             { k: 'amoled', label: '纯黑', bg: '#000000' }
           ].map(m => `
             <button class="appearance-option ${state.appearanceMode === m.k ? 'selected' : ''}" onclick="setAppearanceMode('${m.k}')">

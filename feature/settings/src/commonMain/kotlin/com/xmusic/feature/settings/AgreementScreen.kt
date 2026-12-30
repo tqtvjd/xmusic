@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.feature.settings.AgreementDocument
+import com.xmusic.core.designsystem.component.secondaryContentTop
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import kotlin.math.hypot
 
@@ -183,20 +184,15 @@ fun AgreementDocumentScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            SettingsBackBar("返回设置", onBack)
+            SettingsBackBar("用户许可协议", onBack)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
+                    .padding(top = secondaryContentTop(0.dp))
             ) {
-                Text(
-                    text = "用户许可协议",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
-                )
                 Text(
                     text = "当前状态：已同意 · 协议版本 ${AgreementDocument.VERSION_NAME}",
                     fontSize = 12.sp,

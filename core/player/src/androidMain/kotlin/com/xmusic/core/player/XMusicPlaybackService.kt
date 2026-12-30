@@ -23,7 +23,11 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -125,6 +129,11 @@ class XMusicPlaybackService : MediaLibraryService() {
         val cacheDataSourceFactory = AndroidAudioCacheManager
             .getOrCreate(applicationContext, initialMaxBytes = preferences?.value?.maxCacheSizeBytes)
             .createDataSourceFactory(httpDataSourceFactory)
+        val localDataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
+        val playbackDataSourceFactory = LocalAwareDataSourceFactory(
+            localFactory = localDataSourceFactory,
+            cachedFactory = cacheDataSourceFactory
+        )
 
         // 只拉开网络补缓冲的上下限，保留默认起播、卡顿恢复、本地播放和字节预算。
         val loadControl = DefaultLoadControl.Builder()
@@ -166,7 +175,7 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
             .setBandwidthMeter(meter)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(cacheDataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(wakeMode)
@@ -204,7 +213,9 @@ class XMusicPlaybackService : MediaLibraryService() {
                     }
                     Player.STATE_BUFFERING -> {
                         val uri = exoPlayer.currentMediaItem?.localConfiguration?.uri
-                        val isCachedStream = uri != null && isCachedAudioUri(uri)
+                        val isLocalScheme = uri?.scheme.equals("content", ignoreCase = true) ||
+                            uri?.scheme.equals("file", ignoreCase = true)
+                        val isCachedStream = uri != null && (isCachedAudioUri(uri) || isLocalScheme)
                         val nowElapsed = SystemClock.elapsedRealtime()
                         val recentlySeeked = (nowElapsed - lastSeekOrTransitionMs) < REBUFFER_SEEK_GRACE_MS
                         if (currentItemReady && exoPlayer.playWhenReady && !isCachedStream && !recentlySeeked) {
@@ -250,7 +261,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                     postResumeForegroundNotification(MediaActionBridge.loadingStatus ?: LOADING_TRACK_STATUS)
                 }
                 if (isPlaybackOngoing || session.player.currentMediaItem != null) {
-                    onUpdateNotification(session, isPlaybackOngoing)
+                    triggerNotificationUpdate()
                 }
             }
         }
@@ -285,16 +296,16 @@ class XMusicPlaybackService : MediaLibraryService() {
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
                 if (isInternalCaller() || projection.consumeResume(playWhenReady)) {
-                    if (playWhenReady) resumeInForeground(this) { super.setPlayWhenReady(true) }
-                    else super.setPlayWhenReady(false)
+                    super.setPlayWhenReady(playWhenReady)
                     return
                 }
                 if (currentMediaItem != null) {
                     val controls = MediaActionBridge.controls ?: return
                     if (!controls.actions().toggle) return
-                    if (playWhenReady) resumeInForeground(this, controls.play) else controls.pause()
+                    if (!playWhenReady) controls.pause()
+                    else if (beginResumeForeground()) controls.play()
                 } else if (playWhenReady) {
-                    resumeInForeground(this) { super.setPlayWhenReady(true) }
+                    if (beginResumeForeground()) super.setPlayWhenReady(true)
                 }
             }
 
@@ -611,10 +622,8 @@ class XMusicPlaybackService : MediaLibraryService() {
             return START_NOT_STICKY
         }
         widgetCommandStarts.receiveOtherStart()
-        // MediaButtonReceiver 通过 startForegroundService 唤起服务，必须先满足前台时限再解析音源。
-        if (intent?.action == Intent.ACTION_MEDIA_BUTTON &&
-            mediaSession?.player?.currentMediaItem == null && !beginResumeForeground()
-        ) {
+        // 暂停后即使仍有媒体项，服务也可能已退出前台。先履行媒体按钮的前台启动要求，再分发命令。
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON && !beginResumeForeground()) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -687,11 +696,11 @@ class XMusicPlaybackService : MediaLibraryService() {
     }
 
     @OptIn(UnstableApi::class)
-    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> {
         // 恢复期间媒体项可能尚未加载，先保留临时前台通知。正式媒体通知创建后立即交接。
-        if (startingForeground != null && !startInForegroundRequired && MediaActionBridge.pending == null) return
-        try {
-            super.onUpdateNotification(session, startInForegroundRequired)
+        if (startingForeground != null && !startInForegroundRequired) return Futures.immediateVoidFuture()
+        val update = try {
+            super.onUpdateNotificationAsync(session, startInForegroundRequired)
         } catch (error: IllegalStateException) {
             if (isForegroundStartRestricted(error)) {
                 recordForegroundRestriction("更新媒体前台通知受系统限制", error)
@@ -699,16 +708,24 @@ class XMusicPlaybackService : MediaLibraryService() {
                 reportServiceError("更新媒体前台通知受系统限制", error)
             }
             runCatching { host.widgetStartupFailure?.invoke() }
-            return
+            return Futures.immediateVoidFuture()
         } catch (error: SecurityException) {
             reportServiceError("更新媒体前台通知缺少权限或受系统限制", error)
             runCatching { host.widgetStartupFailure?.invoke() }
-            return
+            return Futures.immediateVoidFuture()
         } catch (error: RuntimeException) {
             reportServiceError("更新媒体通知发生意外异常", error)
-            return
+            return Futures.immediateVoidFuture()
         }
-        if (startingForeground != null && isPlaybackOngoing) finishResumeForeground()
+        val pending = startingForeground
+        if (pending != null) {
+            update.addListener({
+                serviceScope.launch {
+                    if (startingForeground === pending && isPlaybackOngoing) finishResumeForeground()
+                }
+            }, com.google.common.util.concurrent.MoreExecutors.directExecutor())
+        }
+        return update
     }
 
     @OptIn(UnstableApi::class)
@@ -716,30 +733,6 @@ class XMusicPlaybackService : MediaLibraryService() {
         track = this,
         markPlayable = true
     )
-
-    @OptIn(UnstableApi::class)
-    private inline fun resumeInForeground(player: Player, play: () -> Unit) {
-        val session = mediaSession
-        if (Build.VERSION.SDK_INT >= 31 && session != null &&
-            player.currentMediaItem != null && !isPlaybackOngoing && startingForeground == null
-        ) {
-            // Android 12+ 后台限制下，在请求音频焦点与起播前主动尝试切回前台并兜底系统拒绝异常。
-            try {
-                onUpdateNotification(session, true)
-            } catch (error: IllegalStateException) {
-                if (isForegroundStartRestricted(error)) {
-                    recordForegroundRestriction("系统限制了恢复播放时启动前台服务", error)
-                } else {
-                    reportServiceError("系统限制了恢复播放时启动前台服务", error)
-                }
-                return
-            } catch (error: SecurityException) {
-                reportServiceError("缺少前台媒体播放权限，取消恢复播放", error)
-                return
-            }
-        }
-        play()
-    }
 
     @OptIn(UnstableApi::class)
     private fun updateFavoriteButton(isFavorite: Boolean) {
@@ -900,4 +893,50 @@ internal fun buildNotificationFavoriteButton(isFavorite: Boolean): CommandButton
         .setDisplayName(spec.displayName)
         .setSlots(*spec.slots.toIntArray())
         .build()
+}
+
+/**
+ * 本地音频（`content://` / `file://`）直接走 [localFactory]，避免经过 `CacheDataSource` 被重复写入音频缓存目录。
+ */
+@OptIn(UnstableApi::class)
+private class LocalAwareDataSourceFactory(
+    private val localFactory: DataSource.Factory,
+    private val cachedFactory: DataSource.Factory
+) : DataSource.Factory {
+    override fun createDataSource(): DataSource = LocalAwareDataSource(
+        local = localFactory.createDataSource(),
+        cached = cachedFactory.createDataSource()
+    )
+}
+
+@OptIn(UnstableApi::class)
+private class LocalAwareDataSource(
+    private val local: DataSource,
+    private val cached: DataSource
+) : DataSource {
+    private var active: DataSource = cached
+    private val listeners = mutableListOf<TransferListener>()
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        listeners += transferListener
+        local.addTransferListener(transferListener)
+        cached.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        val scheme = dataSpec.uri.scheme?.lowercase()
+        active = if (scheme == "content" || scheme == "file") local else cached
+        return active.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        active.read(buffer, offset, length)
+
+    override fun getUri(): Uri? = active.uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = active.responseHeaders
+
+    override fun close() {
+        active.close()
+    }
 }

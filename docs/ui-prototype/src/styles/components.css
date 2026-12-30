@@ -676,7 +676,6 @@
   background:rgba(20,22,26,0.68); color:#fff; backdrop-filter:blur(8px); cursor:pointer;
 }
 @container (max-width:365px) {
-  .library-tile { padding:14px; }
   .col-option { padding-inline:3px; font-size:12px; }
   .col-option .recommend { display:none; }
   .group-entry .icon-btn { width:40px; }

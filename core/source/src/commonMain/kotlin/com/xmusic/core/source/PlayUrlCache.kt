@@ -5,11 +5,10 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.ResolvedMusicUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlin.time.Duration.Companion.minutes
+import com.xmusic.core.model.PLAY_URL_TTL
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-private val PLAY_URL_TTL = 15.minutes
 private const val MAX_PLAY_URLS = 256
 
 /** 通过原子快照协调同步失效、并发解析和最近使用顺序。 */

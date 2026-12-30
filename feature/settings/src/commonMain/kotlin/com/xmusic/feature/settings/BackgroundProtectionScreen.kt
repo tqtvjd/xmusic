@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.component.secondaryContentTop
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 
 /**
@@ -87,7 +88,7 @@ fun BackgroundProtectionScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            SettingsBackBar("返回设置", onBack)
+            SettingsBackBar("后台播放保护", onBack)
 
             Column(
                 modifier = Modifier
@@ -95,13 +96,7 @@ fun BackgroundProtectionScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
             ) {
-                Text(
-                    text = "后台播放保护",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(secondaryContentTop()))
                 Text(
                     text = "部分系统在息屏或后台时会限制网络与进程，导致切歌失败、卡顿或意外暂停。完成以下核心配置可显著提升稳定性。",
                     style = MaterialTheme.typography.bodySmall.copy(

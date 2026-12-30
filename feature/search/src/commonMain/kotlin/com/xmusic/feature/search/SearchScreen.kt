@@ -938,7 +938,7 @@ private fun SearchDiscoveryContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .background(MaterialTheme.colorScheme.surface)
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -1236,7 +1236,7 @@ private fun SearchHistoryChip(
         modifier = modifier
             .height(28.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .background(MaterialTheme.colorScheme.surface),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(

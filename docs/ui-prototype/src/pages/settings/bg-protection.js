@@ -62,10 +62,9 @@ function renderBackgroundProtectionOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeBgProtectionOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">后台播放保护</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin-top:4px;">后台播放保护</h2>
       <p style="font-size:13px;line-height:1.55;color:var(--color-on-surface-variant);margin:4px 0 14px;">部分系统在息屏或后台时会限制网络与进程，导致切歌失败、卡顿或意外暂停。完成以下核心配置可显著提升稳定性。</p>
 
       <div class="bg-protect-summary ${ready ? 'ready' : ''}">

@@ -7,12 +7,15 @@ import com.xmusic.core.designsystem.component.hasActiveHomeScene
 import com.xmusic.core.designsystem.component.isHomeSceneReady
 import com.xmusic.core.designsystem.component.parseHexColorOrDefault
 import com.xmusic.core.designsystem.component.cachedBackdropSize
-import com.xmusic.core.designsystem.component.snowDrift
+import com.xmusic.core.designsystem.component.SnowParticle
 import com.xmusic.core.model.LayerMotion
 import com.xmusic.core.model.EffectSpec
 import com.xmusic.core.model.SceneLayer
 import com.xmusic.core.designsystem.component.HomeSceneTab
+import com.xmusic.core.designsystem.component.SecondaryHeaderArt
+import com.xmusic.core.designsystem.component.secondaryHeaderArt
 import com.xmusic.core.model.SkinHomeScenePolicy
+import com.xmusic.core.model.SkinSecondaryHeaderPolicy
 import com.xmusic.core.model.SkinScenesPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,6 +23,25 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SkinRenderingBaseTest {
+    @Test
+    fun 二级标题栏不继承首页预设且未知或缺材质时保留旧贴图() {
+        fun art(preset: String = "", home: String = "none", header: Boolean = true) = FestivalSkin(
+            id = "tide", name = "潮汐", description = "",
+            materials = if (header) mapOf("header" to SolidColor(Color.Red)) else emptyMap(),
+            scenes = SkinScenesPolicy(
+                home = SkinHomeScenePolicy(preset = home),
+                secondaryHeader = SkinSecondaryHeaderPolicy(preset),
+                layers = mapOf("mine" to listOf(SceneLayer("gradient", colors = listOf("#123456", "#778899"))))
+            )
+        ).secondaryHeaderArt()
+        assertEquals(SecondaryHeaderArt.Legacy, null.secondaryHeaderArt())
+        assertEquals(SecondaryHeaderArt.Legacy, art(home = "spring"))
+        assertEquals(SecondaryHeaderArt.Spring, art("spring"))
+        assertEquals(SecondaryHeaderArt.None, art("none", home = "spring"))
+        assertEquals(SecondaryHeaderArt.Legacy, art("future"))
+        assertEquals(SecondaryHeaderArt.Legacy, art("spring", header = false))
+    }
+
     @Test
     fun 背景缓存只能覆盖连续静态底层且不得吞掉暂停中的唱片() {
         val still = SceneLayer("image", asset = "sceneMoon")
@@ -34,12 +56,19 @@ class SkinRenderingBaseTest {
     }
 
     @Test
-    fun 雪幕漂移保留原型关键帧且循环首尾连续() {
-        assertEquals(0f, snowDrift(0f))
-        assertEquals(10f, snowDrift(.28f))
-        assertEquals(-8f, snowDrift(.75f))
-        assertEquals(0f, snowDrift(1f))
-        for (step in 0..100) assertTrue(snowDrift(step / 100f) in -8f..10f)
+    fun 雪花尺寸不受容器比例影响且旋转和雪点符合原型() {
+        val turns = mutableListOf<Float>()
+        repeat(SnowParticle.COUNT) { index ->
+            val small = SnowParticle(index, 320f, 154f, 1f)
+            val tall = SnowParticle(index, 412f, 288f, 1f)
+            assertEquals(small.diameter, tall.diameter)
+            assertEquals(small.diameter * 3f, SnowParticle(index, 1080f, 420f, 3f).diameter)
+            assertTrue(small.y(0f) < 0f && small.y(1f) > 154f)
+            assertEquals(1f, small.phase(small.duration) - small.phase(0f), .0001f)
+            assertEquals(small.x(.1f), small.x(.9f), .001f)
+            if (index % 4 == 0) turns.add(small.turn) else assertEquals(0f, small.turn)
+        }
+        assertEquals(listOf(60f, -64f, 68f, -72f, 76f, -80f), turns)
     }
 
     @Test

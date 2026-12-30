@@ -92,8 +92,7 @@
 
   /* WebDAV 同步表单 */
   .webdav-form { display: grid; gap: 12px; margin: 0; padding: 16px; min-width: 0; border: 0; }
-  .sync-title { display:flex; align-items:center; gap:10px; justify-content:space-between; margin:4px 0 16px; }
-  .sync-title .source-load-status { flex:none; padding:6px 10px; background:var(--color-surface); border-radius:999px; }
+  #dav-state { flex:none; padding:6px 10px; background:var(--color-surface); border-radius:999px; }
   .webdav-field { position:relative; min-width:0; }
   .webdav-field label {
     position:absolute; top:8px; left:14px; font-size:12px;
@@ -506,8 +505,13 @@
 .cache-clear-action { display: inline-flex; align-items: center; gap: 6px; }
 
 
+#phone .top-nav-bar > .settings-title {
+  margin:0; font-size:19px; color:inherit; flex:1; min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+
 #phone #overlay-settings {
-  .settings-title { margin:0; font-size:19px; color:inherit; flex:none; }
+  .settings-title { flex:none; }
   .settings-search-trigger { margin-left:auto; position:relative; }
   .settings-search-trigger.filtered[aria-expanded=false]::after {
     content:""; position:absolute; right:7px; top:7px;

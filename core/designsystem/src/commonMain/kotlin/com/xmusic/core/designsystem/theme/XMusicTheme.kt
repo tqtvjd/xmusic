@@ -55,9 +55,9 @@ fun XMusicTheme(
     val colorScheme = if (themeMode == ThemeMode.AMOLED) {
         baseScheme.copy(
             background = Color(0xFF000000),
-            surface = Color(0xFF0A0B0D),
+            surface = Color(0xFF121316),
             surfaceContainerLowest = Color(0xFF000000),
-            surfaceContainerLow = Color(0xFF0A0B0D),
+            surfaceContainerLow = Color(0xFF121316),
             surfaceContainer = Color(0xFF14161A),
             surfaceContainerHigh = Color(0xFF1E2128),
             surfaceContainerHighest = Color(0xFF282B34)

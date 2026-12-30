@@ -56,6 +56,8 @@ interface UserPreferencesStorage {
     fun saveDisplayPreferences(preferences: DisplayPreferences)
     fun loadAcceptedAgreementVersion(): Int = 0
     fun saveAcceptedAgreementVersion(version: Int) {}
+    fun hasSeenSkinInvite(id: String): Boolean = false
+    fun markSkinInviteSeen(id: String) {}
     fun loadFavoriteTracks(): List<Track>
     fun saveFavoriteTracks(tracks: List<Track>)
     fun loadFavoriteCategories(): List<FavoriteCategory> = emptyList()

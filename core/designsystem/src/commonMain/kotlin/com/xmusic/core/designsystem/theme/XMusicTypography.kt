@@ -63,3 +63,6 @@ val XMusicTypography = Typography(
         letterSpacing = 0.2.sp
     )
 )
+
+/** 设置及其子页的单行导航标题。 */
+val SettingsNavigationTitle = TextStyle(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)

@@ -10,7 +10,7 @@
 
   /* 普通分组依靠表面明度区分，强调描边只留给有选中语义的控件。 */
   :is(.settings-card,.display-card,.ae-section-card,.gallery-section,
-      .library-empty,.source-card:not(.active-source),.agreement-doc) {
+      .library-empty,.source-card,.agreement-doc) {
     background:var(--color-surface);
     box-shadow:var(--surface-shadow);
     border-color:transparent;

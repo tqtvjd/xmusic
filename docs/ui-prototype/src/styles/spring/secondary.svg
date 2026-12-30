@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 84" fill="none" stroke="#ffd595" stroke-linecap="round">
+  <defs>
+    <g id="lamp">
+      <ellipse rx="16" ry="12" fill="#ff612d" fill-opacity=".54"/>
+      <ellipse rx="10" ry="12"/>
+      <ellipse rx="4" ry="12"/>
+      <path d="M-6-12h12M-6 12h12" stroke-width="3"/>
+      <path d="M0 14v13m-2-6v5m4-5v5"/>
+    </g>
+  </defs>
+  <g opacity=".72">
+    <path d="M66 0v28M98 0v16"/>
+    <use href="#lamp" x="66" y="40"/>
+    <use href="#lamp" transform="translate(98 25) scale(.68)"/>
+  </g>
+  <path opacity=".25" d="M1 61h36c8 0 8-8 2-8-2-9-15-9-16 0-6-2-10 4-6 5h16m48 8h32c7 0 7-7 2-7-1-8-13-8-14 0-6-2-9 4-5 4h12"/>
+  <path fill="#ffe1a0" stroke="none" opacity=".7" d="M37 22q0 5 4 5-4 0-4 5 0-5-4-5 4 0 4-5m48 25q0 4 3 4-3 0-3 4 0-4-3-4 3 0 3-4"/>
+</svg>

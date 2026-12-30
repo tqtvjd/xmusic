@@ -34,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -96,25 +95,17 @@ fun PlayQueueSheet(
             BottomSheetDefaults.DragHandle(
                 width = 38.dp,
                 height = 4.dp,
-                color = if (skin == null) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                else MaterialTheme.colorScheme.primary
+                color = skin?.colorOrNull("player.accent")
+                    ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
             )
         },
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    skin?.colorOrNull("player.accent")?.let { accent ->
-                        Modifier.background(
-                            Brush.verticalGradient(
-                                listOf(accent.copy(alpha = .09f), Color.Transparent),
-                                endY = with(androidx.compose.ui.platform.LocalDensity.current) { 82.dp.toPx() }
-                            )
-                        )
-                    } ?: Modifier
-                )
                 .padding(horizontal = XMusicSpacing.lg)
                 .padding(bottom = 24.dp)
         ) {

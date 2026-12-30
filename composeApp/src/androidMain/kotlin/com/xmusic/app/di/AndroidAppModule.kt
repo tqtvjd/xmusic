@@ -4,7 +4,12 @@ import android.util.Log
 import android.content.Context
 import com.xmusic.app.BuildConfig
 import com.xmusic.app.PlaybackControls
+import com.xmusic.app.local.AndroidLocalMusicScanner
+import com.xmusic.app.local.AndroidLocalMusicStorage
+import com.xmusic.app.local.LocalMusicScanner
+import com.xmusic.app.local.LocalMusicStorage
 import com.xmusic.app.skin.AndroidSkinRepository
+import com.xmusic.app.skin.SkinMirrorRouter
 import com.xmusic.core.designsystem.theme.SkinRepository
 import com.xmusic.app.diagnostics.SentryCrashReporter
 import com.xmusic.app.diagnostics.CrashDiagnosticsManager
@@ -248,6 +253,19 @@ val androidAppModule = module {
             currentSkinIdProvider = { prefsVm.displayPreferences.value.skinId },
             onSkinIdPersist = prefsVm::setSkinId,
             scope = get(),
+            logger = get(),
+            remoteIndexUrl = SkinMirrorRouter.OFFICIAL_INDEX_URL
+        )
+    }
+    single<LocalMusicScanner> {
+        AndroidLocalMusicScanner(
+            context = androidContext(),
+            logger = get()
+        )
+    }
+    single<LocalMusicStorage> {
+        AndroidLocalMusicStorage(
+            context = androidContext(),
             logger = get()
         )
     }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp as floatLerp
+import com.xmusic.core.designsystem.theme.FestivalSkin
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.theme.XMusicSpacing
@@ -62,11 +63,34 @@ fun Modifier.festivalHeader(
     }
 }
 
-/** 二级页在状态栏与标题栏范围内只绘制一次背景，装饰和控件仍位于安全区内。 */
+internal expect fun Modifier.springHeaderArt(): Modifier
+
+internal enum class SecondaryHeaderArt { Legacy, None, Spring }
+
+internal fun FestivalSkin?.secondaryHeaderArt(): SecondaryHeaderArt = when (this?.scenes?.secondaryHeader?.preset) {
+    "none" -> SecondaryHeaderArt.None
+    "spring" -> if (brushOrNull("header") != null) SecondaryHeaderArt.Spring else SecondaryHeaderArt.Legacy
+    else -> SecondaryHeaderArt.Legacy
+}
+
+/** 新春红色页头下保留正文间距，其他皮肤沿用页面原有值。 */
 @Composable
-fun Modifier.secondaryHeader(art: String? = null): Modifier {
-    val header = festivalHeader().statusBarsPadding()
-    val decor = art?.let { LocalFestivalSkin.current?.image(it) } ?: return header
+fun secondaryContentTop(default: Dp = 4.dp): Dp =
+    if (LocalFestivalSkin.current.secondaryHeaderArt() == SecondaryHeaderArt.Spring) 12.dp else default
+
+/** 页头底色延伸到状态栏，双灯仅绘制在导航栏空白区。 */
+@Composable
+fun Modifier.secondaryHeader(art: String? = null, showSpringArt: Boolean = true): Modifier {
+    val skin = LocalFestivalSkin.current
+    val background = festivalHeader()
+    val header = when (skin.secondaryHeaderArt()) {
+        SecondaryHeaderArt.Spring -> return background.statusBarsPadding().let {
+            if (showSpringArt) it.springHeaderArt() else it
+        }
+        SecondaryHeaderArt.None -> return background.statusBarsPadding()
+        SecondaryHeaderArt.Legacy -> background.statusBarsPadding()
+    }
+    val decor = art?.let { skin?.image(it) } ?: return header
     if (decor.width <= 0 || decor.height <= 0) return header
     return header.drawBehind {
         val width = minOf(size.width * .32f, 115.dp.toPx()).toInt()
@@ -174,7 +198,7 @@ fun XMusicHomeHeaderContainer(
                         start = XMusicSpacing.lg,
                         end = XMusicSpacing.lg,
                         top = if (padding != null) 24.dp else 6.dp,
-                        bottom = padding?.dp ?: (archHeight + 6.dp)
+                        bottom = padding?.dp ?: if (headerBrush != null) archHeight + 6.dp else 12.dp
                     ),
                 content = content
             )

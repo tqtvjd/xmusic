@@ -1,6 +1,7 @@
 package com.xmusic.app
 
 import android.Manifest
+import android.provider.DocumentsContract
 import androidx.compose.runtime.CompositionLocalProvider
 import com.xmusic.core.designsystem.theme.LocalAvailableFestivalSkin
 import com.xmusic.core.designsystem.theme.SkinRepository
@@ -41,6 +42,9 @@ import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.feature.settings.BackgroundProtectionStatus
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
+import com.xmusic.app.local.LocalMusicStorage
+import com.xmusic.app.local.LocalMusicViewModel
+import com.xmusic.core.model.LocalSafFolder
 import com.xmusic.core.model.ThemeMode
 import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
@@ -54,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     private var playerOpenRequests by mutableStateOf(0)
     private var isInForeground by mutableStateOf(true)
+    private var hasMediaStoreAudioPermission by mutableStateOf(false)
     private var backgroundProtectionStatus by mutableStateOf(BackgroundProtectionStatus())
 
     private val batteryOptimizationLauncher = registerForActivityResult(
@@ -100,6 +105,35 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         (application as XMusicApplication).playbackWidget.checkAdded()
         backgroundProtectionStatus = readBackgroundProtectionStatus()
+        syncLocalAudioPermissionState(autoRescanIfNewlyGranted = true)
+    }
+
+    private fun localAudioPermission(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasLocalAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, localAudioPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun isLocalAudioPermissionPermanentlyDenied(): Boolean {
+        if (hasLocalAudioPermission()) return false
+        val asked = runCatching { get<LocalMusicStorage>().loadPermissionAskedBefore() }.getOrDefault(false)
+        return asked && !shouldShowRequestPermissionRationale(localAudioPermission())
+    }
+
+    private fun syncLocalAudioPermissionState(autoRescanIfNewlyGranted: Boolean) {
+        val granted = hasLocalAudioPermission()
+        hasMediaStoreAudioPermission = granted
+        runCatching {
+            get<LocalMusicViewModel>().syncPermissionState(
+                granted = granted,
+                isPermanentlyDenied = isLocalAudioPermissionPermanentlyDenied(),
+                autoRescanIfNewlyGranted = autoRescanIfNewlyGranted
+            )
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -214,9 +248,10 @@ class MainActivity : ComponentActivity() {
                     showFullPlayer = currentTrack != null || snapshot?.queue?.isNotEmpty() == true
                 }
             }
-            var showFavorites by remember { mutableStateOf(false) }
-            var showHistory by remember { mutableStateOf(false) }
-            var showSearch by remember { mutableStateOf(false) }
+            var showFavorites by rememberSaveable { mutableStateOf(false) }
+            var showHistory by rememberSaveable { mutableStateOf(false) }
+            var showLocalMusic by rememberSaveable { mutableStateOf(false) }
+            var showSearch by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
             var showDisplaySettings by rememberSaveable { mutableStateOf(false) }
             var showSkinSettings by rememberSaveable { mutableStateOf(false) }
@@ -234,6 +269,59 @@ class MainActivity : ComponentActivity() {
             var pendingBackupExport by remember { mutableStateOf<Pair<ByteArray, (Boolean?) -> Unit>?>(null) }
 
             var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
+
+            val localMusicVm: LocalMusicViewModel = koinInject()
+            val localAudioPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                hasMediaStoreAudioPermission = granted
+                val rationale = shouldShowRequestPermissionRationale(localAudioPermission())
+                localMusicVm.onMediaStorePermissionResult(
+                    granted = granted,
+                    shouldShowRationale = rationale
+                )
+                if (!granted && localMusicVm.state.value.settings.safFolders.isNotEmpty()) {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "未授予全局音频权限，已保留现有 SAF 文件夹曲库",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            val safFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { treeUri ->
+                if (treeUri == null) return@rememberLauncherForActivityResult
+                val persisted = runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    true
+                }.getOrDefault(false)
+                if (!persisted) {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "无法获取该文件夹的持久访问权限，请重新选择",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    return@rememberLauncherForActivityResult
+                }
+                val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+                val rawPath = docId.substringAfter(':', docId).trim('/')
+                val displayPath = if (rawPath.isBlank()) "/SAF" else "/$rawPath"
+                val displayName = displayPath.substringAfterLast('/').ifBlank { "已选文件夹" }
+                localMusicVm.onSafFolderSelected(
+                    LocalSafFolder(
+                        uri = treeUri.toString(),
+                        displayName = displayName,
+                        displayPath = displayPath
+                    )
+                )
+            }
+            LaunchedEffect(Unit) {
+                syncLocalAudioPermissionState(autoRescanIfNewlyGranted = false)
+            }
 
             val notificationLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
@@ -380,6 +468,7 @@ class MainActivity : ComponentActivity() {
                 showSettings ||
                 showFavorites ||
                 showHistory ||
+                showLocalMusic ||
                 showAgreementDocument ||
                 detailState.songList != null ||
                 artistAlbumState.activePage != null ||
@@ -402,6 +491,7 @@ class MainActivity : ComponentActivity() {
                         artistAlbumDetailViewModel.handleBack()
                     showFavorites -> showFavorites = false
                     showHistory -> showHistory = false
+                    showLocalMusic -> showLocalMusic = false
                     detailState.songList != null && detailSearchBackIntercept -> detailSearchCloseSignal++
                     detailState.songList != null -> songListViewModel.clearDetail()
                     showSearch -> showSearch = false
@@ -493,6 +583,28 @@ class MainActivity : ComponentActivity() {
                     showSearch = showSearch,
                     onShowSearchChange = { showSearch = it },
                     onShowHistoryChange = { showHistory = it },
+                    showLocalMusic = showLocalMusic,
+                    onShowLocalMusicChange = { showLocalMusic = it },
+                    hasMediaStoreAudioPermission = hasMediaStoreAudioPermission,
+                    onRequestMediaStoreAudioPermission = {
+                        localMusicVm.requestMediaStoreScan(
+                            currentlyGranted = hasLocalAudioPermission(),
+                            shouldShowRationale = shouldShowRequestPermissionRationale(localAudioPermission())
+                        )
+                    },
+                    onTriggerMediaStorePermissionPrompt = {
+                        localAudioPermissionLauncher.launch(localAudioPermission())
+                    },
+                    onRequestSafFolder = {
+                        runCatching { safFolderLauncher.launch(null) }
+                            .onFailure {
+                                android.widget.Toast.makeText(
+                                    this@MainActivity,
+                                    "无法打开系统文件夹选择器",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                    },
                     showSettings = showSettings,
                     onShowSettingsChange = { showSettings = it },
                     showDisplaySettings = showDisplaySettings,
@@ -519,6 +631,7 @@ class MainActivity : ComponentActivity() {
                     onDetailSearchBackInterceptChange = { detailSearchBackIntercept = it },
                     onDetailLightIconsChange = { detailLightIcons = it },
                     appVersionName = appVersionName,
+                    springInviteDialog = { dismiss, settings -> SpringInviteDialog(dismiss, settings) },
                     updateDialog = { state, dismiss, skip, select, retry ->
                         UpdateDialog(state, appVersionName.orEmpty(), dismiss, skip, select, retry) { url ->
                             openRelease(url, dismiss)

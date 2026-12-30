@@ -17,6 +17,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NoOpAppLogger
 import com.xmusic.core.model.PlaybackClockAnchor
 import com.xmusic.core.model.PlaybackErrorKind
@@ -90,6 +91,8 @@ class Media3AudioPlayerEngine(
     private val mainExecutor = Executor { runnable -> mainHandler.post(runnable) }
 
     private val _engineState = MutableStateFlow(PlayerEngineState())
+    override fun elapsedRealtimeMs(): Long = SystemClock.elapsedRealtime()
+
     override val engineState: StateFlow<PlayerEngineState> = _engineState.asStateFlow()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -412,7 +415,11 @@ class Media3AudioPlayerEngine(
         metadata: MediaMetadata = buildMetadata(track),
         window: String = newWindow(track)
     ): MediaItem {
-        val cacheKey = audioCacheKey(track.id, track.platform.id, quality.lxKey)
+        val cacheKey = if (track.platform == MusicPlatform.LOCAL) {
+            null
+        } else {
+            audioCacheKey(track.id, track.platform.id, quality.lxKey)
+        }
         return MediaItem.Builder()
             .setMediaId(window)
             .setUri(uri)

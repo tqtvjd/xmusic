@@ -6,10 +6,22 @@
 @media (prefers-reduced-motion:no-preference) {
   .snowfall {
     display:var(--snow-display,none);
+    container-type:size;
     animation:snow-appear .45s ease-out;
+  }
+  .snowfall > i {
+    position:absolute; top:0; aspect-ratio:1;
+    background:var(--snow-color,white);
+    animation:snow-descent var(--fall) linear var(--delay) infinite,
+      snow-sway calc(var(--fall) * .4) ease-in-out var(--delay) infinite alternate;
+  }
+  .snow-flake { mask:url("./snowflake.svg") center/contain no-repeat; }
+  .snow-dot { border-radius:50%; }
+  [data-snow-targets~="legacy"] .snowfall {
+    > i { display:none; }
     &::before,&::after {
       content:""; position:absolute; inset:-100% -15px 0;
-      background:var(--skin-scene-snow,url("../styles/spring/snow.svg")) 50% 0/100% 50% repeat-y;
+      background:var(--skin-scene-snow,url("../styles/spring/snow.svg")) 50% 0/auto 50% repeat;
       animation:snow-fall 9s linear -3s infinite;
     }
     &::after {
@@ -19,6 +31,15 @@
   }
 }
 @keyframes snow-appear { from { opacity:0; } }
+/* 只有下落距离跟随容器高度，雪花始终绕自身中心旋转，在遮罩外复位。 */
+@keyframes snow-descent {
+  from { transform:translate(-50%,-100%) rotate(0deg); }
+  to { transform:translate(-50%,100cqh) rotate(var(--turn)); }
+}
+@keyframes snow-sway {
+  from { translate:calc(-1 * var(--drift)) 0; }
+  to { translate:var(--drift) 0; }
+}
 @keyframes snow-fall {
   0% { transform:translate(0,0); }
   28% { transform:translate(10px,14%); }

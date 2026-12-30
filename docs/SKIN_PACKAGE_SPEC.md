@@ -132,6 +132,10 @@ spring-2027-v5.zip
   - `radialGradient`：修复旧版 `BundledSkin.kt` 使用 `radius = Float.POSITIVE_INFINITY` 导致部分 GPU 渲染异常及与 H5 `radial-gradient(circle, ...)` 比例不一致的问题；Android 端改用自定义 `ShaderBrush`，按容器 `max(width, height) / 2f`（或对角线半长 `hypot(width, height) / 2f`）动态计算圆心与半径。
 
 #### `components`（全可选预设与组件级配色）
+- `scenes.secondaryHeader.preset` 独立于首页与播放器。内置新春包声明 `"secondaryHeader": { "preset": "spring" }`。
+  - `spring` 与 `materials.header` 同时存在时，静态双灯笼和祥云覆盖状态栏及二级标题栏，控件仍在安全区。
+  - `none` 只保留栏底色，不绘制二级栏装饰，不影响其他页面。
+  - 字段缺省、未知字符串或 `spring` 缺少底色材质时，沿用旧模板。皮肤设置、音源、本地备份、WebDAV 可绘制 `headerLite`，缺图时只保留背景。
 - `layout`（V4 白名单预设，禁止自定义尺寸或结构）：
   - `feature`: `"standard"`（默认） | `"compact"` | `"grid"`
   - `chartArt`: `"covers"`（默认） | `"record"`

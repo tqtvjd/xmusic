@@ -98,7 +98,6 @@ import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.XMusicCategoryDefaults
 import androidx.compose.foundation.layout.wrapContentHeight
 import com.xmusic.core.designsystem.theme.localizedName
-import com.xmusic.core.designsystem.theme.xmusicChoice
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
@@ -349,7 +348,7 @@ fun FavoritesScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .secondaryHeader()
+                    .secondaryHeader(showSpringArt = false)
                     .heightIn(min = 52.dp)
                     .padding(horizontal = XMusicSpacing.sm)
             ) {
@@ -545,7 +544,7 @@ fun FavoritesScreen(
                     top = 0.dp,
                     bottom = bottomContentPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.Top
             ) {
                 if (showSongListTab) {
                     if (favoriteSongLists.isNotEmpty()) {
@@ -603,8 +602,8 @@ fun FavoritesScreen(
                             items = filteredSongLists,
                             key = { idx, s -> "fav_pl_${s.platform.id}_${s.id}_$idx" },
                             contentType = { _, _ -> "songlist" }
-                        ) { _, songList ->
-                            Box(modifier = Modifier.padding(horizontal = XMusicSpacing.lg)) {
+                        ) { index, songList ->
+                            Box(modifier = Modifier.favoriteListSurface(index, filteredSongLists.lastIndex)) {
                                 FavoriteSongListRow(
                                     item = songList,
                                     onClick = { onOpenSongList(songList) },
@@ -785,7 +784,7 @@ fun FavoritesScreen(
                             items = filteredTracks,
                             key = { idx, _ -> filteredTrackKeys[idx] },
                             contentType = { _, _ -> "track" }
-                        ) { _, track ->
+                        ) { index, track ->
                             val trackKey = track.favoriteTrackKey()
                             val catCount = categoryCountByTrack[trackKey] ?: 0
                             XMusicTrackRow(
@@ -833,7 +832,7 @@ fun FavoritesScreen(
                                 },
                                 onSwitchSource = onSwitchSource?.let { callback -> { callback(track) } },
                                 favoriteCategoryCount = catCount,
-                                modifier = Modifier.padding(horizontal = XMusicSpacing.lg)
+                                modifier = Modifier.favoriteListSurface(index, filteredTracks.lastIndex)
                             )
                         }
                     }
@@ -1725,6 +1724,20 @@ private fun FavoriteNotice(message: String) {
     )
 }
 
+/** 每行独立复用，只在首尾留圆角，滚动时呈现一张连续的列表卡片。 */
+@Composable
+private fun Modifier.favoriteListSurface(index: Int, lastIndex: Int): Modifier {
+    val top = if (index == 0) 19.dp else 0.dp
+    val bottom = if (index == lastIndex) 19.dp else 0.dp
+    return padding(horizontal = XMusicSpacing.lg)
+        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(top, top, bottom, bottom))
+        .padding(
+            start = 6.dp, end = 6.dp,
+            top = if (index == 0) 6.dp else 1.dp,
+            bottom = if (index == lastIndex) 6.dp else 1.dp
+        )
+}
+
 @Composable
 private fun FavoriteSongListRow(
     item: SongListItem,
@@ -1823,7 +1836,7 @@ private fun CategoryChip(
             .clickable(onClick = onClick)
             .wrapContentHeight()
             .height(XMusicCategoryDefaults.height)
-            .xmusicChoice(selected, CircleShape, MaterialTheme.colorScheme)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, CircleShape)
             .festivalSelection(selected, CircleShape)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center

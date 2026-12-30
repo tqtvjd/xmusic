@@ -11,6 +11,8 @@ import com.xmusic.core.model.MissingSkinHint
 import com.xmusic.core.model.SkinIndex
 import com.xmusic.core.model.SkinIndexEntry
 import com.xmusic.core.model.SkinInstallState
+import com.xmusic.core.model.SkinPublishStatus
+import com.xmusic.core.model.SkinReleaseSchedule
 import com.xmusic.core.model.SkinSchemaConstants
 import com.xmusic.core.model.SkinVersionComparator
 import kotlinx.coroutines.CancellationException
@@ -58,6 +60,7 @@ class AndroidSkinRepository(
     private val tmpDir = File(rootDir, ".tmp")
     private val stagingDir = File(rootDir, ".staging")
     private val installedFile = File(rootDir, "installed.json")
+    private val indexCacheFile = File(rootDir, "index_cache.json")
     private val storageMutex = Mutex()
     private val refreshMutex = Mutex()
 
@@ -104,8 +107,10 @@ class AndroidSkinRepository(
             installedRecords.toMap()
         }
         bundledFallback = runCatching { context.assets.readBundledSkin() }.getOrNull()
-        val localIndexEntries = loadBundledIndexFallback()
-        val mergedEntries = mergeEntries(localIndexEntries, snapshot)
+        val cachedOrBundled = loadCachedIndexFallback()
+            .ifEmpty { loadBundledIndexFallback() }
+            .map { entry -> rewriteEntryPreview(entry) }
+        val mergedEntries = mergeEntries(cachedOrBundled, snapshot)
         _entries.value = mergedEntries
         refreshLocalPreviewUris(snapshot)
 
@@ -114,7 +119,7 @@ class AndroidSkinRepository(
         recomputeInstallStates(snapshot)
     }
 
-    override suspend fun refreshIndex() {
+    override suspend fun refreshIndex(force: Boolean) {
         initJob.join()
         val url = remoteIndexUrl
         if (url.isNullOrBlank()) {
@@ -123,7 +128,7 @@ class AndroidSkinRepository(
         }
         refreshMutex.withLock {
             val now = System.currentTimeMillis()
-            if (!_isOffline.value && now - lastRefreshSuccessMs < REFRESH_COOLDOWN_MS) {
+            if (!force && !_isOffline.value && now - lastRefreshSuccessMs < REFRESH_COOLDOWN_MS) {
                 return
             }
             try {
@@ -132,12 +137,13 @@ class AndroidSkinRepository(
                 if (parsed.schemaVersion != SkinSchemaConstants.SCHEMA_VERSION) {
                     throw SkinInstallException("不支持的索引协议版本")
                 }
-                val validRemote = filterValidIndexEntries(parsed.skins)
+                val validRemote = filterValidIndexEntries(parsed.skins).map(::rewriteEntryPreview)
+                persistIndexCache(body)
                 val snapshot = storageMutex.withLock { installedRecords.toMap() }
                 _entries.value = mergeEntries(validRemote, snapshot)
                 _isOffline.value = false
                 lastRefreshSuccessMs = System.currentTimeMillis()
-                recomputeInstallStates(snapshot)
+                recomputeInstallStates(snapshot, clearFailures = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -179,19 +185,24 @@ class AndroidSkinRepository(
             recomputeInstallStates(snapshot)
             return
         }
-        // 未安装时自动触发下载并激活
+        // 未安装时自动触发下载并激活（待发布或版本不兼容跳过）
         val entry = _entries.value.firstOrNull { it.id == id }
-        if (entry != null && !entry.downloadUrl.isNullOrBlank()) {
+        if (entry != null &&
+            entry.status != SkinPublishStatus.COMING_SOON &&
+            !entry.downloadUrl.isNullOrBlank() &&
+            SkinVersionComparator.isAppVersionSupported(appVersionName, entry.minAppVersion)
+        ) {
             startDownloadInternal(entry, activateOnSuccess = true)
-        } else {
-            val hintName = entry?.name ?: id
-            _missingSkinHint.value = MissingSkinHint(id, hintName)
+        } else if (entry == null) {
+            _missingSkinHint.value = MissingSkinHint(id, id)
         }
     }
 
     override suspend fun downloadSkin(id: String) {
         initJob.join()
         val entry = _entries.value.firstOrNull { it.id == id } ?: return
+        if (entry.status == SkinPublishStatus.COMING_SOON || entry.downloadUrl.isNullOrBlank()) return
+        if (!SkinVersionComparator.isAppVersionSupported(appVersionName, entry.minAppVersion)) return
         val activate = _missingSkinHint.value?.id == id
         startDownloadInternal(entry, activateOnSuccess = activate)
     }
@@ -199,6 +210,8 @@ class AndroidSkinRepository(
     override suspend fun updateSkin(id: String) {
         initJob.join()
         val entry = _entries.value.firstOrNull { it.id == id } ?: return
+        if (entry.status != SkinPublishStatus.AVAILABLE || entry.downloadUrl.isNullOrBlank()) return
+        if (!SkinVersionComparator.isAppVersionSupported(appVersionName, entry.minAppVersion)) return
         val activate = currentSkinIdProvider() == id
         startDownloadInternal(entry, activateOnSuccess = activate)
     }
@@ -300,7 +313,8 @@ class AndroidSkinRepository(
                 AndroidSkinDownloader.downloadZip(
                     url = downloadUrl,
                     expectedSizeBytes = entry.sizeBytes,
-                    partFile = partFile
+                    partFile = partFile,
+                    expectedSha256 = expectedSha256
                 ) { pct ->
                     updateState(id, SkinInstallState.Downloading(pct))
                 }
@@ -359,6 +373,7 @@ class AndroidSkinRepository(
                         File(File(rootDir, id), "v$oldVersionToClean").deleteRecursively()
                     }
                 }
+                inFlightJobs.remove(id, currentJob)
                 refreshLocalPreviewUris(snapshot)
                 recomputeInstallStates(snapshot)
             } catch (e: CancellationException) {
@@ -428,13 +443,55 @@ class AndroidSkinRepository(
                 val png = File(dir, "assets/preview.png")
                 val webp = File(dir, "assets/preview.webp")
                 when {
-                    relPreview != null -> put(id, relPreview.toURI().toString())
-                    webp.isFile -> put(id, webp.toURI().toString())
-                    png.isFile -> put(id, png.toURI().toString())
+                    relPreview != null -> put(id, relPreview.toSkinFileUri())
+                    webp.isFile -> put(id, webp.toSkinFileUri())
+                    png.isFile -> put(id, png.toSkinFileUri())
                 }
             }
         }
         _localPreviewUris.value = previews
+    }
+
+    private fun rewriteEntryPreview(entry: SkinIndexEntry): SkinIndexEntry {
+        val routedPreview = SkinMirrorRouter.rewriteWithCachedRoute(entry.previewUrl)
+        return if (routedPreview != null && routedPreview != entry.previewUrl) {
+            entry.copy(previewUrl = routedPreview)
+        } else {
+            entry
+        }
+    }
+
+    private fun loadCachedIndexFallback(): List<SkinIndexEntry> = runCatching {
+        if (!indexCacheFile.isFile) return emptyList()
+        val text = indexCacheFile.readText(Charsets.UTF_8)
+        val index = json.decodeFromString<SkinIndex>(text)
+        if (index.schemaVersion == SkinSchemaConstants.SCHEMA_VERSION) {
+            filterValidIndexEntries(index.skins)
+        } else emptyList()
+    }.getOrDefault(emptyList())
+
+    private fun persistIndexCache(rawJson: String) {
+        runCatching {
+            val tmp = File(rootDir, "index_cache.json.tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(rawJson.toByteArray(Charsets.UTF_8))
+                out.flush()
+            }
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    indexCacheFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    tmp.toPath(),
+                    indexCacheFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        }
     }
 
     private fun loadBundledIndexFallback(): List<SkinIndexEntry> = runCatching {
@@ -447,15 +504,42 @@ class AndroidSkinRepository(
 
     private fun filterValidIndexEntries(raw: List<SkinIndexEntry>): List<SkinIndexEntry> {
         val seen = HashSet<String>()
-        return raw.filter { item ->
-            item.id != SkinSchemaConstants.BUILTIN_SKIN_ID &&
-                SkinSchemaConstants.SKIN_ID_REGEX.matches(item.id) &&
-                seen.add(item.id) &&
-                item.name.isNotBlank() &&
-                item.version >= 1 &&
-                item.minSchemaVersion == SkinSchemaConstants.SCHEMA_VERSION &&
-                (item.maxSchemaVersion ?: item.minSchemaVersion) >= item.minSchemaVersion
+        val result = mutableListOf<SkinIndexEntry>()
+        for (item in raw) {
+            if (item.id == SkinSchemaConstants.BUILTIN_SKIN_ID) continue
+            if (!SkinSchemaConstants.SKIN_ID_REGEX.matches(item.id)) continue
+            if (item.name.isBlank() || item.version < 1) continue
+            if (item.minSchemaVersion != SkinSchemaConstants.SCHEMA_VERSION) continue
+            if ((item.maxSchemaVersion ?: item.minSchemaVersion) < item.minSchemaVersion) continue
+
+            val normalizedStatus = item.status.trim().lowercase()
+            if (normalizedStatus != SkinPublishStatus.AVAILABLE &&
+                normalizedStatus != SkinPublishStatus.COMING_SOON
+            ) {
+                continue
+            }
+            if (normalizedStatus == SkinPublishStatus.AVAILABLE) {
+                val url = item.downloadUrl?.trim().orEmpty()
+                val sha = item.sha256?.trim().orEmpty()
+                val size = item.sizeBytes ?: 0L
+                val hasValidRemote = SkinSecurityGuards.isSafeHttpsUrl(url) &&
+                    SkinSchemaConstants.SHA256_REGEX.matches(sha) &&
+                    size in 1L..SkinSchemaConstants.MAX_ZIP_BYTES
+                if (!hasValidRemote) continue
+            }
+            if (!seen.add(item.id)) continue
+
+            val safePreviewUrl = item.previewUrl?.trim()?.takeIf { SkinSecurityGuards.isSafeHttpsUrl(it) }
+            result += item.copy(
+                name = item.name.trim().take(40),
+                description = item.description.trim().take(80),
+                status = normalizedStatus,
+                statusText = item.statusText?.trim()?.takeIf { it.isNotEmpty() }?.take(30),
+                badge = item.badge?.trim()?.takeIf { it.isNotEmpty() }?.take(12),
+                previewUrl = safePreviewUrl
+            )
         }
+        return result
     }
 
     private fun mergeEntries(
@@ -463,7 +547,6 @@ class AndroidSkinRepository(
         snapshot: Map<String, InstalledSkinRecord>
     ): List<SkinIndexEntry> {
         val map = LinkedHashMap<String, SkinIndexEntry>()
-        map[SkinSchemaConstants.BUILTIN_SKIN_ID] = builtinEntry()
         for (item in remote) {
             map[item.id] = item
         }
@@ -478,10 +561,14 @@ class AndroidSkinRepository(
                 )
             }
         }
-        return map.values.toList()
+        val sortedRemote = map.values.sortedBy { it.sortOrder }
+        return listOf(builtinEntry()) + sortedRemote
     }
 
-    private fun recomputeInstallStates(snapshot: Map<String, InstalledSkinRecord>) {
+    private fun recomputeInstallStates(
+        snapshot: Map<String, InstalledSkinRecord>,
+        clearFailures: Boolean = false
+    ) {
         val activeId = currentSkinIdProvider()
         _installStates.update { previous ->
             val next = LinkedHashMap<String, SkinInstallState>()
@@ -502,22 +589,33 @@ class AndroidSkinRepository(
                     next[id] = prevState
                     continue
                 }
-                if (prevState is SkinInstallState.Failed && id !in snapshot) {
+                if (!clearFailures && prevState is SkinInstallState.Failed && id !in snapshot) {
                     next[id] = prevState
                     continue
                 }
                 val local = snapshot[id]
                 val bundled = bundledFallback?.takeIf { it.id == id }
+                val canUpdate = entry.status == SkinPublishStatus.AVAILABLE &&
+                    entry.version > (local?.version ?: bundled?.version ?: 0) &&
+                    !entry.downloadUrl.isNullOrBlank() &&
+                    SkinVersionComparator.isAppVersionSupported(appVersionName, entry.minAppVersion)
                 next[id] = when {
                     local != null -> {
-                        val hasUpdate = entry.version > local.version && !entry.downloadUrl.isNullOrBlank()
-                        if (activeId == id) SkinInstallState.Active(local.version, hasUpdate, removable = true)
-                        else SkinInstallState.Installed(local.version, hasUpdate, removable = true)
+                        if (activeId == id) SkinInstallState.Active(local.version, canUpdate, removable = true)
+                        else SkinInstallState.Installed(local.version, canUpdate, removable = true)
                     }
                     bundled != null -> {
-                        val hasUpdate = entry.version > bundled.version && !entry.downloadUrl.isNullOrBlank()
-                        if (activeId == id) SkinInstallState.Active(bundled.version, hasUpdate, removable = false)
-                        else SkinInstallState.Installed(bundled.version, hasUpdate, removable = false)
+                        if (activeId == id) SkinInstallState.Active(bundled.version, canUpdate, removable = false)
+                        else SkinInstallState.Installed(bundled.version, canUpdate, removable = false)
+                    }
+                    !SkinVersionComparator.isAppVersionSupported(appVersionName, entry.minAppVersion) -> {
+                        SkinInstallState.RequiresAppUpgrade(entry.minAppVersion.orEmpty())
+                    }
+                    entry.status == SkinPublishStatus.COMING_SOON || entry.downloadUrl.isNullOrBlank() -> {
+                        SkinInstallState.ComingSoon(
+                            label = entry.statusText?.takeIf { it.isNotBlank() } ?: "待发布",
+                            releaseAtEpochMs = SkinReleaseSchedule.parseIso8601EpochMs(entry.releaseAt)
+                        )
                     }
                     else -> SkinInstallState.RemoteAvailable
                 }

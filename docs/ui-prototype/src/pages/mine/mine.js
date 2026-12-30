@@ -13,10 +13,24 @@ function openLibraryGroup(id) {
 
 const RECENT_LIMIT = 10;
 // 只展示当前列表里的真实条目，空列表保留功能图标。
-function shortcutArt(tracks, icon) {
+function shortcutArt(tracks) {
   return `<div class="library-tile-art" aria-hidden="true">
     ${tracks.map(t => coverHtml(t.grad, 'library-sleeve', '', t)).join('')}
-    <span class="library-symbol">${icon}</span>
+    <span class="library-symbol">${ICONS.heartAction(true)}</span>
+  </div>`;
+}
+
+// 封面放在夹背和前袋之间，空库也保留完整的文件夹和音符。
+function musicFolderArt(tracks) {
+  return `<div class="library-tile-art music-folder" aria-hidden="true">
+    <svg viewBox="0 0 60 48" fill="currentColor">
+      <path d="M3 12Q3 6 9 6h12q3 0 5 3l2 3h22q6 0 6 6v20q0 7-7 7H10q-7 0-7-7Z"/>
+    </svg>
+    ${tracks.slice(0, 2).map(t => coverHtml(t.grad, 'folder-cover', '', t)).join('')}
+    <svg class="folder-front" viewBox="0 0 60 48" fill="currentColor">
+      <path d="M2 23q-.6-5 5-5h14q3 0 5 2l2 2h25q6 0 5 6l-2 12q-1 6-7 6H11q-6 0-7-6Z"/>
+      <path class="folder-note" d="M26 27.5 39 25v11c0 4.5-8 5.4-8 1 0-2.3 3-3.8 5-3v-4.6l-7 1.4V38c0 4.5-8 5.4-8 1 0-2.3 3-3.8 5-3Z"/>
+    </svg>
   </div>`;
 }
 
@@ -28,12 +42,6 @@ function renderMine() {
   const groups = empty ? [] : state.favoriteCategories;
   const favorites = empty ? [] : getAllFavoriteTrackEntries();
   const localTracks = empty ? [] : (globalThis.getVisibleLocalTracks?.() || []);
-  const lmMode = state.localMusic?.authMode || 'none';
-  const localSub = empty
-    ? '0 首本地歌曲'
-    : lmMode === 'none' || lmMode === 'denied'
-      ? '扫描设备音频或选择文件夹'
-      : `${localTracks.length} 首本地歌曲 · ${lmMode === 'saf' ? 'SAF 目录' : lmMode === 'mediastore' ? 'MediaStore' : 'MediaStore + SAF'}`;
   el.innerHTML = `
     <div class="mine-pinned">
     <header class="home-head">
@@ -46,24 +54,21 @@ function renderMine() {
       <button class="icon-btn" onclick="openSettingsOverlay()" aria-label="设置" title="设置">${ICONS.settings}</button>
     </div>
     </header>
-    <div class="library-shortcuts">
-      <button class="library-tile" onclick="openFavoritesOverlay(FAV_ALL_ID)">
-        ${shortcutArt(favorites.slice(0, 2).map(entry => entry.track), ICONS.heartAction(true))}
-        <strong>我的收藏${ICONS.chevronRight}</strong>
-        <small>${favorites.length} 首歌曲 · ${empty ? 0 : state.favoriteSongListIds.length} 个歌单</small>
-      </button>
-    </div>
     ${snowfall}
     </div>
     <div class="mine-content">
-    <button type="button" class="local-music-entry" onclick="openLocalMusicOverlay()">
-      <span class="local-music-entry-icon" aria-hidden="true">${ICONS.localMusic(22)}</span>
-      <span class="local-music-entry-meta">
-        <strong>本地音乐</strong>
-        <small>${localSub}</small>
-      </span>
-      <span class="local-music-entry-arrow" aria-hidden="true">${ICONS.chevronRight}</span>
-    </button>
+    <div class="library-shortcuts">
+      <button class="library-tile" onclick="openFavoritesOverlay(FAV_ALL_ID)">
+        ${shortcutArt(favorites.slice(0, 2).map(entry => entry.track))}
+        <strong>我的收藏${ICONS.chevronRight}</strong>
+        <small>${favorites.length} 首 · ${empty ? 0 : state.favoriteSongListIds.length} 个歌单</small>
+      </button>
+      <button type="button" class="library-tile library-tile-local" onclick="openLocalMusicOverlay()">
+        ${musicFolderArt(localTracks.filter(track => !track.missingDemo))}
+        <strong>本地音乐${ICONS.chevronRight}</strong>
+        <small>${localTracks.length} 首歌曲</small>
+      </button>
+    </div>
     <div class="library-heading">
       <h3>收藏分组${groups.length ? `<small>${groups.length}</small>` : ''}</h3>
       ${groups.length > 3 ? `<button class="text-action-btn library-layout" onclick="openGroupMenu()" aria-label="查看全部收藏分组">全部${ICONS.chevronRight}</button>` : ''}

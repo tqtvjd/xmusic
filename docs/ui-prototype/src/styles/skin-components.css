@@ -44,10 +44,6 @@
     background-size:100% calc(100% + var(--status-height));
     background-position:bottom;
   }
-  #overlay-skins > .top-nav-bar {
-    background:var(--skin-header-lite,none) 80% 0/min(32%,115px) auto no-repeat,
-      var(--skin-header) bottom/100% calc(100% + var(--status-height));
-  }
   :is(.overlay-screen:not(#overlay-detail) > .top-nav-bar,.fav-top-bar) {
     > :is(.icon-btn,.text-action-btn,.fav-top-title), .gallery-title, .gallery-sub { color:inherit; }
   }
@@ -278,3 +274,34 @@
   border-radius:50%; pointer-events:none;
 }
 #phone[data-materials~="miniVinyl"] #player-art.docked .shared-sleeve .cover { opacity:0; }
+
+/* 与 Compose 中传入 headerLite 的四个入口一致，未声明预设时保留原贴图。 */
+#phone[data-materials~="headerLite"]:not([data-secondary-header])
+  :is(#overlay-skins,#overlay-source,#overlay-local-backup,#overlay-webdav) > .top-nav-bar {
+  background-image:var(--skin-header-lite),var(--skin-header,none);
+  background-position:80% 0,bottom;
+  background-size:min(32%,115px) auto,100% calc(100% + var(--status-height));
+  background-repeat:no-repeat;
+}
+
+/* 双灯只占导航栏的空白区，避开状态图标与收藏分段。 */
+#phone[data-secondary-header="spring"][data-materials~="header"] {
+  --spring-bar-art:url("./spring/secondary.svg");
+  --spring-bar-height:calc(var(--status-height) + var(--nav-height));
+  &:has(#overlay-favorites.active) { --spring-bar-height:calc(var(--status-height) + var(--favorites-nav-height)); }
+  &:has(.overlay-screen.active:not(#overlay-detail)):not(:has(.full-player.active,#overlay-detail.active,#first-launch.active)) .status-bar,
+  &:has(#overlay-audio-effects.active) .status-bar,
+  .overlay-screen:not(#overlay-detail) > .top-nav-bar,
+  #overlay-favorites .fav-top-bar {
+    background:var(--skin-header) top/100% var(--spring-bar-height) no-repeat;
+  }
+  .overlay-screen:not(#overlay-detail) > .top-nav-bar {
+    background:var(--spring-bar-art) 69% 0/min(21%,76px) auto no-repeat,
+      var(--skin-header) bottom/100% var(--spring-bar-height) no-repeat;
+  }
+  #overlay-favorites .fav-top-bar { background-position:bottom; }
+  #overlay-settings > .top-nav-bar:has(.settings-filter:not([hidden])) { --spring-bar-art:none; }
+  :is(#overlay-display,#overlay-source,#overlay-webdav,#overlay-agreement,#overlay-bg-protection,#overlay-audio-effects) > .overlay-scroll {
+    padding-top:12px;
+  }
+}

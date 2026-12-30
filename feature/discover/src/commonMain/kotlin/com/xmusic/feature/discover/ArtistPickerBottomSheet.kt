@@ -96,7 +96,7 @@ fun ArtistPickerBottomSheet(
                 val gradient = PICKER_AVATAR_GRADIENTS[index % PICKER_AVATAR_GRADIENTS.size]
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()

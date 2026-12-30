@@ -2,7 +2,7 @@ package com.xmusic.feature.search
 
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.component.festivalHeader
-import androidx.compose.material3.LocalContentColor
+
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.Box
@@ -77,7 +77,7 @@ internal fun SearchMorphBar(
                 alpha = progress().phase(.5f, .9f)
             }
         ) {
-            Icon(XMusicIcons.ArrowBack, "返回上一页", Modifier.size(22.dp), tint = LocalFestivalSkin.current?.color("header.foreground") ?: LocalContentColor.current)
+            Icon(XMusicIcons.ArrowBack, "返回上一页", Modifier.size(22.dp), tint = LocalFestivalSkin.current?.color("header.foreground") ?: MaterialTheme.colorScheme.onBackground)
         }
         Box(
             Modifier.weight(1f).height(46.dp)

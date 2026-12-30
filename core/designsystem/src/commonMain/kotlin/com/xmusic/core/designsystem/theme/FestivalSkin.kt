@@ -111,7 +111,7 @@ class FestivalSkin(
             onPrimaryContainer = onSelected,
             secondaryContainer = selected,
             onSecondaryContainer = onSelected,
-            background = background,
+            background = if (black) background else cardPageBackground(background, surface, dark),
             onBackground = ink,
             surface = surface,
             onSurface = ink,

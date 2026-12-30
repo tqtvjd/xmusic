@@ -117,9 +117,9 @@
   }
 }
 
-#phone[data-home-scene="spring"]:not(:has(.full-player.active)) {
-  &:not(:has(.overlay-screen.active)) #screen-mine.active .mine-pinned,
-  #overlay-detail.active.hero-revealed:not(.container-morphing) .detail-hero.scene-ready {
+#phone:not(:has(.full-player.active)) {
+  &[data-snow-targets~="minePinned"]:not(:has(.overlay-screen.active)) #screen-mine.active .mine-pinned,
+  &[data-snow-targets~="playlistDetail"] #overlay-detail.active.hero-revealed:not(.container-morphing) .detail-hero.scene-ready {
     --snow-display:block;
   }
 }

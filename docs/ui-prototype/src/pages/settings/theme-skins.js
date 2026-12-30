@@ -36,21 +36,40 @@ function preview(entry) {
   return '';
 }
 
-function renderMetaLine(item, skinState) {
-  const parts = [];
-  if (item.description) parts.push(item.description);
-  if (item.id !== 'default') {
-    const ver = skinState.installedVersion
-      ? (skinState.hasUpdate ? `v${skinState.installedVersion} → v${getEffectiveVersion(item)}` : `v${skinState.installedVersion}`)
-      : `v${getEffectiveVersion(item)}`;
-    const size = formatSize(item.sizeBytes);
-    parts.push([ver, size].filter(Boolean).join(' · '));
+function renderPackageMetaLine(item, skinState) {
+  if (item.id === 'default') return '';
+  const ver = skinState.installedVersion
+    ? (skinState.hasUpdate ? `v${skinState.installedVersion} → v${getEffectiveVersion(item)}` : `v${skinState.installedVersion}`)
+    : `v${getEffectiveVersion(item)}`;
+  const size = formatSize(item.sizeBytes);
+  return [ver, size].filter(Boolean).join(' · ');
+}
+
+function formatReleaseCountdown(releaseAt, fallbackLabel) {
+  if (!releaseAt) return fallbackLabel || '待发布';
+  const targetMs = Date.parse(releaseAt);
+  if (!Number.isFinite(targetMs)) return fallbackLabel || '待发布';
+  const diffMs = targetMs - Date.now();
+  if (diffMs <= 0) return fallbackLabel || '待发布';
+  const totalMinutes = Math.max(1, Math.ceil(diffMs / 60000));
+  if (totalMinutes >= 24 * 60) {
+    const days = Math.floor(totalMinutes / (24 * 60));
+    return `还有 ${days} 天上线`;
   }
-  return parts.join(' · ');
+  if (totalMinutes >= 60) {
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    return mins > 0 ? `${hours} 小时 ${mins} 分钟后上线` : `${hours} 小时后上线`;
+  }
+  return `${totalMinutes} 分钟后上线`;
 }
 
 function renderActions(item, skinState) {
   const id = item.id;
+  if (item.status === 'coming_soon' && !skinState.installedVersion) {
+    const label = formatReleaseCountdown(item.releaseAt, item.statusText);
+    return `<span class="skin-coming-pill">${escapeHtml(label)}</span>`;
+  }
   if (skinState.status === 'builtin') {
     return `<button type="button" class="skin-action-btn" data-skin-action="use" data-skin-id="${id}">使用</button>`;
   }
@@ -88,10 +107,10 @@ function renderSkinOverlay() {
   panel.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeSkinOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-weight:600">返回设置</span>
+      <h2 class="settings-title">主题皮肤</h2>
+      <button type="button" class="icon-btn" onclick="repaintSkin()" aria-label="刷新主题列表" title="刷新主题列表">${ICONS.refreshScan(19)}</button>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title">主题皮肤</h2>
       ${missingSkinHint ? `
         <div class="skin-missing-banner" role="region" aria-label="缺失主题提示">
           <div class="skin-missing-text">
@@ -113,10 +132,14 @@ function renderSkinOverlay() {
         ${entries.map(item => {
           const skinState = getSkinState(item.id);
           const selected = skinState.status === 'active';
+          const desc = (item.description || '').trim();
+          const pkgMeta = renderPackageMetaLine(item, skinState);
           return `<div class="settings-row skin-row" data-skin-choice="${item.id}" aria-current="${selected ? 'true' : 'false'}">
             <span class="skin-thumb">${preview(item)}</span>
-            <span class="skin-label"><strong>${escapeHtml(item.name)}</strong>
-              <small>${escapeHtml(renderMetaLine(item, skinState))}</small>
+            <span class="skin-label">
+              <span class="skin-title-row"><strong>${escapeHtml(item.name)}</strong>${item.badge ? `<span class="skin-badge">${escapeHtml(item.badge)}</span>` : ''}</span>
+              ${desc ? `<small class="skin-desc">${escapeHtml(desc)}</small>` : ''}
+              ${pkgMeta ? `<small class="skin-pkg-meta">${escapeHtml(pkgMeta)}</small>` : ''}
               ${skinState.status === 'downloading' ? `<span class="skin-progress-bar"><i style="width:${skinState.progress}%"></i></span>` : ''}
             </span>
             <span class="skin-actions">${renderActions(item, skinState)}</span>

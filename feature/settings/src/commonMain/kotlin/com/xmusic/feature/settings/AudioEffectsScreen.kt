@@ -1,6 +1,7 @@
 package com.xmusic.feature.settings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.component.secondaryContentTop
+import com.xmusic.core.designsystem.theme.skinCardShadow
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.AudioEffectPreferences
 import com.xmusic.core.model.EqualizerPreset
@@ -87,23 +91,17 @@ fun AudioEffectsScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            SettingsBackBar(returnLabel, onBack)
+            SettingsBackBar("播放音效", onBack, backLabel = returnLabel)
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = XMusicSpacing.lg, vertical = XMusicSpacing.xs),
+                    .padding(horizontal = XMusicSpacing.lg)
+                    .padding(top = secondaryContentTop(XMusicSpacing.xs), bottom = XMusicSpacing.xs),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "播放音效",
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
                     Text(
                         text = "实时微调听感曲线、平衡多平台音量落差，并让切歌过渡更顺滑。",
                         fontSize = 13.sp,
@@ -147,7 +145,7 @@ fun AudioEffectsScreen(
                                         color = if (selected) {
                                             MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
                                         } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+                                            MaterialTheme.colorScheme.outlineVariant.let { it.copy(alpha = it.alpha * .85f) }
                                         }
                                     ),
                                     modifier = Modifier
@@ -239,7 +237,7 @@ fun AudioEffectsScreen(
 
                                 Spacer(modifier = Modifier.height(10.dp))
                                 HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    color = MaterialTheme.colorScheme.outlineVariant.let { it.copy(alpha = it.alpha * .45f) }
                                 )
                                 Row(
                                     modifier = Modifier
@@ -351,7 +349,7 @@ fun AudioEffectsScreen(
                 if (showOffloadNotice) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f).compositeOver(MaterialTheme.colorScheme.surface),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -385,11 +383,14 @@ fun AudioEffectsScreen(
 private fun AudioEffectCard(
     content: @Composable () -> Unit
 ) {
+    val shape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth()
+        border = if (LocalFestivalSkin.current?.brushOrNull("header") != null) null else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.let { it.copy(alpha = it.alpha * .55f) })
+        },
+        modifier = Modifier.fillMaxWidth().skinCardShadow(shape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             content()
@@ -453,7 +454,7 @@ private fun AudioEffectSegmentTile(
             color = if (selected) {
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+                MaterialTheme.colorScheme.outlineVariant.let { it.copy(alpha = it.alpha * .85f) }
             }
         ),
         modifier = modifier

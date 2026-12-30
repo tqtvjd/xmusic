@@ -61,6 +61,7 @@ import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.theme.SceneMotionGate
 import com.xmusic.core.designsystem.theme.SkinGradient
 import com.xmusic.core.designsystem.theme.SkinRepository
+import com.xmusic.core.model.SkinSchemaConstants
 import com.xmusic.core.designsystem.theme.XMusicFloatingLevel
 import com.xmusic.core.designsystem.theme.rememberDockTokens
 import com.xmusic.core.designsystem.theme.xmusicFloatingShadow
@@ -90,6 +91,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
@@ -115,6 +117,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.feature.settings.AgreementDocument
+import com.xmusic.app.local.LocalMusicViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AppCacheCoordinator
 import com.xmusic.app.storage.CacheUsageSnapshot
@@ -134,6 +137,11 @@ import com.xmusic.feature.mine.FavoritesScreen
 import com.xmusic.feature.mine.buildAllFavoriteTracks
 import com.xmusic.feature.mine.ImportPlaylistDialog
 import com.xmusic.feature.mine.ListeningHistoryScreen
+import com.xmusic.feature.mine.LocalMusicScreen
+import com.xmusic.feature.mine.LocalPermissionPermanentlyDeniedDialog
+import com.xmusic.feature.mine.LocalPermissionRationaleDialog
+import com.xmusic.feature.mine.LocalScanSettingsDialog
+import com.xmusic.feature.mine.LocalTrackInfoDialog
 import com.xmusic.feature.sync.LocalBackupScreen
 import com.xmusic.feature.mine.MineScreen
 import com.xmusic.feature.mine.UserFeedbackDialog
@@ -153,8 +161,10 @@ import com.xmusic.core.model.FeedbackSubmitResult
 import com.xmusic.core.model.NetworkAvailability
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.UserFeedbackReporter
+import com.xmusic.core.model.isLocalTrack
 import com.xmusic.core.designsystem.component.LocalPlaybackWaveVisible
 import com.xmusic.core.designsystem.component.LocalTrackDetailActions
+import com.xmusic.core.designsystem.component.LocalTrackInfoAction
 import com.xmusic.core.designsystem.component.TrackDetailActions
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.model.Track
@@ -233,6 +243,12 @@ fun App(
     onShowSearchChange: (Boolean) -> Unit = {},
     showHistory: Boolean = false,
     onShowHistoryChange: (Boolean) -> Unit = {},
+    showLocalMusic: Boolean = false,
+    onShowLocalMusicChange: (Boolean) -> Unit = {},
+    hasMediaStoreAudioPermission: Boolean = false,
+    onRequestMediaStoreAudioPermission: () -> Unit = {},
+    onTriggerMediaStorePermissionPrompt: () -> Unit = {},
+    onRequestSafFolder: () -> Unit = {},
     showSettings: Boolean = false,
     onShowSettingsChange: (Boolean) -> Unit = {},
     showDisplaySettings: Boolean = false,
@@ -257,6 +273,7 @@ fun App(
     onDetailLightIconsChange: (Boolean?) -> Unit = {},
     appVersionName: String? = null,
     updateDialog: @Composable (UpdateUiState, () -> Unit, () -> Unit, (UpdateRoute) -> Unit, () -> Unit) -> Unit,
+    springInviteDialog: @Composable (onDismiss: () -> Unit, onSettings: () -> Unit) -> Unit,
     onOpenExternalUrl: (String) -> Unit = {},
     onExitApp: () -> Unit = {}
 ) {
@@ -360,7 +377,12 @@ fun App(
     val webDavState by webDavSyncViewModel.state.collectAsState()
     val localBackupState by localBackupViewModel.state.collectAsState()
 
-    var currentTab by remember { mutableStateOf(MainTab.DISCOVER) }
+    var currentTab by rememberSaveable(
+        stateSaver = Saver(
+            save = { it.name },
+            restore = { name -> MainTab.entries.firstOrNull { it.name == name } ?: MainTab.DISCOVER }
+        )
+    ) { mutableStateOf(MainTab.DISCOVER) }
     var searchCenter by remember { mutableStateOf(Offset.Zero) }
     var requestSearchInput by remember { mutableStateOf(false) }
     val searchSongs = key(searchState.submissionId) { rememberLazyListState() }
@@ -382,8 +404,8 @@ fun App(
         val duration = (if (showSearch) 320 else 280) * kotlin.math.abs(target - searchProgress.value)
         searchProgress.animateTo(target, tween(duration.toInt(), easing = LinearEasing))
     }
-    var mineGroupId by remember { mutableStateOf<String?>(null) }
-    var createMineGroup by remember { mutableStateOf(false) }
+    var mineGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var createMineGroup by rememberSaveable { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var detailImmersiveStatusBar by remember { mutableStateOf(false) }
     var showPlaybackSourceGuide by remember { mutableStateOf(false) }
@@ -402,6 +424,15 @@ fun App(
         }
     }
 
+    fun playTracksWithSourceCheck(tracks: List<Track>, index: Int) {
+        val target = tracks.getOrNull(index)
+        if (target?.isLocalTrack == true) {
+            playerController.playQueue(tracks, index)
+        } else {
+            playWithSource { playerController.playQueue(tracks, index) }
+        }
+    }
+
     fun openSourceManagerForImport() {
         sourceImportHighlightToken += 1
         songListViewModel.clearDetail()
@@ -409,6 +440,7 @@ fun App(
         onShowFullPlayerChange(false)
         onShowFavoritesChange(false)
         onShowHistoryChange(false)
+        onShowLocalMusicChange(false)
         onShowSearchChange(false)
         onShowDisplaySettingsChange(false)
         onShowSkinSettingsChange(false)
@@ -476,7 +508,7 @@ fun App(
         showWebDavSettings ||
         showLocalBackup ||
         showAgreementDocument
-    val hasMainSubOverlay = showFavorites || showHistory || hasSettingsSubOverlay
+    val hasMainSubOverlay = showFavorites || showHistory || showLocalMusic || hasSettingsSubOverlay
     val hasOverlay = detailState.songList != null || artistAlbumState.activePage != null || hasMainSubOverlay || showSearch
     // 详情吸顶后使用内容背景的明暗，离开时交还给皮肤的首页顶栏策略。
     val darkDetailBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -695,8 +727,42 @@ fun App(
         )
     }
 
+    val localMusicViewModel: LocalMusicViewModel = koinInject()
+    val localMusicState by localMusicViewModel.state.collectAsState()
+    val commentState by commentViewModel.state.collectAsState()
+    var inviteSeen by remember { mutableStateOf(userPrefsStorage.hasSeenSkinInvite(SPRING_INVITE_ID)) }
+    var inviteVisible by rememberSaveable { mutableStateOf(false) }
+    val discoverHome = isAppForeground && currentTab == MainTab.DISCOVER && !hasOverlay &&
+        !showFullPlayer && !searchMounted && !dockPanelExpanded
+    val canCheckIndex = discoverHome && !inviteSeen && skinMissingHint == null &&
+        displayPrefs.skinId == SkinSchemaConstants.BUILTIN_SKIN_ID &&
+        networkStatus.availability == NetworkAvailability.ONLINE
+    var indexChecked by remember(isAppForeground, networkStatus.availability) { mutableStateOf(false) }
+    LaunchedEffect(canCheckIndex) {
+        if (canCheckIndex && !indexChecked) {
+            skinRepository.refreshIndex()
+            indexChecked = true
+        }
+    }
+    val inviteSlotFree = discoverHome && !updateState.checking && updateState.prompt == null &&
+        !updateState.invalidSignature && sourceState.pendingUpdateAlert == null &&
+        !showQueueSheet && !commentState.isOpen && !showPlaybackSourceGuide &&
+        switchSourceState.targetTrack == null && categoryPickerTrack == null &&
+        !feedbackUiState.visible && !importPlaylistState.visible && playlistNotice == null &&
+        importPlaylistState.errorMessage == null && localMusicState.infoDialogTrack == null
+    LaunchedEffect(inviteSlotFree, canCheckIndex, indexChecked, skinIsOffline, skinEntries, skinInstallStates) {
+        if (inviteSlotFree && canCheckIndex && indexChecked && !skinIsOffline && canInviteSpring(
+                skinEntries.find { it.id == SPRING_INVITE_ID }, skinInstallStates[SPRING_INVITE_ID],
+                displayPrefs.skinId, inviteSeen, com.xmusic.app.storage.currentEpochMillis()
+            )
+        ) {
+            inviteVisible = true
+        }
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(
-        LocalTrackDetailActions provides trackDetailActions
+        LocalTrackDetailActions provides trackDetailActions,
+        LocalTrackInfoAction provides localMusicViewModel::openTrackInfo
     ) {
     XMusicTheme(
         themeMode = displayPrefs.themeMode,
@@ -704,6 +770,20 @@ fun App(
         themePreset = displayPrefs.themePreset,
         skinId = displayPrefs.skinId
     ) {
+        if (inviteVisible && inviteSlotFree) {
+            LaunchedEffect(Unit) {
+                userPrefsStorage.markSkinInviteSeen(SPRING_INVITE_ID)
+                inviteSeen = true
+            }
+            springInviteDialog(
+                { inviteVisible = false },
+                {
+                    inviteVisible = false
+                    onShowSettingsChange(true)
+                    onShowSkinSettingsChange(true)
+                }
+            )
+        }
         if (updateState.prompt != null || updateState.invalidSignature) {
             updateDialog(updateState, updates::dismiss, updates::skip, updates::selectRoute) {
                 updates.check(manual = true)
@@ -976,7 +1056,7 @@ fun App(
                                             categories = favoriteCategories,
                                             historyTracks = listeningHistory,
                                             rowPlayback = rowPlayback,
-                                            onPlay = { tracks, index -> playWithSource { playerController.playQueue(tracks, index) } },
+                                            onPlay = { tracks, index -> playTracksWithSourceCheck(tracks, index) },
                                             onAddToQueue = playerController::addToQueue,
                                             onPlayNext = { playerViewModel.insertNext(it) },
                                             onManageFavorite = { categoryPickerTrack = it },
@@ -991,6 +1071,9 @@ fun App(
                                                 createMineGroup = create
                                                 onShowFavoritesChange(true)
                                             },
+                                            onOpenLocalMusic = { onShowLocalMusicChange(true) },
+                                            localMusicCount = localMusicState.libraryEntriesCount,
+                                            localCoverUrls = localMusicState.libraryCoverUrls,
                                             onOpenHistory = { onShowHistoryChange(true) },
                                             onOpenFeedback = {
                                                 feedbackUiState = feedbackUiState.copy(
@@ -1181,14 +1264,14 @@ fun App(
                                     onBack = { onShowFavoritesChange(false) },
                                     onPlayAll = { tracks ->
                                         if (tracks.isNotEmpty()) {
-                                            playWithSource { playerController.playQueue(tracks, 0) }
+                                            playTracksWithSourceCheck(tracks, 0)
                                         }
                                     },
                                     onTrackClick = { track, queue ->
                                         val idx = queue.indexOfFirst {
                                             it.platform == track.platform && it.id == track.id
                                         }.coerceAtLeast(0)
-                                        playWithSource { playerController.playQueue(queue, idx) }
+                                        playTracksWithSourceCheck(queue, idx)
                                     },
                                     onAddToQueue = playerController::addToQueue,
                                     onPlayNext = { track -> playerViewModel.insertNext(track) },
@@ -1227,12 +1310,12 @@ fun App(
                                     onBack = { onShowHistoryChange(false) },
                                     onPlayAll = {
                                         if (listeningHistory.isNotEmpty()) {
-                                            playWithSource { playerController.playQueue(listeningHistory, 0) }
+                                            playTracksWithSourceCheck(listeningHistory, 0)
                                         }
                                     },
                                     onPlayTracks = { tracks ->
                                         if (tracks.isNotEmpty()) {
-                                            playWithSource { playerController.playQueue(tracks, 0) }
+                                            playTracksWithSourceCheck(tracks, 0)
                                         }
                                     },
                                     onClearHistory = userPrefsViewModel::clearListeningHistory,
@@ -1240,17 +1323,60 @@ fun App(
                                         val idx = listeningHistory.indexOfFirst {
                                             it.platform == track.platform && it.id == track.id
                                         }.coerceAtLeast(0)
-                                        playWithSource { playerController.playQueue(listeningHistory, idx) }
+                                        playTracksWithSourceCheck(listeningHistory, idx)
                                     },
                                     onTrackClickInQueue = { queue, index ->
                                         if (queue.isNotEmpty()) {
-                                            playWithSource { playerController.playQueue(queue, index) }
+                                            playTracksWithSourceCheck(queue, index)
                                         }
                                     },
                                     onAddToQueue = playerController::addToQueue,
                                     onPlayNext = { track -> playerViewModel.insertNext(track) },
                                     onManageFavorite = { track -> categoryPickerTrack = track },
                                     onSwitchSource = playerViewModel::openSwitchSource,
+                                    favoriteCountProvider = favoriteCountProvider
+                                )
+                            }
+
+                            // 3.6 二级全屏页：本地音乐
+                            AnimatedVisibility(
+                                visible = showLocalMusic,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } +
+                                    fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } +
+                                    fadeOut(tween(200))
+                            ) {
+                                LocalMusicScreen(
+                                    uiState = localMusicState,
+                                    rowPlayback = rowPlayback,
+                                    bottomContentPadding = overlayBottomPadding,
+                                    onBack = { onShowLocalMusicChange(false) },
+                                    onRescan = localMusicViewModel::rescan,
+                                    onOpenScanSettings = localMusicViewModel::openScanSettingsDialog,
+                                    onRequestMediaStore = onRequestMediaStoreAudioPermission,
+                                    onRequestSafFolder = onRequestSafFolder,
+                                    onOpenAppSettings = onOpenAppInfo,
+                                    onCleanupMissing = {
+                                        val removedCount = localMusicState.missingCount
+                                        localMusicViewModel.cleanupMissingTracks()
+                                        onShowToast("已清理 $removedCount 首失效记录")
+                                    },
+                                    onSelectTab = localMusicViewModel::setTab,
+                                    onSelectGroup = localMusicViewModel::selectGroup,
+                                    onToggleSearch = localMusicViewModel::toggleSearch,
+                                    onSearchQueryChange = localMusicViewModel::setSearchQuery,
+                                    onClearSearchQuery = localMusicViewModel::clearSearchQuery,
+                                    onCycleSort = {
+                                        val nextSort = localMusicViewModel.cycleSort()
+                                        onShowToast("已按${nextSort.label}排序")
+                                    },
+                                    onPlayTracks = { tracks, idx ->
+                                        playerController.playQueue(tracks, idx)
+                                    },
+                                    onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                    onAddToQueue = playerController::addToQueue,
+                                    onManageFavorite = { track -> categoryPickerTrack = track },
+                                    onOpenTrackInfo = localMusicViewModel::openTrackInfo,
                                     favoriteCountProvider = favoriteCountProvider
                                 )
                             }
@@ -1363,6 +1489,8 @@ fun App(
                                     onCancelDownload = { id -> appScope.launch { skinRepository.cancelDownload(id) } },
                                     onUpdate = { id -> appScope.launch { skinRepository.updateSkin(id) } },
                                     onDelete = { id -> appScope.launch { skinRepository.deleteSkin(id) } },
+                                    onRefresh = { appScope.launch { skinRepository.refreshIndex(force = true) } },
+                                    currentEpochMs = { com.xmusic.app.storage.currentEpochMillis() },
                                     onDismissMissingHint = skinRepository::dismissMissingSkinHint
                                 )
                             }
@@ -1525,18 +1653,26 @@ fun App(
                                 )
                             }
 
+                            val dockShowLeftNav by remember {
+                                derivedStateOf { dockRouteProgress.value < 0.99f }
+                            }
+                            val dockHasContent = showMiniBar || dockShowLeftNav
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
+                                    .then(
+                                        if (dockHasContent) {
+                                            Modifier.pointerInput(Unit) { detectTapGestures { } }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                                     .navigationBarsPadding()
                                     .padding(bottom = 10.dp)
                                     .onGloballyPositioned { dockBoundsRect = it.boundsInRoot() },
                                 contentAlignment = Alignment.BottomCenter
                             ) {
-                                val dockShowLeftNav by remember {
-                                    derivedStateOf { dockRouteProgress.value < 0.99f }
-                                }
                                 val navInteractive by remember(hasOverlay) {
                                     derivedStateOf { !hasOverlay && dockRouteProgress.value <= 0.08f }
                                 }
@@ -1829,7 +1965,6 @@ fun App(
                 LaunchedEffect(commentTrackKey) {
                     commentViewModel.onCurrentTrackChanged(currentTrack)
                 }
-                val commentState by commentViewModel.state.collectAsState()
                 if (commentState.isOpen) {
                     CommentBottomSheet(
                         state = commentState,
@@ -1964,6 +2099,50 @@ fun App(
                     onDismiss = {
                         feedbackUiState = feedbackUiState.copy(visible = false, errorMessage = null)
                     }
+                )
+            }
+
+            if (localMusicState.showScanSettingsDialog) {
+                LocalScanSettingsDialog(
+                    settings = localMusicState.settings,
+                    hasMediaStorePermission = hasMediaStoreAudioPermission,
+                    onRequestMediaStorePermission = onRequestMediaStoreAudioPermission,
+                    onAddSafFolder = onRequestSafFolder,
+                    onRemoveSafFolder = localMusicViewModel::removeSafFolder,
+                    onDismiss = localMusicViewModel::dismissScanSettingsDialog,
+                    onApply = localMusicViewModel::applyScanSettings
+                )
+            }
+            localMusicState.infoDialogTrack?.let { track ->
+                LocalTrackInfoDialog(
+                    track = track,
+                    onDismiss = localMusicViewModel::dismissTrackInfo
+                )
+            }
+            if (localMusicState.showPermissionRationaleDialog) {
+                LocalPermissionRationaleDialog(
+                    onConfirm = {
+                        localMusicViewModel.dismissPermissionDialogs()
+                        onTriggerMediaStorePermissionPrompt()
+                    },
+                    onUseSafInstead = {
+                        localMusicViewModel.dismissPermissionDialogs()
+                        onRequestSafFolder()
+                    },
+                    onDismiss = localMusicViewModel::dismissPermissionDialogs
+                )
+            }
+            if (localMusicState.showPermanentlyDeniedDialog) {
+                LocalPermissionPermanentlyDeniedDialog(
+                    onOpenSettings = {
+                        localMusicViewModel.dismissPermissionDialogs()
+                        onOpenAppInfo()
+                    },
+                    onUseSafInstead = {
+                        localMusicViewModel.dismissPermissionDialogs()
+                        onRequestSafFolder()
+                    },
+                    onDismiss = localMusicViewModel::dismissPermissionDialogs
                 )
             }
         }

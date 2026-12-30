@@ -43,6 +43,12 @@
     color: var(--scene-ink);
   }
 
+  .local-summary-meta > * {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .local-summary-action {
     flex-shrink: 0;
     border: 0;
@@ -82,6 +88,7 @@
     cursor: pointer;
   }
 
+  /* 分段栏位于正文，底槽和未选中文字成对使用正文色，避免继承页头玻璃配色。 */
   .local-tabs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -171,6 +178,11 @@
     margin-top: 8px;
   }
 
+  /* 扫描摘要和异常提示保留边框，普通内容卡片无描边。 */
+  .local-list-card, .local-group-row, .local-sub-breadcrumb, .local-auth-card {
+    border: 0;
+  }
+
   .local-list-card {
     padding: 6px 8px;
     border-radius: var(--scene-radius);
@@ -190,7 +202,6 @@
     gap: 12px;
     width: 100%;
     padding: 10px 8px;
-    border: 0;
     border-radius: 12px;
     background: transparent;
     color: var(--scene-ink);

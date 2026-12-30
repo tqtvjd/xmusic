@@ -63,6 +63,15 @@ data class SkinIndex(
 )
 
 /**
+ * 皮肤条目的远端发布状态。
+ */
+object SkinPublishStatus {
+    const val AVAILABLE: String = "available"
+    const val COMING_SOON: String = "coming_soon"
+    const val DEPRECATED: String = "deprecated"
+}
+
+/**
  * 皮肤索引条目。
  */
 @Serializable
@@ -71,6 +80,11 @@ data class SkinIndexEntry(
     val name: String,
     val description: String = "",
     val builtin: Boolean = false,
+    val status: String = SkinPublishStatus.AVAILABLE,
+    val statusText: String? = null,
+    val badge: String? = null,
+    val sortOrder: Int = 100,
+    val releaseAt: String? = null,
     val version: Int = 1,
     val minSchemaVersion: Int = 1,
     val maxSchemaVersion: Int? = null,
@@ -163,15 +177,18 @@ data class SkinPlayerScenePolicy(
     val accentColor: String? = null
 )
 
-/**
- * 声明式多皮肤场景模板聚合策略。
- */
+/** 缺省或未知预设沿用页面原有贴图，只有显式 none 才关闭装饰。 */
+@Serializable
+data class SkinSecondaryHeaderPolicy(val preset: String = "")
+
+/** 声明式多皮肤场景模板聚合策略。 */
 @Serializable
 data class SkinScenesPolicy(
     val layers: Map<String, List<SceneLayer>> = emptyMap(),
     val home: SkinHomeScenePolicy = SkinHomeScenePolicy(),
     val ambientOverlay: SkinAmbientOverlayPolicy = SkinAmbientOverlayPolicy(),
-    val player: SkinPlayerScenePolicy = SkinPlayerScenePolicy()
+    val player: SkinPlayerScenePolicy = SkinPlayerScenePolicy(),
+    val secondaryHeader: SkinSecondaryHeaderPolicy = SkinSecondaryHeaderPolicy()
 )
 
 /**
@@ -255,11 +272,102 @@ data class MissingSkinHint(
 sealed interface SkinInstallState {
     data object BuiltIn : SkinInstallState
     data object RemoteAvailable : SkinInstallState
+    data class ComingSoon(val label: String, val releaseAtEpochMs: Long? = null) : SkinInstallState
+    data class RequiresAppUpgrade(val minAppVersion: String) : SkinInstallState
     data class Downloading(val progress: Int) : SkinInstallState
     data object Installing : SkinInstallState
     data class Installed(val version: Int, val hasUpdate: Boolean, val removable: Boolean = true) : SkinInstallState
     data class Active(val version: Int, val hasUpdate: Boolean, val removable: Boolean = true) : SkinInstallState
     data class Failed(val reason: String) : SkinInstallState
+}
+
+/**
+ * 纯 Kotlin 皮肤上线时间解析与分档倒计时格式化工具（零平台/JDK 依赖）。
+ */
+object SkinReleaseSchedule {
+    private val ISO_REGEX = Regex(
+        """^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$"""
+    )
+
+    fun parseIso8601EpochMs(raw: String?): Long? {
+        val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val m = ISO_REGEX.matchEntire(text) ?: return null
+        val year = m.groupValues[1].toInt()
+        val month = m.groupValues[2].toInt()
+        val day = m.groupValues[3].toInt()
+        val hour = m.groupValues[4].toInt()
+        val minute = m.groupValues[5].toInt()
+        val second = m.groupValues[6].toInt()
+        val tz = m.groupValues[7]
+        if (year !in 1970..2100 || month !in 1..12 || hour !in 0..23 || minute !in 0..59 || second !in 0..59) {
+            return null
+        }
+        val maxDay = daysInMonth(year, month)
+        if (day !in 1..maxDay) return null
+
+        val offsetSec = if (tz == "Z") {
+            0L
+        } else {
+            val isPositive = tz[0] == '+'
+            val sign = if (isPositive) 1L else -1L
+            val tzHour = tz.substring(1, 3).toInt()
+            val tzMin = tz.substring(4, 6).toInt()
+            val validRange = if (isPositive) {
+                tzHour in 0..14 && tzMin in 0..59 && (tzHour < 14 || tzMin == 0)
+            } else {
+                tzHour in 0..12 && tzMin in 0..59 && (tzHour < 12 || tzMin == 0)
+            }
+            if (!validRange) return null
+            sign * (tzHour * 3600L + tzMin * 60L)
+        }
+
+        val days = daysSinceEpoch(year, month, day)
+        val localEpochSec = days * 86_400L + hour * 3600L + minute * 60L + second
+        return (localEpochSec - offsetSec) * 1000L
+    }
+
+    fun formatCountdownLabel(
+        releaseAtEpochMs: Long?,
+        fallbackLabel: String,
+        nowEpochMs: Long
+    ): String {
+        val fallback = fallbackLabel.trim().ifEmpty { "待发布" }
+        if (releaseAtEpochMs == null || nowEpochMs <= 0L) return fallback
+        val diffMs = releaseAtEpochMs - nowEpochMs
+        if (diffMs <= 0L) return fallback
+        val totalMinutes = ((diffMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+        if (totalMinutes >= 24L * 60L) {
+            val days = totalMinutes / (24L * 60L)
+            return "还有 $days 天上线"
+        }
+        if (totalMinutes >= 60L) {
+            val hours = totalMinutes / 60L
+            val mins = totalMinutes % 60L
+            return if (mins > 0L) "${hours} 小时 ${mins} 分钟后上线" else "${hours} 小时后上线"
+        }
+        return "${totalMinutes} 分钟后上线"
+    }
+
+    private fun isLeapYear(year: Int): Boolean =
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+
+    private fun daysInMonth(year: Int, month: Int): Int = when (month) {
+        1, 3, 5, 7, 8, 10, 12 -> 31
+        4, 6, 9, 11 -> 30
+        2 -> if (isLeapYear(year)) 29 else 28
+        else -> 0
+    }
+
+    private fun daysSinceEpoch(year: Int, month: Int, day: Int): Long {
+        var days = 0L
+        if (year >= 1970) {
+            for (y in 1970 until year) days += if (isLeapYear(y)) 366L else 365L
+        } else {
+            for (y in year until 1970) days -= if (isLeapYear(y)) 366L else 365L
+        }
+        for (m in 1 until month) days += daysInMonth(year, m)
+        return days + (day - 1)
+    }
 }
 
 /**

@@ -12,16 +12,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.SkinFrameRate
 import com.xmusic.core.designsystem.theme.isReducedMotionOrPowerSave
 import com.xmusic.core.designsystem.theme.rememberSkinAnimationClock
-import com.xmusic.core.designsystem.theme.rememberSkinSlotBitmap
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -97,13 +94,9 @@ fun AmbientParticleOverlay(
         frameRate = SkinFrameRate.AMBIENT_30
     )
 
-    val skin = LocalFestivalSkin.current
-    val tile = if (preset == "snowfall" && skin?.imageUri("sceneSnow") != null) {
-        rememberSkinSlotBitmap(skin, "sceneSnow")
-    } else null
-    if (tile != null) {
+    if (preset == "snowfall") {
         androidx.compose.foundation.layout.Spacer(modifier.fillMaxSize().graphicsLayer().drawWithCache {
-            val snow = createSnowPainter(tile, size.width, size.height, density)
+            val snow = createSnowPainter(size.width, size.height, density, tintColor)
             onDrawBehind {
                 if (size.width > 0f && size.height > 0f && fade.value > 0f) {
                     snow.paint(this, clock.elapsedSeconds, fade.value)
@@ -189,10 +182,28 @@ internal fun interface SnowPainter {
     fun paint(scope: DrawScope, time: Float, alpha: Float)
 }
 
-internal expect fun createSnowPainter(tile: ImageBitmap, width: Float, height: Float, density: Float): SnowPainter
+internal expect fun createSnowPainter(width: Float, height: Float, density: Float, color: Color): SnowPainter
 
-internal fun snowDrift(u: Float): Float = when {
-    u < .28f -> u * 10 / .28f
-    u < .75f -> 10 - (u - .28f) * 18 / .47f
-    else -> (u - 1f) * 32
+// 与 H5 Snowfall.js 共用相位规则。只用容器宽高定位，尺寸始终由同一个密度换算。
+internal class SnowParticle(index: Int, width: Float, height: Float, density: Float) {
+    private val flake = index % 4 == 0
+    private val direction = if (index % 8 < 4) 1f else -1f
+    private val start = (index * 17 + 5) % COUNT / COUNT.toFloat()
+    private val centerX = (index + .5f) * width / COUNT
+    private val drift = direction * (5 + index % 7) * density
+    val duration = (if (flake) 8f else 11f) + index * 7 % 13 / 3f
+    val diameter = density * (if (flake) 9f + index % 5 else 2f + index % 3 * .6f)
+    val opacity = (if (flake) .7f else .36f) + index % 5 * .06f
+    val turn = if (flake) direction * (60 + index % 21) else 0f
+    private val travel = height + diameter
+
+    fun phase(seconds: Float): Float = seconds / duration + start
+    fun y(progress: Float): Float = progress * travel - diameter * .5f
+
+    // 横向往返周期独立于落地复位，避免在中途突然换向。
+    fun x(phase: Float): Float = centerX - drift * kotlin.math.cos(phase * (PI.toFloat() / .4f))
+
+    companion object {
+        const val COUNT = 24
+    }
 }

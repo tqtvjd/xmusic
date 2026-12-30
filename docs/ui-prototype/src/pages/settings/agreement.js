@@ -62,10 +62,9 @@ function renderAgreementOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeAgreementOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">用户许可协议</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin:4px 0 10px;">用户许可协议</h2>
       <p class="settings-caption" style="margin:0 0 12px;">当前状态：${state.agreementAccepted ? '已同意' : '未同意'} · 协议版本 ${AGREEMENT_META.version}</p>
       <div class="agreement-doc">${agreementDocumentHtml()}</div>
       <div class="detail-scroll-spacer"></div>

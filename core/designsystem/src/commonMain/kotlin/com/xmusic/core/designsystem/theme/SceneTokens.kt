@@ -4,9 +4,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
+
+/** 皮肤普通分组用表面色和轻阴影区分，不叠加播放器色。 */
+@Composable
+fun Modifier.skinCardShadow(shape: Shape): Modifier =
+    if (LocalFestivalSkin.current?.brushOrNull("header") != null) sceneCardShadow(shape) else this
+
+/** 对齐 H5 的场景卡片外阴影，渐变和封面保持原色。 */
+@Composable
+fun Modifier.sceneCardShadow(shape: Shape): Modifier = dropShadow(
+    shape,
+    Shadow(
+        radius = 12.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .05f),
+        offset = DpOffset(0.dp, 3.dp)
+    )
+)
 
 /**
  * 首页主视觉场景色板（对应 H5 `scene.css`）。

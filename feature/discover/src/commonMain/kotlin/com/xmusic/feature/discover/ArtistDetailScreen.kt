@@ -475,7 +475,7 @@ private fun ArtistTabPill(
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        color = if (selected) colors.primaryContainer else colors.surface,
         modifier = Modifier
             .height(34.dp)
             .clip(RoundedCornerShape(999.dp))
@@ -504,7 +504,7 @@ private fun ArtistAlbumGridCard(
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = colors.surfaceContainerLow,
+        color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
@@ -570,7 +570,7 @@ internal fun FallbackHintBanner(text: String) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceContainerLow,
+        color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {

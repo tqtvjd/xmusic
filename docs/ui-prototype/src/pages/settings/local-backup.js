@@ -54,10 +54,9 @@ function renderLocalBackupOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeLocalBackupOverlay()" aria-label="返回设置">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">返回设置</span>
+      <h2 class="settings-title">本地导入与导出</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin:4px 0 12px;">本地导入与导出</h2>
       <p class="webdav-notice ${lb.error ? 'error' : ''}" role="status" ${lb.notice ? '' : 'hidden'}>${lb.notice}</p>
 
       <div class="group-label">导出备份</div>

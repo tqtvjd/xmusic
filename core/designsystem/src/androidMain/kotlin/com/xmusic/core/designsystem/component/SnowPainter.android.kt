@@ -1,51 +1,72 @@
 package com.xmusic.core.designsystem.component
 
-import android.graphics.BitmapShader
-import android.graphics.Color
-import android.graphics.ComposeShader
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.Shader
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Path
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.roundToInt
 
-/** 以平铺采样替代上下两张位图，在着色器内完成淡出，避免每帧分配和混合整块雪幕缓冲。 */
-internal actual fun createSnowPainter(
-    tile: ImageBitmap, width: Float, height: Float, density: Float
-): SnowPainter {
-    if (width <= 0 || height <= 0) return SnowPainter { _, _, _ -> }
-    val mask = LinearGradient(
-        0f, 0f, 0f, height,
-        intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-        floatArrayOf(0f, .14f, .78f, 1f), Shader.TileMode.CLAMP
-    )
-    val textures = Array(2) {
-        BitmapShader(tile.asAndroidBitmap(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+/** 单片路径以原点为中心，绘制时只平移和旋转，不随页头宽高拉伸。 */
+private fun snowflakePath(diameter: Float): Path {
+    val arm = Path().apply {
+        moveTo(0f, 0f)
+        lineTo(0f, -5f)
+        moveTo(-1.6f, -4f)
+        lineTo(0f, -2.5f)
+        lineTo(1.6f, -4f)
     }
-    val paints = Array(2) { i ->
-        Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            shader = ComposeShader(textures[i], mask, PorterDuff.Mode.DST_IN)
+    val matrix = android.graphics.Matrix()
+    return Path().apply {
+        repeat(6) { index ->
+            matrix.setScale(diameter / 12f, diameter / 12f)
+            matrix.postRotate(index * 60f)
+            addPath(arm, matrix)
         }
     }
-    val matrix = Matrix()
-    val margin = (15 * density).roundToInt()
-    val sx = (width + 2 * margin) / tile.width
-    val sy = height / tile.height
+}
+
+internal actual fun createSnowPainter(
+    width: Float, height: Float, density: Float, color: Color
+): SnowPainter {
+    if (width <= 0f || height <= 0f) return SnowPainter { _, _, _ -> }
+    val particles = Array(SnowParticle.COUNT) { SnowParticle(it, width, height, density) }
+    val paths = Array(particles.size) { index ->
+        particles[index].takeIf { it.turn != 0f }?.let { snowflakePath(it.diameter) }
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.color = color.toArgb()
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    val baseAlpha = paint.alpha
     return SnowPainter { scope, time, alpha ->
         val canvas = scope.drawContext.canvas.nativeCanvas
-        for (i in 0..1) {
-            val u = if (i == 0) ((time + 3f) / 9f) % 1f else ((time + 10f) / 14f) % 1f
-            val x = (snowDrift(u) * density).roundToInt() - margin
-            matrix.setScale(if (i == 0) sx else -sx, sy)
-            matrix.postTranslate(if (i == 0) x.toFloat() else width - x, (u * height).roundToInt().toFloat())
-            textures[i].setLocalMatrix(matrix)
-            val paint = paints[i]
-            paint.alpha = (alpha * if (i == 0) 255f else 142.8f).roundToInt().coerceIn(0, 255)
-            canvas.drawRect(0f, 0f, width, height, paint)
+        val layer = canvas.save()
+        canvas.clipRect(0f, 0f, width, height)
+        for (i in particles.indices) {
+            val p = particles[i]
+            val phase = p.phase(time)
+            val progress = phase % 1f
+            val y = p.y(progress)
+            val fade = computeVerticalEdgeFade(y / height)
+            if (fade <= 0f) continue
+            paint.alpha = (baseAlpha * alpha * fade * p.opacity).roundToInt()
+            val x = p.x(phase)
+            val path = paths[i]
+            if (path == null) {
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(x, y, p.diameter * .5f, paint)
+            } else {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = p.diameter / 12f
+                val save = canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(p.turn * progress)
+                canvas.drawPath(path, paint)
+                canvas.restoreToCount(save)
+            }
         }
+        canvas.restoreToCount(layer)
     }
 }

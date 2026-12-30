@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.component.secondaryContentTop
+import com.xmusic.core.designsystem.theme.skinCardShadow
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.swatchColor
 import com.xmusic.core.designsystem.theme.xmusicChoice
@@ -72,7 +74,7 @@ fun DisplaySettingsScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            SettingsBackBar("返回设置", onBack)
+            SettingsBackBar("显示设置", onBack)
 
             Column(
                 modifier = Modifier
@@ -80,13 +82,7 @@ fun DisplaySettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = XMusicSpacing.lg)
             ) {
-                Text(
-                    text = "显示设置",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(secondaryContentTop()))
                 Text(
                     text = "自定义首页歌单排版密度、导航栏形态与主题色彩偏好",
                     style = MaterialTheme.typography.bodySmall,
@@ -370,12 +366,12 @@ fun DisplaySettingsScreen(
                                     ThemeMode.SYSTEM -> Box(
                                         modifier = swatchModifier.background(
                                             Brush.linearGradient(
-                                                colors = listOf(Color(0xFFF1F2F6), Color(0xFF111215))
+                                                colors = listOf(Color(0xFFE9EBF1), Color(0xFF0D0E12))
                                             )
                                         )
                                     )
-                                    ThemeMode.LIGHT -> Box(modifier = swatchModifier.background(Color(0xFFF1F2F6)))
-                                    ThemeMode.DARK -> Box(modifier = swatchModifier.background(Color(0xFF1A1B20)))
+                                    ThemeMode.LIGHT -> Box(modifier = swatchModifier.background(Color(0xFFE9EBF1)))
+                                    ThemeMode.DARK -> Box(modifier = swatchModifier.background(Color(0xFF1E2026)))
                                     ThemeMode.AMOLED -> Box(modifier = swatchModifier.background(Color(0xFF000000)))
                                 }
                                 Text(
@@ -512,12 +508,14 @@ fun DisplaySettingsScreen(
 
 @Composable
 private fun DisplayCard(content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(XMusicRadius.md)
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(XMusicRadius.md),
+        shape = shape,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
+            .skinCardShadow(shape)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             content()

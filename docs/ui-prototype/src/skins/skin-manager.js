@@ -286,7 +286,7 @@ export async function initializeSkins() {
   try {
     entries = await loadIndex();
     // 独立动效预览仅加载本地示例，不修改已安装列表或用户上次选择。
-    if (new URLSearchParams(location.search).get('preview') === 'spring-motion') {
+    if (['spring-motion','spring-settings'].includes(new URLSearchParams(location.search).get('preview'))) {
       return selectSkin('spring-2027', { preview:true });
     }
     if (saved && saved !== builtin.id) {

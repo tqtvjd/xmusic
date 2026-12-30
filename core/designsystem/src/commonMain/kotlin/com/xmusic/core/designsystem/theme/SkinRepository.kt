@@ -16,7 +16,7 @@ interface SkinRepository {
     val missingSkinHint: StateFlow<MissingSkinHint?>
     val isOffline: StateFlow<Boolean>
 
-    suspend fun refreshIndex()
+    suspend fun refreshIndex(force: Boolean = false)
     suspend fun syncDesiredSkin(skinId: String)
     suspend fun selectSkin(id: String)
     suspend fun downloadSkin(id: String)

@@ -171,10 +171,9 @@ function renderAudioEffectsOverlay() {
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeAudioEffectsOverlay()" aria-label="${backLabel}">${ICONS.backRounded}</button>
-      <span style="font-size:16px;font-weight:600;">${backLabel}</span>
+      <h2 class="settings-title">播放音效</h2>
     </div>
     <div class="overlay-scroll">
-      <h2 class="page-title" style="margin-top:4px;">播放音效</h2>
       <p style="font-size:13px;line-height:1.55;color:var(--color-on-surface-variant);margin:4px 0 14px;">实时微调听感曲线、平衡多平台音量落差，并让切歌过渡更顺滑。</p>
 
       <div class="ae-section-card">

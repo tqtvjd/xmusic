@@ -86,6 +86,7 @@ class AndroidSkinExtractorTest {
         val (zip, sha) = buildZip(entries)
         val staging = tempRoot.resolve("spring")
         val manifest = AndroidSkinExtractor.extractAndVerify(zip, "spring-2027", 7, sha, staging)
+        assertEquals("spring", manifest.components.scenes?.secondaryHeader?.preset)
         val layers = requireNotNull(manifest.components.scenes).layers
         assertEquals(10, layers.getValue("discover").single { it.type == "repeater" }.points.size)
         assertEquals(3, layers.getValue("chart").sumOf { it.ropes.size })

@@ -110,6 +110,18 @@ internal fun buildFestivalSkinFromManifest(
 }
 
 /**
+ * 将本地皮肤文件转为规范三斜杠 `file:///` URI，兼容各类 URI 解析器。
+ */
+internal fun File.toSkinFileUri(): String {
+    val raw = toURI().toString()
+    return if (raw.startsWith("file:/") && !raw.startsWith("file:///")) {
+        "file:///" + raw.removePrefix("file:/")
+    } else {
+        raw
+    }
+}
+
+/**
  * 从已安装的本地皮肤目录读取并构造 [FestivalSkin]。
  */
 internal fun loadSkinFromDirectory(
@@ -129,7 +141,7 @@ internal fun loadSkinFromDirectory(
         val imageUris = buildMap {
             for ((slot, relPath) in validAssets) {
                 val file = File(dir, relPath)
-                if (file.isFile) put(slot, file.toURI().toString())
+                if (file.isFile) put(slot, file.toSkinFileUri())
             }
         }
         buildFestivalSkinFromManifest(

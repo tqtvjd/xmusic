@@ -4,6 +4,7 @@ import com.xmusic.core.designsystem.component.XMusicResultDialog
 import com.xmusic.core.designsystem.component.XMusicMoreMenu
 import com.xmusic.core.designsystem.component.XMusicMenuItem
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.xmusic.core.designsystem.component.secondaryHeader
+import com.xmusic.core.designsystem.theme.SettingsNavigationTitle
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,12 +62,14 @@ import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.component.XMusicQualityBadge
 import com.xmusic.core.designsystem.theme.XMusicRadius
+import com.xmusic.core.designsystem.component.secondaryContentTop
+import com.xmusic.core.designsystem.theme.skinCardShadow
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.ScriptMeta
 import kotlinx.coroutines.delay
 
 /**
- * 自定义音源管理全屏三级页面（返回设置栏 + 3 列导入操作卡片 + 激活态高亮脚本列表）。
+ * 自定义音源管理全屏三级页面（单标题栏 + 3 列导入操作卡片 + 激活态高亮脚本列表）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -132,8 +136,10 @@ fun SourceScreen(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "返回设置",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "自定义音源",
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    style = SettingsNavigationTitle,
                     color = headerInk ?: MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -144,19 +150,13 @@ fun SourceScreen(
                 contentPadding = PaddingValues(
                     start = XMusicSpacing.lg,
                     end = XMusicSpacing.lg,
-                    top = 4.dp,
+                    top = secondaryContentTop(),
                     bottom = 28.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "header") {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "自定义音源",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "支持导入 LX 自定义源脚本，脚本在本地沙箱中运行。",
                             style = MaterialTheme.typography.bodySmall,
@@ -345,7 +345,7 @@ private fun ImportTile(
         label = "importTileBorder"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (highlighted) colors.primaryContainer.copy(alpha = 0.35f) else colors.surface,
+        targetValue = if (highlighted) colors.primaryContainer.copy(alpha = 0.35f).compositeOver(colors.surface) else colors.surface,
         label = "importTileContainer"
     )
     Surface(
@@ -388,13 +388,17 @@ private fun SourceScriptCard(
     onDelete: () -> Unit,
     onShowDiagnostics: () -> Unit
 ) {
+    val shape = RoundedCornerShape(XMusicRadius.md)
+    val colors = MaterialTheme.colorScheme
+    val themed = LocalFestivalSkin.current?.brushOrNull("header") != null
     Surface(
-        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .35f) else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(XMusicRadius.md),
+        color = if (isActive && !themed) colors.primary.copy(alpha = .06f).compositeOver(colors.surface) else colors.surface,
+        shape = shape,
         border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f)) else null,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(XMusicRadius.md))
+            .skinCardShadow(shape)
+            .clip(shape)
             .clickable(enabled = loadStatus != SourceLoadStatus.LOADING, onClick = onActivate)
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {

@@ -22,9 +22,74 @@ import javax.net.ssl.SSLSocketFactory
 internal object AndroidSkinDownloader {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 60_000
+    private const val PROBE_TIMEOUT_MS = 3_000
     private const val MAX_REDIRECTS = 3
 
+    /**
+     * 轻量 `HEAD` 探活（3s 超时，校验 HTTPS 与公网 IP），仅 2xx 视为可用。
+     */
+    suspend fun probeUrl(url: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val headConn = openSafeConnection(
+                initialUrl = url,
+                method = "HEAD",
+                connectTimeoutMs = PROBE_TIMEOUT_MS,
+                readTimeoutMs = PROBE_TIMEOUT_MS
+            )
+            val headCode = try {
+                headConn.responseCode
+            } finally {
+                headConn.disconnect()
+            }
+            if (headCode in 200..299) return@withContext true
+            // 部分加速反代对 HEAD 返回 405，降级为带 Range 的轻量 GET 探活
+            if (headCode != 405 && headCode != 501) return@withContext false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // 继续尝试轻量 GET Range 探活
+        }
+        try {
+            val getConn = openSafeConnection(
+                initialUrl = url,
+                method = "GET",
+                connectTimeoutMs = PROBE_TIMEOUT_MS,
+                readTimeoutMs = PROBE_TIMEOUT_MS,
+                extraHeaders = mapOf("Range" to "bytes=0-0")
+            )
+            try {
+                getConn.responseCode in 200..299
+            } finally {
+                getConn.disconnect()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     suspend fun fetchText(url: String, maxBytes: Long = 512L * 1024): String = withContext(Dispatchers.IO) {
+        val candidates = SkinMirrorRouter.resolveCandidates(url, probeOfficialUrl = url)
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val text = fetchTextSingle(candidate, maxBytes)
+                SkinMirrorRouter.markRouteSucceeded(candidate, officialUrl = url)
+                return@withContext text
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                SkinMirrorRouter.markRouteFailed(candidate)
+                lastError = e
+            }
+        }
+        throw (lastError as? SkinInstallException)
+            ?: SkinInstallException(lastError?.message ?: "索引请求失败", lastError)
+    }
+
+    private suspend fun fetchTextSingle(url: String, maxBytes: Long): String {
         val conn = openSafeConnection(url)
         try {
             val code = conn.responseCode
@@ -43,7 +108,7 @@ internal object AndroidSkinDownloader {
                     if (total > maxBytes) throw SkinInstallException("索引响应体超出上限")
                     out.write(buf, 0, read)
                 }
-                out.toString(Charsets.UTF_8.name())
+                return out.toString(Charsets.UTF_8.name())
             }
         } finally {
             conn.disconnect()
@@ -54,8 +119,43 @@ internal object AndroidSkinDownloader {
         url: String,
         expectedSizeBytes: Long?,
         partFile: File,
+        expectedSha256: String? = null,
         onProgress: (Int) -> Unit
     ) = withContext(Dispatchers.IO) {
+        val candidates = SkinMirrorRouter.resolveCandidates(url, probeOfficialUrl = url)
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            onProgress(0)
+            try {
+                downloadZipSingle(candidate, expectedSizeBytes, partFile, onProgress)
+                if (!expectedSha256.isNullOrBlank()) {
+                    val actualSha256 = SkinSecurityGuards.computeSha256Hex(partFile)
+                    if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                        throw SkinInstallException("皮肤包 SHA-256 校验失败")
+                    }
+                }
+                SkinMirrorRouter.markRouteSucceeded(candidate, officialUrl = url)
+                return@withContext
+            } catch (e: CancellationException) {
+                partFile.delete()
+                throw e
+            } catch (e: Throwable) {
+                partFile.delete()
+                SkinMirrorRouter.markRouteFailed(candidate)
+                lastError = e
+            }
+        }
+        throw (lastError as? SkinInstallException)
+            ?: SkinInstallException(lastError?.message ?: "网络下载失败", lastError)
+    }
+
+    private suspend fun downloadZipSingle(
+        url: String,
+        expectedSizeBytes: Long?,
+        partFile: File,
+        onProgress: (Int) -> Unit
+    ) {
         partFile.parentFile?.mkdirs()
         if (partFile.exists()) partFile.delete()
 
@@ -115,7 +215,13 @@ internal object AndroidSkinDownloader {
         }
     }
 
-    private suspend fun openSafeConnection(initialUrl: String): HttpsURLConnection {
+    private suspend fun openSafeConnection(
+        initialUrl: String,
+        method: String = "GET",
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HttpsURLConnection {
         var currentUrl = initialUrl.trim()
         var redirects = 0
         while (true) {
@@ -129,10 +235,18 @@ internal object AndroidSkinDownloader {
 
             val conn = (URL(currentUrl).openConnection() as HttpsURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                requestMethod = "GET"
-                sslSocketFactory = PinnedIpSslSocketFactory(sslSocketFactory, host, pinnedAddress)
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                requestMethod = method
+                setRequestProperty("User-Agent", "XMusic/1.3")
+                setRequestProperty("Accept-Encoding", "identity")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+                sslSocketFactory = PinnedIpSslSocketFactory(
+                    delegate = sslSocketFactory,
+                    sniHost = host,
+                    pinnedAddress = pinnedAddress,
+                    connectTimeoutMs = connectTimeoutMs
+                )
             }
             try {
                 val code = conn.responseCode
@@ -160,7 +274,8 @@ internal object AndroidSkinDownloader {
     private class PinnedIpSslSocketFactory(
         private val delegate: SSLSocketFactory,
         private val sniHost: String,
-        private val pinnedAddress: InetAddress
+        private val pinnedAddress: InetAddress,
+        private val connectTimeoutMs: Int
     ) : SSLSocketFactory() {
         override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
         override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
@@ -188,7 +303,7 @@ internal object AndroidSkinDownloader {
 
         private fun connectPinned(port: Int): Socket {
             val raw = Socket()
-            raw.connect(InetSocketAddress(pinnedAddress, if (port > 0) port else 443), CONNECT_TIMEOUT_MS)
+            raw.connect(InetSocketAddress(pinnedAddress, if (port > 0) port else 443), connectTimeoutMs)
             return delegate.createSocket(raw, sniHost, if (port > 0) port else 443, true)
         }
     }

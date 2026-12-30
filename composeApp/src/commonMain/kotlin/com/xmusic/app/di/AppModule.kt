@@ -2,6 +2,8 @@ package com.xmusic.app.di
 
 import com.xmusic.app.ExternalPlaylistImportViewModel
 import com.xmusic.app.PlaybackControls
+import com.xmusic.app.local.LocalMusicScanner
+import com.xmusic.app.local.LocalMusicViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.app.storage.currentEpochMillis
@@ -11,6 +13,7 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.CrashReporter
+import com.xmusic.core.model.isLocalTrack
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
 import com.xmusic.core.network.NetworkMonitor
@@ -32,6 +35,7 @@ import com.xmusic.core.script.QuickJsLxScriptEngine
 import com.xmusic.core.script.ScriptBootstrapper
 import com.xmusic.core.source.DefaultMusicSourceRepository
 import com.xmusic.core.source.ExternalPlaylistImporter
+import com.xmusic.core.source.LrcParser
 import com.xmusic.core.source.MusicSourceRepository
 import com.xmusic.core.source.TrackSourceMatcher
 import com.xmusic.core.source.comment.DefaultTrackCommentGateway
@@ -194,11 +198,19 @@ val commonAppModule = module {
                 durationProber = getOrNull(),
                 invalidateUrl = { track -> get<MusicSourceRepository>().invalidatePlayUrlCache(track) },
                 coverProvider = TrackCoverProvider { track, onStale ->
-                    get<MusicSourceRepository>().getCoverWithCache(track, onStale)
+                    if (track.isLocalTrack) {
+                        val localCover = getOrNull<LocalMusicScanner>()?.loadOrExtractCoverUri(track)
+                        if (localCover != null) AppResult.Success(localCover) else AppResult.Success("")
+                    } else {
+                        get<MusicSourceRepository>().getCoverWithCache(track, onStale)
+                    }
                 },
                 networkStatus = networkMonitor?.status,
                 cachedTrackMatchScore = { target, candidate ->
                     TrackSourceMatcher.matchScore(target, candidate, strictDurationFilter = true)
+                },
+                localUriReadable = { track ->
+                    getOrNull<LocalMusicScanner>()?.isUriReadable(track) ?: true
                 }
             ),
             policy = PlaybackPolicyConfig(
@@ -284,7 +296,12 @@ val commonAppModule = module {
     single {
         LyricController(
             lyricProvider = LyricProvider { track, onStale ->
-                get<MusicSourceRepository>().getLyricWithCache(track, onStale)
+                if (track.isLocalTrack) {
+                    val raw = getOrNull<LocalMusicScanner>()?.loadLocalLyric(track)
+                    AppResult.Success(LrcParser.parse(raw.orEmpty()))
+                } else {
+                    get<MusicSourceRepository>().getLyricWithCache(track, onStale)
+                }
             },
             scope = get(),
             lyricOffsetStore = get(),
@@ -292,6 +309,14 @@ val commonAppModule = module {
         ).also { lyricController ->
             lyricController.attach(get<AudioPlayerController>())
         }
+    }
+    single {
+        LocalMusicViewModel(
+            scanner = get(),
+            storage = get(),
+            scope = get(),
+            logger = get()
+        )
     }
     single {
         val scripts = get<LxScriptEngine>()

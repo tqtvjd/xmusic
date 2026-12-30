@@ -27,6 +27,9 @@ data class PlayerEngineState(
  * 平台无关的底层音频播放引擎抽象（Android 由 Media3 实现）。
  */
 interface AudioPlayerEngine {
+    /** 平台支持时提供包含深度休眠时间的单调时钟。 */
+    fun elapsedRealtimeMs(): Long? = null
+
     /** 最近一次确认追加的装载编号。零表示引擎没有编号能力。 */
     val appendedInstance: Long get() = 0L
 

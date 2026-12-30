@@ -1,6 +1,10 @@
 package com.xmusic.core.model
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.minutes
+
+/** 在线地址缓存和暂停续播共用的复用期限，实际有效期由音源决定。 */
+val PLAY_URL_TTL = 15.minutes
 
 /**
  * 自定义音源脚本头部元信息。

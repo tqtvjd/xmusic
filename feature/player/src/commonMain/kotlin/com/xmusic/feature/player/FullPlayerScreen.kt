@@ -84,6 +84,8 @@ import com.xmusic.core.model.LyricFontSize
 import com.xmusic.core.model.LyricTextAlign
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.isLocalTrack
+import com.xmusic.core.model.localFormatLabel
 import com.xmusic.core.player.SleepTimerPreset
 import com.xmusic.core.player.SleepTimerState
 
@@ -226,12 +228,13 @@ fun FullPlayerScreen(
                     )
                 }
 
-                val switched = playback.isSourceSwitched
+                val isLocal = track.isLocalTrack
+                val switched = !isLocal && playback.isSourceSwitched
                 val activePlatform = playback.activeSourcePlatform ?: track.platform
-                val sourceLabel = if (switched) {
-                    "已换源 · ${activePlatform.resolveShortName(showOriginalPlatformName)}"
-                } else {
-                    activePlatform.resolveDisplayName(showOriginalPlatformName)
+                val sourceLabel = when {
+                    isLocal -> "本地音乐 · ${track.localFormatLabel}"
+                    switched -> "已换源 · ${activePlatform.resolveShortName(showOriginalPlatformName)}"
+                    else -> activePlatform.resolveDisplayName(showOriginalPlatformName)
                 }
                 Box(
                     modifier = Modifier.weight(1f).then(transition.fade(PlayerFade.Toolbar)),
@@ -243,7 +246,9 @@ fun FullPlayerScreen(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
-                            .clickable { onOpenSwitchSource(track) }
+                            .let { mod ->
+                                if (isLocal) mod else mod.clickable { onOpenSwitchSource(track) }
+                            }
                     ) {
                         // 32dp 的玻璃胶囊位于 48dp 点击区内。
                         val glassBg = skin?.colorOrNull("header.glass")
@@ -271,16 +276,18 @@ fun FullPlayerScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Icon(
-                                imageVector = XMusicIcons.SwitchSource,
-                                contentDescription = "换源播放",
-                                tint = if (switched) {
-                                    ink.primary
-                                } else {
-                                    ink.onSurface
-                                },
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (!isLocal) {
+                                Icon(
+                                    imageVector = XMusicIcons.SwitchSource,
+                                    contentDescription = "换源播放",
+                                    tint = if (switched) {
+                                        ink.primary
+                                    } else {
+                                        ink.onSurface
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }

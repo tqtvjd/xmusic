@@ -1,0 +1,39 @@
+.spring-invite-preview .console { display:none }
+.spring-invite-preview .stage { padding:0; align-items:center }
+.spring-invite-preview #phone { width:min(100%,412px); height:min(100dvh,915px); border-radius:0; box-shadow:none }
+
+.spring-invite {
+  position:absolute; inset:0; z-index:10000; display:flex; padding:20px;
+  overflow:auto; overscroll-behavior:contain; background:#100b13a6; backdrop-filter:blur(3px);
+}
+.spring-invite section {
+  margin:auto; width:min(100%,332px); padding:10px 0 14px; text-align:center;
+  color:#ffe5ad; border:1px solid #f7cb80; border-radius:28px;
+  background:radial-gradient(ellipse at 48% 30%,#df3921,#a5101b 52%,#76091a);
+  outline:1px solid #ffdb8966; outline-offset:-7px; box-shadow:0 18px 52px #26000966;
+}
+.spring-invite img { display:block; width:94%; height:auto; margin:0 auto 8px }
+.spring-year { display:flex; align-items:center; justify-content:center; gap:12px; font-size:13px; letter-spacing:2px }
+.spring-year::before,.spring-year::after {
+  content:""; width:45px; height:1px; background:linear-gradient(90deg,transparent,#ffdb89);
+}
+.spring-year::after { transform:rotate(180deg) }
+.spring-invite h2 {
+  font:700 clamp(22px,7.4vw,31px)/1.35 "Songti SC","STSong","SimSun",serif;
+  letter-spacing:2px; color:#fff0c6; margin:9px 0 6px; text-shadow:0 2px 4px #6e0018;
+}
+.spring-invite p { margin:0 8px 23px; font-size:14px; line-height:22px; color:#ffe2c4 }
+.spring-invite button {
+  display:block; width:83%; margin:auto; border:0; border-radius:30px; cursor:pointer;
+  font:600 16px/1.4 var(--font-sans); min-height:50px; color:#83111b;
+  background:linear-gradient(#ffedba,#ffca76); box-shadow:0 4px 12px #59031655;
+}
+.spring-invite button:focus-visible { outline:2px solid white; outline-offset:2px }
+.spring-invite button:active { transform:scale(.98) }
+.spring-invite .spring-dismiss {
+  background:none; box-shadow:none; color:#ffe4c4; font-size:14px; font-weight:400; margin-top:4px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .spring-invite section { animation:spring-arrive .36s var(--ease-emphasized) both }
+  @keyframes spring-arrive { from { opacity:0; transform:translateY(14px) scale(.94) } }
+}

@@ -51,9 +51,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -86,8 +84,10 @@ import com.xmusic.core.designsystem.component.XMusicTrackRow
 import com.xmusic.core.designsystem.component.festivalHeader
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.SkinGradient
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.rememberSceneTokens
+import com.xmusic.core.designsystem.theme.sceneCardShadow
 import com.xmusic.core.model.FavoriteCategory
 import com.xmusic.core.model.Track
 
@@ -107,6 +107,9 @@ fun MineScreen(
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp,
     onOpenFavorites: (String?, Boolean) -> Unit,
+    onOpenLocalMusic: () -> Unit = {},
+    localMusicCount: Int = 0,
+    localCoverUrls: List<String?> = emptyList(),
     onOpenHistory: () -> Unit,
     onOpenFeedback: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
@@ -129,16 +132,6 @@ fun MineScreen(
     }
     var showAllGroupsSheet by remember { mutableStateOf(false) }
 
-    val hero: @Composable () -> Unit = {
-        MineFavoriteHeroCard(
-            favoriteCount = favoriteCount,
-            songListCount = songListCount,
-            coverUrls = favoriteCoverUrls,
-            libraryDecorUri = skin?.imageUri("libraryDecor"),
-            cacheContent = pinnedAmbient != null && motionGate.homeVisible,
-            onClick = { onOpenFavorites(null, false) }
-        )
-    }
     Column(modifier = modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth()) {
             Column {
@@ -166,9 +159,6 @@ fun MineScreen(
                         }
                     }
                 }
-                if (pinnedAmbient != null) {
-                    Box(Modifier.padding(horizontal = XMusicSpacing.lg).padding(top = 6.dp)) { hero() }
-                }
             }
             if (pinnedAmbient != null) {
                 AmbientParticleOverlay(
@@ -190,8 +180,15 @@ fun MineScreen(
                 bottom = bottomContentPadding
             )
         ) {
-            if (pinnedAmbient == null) item(key = "mine_hero") { hero() }
-
+            item(key = "mine_shortcuts") {
+                MineShortcuts(
+                    favoriteCount, songListCount, favoriteCoverUrls,
+                    localMusicCount, localCoverUrls,
+                    libraryDecorUri = skin?.imageUri("libraryDecor"),
+                    onFavorites = { onOpenFavorites(null, false) },
+                    onLocalMusic = onOpenLocalMusic
+                )
+            }
             item(key = "mine_groups") {
                 MineGroupHeading(
                     count = categories.size,
@@ -429,8 +426,8 @@ private fun MineAllGroupsSheet(
 
 /** 与 mine.css 的封套相同，位移按各自未缩放的边长计算。 */
 @Composable
-private fun FavoriteShortcutArt(coverUrls: List<String?>, highlight: Color) {
-    val height = 54.dp
+private fun FavoriteShortcutArt(coverUrls: List<String?>, highlight: Color, width: Dp) {
+    val height = width * .8f
     val sleeve = height * .88f
     val shape = RoundedCornerShape(10.dp)
     val outline = MaterialTheme.colorScheme.surface
@@ -441,7 +438,7 @@ private fun FavoriteShortcutArt(coverUrls: List<String?>, highlight: Color) {
             transform(Matrix().apply { scale(size.width / 24f, size.height / 24f) })
         }
     }
-    Box(Modifier.size(76.dp, height), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width, height), contentAlignment = Alignment.Center) {
         // 先画后封，第一首收藏始终位于前景。
         for (index in minOf(1, coverUrls.lastIndex) downTo 0) {
             val front = index == 0
@@ -487,34 +484,106 @@ private fun FavoriteShortcutArt(coverUrls: List<String?>, highlight: Color) {
 }
 
 @Composable
-private fun MineFavoriteHeroCard(
+private fun MusicFolderArt(coverUrls: List<String?>, width: Dp) {
+    val scene = rememberSceneTokens()
+    val paper = MaterialTheme.colorScheme.surface
+    // 与 H5 的 60 × 48 图标共用坐标，封面夹在两层路径之间。
+    val back = remember { PathParser().parsePathString(
+        "M3 12Q3 6 9 6h12q3 0 5 3l2 3h22q6 0 6 6v20q0 7-7 7H10q-7 0-7-7Z"
+    ).toPath() }
+    val front = remember { PathParser().parsePathString(
+        "M2 23q-.6-5 5-5h14q3 0 5 2l2 2h25q6 0 5 6l-2 12q-1 6-7 6H11q-6 0-7-6Z"
+    ).toPath() }
+    val note = remember { PathParser().parsePathString(
+        "M26 27.5 39 25v11c0 4.5-8 5.4-8 1 0-2.3 3-3.8 5-3v-4.6l-7 1.4V38c0 4.5-8 5.4-8 1 0-2.3 3-3.8 5-3Z"
+    ).toPath() }
+    Box(Modifier.size(width, width * .8f)) {
+        Canvas(Modifier.matchParentSize()) {
+            scale(size.width / 60f, pivot = Offset.Zero) {
+                drawPath(back, lerp(scene.highlight, scene.onHero, .35f))
+            }
+        }
+        val shape = RoundedCornerShape(18)
+        coverUrls.take(2).forEachIndexed { index, url ->
+            val first = index == 0
+            XMusicCoverImage(
+                coverUrl = url,
+                contentDescription = null,
+                placeholderSeed = "local-$index",
+                placeholderIconSize = width * .24f,
+                shape = shape,
+                borderWidth = 0.dp,
+                modifier = Modifier
+                    .offset(width * (if (first) .16f else .36f), width * (if (first) .048f else .08f))
+                    .size(width * .52f)
+                    .graphicsLayer { rotationZ = if (first) -10f else 11f }
+                    .border(1.dp, paper, shape)
+            )
+        }
+        Canvas(Modifier.matchParentSize()) {
+            scale(size.width / 60f, pivot = Offset.Zero) {
+                drawPath(front, scene.highlight)
+                drawPath(front, paper, style = Stroke(width = 1.2f))
+                drawPath(note, scene.start)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MineShortcuts(
     favoriteCount: Int,
     songListCount: Int,
-    coverUrls: List<String?>,
+    favoriteCovers: List<String?>,
+    localCount: Int,
+    localCovers: List<String?>,
     libraryDecorUri: String?,
-    cacheContent: Boolean,
-    onClick: () -> Unit
+    onFavorites: () -> Unit,
+    onLocalMusic: () -> Unit
 ) {
     val scene = rememberSceneTokens()
-    val decorOverlayBrush = remember(scene.start) {
-        Brush.horizontalGradient(
-            0f to scene.start.copy(alpha = 0.66f),
-            0.6f to scene.start.copy(alpha = 0.20f),
-            1f to Color.Transparent
-        )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth <= 356.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val artWidth = if (stacked) 44.dp else (maxWidth * .14f).coerceAtMost(60.dp)
+        val padding = (maxWidth * .03f).coerceIn(8.dp, 16.dp)
+        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val tile = Modifier.weight(1f).fillMaxHeight()
+            MineShortcutCard(
+                "我的收藏", "$favoriteCount 首 · $songListCount 个歌单", tile, stacked, padding,
+                libraryDecorUri, reversed = false, onClick = onFavorites
+            ) { FavoriteShortcutArt(favoriteCovers, scene.highlight, artWidth) }
+            MineShortcutCard(
+                "本地音乐", "$localCount 首歌曲", tile, stacked, padding,
+                libraryDecorUri, reversed = true, onClick = onLocalMusic
+            ) { MusicFolderArt(localCovers, artWidth) }
+        }
     }
+}
+
+@Composable
+private fun MineShortcutCard(
+    title: String,
+    subtitle: String,
+    modifier: Modifier,
+    stacked: Boolean,
+    padding: Dp,
+    libraryDecorUri: String?,
+    reversed: Boolean,
+    onClick: () -> Unit,
+    art: @Composable () -> Unit
+) {
+    val scene = rememberSceneTokens()
+    val brush = if (reversed) remember(scene) {
+        SkinGradient(listOf(scene.end, scene.start), 117.0)
+    } else scene.heroBrush
     val shape = RoundedCornerShape(19.dp)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(4.dp, shape, ambientColor = scene.stroke, spotColor = scene.stroke)
+        modifier = modifier
+            .sceneCardShadow(shape)
             .clip(shape)
-            // 阴影留在缓存外，避免缓存边界裁掉卡片下沿的投影。
-            .then(if (cacheContent) Modifier.graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
-            } else Modifier)
-            .background(scene.heroBrush)
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(brush)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         if (libraryDecorUri != null) {
             AsyncImage(
@@ -522,48 +591,35 @@ private fun MineFavoriteHeroCard(
                 contentDescription = null,
                 contentScale = ContentScale.FillHeight,
                 alignment = Alignment.CenterEnd,
-                modifier = Modifier.matchParentSize()
+                modifier = Modifier.align(if (reversed) Alignment.BottomEnd else Alignment.TopEnd)
+                    .fillMaxWidth().height(42.dp)
             )
-            Box(Modifier.matchParentSize().background(decorOverlayBrush))
         }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FavoriteShortcutArt(coverUrls, scene.highlight)
-
+        val labels: @Composable () -> Unit = {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalAlignment = if (stacked) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "我的收藏",
-                        color = scene.onHero,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Icon(
-                        imageVector = XMusicIcons.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = scene.onHero.copy(alpha = 0.75f),
-                        modifier = Modifier.size(16.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, color = scene.onHero, fontSize = 16.sp, lineHeight = 20.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.size(16.dp), tint = scene.onHero.copy(alpha = .75f))
                 }
-                Text(
-                    text = "$favoriteCount 首歌曲 · $songListCount 个歌单",
-                    color = scene.onHero.copy(alpha = 0.88f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(subtitle, color = scene.onHero.copy(alpha = .88f), fontSize = 12.sp,
+                    lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val content = Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = padding, vertical = 16.dp)
+        if (stacked) {
+            Column(content, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                art()
+                labels()
+            }
+        } else {
+            Row(content, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                art()
+                labels()
             }
         }
     }

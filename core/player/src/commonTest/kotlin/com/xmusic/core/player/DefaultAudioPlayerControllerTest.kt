@@ -397,6 +397,100 @@ class DefaultAudioPlayerControllerTest {
     }
 
     @Test
+    fun `通知短暂停直接恢复而半小时后首次续播重新解析并保留断点`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var now = 0L
+        var calls = 0
+        val invalidated = mutableListOf<Track>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { song, quality ->
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${++calls}", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            monotonicTimeMs = { now },
+            invalidateUrl = { invalidated.add(it) }
+        )
+        val song = track("1")
+        controller.playQueue(listOf(song))
+        runCurrent()
+        engine.pause()
+        runCurrent()
+        now += 60_000
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(1, engine.preparedTracks.size)
+        assertTrue(invalidated.isEmpty())
+
+        engine.seekTo(38_000)
+        engine.pause()
+        runCurrent()
+        now += 1_800_000
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(listOf(song), invalidated)
+        assertEquals(2, calls)
+        assertEquals(38_000L, engine.preparedStartPositions.last())
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `本地缓存暂停半小时仍直接续播`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var now = 0L
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { _, _ -> error("完整缓存不应请求在线地址") },
+            engine = engine,
+            scope = backgroundScope,
+            audioCacheManager = FakeAudioCacheManager { _, _, _ -> true },
+            monotonicTimeMs = { now }
+        )
+        controller.playQueue(listOf(track("1")))
+        runCurrent()
+        controller.pause()
+        runCurrent()
+        now += 1_800_000
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(1, engine.preparedCachedTracks.size)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `长暂停重新解析失败保留断点并允许再次续播`() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        var now = 0L
+        var fail = false
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { song, quality ->
+                if (fail) AppResult.Failure(AppError.ScriptExecutionFailed("合成解析失败"))
+                else AppResult.Success(ResolvedMusicUrl("https://mock.local/1", quality, song.platform))
+            },
+            engine = engine,
+            scope = backgroundScope,
+            monotonicTimeMs = { now }
+        )
+        val song = track("1")
+        controller.playQueue(listOf(song))
+        runCurrent()
+        engine.seekTo(38_000)
+        controller.pause()
+        runCurrent()
+        now += 900_000
+        fail = true
+        controller.play()
+        runCurrent()
+        assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+        assertEquals(song, controller.state.value.currentTrack)
+        assertEquals(38_000L, controller.state.value.positionMs)
+        fail = false
+        controller.resumeCurrentTrack()
+        runCurrent()
+        assertEquals(38_000L, engine.preparedStartPositions.last())
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
     fun `点击播放成功解析直链并进入 PLAYING 状态`() = runTest {
         val engine = FakeAudioPlayerEngine()
         val controller = createController(engine) { t, q ->

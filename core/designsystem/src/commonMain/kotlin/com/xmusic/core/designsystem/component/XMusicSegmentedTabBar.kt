@@ -104,6 +104,7 @@ fun <T> XMusicSegmentedTabBar(
     centerSelected: Boolean = false,
     recenterKey: Int = 0,
     itemPadding: androidx.compose.ui.unit.Dp = 14.dp,
+    onHeader: Boolean = true,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -229,8 +230,12 @@ fun <T> XMusicSegmentedTabBar(
 
     val skin = LocalFestivalSkin.current
     val selection = skin?.brush("selected") ?: SolidColor(MaterialTheme.colorScheme.primary)
-    val trackColor = LocalHomeControlSurface.current ?: skin?.color("header.glass") ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val outline = skin?.color("header.outline")
+    val trackColor = if (onHeader) {
+        LocalHomeControlSurface.current ?: skin?.color("header.glass") ?: MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val outline = if (onHeader) skin?.color("header.outline") else null
 
     Box(
         modifier = modifier
@@ -321,8 +326,10 @@ fun <T> XMusicSegmentedTabBar(
                     val textColor by animateColorAsState(
                         targetValue = if (selected) {
                             skin?.color("categorySelector.selectedText") ?: MaterialTheme.colorScheme.onPrimary
-                        } else {
+                        } else if (onHeader) {
                             skin?.color("header.foreground") ?: MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         animationSpec = tween(durationMillis = 80),
                         label = "tabTextColor"

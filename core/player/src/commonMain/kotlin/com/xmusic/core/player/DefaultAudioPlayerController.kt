@@ -1,6 +1,7 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.AppError
+import com.xmusic.core.model.PLAY_URL_TTL
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.AutoSwitchSourceMode
@@ -105,7 +106,8 @@ class DefaultAudioPlayerController(
     private val networkAutoResumeWindowMs: Long = DEFAULT_NETWORK_AUTO_RESUME_WINDOW_MS,
     monotonicTimeMs: (() -> Long)? = null,
     cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
-    private val isAggregateScript: () -> Boolean = { false }
+    private val isAggregateScript: () -> Boolean = { false },
+    localUriReadable: (suspend (Track) -> Boolean)? = null
 ) : AudioPlayerController {
 
     /**
@@ -143,7 +145,8 @@ class DefaultAudioPlayerController(
         networkAutoResumeWindowMs = policy.networkAutoResumeWindowMs,
         monotonicTimeMs = policy.monotonicTimeMs,
         cachedTrackMatchScore = collaborators.cachedTrackMatchScore,
-        isAggregateScript = policy.isAggregateScript
+        isAggregateScript = policy.isAggregateScript,
+        localUriReadable = collaborators.localUriReadable
     )
 
     private val session = PlaybackCoordinator()
@@ -206,7 +209,10 @@ class DefaultAudioPlayerController(
         pluginSettings?.value?.smartSkipDurationMismatch ?: isSmartSkipEnabled()
     })
     private val monotonicStart = TimeSource.Monotonic.markNow()
-    private val nowElapsedMs: () -> Long = monotonicTimeMs ?: { monotonicStart.elapsedNow().inWholeMilliseconds }
+    private val nowElapsedMs: () -> Long = monotonicTimeMs ?: {
+        engine.elapsedRealtimeMs() ?: monotonicStart.elapsedNow().inWholeMilliseconds
+    }
+    private var pausedAtMs: Long? = null
 
     /** 记录因网络异常中断而等待联网自动续播的会话快照；任何用户主动操作均会清除。 */
     private data class PendingNetworkRecovery(
@@ -293,6 +299,7 @@ class DefaultAudioPlayerController(
         ensureScriptReady = ensureScriptReady,
         cachedTrackMatchScore = cachedTrackMatchScore,
         isAggregateScript = isAggregateScript,
+        localUriReadable = localUriReadable,
         logger = logger
     )
 
@@ -546,6 +553,11 @@ class DefaultAudioPlayerController(
             if (reduced.pendingRestoreConsumed) live.consumePendingRestore()
             reduced.state
         }
+        if (_state.value.status == PlaybackStatus.PAUSED) {
+            if (pausedAtMs == null) pausedAtMs = nowElapsedMs()
+        } else {
+            pausedAtMs = null
+        }
         if (live.hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
             live.recordPlayingProgress(engineState.positionMs)
         }
@@ -717,7 +729,7 @@ class DefaultAudioPlayerController(
 
     override fun play() = session.dispatch {
         clearPendingNetworkRecovery()
-        if (_state.value.status == PlaybackStatus.ENDED) {
+        if (_state.value.status == PlaybackStatus.ENDED || needsStreamRefresh()) {
             resumeCurrentTrack()
             return@dispatch
         }
@@ -733,6 +745,11 @@ class DefaultAudioPlayerController(
         }
     }
 
+    private fun needsStreamRefresh(): Boolean =
+        _state.value.status == PlaybackStatus.PAUSED && live.hasPreparedCurrentTrack &&
+            live.activeResource?.target is EnginePlayTarget.Stream &&
+            pausedAtMs?.let { nowElapsedMs() - it >= PLAY_URL_TTL.inWholeMilliseconds } == true
+
     override fun resumeCurrentTrack() = session.dispatch {
         clearPendingNetworkRecovery()
         if (queueManager.currentTrack == null) return@dispatch
@@ -744,13 +761,22 @@ class DefaultAudioPlayerController(
         val position = live.pendingRestorePositionMs ?: current.positionMs
         if (current.status == PlaybackStatus.ERROR) recovery.reset()
         val failurePosition = if (current.status == PlaybackStatus.ENDED) 0L else live.resumePositionUntilPlaying ?: current.positionMs
-        if (!live.hasPreparedCurrentTrack || current.status == PlaybackStatus.ERROR ||
+        val refresh = needsStreamRefresh()
+        if (refresh) {
+            // 长暂停后不能依赖旧连接报错再重试，仍允许装载流程优先命中完整本地缓存。
+            val active = checkNotNull(live.activeResource).track
+            invalidateUrl(active)
+            current.currentTrack?.takeIf { it.id != active.id || it.platform != active.platform }?.let(invalidateUrl)
+            logger.d(TAG, "长暂停后重新解析在线资源，续播断点=${position}ms")
+        }
+        if (refresh || !live.hasPreparedCurrentTrack || current.status == PlaybackStatus.ERROR ||
             current.status == PlaybackStatus.ENDED
         ) {
             live.requestPlay()
             loadAndPlayCurrentTrack(LoadRequest(
                 startPositionMs = if (current.status == PlaybackStatus.ENDED) 0L else position,
                 playWhenReady = true,
+                selected = if (refresh) live.manualSelection else null,
                 resumeFailurePositionMs = failurePosition
             ))
         } else {
@@ -1747,6 +1773,7 @@ class DefaultAudioPlayerController(
 
     private fun loadAndPlayCurrentTrack(request: LoadRequest) {
         val track = queueManager.currentTrack ?: return
+        pausedAtMs = null
         val selected = request.selected
         val previous = request.previous
         cancelSystemLookup()
