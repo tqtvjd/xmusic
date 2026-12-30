@@ -326,7 +326,6 @@ fun FullPlayerScreen(
                     onSwitchToLyrics = onToggleLyricsView,
                     onArtistClick = {
                         if (detailActions != null && track.artist.isNotBlank()) {
-                            onCollapse()
                             detailActions.onViewArtist(track)
                         }
                     }
@@ -494,14 +493,12 @@ fun FullPlayerScreen(
             onViewArtist = if (detailActions != null && track.artist.isNotBlank()) {
                 {
                     showMoreSheet = false
-                    onCollapse()
                     detailActions.onViewArtist(track)
                 }
             } else null,
             onViewAlbum = if (detailActions != null && track.album.isNotBlank()) {
                 {
                     showMoreSheet = false
-                    onCollapse()
                     detailActions.onViewAlbum(track)
                 }
             } else null

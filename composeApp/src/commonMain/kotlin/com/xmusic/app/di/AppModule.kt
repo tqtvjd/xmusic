@@ -222,6 +222,9 @@ val commonAppModule = module {
             cacheStorage = get()
         )
     }
+    single(org.koin.core.qualifier.named("playerDetails")) {
+        ArtistAlbumDetailViewModel(sourceRepository = get(), scope = get())
+    }
     single {
         ArtistAlbumDetailViewModel(
             sourceRepository = get(),

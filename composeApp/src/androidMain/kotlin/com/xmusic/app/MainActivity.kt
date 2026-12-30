@@ -198,6 +198,8 @@ class MainActivity : ComponentActivity() {
             val songListViewModel: SongListViewModel = koinInject()
             val detailState by songListViewModel.detailState.collectAsState()
             val artistAlbumDetailViewModel: ArtistAlbumDetailViewModel = koinInject()
+            val playerDetails: ArtistAlbumDetailViewModel = koinInject(org.koin.core.qualifier.named("playerDetails"))
+            val playerDetailsState by playerDetails.uiState.collectAsState()
             val artistAlbumState by artistAlbumDetailViewModel.uiState.collectAsState()
 
             var showFullPlayer by rememberSaveable { mutableStateOf(false) }
@@ -343,7 +345,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val effectiveSkin = activeSkin?.takeIf { it.id == displayPrefs.skinId }
-            val darkPlayer = showFullPlayer && !showAudioEffects
+            val darkPlayer = showFullPlayer && !showAudioEffects && playerDetailsState.activePage == null
             val effectiveDarkStatusBar = darkPlayer || (detailLightIcons
                 ?: effectiveSkin?.prefersLightStatusBarIcons(useDarkTheme) ?: useDarkTheme)
             val darkNavigation = useDarkTheme || darkPlayer
@@ -386,6 +388,7 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = hasOverlay || dockPanelExpanded) {
                 when {
                     showAudioEffects -> showAudioEffects = false
+                    showFullPlayer && playerDetails.handleBack() -> Unit
                     showFullPlayer -> showFullPlayer = false
                     showDisplaySettings -> showDisplaySettings = false
                     showSkinSettings -> showSkinSettings = false

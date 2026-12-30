@@ -215,4 +215,61 @@ class ArtistAlbumDetailViewModelTest {
         assertEquals(DetailPageType.ALBUM, vm.uiState.value.activePage)
         assertFalse(vm.uiState.value.canPopBack)
     }
+
+    @Test
+    fun `循环互跳复用原歌手和搜索状态且不重复入栈`() = runTest {
+        val vm = ArtistAlbumDetailViewModel(FakeDetailRepo(), backgroundScope)
+        vm.openArtist(MusicPlatform.WY, "1", "甲")
+        runCurrent()
+        vm.setArtistSearchOpen(true)
+        vm.updateArtistSearchQuery("原搜索")
+        vm.openAlbum(MusicPlatform.WY, "1", "乙", "甲", true)
+        vm.openAlbum(MusicPlatform.WY, "1", "乙", "甲", true)
+        assertEquals(2, vm.routes.size)
+        vm.openArtist(MusicPlatform.WY, "1", "甲", true)
+        assertEquals(1, vm.routes.size)
+        assertEquals("原搜索", vm.uiState.value.artistState.searchQuery)
+        assertTrue(vm.handleBack())
+        assertFalse(vm.uiState.value.artistState.searchOpen)
+        assertTrue(vm.handleBack())
+        assertNull(vm.uiState.value.activePage)
+    }
+
+    @Test
+    fun `连续打开不同详情最多四页且保留入口`() = runTest {
+        val vm = ArtistAlbumDetailViewModel(FakeDetailRepo(), backgroundScope)
+        repeat(10) { vm.openArtist(MusicPlatform.WY, "$it", "歌手", true) }
+        assertEquals(4, vm.routes.size)
+        repeat(3) { vm.handleBack() }
+        assertEquals("0", vm.uiState.value.artistState.artistId)
+    }
+
+    @Test
+    fun `按名称打开后用接口补全的编号回跳仍复用原页面`() = runTest {
+        val vm = ArtistAlbumDetailViewModel(FakeDetailRepo(), backgroundScope)
+        vm.openArtist(MusicPlatform.WY, null, "甲")
+        runCurrent()
+        val original = vm.routes
+        vm.switchArtistTab(ArtistDetailTab.ALBUMS)
+        vm.openAlbum(MusicPlatform.WY, "al_1", "乙", "甲", true)
+        runCurrent()
+        vm.openArtistFromCurrentAlbum()
+        assertEquals(original, vm.routes)
+        assertEquals(ArtistDetailTab.ALBUMS, vm.uiState.value.artistState.selectedTab)
+        vm.openArtist(MusicPlatform.TX, "ar_1", "甲", true)
+        assertEquals(2, vm.routes.size)
+    }
+
+    @Test
+    fun `缺少歌手编号时按平台与名称复用但不合并明确不同的编号`() = runTest {
+        val vm = ArtistAlbumDetailViewModel(FakeDetailRepo(), backgroundScope)
+        vm.openArtist(MusicPlatform.MG, "1", "甲")
+        vm.switchArtistTab(ArtistDetailTab.ALBUMS)
+        vm.openAlbum(MusicPlatform.MG, "2", "乙", "甲", true)
+        vm.openArtist(MusicPlatform.MG, null, "甲", true)
+        assertEquals(1, vm.routes.size)
+        assertEquals(ArtistDetailTab.ALBUMS, vm.uiState.value.artistState.selectedTab)
+        vm.openArtist(MusicPlatform.MG, "3", "甲", true)
+        assertEquals(2, vm.routes.size)
+    }
 }

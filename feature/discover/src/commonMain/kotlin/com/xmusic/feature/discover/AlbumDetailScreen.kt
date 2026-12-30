@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,9 +115,6 @@ fun AlbumDetailScreen(
     DisposableEffect(Unit) {
         onDispose { onImmersiveStatusBarChange(false) }
     }
-    LaunchedEffect(state.albumId, state.albumName) {
-        listState.scrollToItem(0)
-    }
 
     val allTracks = detail?.tracks.orEmpty()
     val filteredTracks = remember(allTracks, state.searchQuery) {
@@ -124,7 +122,7 @@ fun AlbumDetailScreen(
     }
     val navPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var bioExpanded by remember(state.albumName, state.albumId) { mutableStateOf(false) }
+    var bioExpanded by rememberSaveable(state.albumName, state.albumId) { mutableStateOf(false) }
 
     Box(
         modifier = modifier

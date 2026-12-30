@@ -39,7 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -124,6 +125,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SongListDetailScreen(
     state: SongListDetailUiState,
+    listState: LazyListState,
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp = 24.dp,
     closeSearchSignal: Int = 0,
@@ -149,10 +151,10 @@ fun SongListDetailScreen(
     val detailKey = info?.let { "${it.platform.id}_${it.id}" }
     val showSearch = state.isLoading || state.tracks.isNotEmpty()
     // 歌单详情顶栏搜索默认收起，用户手动点放大镜展开；收起后保留筛选关键词并用圆点提示。
-    var localSearchOpen by remember(detailKey) { mutableStateOf(false) }
-    var searchQuery by remember(detailKey) { mutableStateOf("") }
+    var localSearchOpen by rememberSaveable(detailKey) { mutableStateOf(false) }
+    var searchQuery by rememberSaveable(detailKey) { mutableStateOf("") }
     var searchFocused by remember(detailKey) { mutableStateOf(false) }
-    var manualOpened by remember(detailKey) { mutableStateOf(false) }
+    var manualOpened by rememberSaveable(detailKey) { mutableStateOf(false) }
     var focusRequestToken by remember(detailKey) { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -177,26 +179,9 @@ fun SongListDetailScreen(
     val density = LocalDensity.current
     var heroRevealed by remember(detailKey) { mutableStateOf(false) }
     // 转场屏障：Container Transform 展开期间延后挂载骨架与曲目列表，待容器接近到位后淡入播放全部栏与曲目。
-    var transitionSettled by remember(detailKey) { mutableStateOf(false) }
-    var sawActiveTransition by remember(detailKey) { mutableStateOf(false) }
+    val transitionSettled = !isSharedTransitionActive
     LaunchedEffect(detailKey) {
-        if (detailKey != null) {
-            heroRevealed = true
-        }
-    }
-    LaunchedEffect(detailKey, isSharedTransitionActive) {
-        if (detailKey == null) return@LaunchedEffect
-        if (isSharedTransitionActive) {
-            sawActiveTransition = true
-            transitionSettled = false
-        } else if (sawActiveTransition) {
-            transitionSettled = true
-        } else {
-            delay(32L)
-            if (!isSharedTransitionActive) {
-                transitionSettled = true
-            }
-        }
+        if (detailKey != null) heroRevealed = true
     }
     var showLoadingSkeleton by remember(detailKey) { mutableStateOf(false) }
     LaunchedEffect(detailKey, transitionSettled, state.isLoading) {
@@ -254,11 +239,10 @@ fun SongListDetailScreen(
         with(density) { 120.dp.roundToPx() }
     }
     // 简介展开态提升至外层：底层固定封面负责渲染与测量，滚动占位层承接按钮点击，避免滚动层拦截触控。
-    var descExpanded by remember(detailKey, info?.description) { mutableStateOf(false) }
+    var descExpanded by rememberSaveable(detailKey, info?.description) { mutableStateOf(false) }
     var canExpandDesc by remember(detailKey, info?.description) { mutableStateOf(false) }
     // 保留 State 对象并在 derivedStateOf 内延迟读取，避免简介展开动画期间每帧触发整页重组。
     val measuredHeroHeightState = remember(detailKey) { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val descProgress = animateFloatAsState(
         targetValue = if (descExpanded) 1f else 0f,
@@ -269,12 +253,6 @@ fun SongListDetailScreen(
     val moving by remember(descProgress) { derivedStateOf { descProgress.value > 0f } }
     val reading = descExpanded || moving
     val readingFadePx = with(density) { 40.dp.toPx() }
-    // 切换不同歌单时立即回到顶部，避免沿用上一歌单滚动位置误触自动收起。
-    LaunchedEffect(detailKey) {
-        if (detailKey != null) {
-            listState.scrollToItem(0)
-        }
-    }
     // 面板顶部从 (heroH - 16dp) 滑至顶栏底边 (topBarBottomPx) 的总行程
     val sheetTravelPxState = remember(defaultHeroHeightPx, sheetOverlapPx, topBarBottomPx, minSheetTravelPx) {
         derivedStateOf {

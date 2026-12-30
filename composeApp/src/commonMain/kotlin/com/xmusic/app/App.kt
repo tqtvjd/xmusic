@@ -12,6 +12,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.geometry.CornerRadius
@@ -89,6 +90,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -325,6 +328,9 @@ fun App(
 
     val songListState by songListViewModel.state.collectAsState()
     val detailState by songListViewModel.detailState.collectAsState()
+    val playerDetails: ArtistAlbumDetailViewModel = koinInject(org.koin.core.qualifier.named("playerDetails"))
+    val playerDetailsState by playerDetails.uiState.collectAsState()
+    val playerChildVisible = showFullPlayer && playerDetailsState.activePage != null
     val artistAlbumState by artistAlbumDetailViewModel.uiState.collectAsState()
     val leaderboardState by leaderboardViewModel.state.collectAsState()
     val sourceState by sourceViewModel.state.collectAsState()
@@ -459,6 +465,7 @@ fun App(
         }
     }
 
+    var playerChildImmersive by remember { mutableStateOf(false) }
     var artistAlbumImmersiveStatusBar by remember { mutableStateOf(false) }
     val hasSettingsSubOverlay = showSettings ||
         showDisplaySettings ||
@@ -472,11 +479,13 @@ fun App(
     val hasMainSubOverlay = showFavorites || showHistory || hasSettingsSubOverlay
     val hasOverlay = detailState.songList != null || artistAlbumState.activePage != null || hasMainSubOverlay || showSearch
     // 详情吸顶后使用内容背景的明暗，离开时交还给皮肤的首页顶栏策略。
+    val darkDetailBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val detailLightIcons = when {
+        playerChildVisible -> playerChildImmersive || darkDetailBackground
         artistAlbumState.activePage != null && !showFullPlayer && !hasSettingsSubOverlay ->
-            artistAlbumImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
+            artistAlbumImmersiveStatusBar || darkDetailBackground
         detailState.songList != null && !showFullPlayer && !hasMainSubOverlay ->
-            detailImmersiveStatusBar || MaterialTheme.colorScheme.background.luminance() < 0.5f
+            detailImmersiveStatusBar || darkDetailBackground
         else -> null
     }
     LaunchedEffect(detailLightIcons) { onDetailLightIconsChange(detailLightIcons) }
@@ -487,6 +496,9 @@ fun App(
     }
     val songListGridState = rememberLazyGridState()
 
+    LaunchedEffect(showFullPlayer, playerState.playback.currentTrack == null) {
+        if (!showFullPlayer || playerState.playback.currentTrack == null) playerDetails.closeAll()
+    }
     val currentTrack = playerState.playback.currentTrack
     val rowPlayback = currentTrack?.let {
         TrackRowPlayback(it.platform, it.id, playerState.playback.status)
@@ -604,10 +616,82 @@ fun App(
         favoriteCountByTrack[track.favoriteTrackKey()] ?: 0
     }
 
+    // 歌单的生命周期由浏览路由决定，全屏播放器切换不应重新启动入场动画。
+    val isDetailActive = detailState.songList != null
+    val activeDetailKey = detailState.songList?.let { "${it.platform.id}_${it.id}" }
+    var detailMounted by remember { mutableStateOf(false) }
+    val mountedDetailKey = activeDetailKey ?: cachedDetailState.songList
+        ?.takeIf { detailMounted }?.let { "${it.platform.id}_${it.id}" }
+    val detailListState = rememberSaveable(mountedDetailKey, saver = LazyListState.Saver) {
+        LazyListState()
+    }
+    val detailSavedState = rememberSaveableStateHolder()
+    androidx.compose.runtime.DisposableEffect(mountedDetailKey) {
+        onDispose { mountedDetailKey?.let(detailSavedState::removeState) }
+    }
+    var detailAnchor by remember { mutableStateOf<DetailContainerAnchor?>(null) }
+    var detailClosing by remember { mutableStateOf(false) }
+    var detailScrolledFar by remember { mutableStateOf(false) }
+    var detailTransitionActive by remember { mutableStateOf(false) }
+    val routeEasing = remember { CubicBezierEasing(0.32f, 0.08f, 0.18f, 1f) }
+    val detailRouteProgress = remember { Animatable(0f) }
+    LaunchedEffect(isDetailActive, activeDetailKey) {
+        if (isDetailActive) {
+            val wasMounted = detailMounted
+            detailClosing = false
+            detailScrolledFar = false
+            detailMounted = true
+            detailTransitionActive = true
+            coroutineScope {
+                if (!wasMounted) {
+                    detailRouteProgress.snapTo(0f)
+                }
+                val openDuration = (320f * (1f - detailRouteProgress.value))
+                    .toInt()
+                    .coerceAtLeast(40)
+                launch {
+                    detailRouteProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = openDuration,
+                            easing = routeEasing
+                        )
+                    )
+                }
+                launch {
+                    delay(220L)
+                    detailTransitionActive = false
+                }
+            }
+        } else if (detailMounted) {
+            detailClosing = true
+            detailTransitionActive = false
+            val closeDuration = ((if (detailScrolledFar) 220f else 300f) * detailRouteProgress.value)
+                .toInt()
+                .coerceAtLeast(40)
+            detailRouteProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = closeDuration,
+                    easing = routeEasing
+                )
+            )
+            detailMounted = false
+            detailClosing = false
+            detailAnchor = null
+        }
+    }
+
     val trackDetailActions = remember(artistAlbumDetailViewModel) {
         TrackDetailActions(
-            onViewArtist = { track -> artistAlbumDetailViewModel.openArtistFromTrack(track) },
-            onViewAlbum = { track -> artistAlbumDetailViewModel.openAlbumFromTrack(track) }
+            onViewArtist = artistAlbumDetailViewModel::openArtistFromTrack,
+            onViewAlbum = artistAlbumDetailViewModel::openAlbumFromTrack
+        )
+    }
+    val playerDetailActions = remember(playerDetails) {
+        TrackDetailActions(
+            onViewArtist = playerDetails::openArtistFromTrack,
+            onViewAlbum = playerDetails::openAlbumFromTrack
         )
     }
 
@@ -638,7 +722,7 @@ fun App(
         }
         CompositionLocalProvider(
             LocalShowOriginalPlatformName provides displayPrefs.showOriginalPlatformName,
-            LocalPlaybackWaveVisible provides isAppForeground,
+            LocalPlaybackWaveVisible provides (isAppForeground && !playerChildVisible),
             LocalSceneMotionGate provides SceneMotionGate(
                 playing = playerState.playback.status == PlaybackStatus.PLAYING,
                 animationsAllowed = isAppForeground,
@@ -651,6 +735,95 @@ fun App(
                     .background(MaterialTheme.colorScheme.background)
             ) {
                 val dockRouteProgress = remember { Animatable(if (hasOverlay) 1f else 0f) }
+                // 两个入口共用界面，各自保存有限历史，覆盖时不销毁浏览页。
+                val detailLayer: @Composable (ArtistAlbumDetailViewModel, Boolean) -> Unit = { controller, inPlayer ->
+                    val pageState by controller.uiState.collectAsState()
+                    val holder = rememberSaveableStateHolder()
+                    val retained = remember { mutableSetOf<String>() }
+                    val routes = controller.routes
+                    SideEffect {
+                        (retained - routes.toSet()).forEach(holder::removeState)
+                        retained.clear()
+                        retained.addAll(routes)
+                    }
+                    routes.lastOrNull()?.let { route ->
+                        holder.SaveableStateProvider(route) {
+                            when (pageState.activePage) {
+                                DetailPageType.ARTIST -> {
+                                    ArtistDetailScreen(
+                                        state = pageState.artistState,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = if (inPlayer) 24.dp else overlayBottomPadding,
+                                        favoriteCountProvider = favoriteCountProvider,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            if (inPlayer) playerChildImmersive = immersive else artistAlbumImmersiveStatusBar = immersive
+                                        },
+                                        onBack = { controller.handleBack() },
+                                        onRetry = controller::retry,
+                                        onSelectTab = controller::switchArtistTab,
+                                        onOpenSearch = { controller.setArtistSearchOpen(true) },
+                                        onSearchQueryChange = controller::updateArtistSearchQuery,
+                                        onCloseSearch = { controller.setArtistSearchOpen(false) },
+                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                        onTrackClick = { tracks, idx ->
+                                            tracks.getOrNull(idx)?.let { track ->
+                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
+                                            }
+                                        },
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource,
+                                        onAlbumClick = { album ->
+                                            controller.openAlbum(
+                                                platform = album.platform,
+                                                albumId = album.id,
+                                                albumName = album.name,
+                                                artistName = album.artist.ifBlank { pageState.artistState.artistName },
+                                                pushToBackStack = true
+                                            )
+                                        }
+                                    )
+                                }
+                                DetailPageType.ALBUM -> {
+                                    AlbumDetailScreen(
+                                        state = pageState.albumState,
+                                        rowPlayback = rowPlayback,
+                                        bottomContentPadding = if (inPlayer) 24.dp else overlayBottomPadding,
+                                        favoriteCountProvider = favoriteCountProvider,
+                                        onImmersiveStatusBarChange = { immersive ->
+                                            if (inPlayer) playerChildImmersive = immersive else artistAlbumImmersiveStatusBar = immersive
+                                        },
+                                        onBack = { controller.handleBack() },
+                                        onRetry = controller::retry,
+                                        onArtistClick = controller::openArtistFromCurrentAlbum,
+                                        onOpenSearch = { controller.setAlbumSearchOpen(true) },
+                                        onSearchQueryChange = controller::updateAlbumSearchQuery,
+                                        onCloseSearch = { controller.setAlbumSearchOpen(false) },
+                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                        onTrackClick = { tracks, idx ->
+                                            tracks.getOrNull(idx)?.let { track ->
+                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
+                                            }
+                                        },
+                                        onAddToQueue = songListViewModel::addToQueue,
+                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                        onManageFavorite = { track -> categoryPickerTrack = track },
+                                        onSwitchSource = playerViewModel::openSwitchSource
+                                    )
+                                }
+                                null -> Unit
+                            }
+                        }
+                    }
+                    if (pageState.pendingArtistPickerTrack != null) {
+                        ArtistPickerBottomSheet(
+                            artists = pageState.pendingArtistRefs,
+                            onSelect = controller::selectArtistFromPicker,
+                            onDismiss = controller::dismissArtistPicker
+                        )
+                    }
+                }
                 PlayerTransitionHost(
                     playback = playerState.playback,
                     expanded = showFullPlayer && currentTrack != null,
@@ -663,21 +836,12 @@ fun App(
                     dockPanelExpanded = dockPanelExpanded,
                     onExpandedChange = onShowFullPlayerChange,
                     home = { motion ->
-                        val isDetailActive = detailState.songList != null
                         NetworkBannerLayout(
                             banner = homeNetworkBanner(networkStatus.availability, isDetailActive, hasMainSubOverlay),
                             onOpenCaptivePortal = onOpenCaptivePortalSettings
                         ) {
                             val detailHostBoundsHolder = remember { object { var rect: Rect = Rect.Zero } }
-                            var detailAnchor by remember { mutableStateOf<DetailContainerAnchor?>(null) }
-                            var detailMounted by remember { mutableStateOf(false) }
-                            var detailClosing by remember { mutableStateOf(false) }
-                            var detailScrolledFar by remember { mutableStateOf(false) }
-                            var detailTransitionActive by remember { mutableStateOf(false) }
-                            val routeEasing = remember { CubicBezierEasing(0.32f, 0.08f, 0.18f, 1f) }
-                            val detailRouteProgress = remember { Animatable(0f) }
                             val detailDensity = LocalDensity.current
-                            val activeDetailKey = detailState.songList?.let { "${it.platform.id}_${it.id}" }
                             var dockBoundsRect by remember { mutableStateOf(Rect.Zero) }
 
                             LaunchedEffect(hasOverlay) {
@@ -711,53 +875,6 @@ fun App(
                                     } else if (idx > 0 && minPos < 10000 || approxPos - minPos > thresholdPx) {
                                         onDockPanelExpandedChange(false)
                                     }
-                                }
-                            }
-
-                            LaunchedEffect(isDetailActive, activeDetailKey) {
-                                if (isDetailActive) {
-                                    val wasMounted = detailMounted
-                                    detailClosing = false
-                                    detailScrolledFar = false
-                                    detailMounted = true
-                                    detailTransitionActive = true
-                                    coroutineScope {
-                                        if (!wasMounted) {
-                                            detailRouteProgress.snapTo(0f)
-                                        }
-                                        val openDuration = (320f * (1f - detailRouteProgress.value))
-                                            .toInt()
-                                            .coerceAtLeast(40)
-                                        launch {
-                                            detailRouteProgress.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = tween(
-                                                    durationMillis = openDuration,
-                                                    easing = routeEasing
-                                                )
-                                            )
-                                        }
-                                        launch {
-                                            delay(220L)
-                                            detailTransitionActive = false
-                                        }
-                                    }
-                                } else if (detailMounted) {
-                                    detailClosing = true
-                                    detailTransitionActive = false
-                                    val closeDuration = ((if (detailScrolledFar) 220f else 300f) * detailRouteProgress.value)
-                                        .toInt()
-                                        .coerceAtLeast(40)
-                                    detailRouteProgress.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = tween(
-                                            durationMillis = closeDuration,
-                                            easing = routeEasing
-                                        )
-                                    )
-                                    detailMounted = false
-                                    detailClosing = false
-                                    detailAnchor = null
                                 }
                             }
 
@@ -952,7 +1069,7 @@ fun App(
                             }
 
                             // 2. 歌单详情页叠加层（双向 Container Transform 卡片容器展开与收拢）
-                            if (detailMounted) {
+                            if (detailMounted && mountedDetailKey != null) {
                                 val detailInfo = activeDetail.songList
                                 val isFavList = favoriteSongLists.any {
                                     detailInfo != null && it.platform == detailInfo.platform && it.id == detailInfo.id
@@ -1007,32 +1124,35 @@ fun App(
                                             }
                                         }
                                 ) {
-                                    SongListDetailScreen(
-                                        state = activeDetail,
-                                        rowPlayback = rowPlayback,
-                                        bottomContentPadding = overlayBottomPadding,
-                                        closeSearchSignal = detailSearchCloseSignal,
-                                        onSearchBackInterceptChange = onDetailSearchBackInterceptChange,
-                                        isClosing = detailClosing,
-                                        isSharedTransitionActive = detailTransitionActive,
-                                        onScrolledFarChange = { detailScrolledFar = it },
-                                        isFavoriteSongList = isFavList,
-                                        onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
-                                        onImmersiveStatusBarChange = { immersive ->
-                                            detailImmersiveStatusBar = immersive
-                                        },
-                                        onBack = songListViewModel::clearDetail,
-                                        onRetry = songListViewModel::retryDetail,
-                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
-                                        onTrackClick = { track, queue ->
-                                            playWithSource { songListViewModel.playDetailTrack(track, queue) }
-                                        },
-                                        onAddToQueue = songListViewModel::addToQueue,
-                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                        favoriteCountProvider = favoriteCountProvider
-                                    )
+                                    detailSavedState.SaveableStateProvider(mountedDetailKey) {
+                                        SongListDetailScreen(
+                                            state = activeDetail,
+                                            listState = detailListState,
+                                            rowPlayback = rowPlayback,
+                                            bottomContentPadding = overlayBottomPadding,
+                                            closeSearchSignal = detailSearchCloseSignal,
+                                            onSearchBackInterceptChange = onDetailSearchBackInterceptChange,
+                                            isClosing = detailClosing,
+                                            isSharedTransitionActive = detailTransitionActive,
+                                            onScrolledFarChange = { detailScrolledFar = it },
+                                            isFavoriteSongList = isFavList,
+                                            onToggleFavoriteSongList = userPrefsViewModel::toggleFavoriteSongList,
+                                            onImmersiveStatusBarChange = { immersive ->
+                                                detailImmersiveStatusBar = immersive
+                                            },
+                                            onBack = songListViewModel::clearDetail,
+                                            onRetry = songListViewModel::retryDetail,
+                                            onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
+                                            onTrackClick = { track, queue ->
+                                                playWithSource { songListViewModel.playDetailTrack(track, queue) }
+                                            },
+                                            onAddToQueue = songListViewModel::addToQueue,
+                                            onPlayNext = { track -> playerViewModel.insertNext(track) },
+                                            onManageFavorite = { track -> categoryPickerTrack = track },
+                                            onSwitchSource = playerViewModel::openSwitchSource,
+                                            favoriteCountProvider = favoriteCountProvider
+                                        )
+                                    }
                                 }
                             }
                             if (detailClosing) {
@@ -1135,81 +1255,7 @@ fun App(
                                 )
                             }
 
-                            // 3.8 二级全屏页：歌手详情 & 专辑详情（置于收藏/试听记录之上，与 H5 层级一致）
-                            when (artistAlbumState.activePage) {
-                                DetailPageType.ARTIST -> {
-                                    ArtistDetailScreen(
-                                        state = artistAlbumState.artistState,
-                                        rowPlayback = rowPlayback,
-                                        bottomContentPadding = overlayBottomPadding,
-                                        favoriteCountProvider = favoriteCountProvider,
-                                        onImmersiveStatusBarChange = { immersive ->
-                                            artistAlbumImmersiveStatusBar = immersive
-                                        },
-                                        onBack = { artistAlbumDetailViewModel.handleBack() },
-                                        onRetry = artistAlbumDetailViewModel::retry,
-                                        onSelectTab = artistAlbumDetailViewModel::switchArtistTab,
-                                        onOpenSearch = { artistAlbumDetailViewModel.setArtistSearchOpen(true) },
-                                        onSearchQueryChange = artistAlbumDetailViewModel::updateArtistSearchQuery,
-                                        onCloseSearch = { artistAlbumDetailViewModel.setArtistSearchOpen(false) },
-                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
-                                        onTrackClick = { tracks, idx ->
-                                            tracks.getOrNull(idx)?.let { track ->
-                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
-                                            }
-                                        },
-                                        onAddToQueue = songListViewModel::addToQueue,
-                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                        onSwitchSource = playerViewModel::openSwitchSource,
-                                        onAlbumClick = { album ->
-                                            artistAlbumDetailViewModel.openAlbum(
-                                                platform = album.platform,
-                                                albumId = album.id,
-                                                albumName = album.name,
-                                                artistName = album.artist.ifBlank { artistAlbumState.artistState.artistName },
-                                                pushToBackStack = true
-                                            )
-                                        }
-                                    )
-                                }
-                                DetailPageType.ALBUM -> {
-                                    AlbumDetailScreen(
-                                        state = artistAlbumState.albumState,
-                                        rowPlayback = rowPlayback,
-                                        bottomContentPadding = overlayBottomPadding,
-                                        favoriteCountProvider = favoriteCountProvider,
-                                        onImmersiveStatusBarChange = { immersive ->
-                                            artistAlbumImmersiveStatusBar = immersive
-                                        },
-                                        onBack = { artistAlbumDetailViewModel.handleBack() },
-                                        onRetry = artistAlbumDetailViewModel::retry,
-                                        onArtistClick = artistAlbumDetailViewModel::openArtistFromCurrentAlbum,
-                                        onOpenSearch = { artistAlbumDetailViewModel.setAlbumSearchOpen(true) },
-                                        onSearchQueryChange = artistAlbumDetailViewModel::updateAlbumSearchQuery,
-                                        onCloseSearch = { artistAlbumDetailViewModel.setAlbumSearchOpen(false) },
-                                        onPlayAll = { tracks -> playWithSource { songListViewModel.playDetailTracks(tracks) } },
-                                        onTrackClick = { tracks, idx ->
-                                            tracks.getOrNull(idx)?.let { track ->
-                                                playWithSource { songListViewModel.playDetailTrack(track, tracks) }
-                                            }
-                                        },
-                                        onAddToQueue = songListViewModel::addToQueue,
-                                        onPlayNext = { track -> playerViewModel.insertNext(track) },
-                                        onManageFavorite = { track -> categoryPickerTrack = track },
-                                        onSwitchSource = playerViewModel::openSwitchSource
-                                    )
-                                }
-                                null -> Unit
-                            }
-
-                            if (artistAlbumState.pendingArtistPickerTrack != null) {
-                                ArtistPickerBottomSheet(
-                                    artists = artistAlbumState.pendingArtistRefs,
-                                    onSelect = artistAlbumDetailViewModel::selectArtistFromPicker,
-                                    onDismiss = artistAlbumDetailViewModel::dismissArtistPicker
-                                )
-                            }
+                            detailLayer(artistAlbumDetailViewModel, false)
 
                             // 4. 二级全屏页：设置
                             AnimatedVisibility(
@@ -1680,56 +1726,75 @@ fun App(
                     },
                     detail = { motion ->
                         val sleepTimerState by sleepTimer.state.collectAsState()
-                        FullPlayerScreen(
-                            state = playerState,
-                            sleepTimerState = sleepTimerState,
-                            onSleepTimerPreset = sleepTimer::setPreset,
-                            onCancelSleepTimer = sleepTimer::cancel,
-                            transition = motion,
-                            isFavorite = currentTrack != null && favoriteCategories.containsDefaultFavorite(currentTrack),
-                            onCollapse = { onShowFullPlayerChange(false) },
-                            onTogglePlayPause = togglePlayback,
-                            onSkipToNext = skipToNext,
-                            onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
-                            onSeekTo = controls::seekTo,
-                            onSeekToLyricLine = playerViewModel::seekToLyricLine,
-                            onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
-                            onResetLyricOffset = playerViewModel::resetLyricOffset,
-                            lyricTextAlign = displayPrefs.lyricTextAlign,
-                            lyricFontSize = displayPrefs.lyricFontSize,
-                            showLyricTranslation = displayPrefs.showLyricTranslation,
-                            showLyricRomaji = displayPrefs.showLyricRomaji,
-                            desktopLyricEnabled = displayPrefs.desktopLyric.enabled,
-                            desktopLyricLocked = displayPrefs.desktopLyric.locked,
-                            bluetoothLyricEnabled = displayPrefs.bluetoothLyricEnabled,
-                            audioEffectsEnabled = playbackPrefs.audioEffects.isAnyEnabled,
-                            showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
-                            showCommentEntry = displayPrefs.showCommentEntry,
-                            coverEffects = displayPrefs.coverEffects,
-                            onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
-                            onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
-                            onSelectLyricFontSize = userPrefsViewModel::setLyricFontSize,
-                            onToggleLyricTranslation = userPrefsViewModel::setShowLyricTranslation,
-                            onToggleLyricRomaji = userPrefsViewModel::setShowLyricRomaji,
-                            onToggleDesktopLyric = onRequestDesktopLyricToggle,
-                            onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
-                            onOpenAudioEffects = { onShowAudioEffectsChange(true, true) },
-                            estimatedPositionProvider = audioPlayerEngine::currentEstimatedPositionMs,
-                            onCyclePlaybackMode = controls::cycleMode,
-                            onSelectQuality = playerViewModel::setPreferredQuality,
-                            onDowngradeQuality = playerViewModel::downgradeCurrentTrackQuality,
-                            onDismissWeakQualityHint = playerViewModel::dismissWeakNetworkQualityHint,
-                            onSelectPlaybackSpeed = playerViewModel::setPlaybackSpeed,
-                            onOpenSwitchSource = playerViewModel::openSwitchSource,
-                            onToggleLyricsView = playerViewModel::toggleLyricsView,
-                            onRetryLyric = playerViewModel::retryLoadLyric,
-                            onToggleFavorite = controls::toggleFavorite,
-                            onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
-                            onOpenComments = { track -> commentViewModel.open(track) },
-                            onOpenQueue = { showQueueSheet = true }
-                        )
+                        Box(if (playerChildVisible) Modifier.clearAndSetSemantics { } else Modifier) {
+                            CompositionLocalProvider(LocalTrackDetailActions provides playerDetailActions) {
+                                FullPlayerScreen(
+                                    state = playerState,
+                                    sleepTimerState = sleepTimerState,
+                                    onSleepTimerPreset = sleepTimer::setPreset,
+                                    onCancelSleepTimer = sleepTimer::cancel,
+                                    transition = motion,
+                                    isFavorite = currentTrack != null && favoriteCategories.containsDefaultFavorite(currentTrack),
+                                    onCollapse = { onShowFullPlayerChange(false) },
+                                    onTogglePlayPause = togglePlayback,
+                                    onSkipToNext = skipToNext,
+                                    onSkipToPrevious = { playWithSource { controls.dispatch(PlaybackControls.Action.PREVIOUS) } },
+                                    onSeekTo = controls::seekTo,
+                                    onSeekToLyricLine = playerViewModel::seekToLyricLine,
+                                    onNudgeLyricOffset = playerViewModel::nudgeLyricOffset,
+                                    onResetLyricOffset = playerViewModel::resetLyricOffset,
+                                    lyricTextAlign = displayPrefs.lyricTextAlign,
+                                    lyricFontSize = displayPrefs.lyricFontSize,
+                                    showLyricTranslation = displayPrefs.showLyricTranslation,
+                                    showLyricRomaji = displayPrefs.showLyricRomaji,
+                                    desktopLyricEnabled = displayPrefs.desktopLyric.enabled,
+                                    desktopLyricLocked = displayPrefs.desktopLyric.locked,
+                                    bluetoothLyricEnabled = displayPrefs.bluetoothLyricEnabled,
+                                    audioEffectsEnabled = playbackPrefs.audioEffects.isAnyEnabled,
+                                    showOriginalPlatformName = displayPrefs.showOriginalPlatformName,
+                                    showCommentEntry = displayPrefs.showCommentEntry,
+                                    coverEffects = displayPrefs.coverEffects,
+                                    onCoverEffectsChange = userPrefsViewModel::setCoverEffects,
+                                    onSelectLyricTextAlign = userPrefsViewModel::setLyricTextAlign,
+                                    onSelectLyricFontSize = userPrefsViewModel::setLyricFontSize,
+                                    onToggleLyricTranslation = userPrefsViewModel::setShowLyricTranslation,
+                                    onToggleLyricRomaji = userPrefsViewModel::setShowLyricRomaji,
+                                    onToggleDesktopLyric = onRequestDesktopLyricToggle,
+                                    onToggleBluetoothLyric = onRequestBluetoothLyricToggle,
+                                    onOpenAudioEffects = { onShowAudioEffectsChange(true, true) },
+                                    estimatedPositionProvider = audioPlayerEngine::currentEstimatedPositionMs,
+                                    onCyclePlaybackMode = controls::cycleMode,
+                                    onSelectQuality = playerViewModel::setPreferredQuality,
+                                    onDowngradeQuality = playerViewModel::downgradeCurrentTrackQuality,
+                                    onDismissWeakQualityHint = playerViewModel::dismissWeakNetworkQualityHint,
+                                    onSelectPlaybackSpeed = playerViewModel::setPlaybackSpeed,
+                                    onOpenSwitchSource = playerViewModel::openSwitchSource,
+                                    onToggleLyricsView = playerViewModel::toggleLyricsView,
+                                    onRetryLyric = playerViewModel::retryLoadLyric,
+                                    onToggleFavorite = controls::toggleFavorite,
+                                    onOpenFavoriteCategories = { track -> categoryPickerTrack = track },
+                                    onOpenComments = { track -> commentViewModel.open(track) },
+                                    onOpenQueue = { showQueueSheet = true }
+                                )
+                            }
+                        }
                     }
                 )
+                if (showFullPlayer && (playerChildVisible || playerDetailsState.pendingArtistPickerTrack != null)) {
+                    Box(
+                        if (playerChildVisible) Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                        else Modifier
+                    ) {
+                        CompositionLocalProvider(
+                            LocalTrackDetailActions provides playerDetailActions,
+                            LocalPlaybackWaveVisible provides isAppForeground
+                        ) {
+                            detailLayer(playerDetails, true)
+                        }
+                    }
+                }
 
                 AnimatedVisibility(
                     visible = showAudioEffects,

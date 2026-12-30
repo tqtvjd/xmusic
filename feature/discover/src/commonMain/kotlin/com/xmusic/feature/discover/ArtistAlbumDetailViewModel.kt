@@ -77,6 +77,30 @@ class ArtistAlbumDetailViewModel(
     }
 
     private val backStack = ArrayDeque<BackEntry>()
+    private fun ArtistDetailContentState.route() = "artist:${platform.id}:" +
+        (artistId?.takeIf { it.isNotBlank() }?.let { "id:$it" } ?: "name:${artistName.trim()}")
+
+    private fun AlbumDetailContentState.route() = "album:${platform.id}:" +
+        (albumId?.takeIf { it.isNotBlank() }?.let { "id:$it" } ?: "name:${albumName.trim()}:${artistName.trim()}")
+
+    private fun BackEntry.route() = when (this) {
+        is BackEntry.Artist -> state.route()
+        is BackEntry.Album -> state.route()
+    }
+
+    private fun currentEntry(): BackEntry? {
+        val current = _uiState.value
+        return when (current.activePage) {
+            DetailPageType.ARTIST -> BackEntry.Artist(current.artistState)
+            DetailPageType.ALBUM -> BackEntry.Album(current.albumState)
+            null -> null
+        }
+    }
+
+    // 最后一项是当前页。界面只为仍在历史中的页面保留滚动与简介状态。
+    val routes: List<String>
+        get() = backStack.map { it.route() } + listOfNotNull(currentEntry()?.route())
+
     private var loadJob: Job? = null
     private var requestToken: Long = 0L
 
@@ -143,17 +167,13 @@ class ArtistAlbumDetailViewModel(
         artistName: String,
         pushToBackStack: Boolean = false
     ) {
-        if (pushToBackStack) {
-            pushCurrentToBackStack()
-        } else {
-            backStack.clear()
-        }
         val nextArtist = ArtistDetailContentState(
             platform = platform,
             artistId = artistId,
             artistName = artistName,
             isLoading = true
         )
+        if (reuseOrPush(BackEntry.Artist(nextArtist), pushToBackStack)) return
         _uiState.update {
             it.copy(
                 activePage = DetailPageType.ARTIST,
@@ -173,11 +193,6 @@ class ArtistAlbumDetailViewModel(
         artistName: String,
         pushToBackStack: Boolean = false
     ) {
-        if (pushToBackStack) {
-            pushCurrentToBackStack()
-        } else {
-            backStack.clear()
-        }
         val nextAlbum = AlbumDetailContentState(
             platform = platform,
             albumId = albumId,
@@ -185,6 +200,7 @@ class ArtistAlbumDetailViewModel(
             artistName = artistName,
             isLoading = true
         )
+        if (reuseOrPush(BackEntry.Album(nextAlbum), pushToBackStack)) return
         _uiState.update {
             it.copy(
                 activePage = DetailPageType.ALBUM,
@@ -313,6 +329,10 @@ class ArtistAlbumDetailViewModel(
             return true
         }
         if (current.activePage == null) return false
+        return popPage()
+    }
+
+    private fun popPage(): Boolean {
         loadJob?.cancel()
         requestToken++
         val prev = backStack.removeLastOrNull()
@@ -361,13 +381,47 @@ class ArtistAlbumDetailViewModel(
         _uiState.value = ArtistAlbumDetailUiState()
     }
 
-    private fun pushCurrentToBackStack() {
-        val current = _uiState.value
-        when (current.activePage) {
-            DetailPageType.ARTIST -> backStack.addLast(BackEntry.Artist(current.artistState))
-            DetailPageType.ALBUM -> backStack.addLast(BackEntry.Album(current.albumState))
-            null -> Unit
+    // 通过名称进入时，接口可能补全 ID。后续按 ID 回跳仍复用首次进入时的界面键。
+    private fun BackEntry.matches(target: BackEntry): Boolean {
+        if (route() == target.route()) return true
+        return when {
+            this is BackEntry.Artist && target is BackEntry.Artist -> {
+                val previous = state.artistId?.takeIf { it.isNotBlank() }
+                    ?: state.detail?.takeUnless { it.isFallbackSearch }?.id
+                val next = target.state.artistId
+                state.platform == target.state.platform &&
+                    if (!previous.isNullOrBlank() && !next.isNullOrBlank()) previous == next
+                    else state.artistName.trim() == target.state.artistName.trim()
+            }
+            this is BackEntry.Album && target is BackEntry.Album -> {
+                val previous = state.albumId?.takeIf { it.isNotBlank() }
+                    ?: state.detail?.takeUnless { it.isFallbackSearch }?.id
+                val next = target.state.albumId
+                state.platform == target.state.platform &&
+                    if (!previous.isNullOrBlank() && !next.isNullOrBlank()) previous == next
+                    else state.albumName.trim() == target.state.albumName.trim() &&
+                        state.artistName.trim() == target.state.artistName.trim()
+            }
+            else -> false
         }
+    }
+
+    private fun reuseOrPush(target: BackEntry, push: Boolean): Boolean {
+        if (!push) {
+            backStack.clear()
+            return false
+        }
+        val current = currentEntry() ?: return false
+        if (current.matches(target)) return true
+        val index = backStack.indexOfFirst { it.matches(target) }
+        if (index >= 0) {
+            while (backStack.lastIndex > index) backStack.removeLast()
+            return popPage()
+        }
+        // 总计四页，保留入口和离当前最近的两项历史。
+        if (backStack.size == 3) backStack.removeAt(1)
+        backStack.addLast(current)
+        return false
     }
 
     private fun fetchArtist(platform: MusicPlatform, artistId: String?, artistName: String) {
