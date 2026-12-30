@@ -557,7 +557,10 @@ function syncPlayerInteraction(active, expansion) {
       suspendedLayers.add(node);
     }
   }
-  fullPlayer.inert = layer !== 'full';
+  fullPlayer.inert = Boolean(state.playerOrigin) || layer !== 'full';
+  for (const overlay of phoneFrame.querySelectorAll('#overlay-album-detail, #overlay-artist-detail')) {
+    overlay.inert = layer !== 'mini' && !state.playerOrigin;
+  }
   if (!returnFocus || active) return;
   if (layer === 'full') {
     fullPlayer.querySelector('.fp-topbar button').focus({preventScroll:true});
@@ -576,7 +579,8 @@ document.addEventListener('keydown', event => {
       !fullPlayer.classList.contains('active') || phoneFrame.querySelector('.scrim.active, #overlay-audio-effects.active')) return;
   event.preventDefault();
   event.stopPropagation();
-  if (state.coverEffectsPopoverOpen) closeCoverEffectsPopover();
+  if (state.playerOrigin) closeArtistOrAlbumDetail();
+  else if (state.coverEffectsPopoverOpen) closeCoverEffectsPopover();
   else if (drag?.active) showPlayer(drag.start);
   else closeFullPlayer();
 }, true);
@@ -714,7 +718,6 @@ if (fpArtistEl) {
   const triggerArtist = () => {
     const track = currentTrack();
     if (!track || state.playbackError) return;
-    closeFullPlayer(true);
     globalThis.openArtistFromTrack?.(track.id);
   };
   fpArtistEl.addEventListener('click', (e) => {
@@ -766,13 +769,13 @@ function openPlayerMoreSheet() {
     {
       label: '查看歌手',
       active: false,
-      onclick: `closePlayerMoreSheet();closeFullPlayer(true);openArtistFromTrack('${t.id}')`,
+      onclick: `closePlayerMoreSheet();openArtistFromTrack('${t.id}')`,
       icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>`
     },
     ...(t.album ? [{
       label: '查看专辑',
       active: false,
-      onclick: `closePlayerMoreSheet();closeFullPlayer(true);openAlbumFromTrack('${t.id}')`,
+      onclick: `closePlayerMoreSheet();openAlbumFromTrack('${t.id}')`,
       icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/></svg>`
     }] : [])
   ];

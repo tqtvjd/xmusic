@@ -9,8 +9,7 @@ import {
 } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
 import { escapeHtml } from '../../core/utils.js';
-
-let artistBioExpanded = false;
+import { visitDetail, backDetail } from '../../state/detail-navigation.js';
 
 function parseTrackArtists(artistStr) {
   const parts = String(artistStr || '')
@@ -27,7 +26,7 @@ function openArtistFromTrack(trackId) {
   if (artists.length === 0) return;
   if (artists.length === 1) {
     const id = track.artistIds?.[0] || artists[0];
-    openArtistDetail(id, track.platform, { pushHistory: false });
+    openArtistDetail(id, track.platform);
     return;
   }
   openArtistPickerSheet(artists, track);
@@ -53,7 +52,7 @@ function openArtistPickerSheet(artists, track) {
             class="artist-picker-item"
             data-artist-id="${escapeHtml(artistId)}"
             data-platform="${escapeHtml(track?.platform || '')}"
-            onclick="closeArtistPickerSheet();openArtistDetail(this.dataset.artistId,this.dataset.platform,{pushHistory:false})">
+            onclick="closeArtistPickerSheet();openArtistDetail(this.dataset.artistId,this.dataset.platform)">
             <span class="artist-picker-avatar" style="background:${escapeHtml(grad)};">${escapeHtml(name.slice(0, 1))}</span>
             <span class="artist-picker-name">${escapeHtml(name)}</span>
             ${ICONS.chevronRight}
@@ -69,52 +68,11 @@ function closeArtistPickerSheet() {
   document.getElementById('artist-picker-scrim')?.classList.remove('active');
 }
 
-function openArtistDetail(artistIdOrName, platform = '', options = {}) {
-  const pushHistory = Boolean(options?.pushHistory);
-  if (pushHistory) {
-    if (state.selectedAlbumDetail) {
-      state.detailBackStack.push({ type: 'album', data: state.selectedAlbumDetail });
-    } else if (state.selectedArtistDetail) {
-      state.detailBackStack.push({ type: 'artist', data: state.selectedArtistDetail });
-    }
-  } else {
-    state.detailBackStack = [];
-  }
-  state.selectedAlbumDetail = null;
-  state.selectedArtistDetail = getArtistDetailData(artistIdOrName, platform || '聚合搜索');
-  state.artistDetailTab = 'songs';
-  state.artistDetailSearchOpen = false;
-  state.artistDetailSearchQuery = '';
-  artistBioExpanded = false;
-  renderAll();
+function openArtistDetail(artistIdOrName, platform = '') {
+  visitDetail('artist', getArtistDetailData(artistIdOrName, platform || '聚合搜索'));
 }
 
-function closeArtistOrAlbumDetail() {
-  const prev = state.detailBackStack.pop();
-  if (prev?.type === 'artist') {
-    state.selectedAlbumDetail = null;
-    state.selectedArtistDetail = prev.data;
-    state.artistDetailSearchOpen = false;
-    state.artistDetailSearchQuery = '';
-    renderAll();
-    return;
-  }
-  if (prev?.type === 'album') {
-    state.selectedArtistDetail = null;
-    state.selectedAlbumDetail = prev.data;
-    state.albumDetailSearchOpen = false;
-    state.albumDetailSearchQuery = '';
-    renderAll();
-    return;
-  }
-  state.selectedArtistDetail = null;
-  state.selectedAlbumDetail = null;
-  state.artistDetailSearchOpen = false;
-  state.artistDetailSearchQuery = '';
-  state.albumDetailSearchOpen = false;
-  state.albumDetailSearchQuery = '';
-  renderAll();
-}
+function closeArtistOrAlbumDetail() { backDetail(); }
 
 function switchArtistDetailTab(tab) {
   state.artistDetailTab = tab;
@@ -126,9 +84,9 @@ function switchArtistDetailTab(tab) {
 }
 
 function toggleArtistBio() {
-  artistBioExpanded = !artistBioExpanded;
+  state.artistBioExpanded = !state.artistBioExpanded;
   const wrap = document.querySelector('#overlay-artist-detail .artist-bio-wrap');
-  if (wrap) wrap.classList.toggle('expanded', artistBioExpanded);
+  if (wrap) wrap.classList.toggle('expanded', state.artistBioExpanded);
 }
 
 function setArtistSearchOpen(next) {
@@ -261,7 +219,7 @@ function renderArtistDetail() {
           </div>
         </div>
         ${artist.bio ? `
-        <div class="artist-bio-wrap ${artistBioExpanded ? 'expanded' : ''}" onclick="toggleArtistBio()">
+        <div class="artist-bio-wrap ${state.artistBioExpanded ? 'expanded' : ''}" onclick="toggleArtistBio()">
           <div class="artist-bio-text">${escapeHtml(artist.bio)}</div>
           <span class="artist-bio-chevron">${ICONS.chevronDown}</span>
         </div>
@@ -302,7 +260,7 @@ function renderArtistDetail() {
                 data-album-id="${escapeHtml(al.id)}"
                 data-artist="${escapeHtml(artist.name)}"
                 data-platform="${escapeHtml(al.platform || artist.platform)}"
-                onclick="openAlbumDetail(this.dataset.albumId,this.dataset.artist,this.dataset.platform,{pushHistory:true})">
+                onclick="openAlbumDetail(this.dataset.albumId,this.dataset.artist,this.dataset.platform)">
                 <div class="cover artist-album-cover" style="background:${escapeHtml(alGrad)};">
                   <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                 </div>

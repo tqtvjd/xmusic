@@ -8,38 +8,22 @@ import {
 } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
 import { escapeHtml } from '../../core/utils.js';
-
-let albumBioExpanded = false;
+import { visitDetail } from '../../state/detail-navigation.js';
 
 function openAlbumFromTrack(trackId) {
   const track = findTrackById(trackId);
   if (!track || !track.album) return;
-  openAlbumDetail(track.albumId || track.album, track.artist, track.platform, { pushHistory: false });
+  openAlbumDetail(track.albumId || track.album, track.artist, track.platform);
 }
 
-function openAlbumDetail(albumIdOrName, fallbackArtist = '', platform = '', options = {}) {
-  const pushHistory = Boolean(options?.pushHistory);
-  if (pushHistory) {
-    if (state.selectedArtistDetail) {
-      state.detailBackStack.push({ type: 'artist', data: state.selectedArtistDetail });
-    } else if (state.selectedAlbumDetail) {
-      state.detailBackStack.push({ type: 'album', data: state.selectedAlbumDetail });
-    }
-  } else {
-    state.detailBackStack = [];
-  }
-  state.selectedArtistDetail = null;
-  state.selectedAlbumDetail = getAlbumDetailData(albumIdOrName, fallbackArtist, platform || '聚合搜索');
-  state.albumDetailSearchOpen = false;
-  state.albumDetailSearchQuery = '';
-  albumBioExpanded = false;
-  renderAll();
+function openAlbumDetail(albumIdOrName, fallbackArtist = '', platform = '') {
+  visitDetail('album', getAlbumDetailData(albumIdOrName, fallbackArtist, platform || '聚合搜索'));
 }
 
 function toggleAlbumBio() {
-  albumBioExpanded = !albumBioExpanded;
+  state.albumBioExpanded = !state.albumBioExpanded;
   const wrap = document.querySelector('#overlay-album-detail .album-bio-wrap');
-  if (wrap) wrap.classList.toggle('expanded', albumBioExpanded);
+  if (wrap) wrap.classList.toggle('expanded', state.albumBioExpanded);
 }
 
 function setAlbumSearchOpen(next) {
@@ -119,7 +103,7 @@ function openArtistFromAlbum() {
   if (!album) return;
   const target = album.artistIds?.[0] || album.artist;
   if (target) {
-    openArtistDetail(target, album.platform, { pushHistory: true });
+    openArtistDetail(target, album.platform);
   }
 }
 
@@ -186,7 +170,7 @@ function renderAlbumDetail() {
           </div>
         </div>
         ${album.bio ? `
-        <div class="album-bio-wrap ${albumBioExpanded ? 'expanded' : ''}" onclick="toggleAlbumBio()">
+        <div class="album-bio-wrap ${state.albumBioExpanded ? 'expanded' : ''}" onclick="toggleAlbumBio()">
           <div class="album-bio-text">${escapeHtml(album.bio)}</div>
           <span class="album-bio-chevron">${ICONS.chevronDown}</span>
         </div>

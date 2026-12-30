@@ -33,6 +33,7 @@ function switchTab(tab) {
   state.selectedArtistDetail = null;
   state.selectedAlbumDetail = null;
   state.detailBackStack = [];
+  state.playerOrigin = null;
   globalThis.closeArtistPickerSheet?.();
   state.showFavoritesOverlay = false;
   state.showHistoryOverlay = false;
@@ -136,7 +137,15 @@ function syncChromeVisibility(routeMs) {
     galleryActive
   );
   phone.querySelectorAll('.screen').forEach(screen => { screen.inert = hasOverlay; });
-  const miniVisible = state.showMiniBar &&
+  const child = Boolean(state.playerOrigin);
+  phone.classList.toggle('player-child', child);
+  if (state.isFullPlayerOpen) {
+    document.getElementById('full-player').inert = child;
+  }
+  for (const overlay of phone.querySelectorAll('#overlay-album-detail, #overlay-artist-detail')) {
+    overlay.inert = state.isFullPlayerOpen && !child;
+  }
+  const miniVisible = state.showMiniBar && !child &&
     !document.activeElement?.matches('#screen-search input') &&
     !state.showSettingsOverlay &&
     !state.showDisplayOverlay &&
@@ -304,7 +313,8 @@ function renderAll() {
   renderHistoryOverlay();
   globalThis.renderLocalMusicOverlay?.();
   renderSettings();
-  renderDetail();
+  if (state.selectedDetailPlaylist && state.isFullPlayerOpen) updateDetailBody();
+  else renderDetail();
   globalThis.renderArtistDetail?.();
   globalThis.renderAlbumDetail?.();
   renderSkinOverlay();

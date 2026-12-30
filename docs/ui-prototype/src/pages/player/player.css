@@ -1006,3 +1006,9 @@
   }
   .motion-preview .console { max-width: 100%; position: static; }
 }
+
+/* 全屏子页沿用详情组件，保留播放器位置并隔离被覆盖的控件。 */
+#phone.player-child {
+  #full-player, #player-art, .bottom-dock { visibility: hidden; pointer-events: none; }
+  #overlay-artist-detail.active, #overlay-album-detail.active { z-index: 35; }
+}
