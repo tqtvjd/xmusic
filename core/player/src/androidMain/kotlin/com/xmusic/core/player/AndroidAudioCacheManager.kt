@@ -84,7 +84,13 @@ class AndroidAudioCacheManager private constructor(
             .setCache(simpleCache)
             .setCacheWriteDataSinkFactory(null)
         val onlineFactory = DataSource.Factory {
-            if (isCacheEnabled()) streamingFactory.createDataSource() else upstreamFactory.createDataSource()
+            if (isCacheEnabled()) {
+                TailCompletingDataSource(streamingFactory.createDataSource()) { key, start ->
+                    isCacheEnabled() && (start == 0L || simpleCache.isCached(key, 0, start))
+                }
+            } else {
+                upstreamFactory.createDataSource()
+            }
         }
         return DataSource.Factory {
             AudioPlaybackDataSource(onlineFactory, cacheOnlyFactory, ::isFullyCached, upstreamFactory)

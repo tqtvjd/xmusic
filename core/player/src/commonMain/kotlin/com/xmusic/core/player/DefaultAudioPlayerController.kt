@@ -18,6 +18,8 @@ import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.isLocalTrack
+import com.xmusic.core.model.PlaybackLogContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,7 +79,8 @@ internal data class LoadRequest(
     /** 诊断日志标识当前装载动作来源（PLAY / NEXT / PREV / RESUME / RELOAD）。 */
     val action: String = "PLAY",
     /** 是否由用户手动换源触发。 */
-    val isManualSwitch: Boolean = false
+    val isManualSwitch: Boolean = false,
+    val triedVersions: Set<Pair<MusicPlatform, String>> = emptySet()
 )
 
 /**
@@ -189,11 +192,11 @@ class DefaultAudioPlayerController(
         val reqId: Long,
         val action: String,
         val platform: String,
-        val trackId: String,
-        val name: String,
         val reqQuality: String,
         val autoMode: String,
-        val prefetchHit: Boolean,
+        var prefetchHit: Boolean,
+        val attempt: Int = 1,
+        val requestStart: kotlin.time.TimeMark = TimeSource.Monotonic.markNow(),
         val startMark: kotlin.time.TimeMark = TimeSource.Monotonic.markNow()
     ) {
         var resolveEndMark: kotlin.time.TimeMark? = null
@@ -203,13 +206,28 @@ class DefaultAudioPlayerController(
         var targetType: String = "NONE"
         var switched: Boolean = false
         var durationVerified: Boolean = false
-        var loggedPlaying: Boolean = false
+        var finished: Boolean = false
     }
 
     private var activeLoadTrace: ActiveLoadTrace? = null
 
-    private fun sanitizePerfField(raw: String): String =
-        raw.replace('\n', ' ').replace('\r', ' ').replace('=', ':').replace(' ', '_').take(64)
+    private var prefetchSequence = 0L
+
+    private fun finishPendingTrace(outcome: String) {
+        val trace = activeLoadTrace?.takeUnless { it.finished } ?: return
+        trace.finished = true
+        logger.playback(TAG, "[PlaybackPerf] event=LOAD_END scope=FRONT reqId=${trace.reqId} " +
+            "attempt=${trace.attempt} platform=${trace.platform} outcome=$outcome " +
+            "totalMs=${trace.requestStart.elapsedNow().inWholeMilliseconds}")
+    }
+
+    private fun beginTrace(trace: ActiveLoadTrace) {
+        finishPendingTrace("SUPERSEDED")
+        activeLoadTrace = trace
+        logger.playback(TAG, "[PlaybackPerf] event=LOAD_START scope=FRONT reqId=${trace.reqId} " +
+            "attempt=${trace.attempt} action=${trace.action} platform=${trace.platform} " +
+            "reqQuality=${trace.reqQuality} autoMode=${trace.autoMode} prefetchClaimed=${trace.prefetchHit}")
+    }
     private val recovery = RecoveryPolicy(SmartSkipPlugin {
         pluginSettings?.value?.smartSkipDurationMismatch ?: isSmartSkipEnabled()
     })
@@ -573,18 +591,16 @@ class DefaultAudioPlayerController(
             return
         }
         if (live.hasPreparedCurrentTrack && engineState.status == PlaybackStatus.PLAYING) {
-            activeLoadTrace?.takeIf { !it.loggedPlaying }?.let { trace ->
-                trace.loggedPlaying = true
-                val totalMs = trace.startMark.elapsedNow().inWholeMilliseconds
+            activeLoadTrace?.takeIf { !it.finished && it.targetType != "NONE" }?.let { trace ->
+                trace.finished = true
+                val totalMs = trace.requestStart.elapsedNow().inWholeMilliseconds
                 val engineMs = trace.resolveEndMark?.elapsedNow()?.inWholeMilliseconds ?: totalMs
-                logger.d(
-                    TAG,
-                    "[PlaybackPerf] event=PLAYING_READY reqId=${trace.reqId} action=${trace.action} " +
+                val summary = "[PlaybackPerf] event=PLAYING_READY scope=FRONT reqId=${trace.reqId} attempt=${trace.attempt} action=${trace.action} " +
                         "platform=${trace.platform} srcPlatform=${trace.srcPlatform} switched=${trace.switched} " +
                         "reqQuality=${trace.reqQuality} actualQuality=${trace.actualQuality} targetType=${trace.targetType} " +
                         "prefetchHit=${trace.prefetchHit} durationVerified=${trace.durationVerified} " +
                         "resolveMs=${trace.resolveMs} engineMs=$engineMs totalMs=$totalMs"
-                )
+                logger.playback(TAG, summary)
             }
             engine.updateLoadingStatus(null)
             clearPendingNetworkRecovery()
@@ -802,6 +818,7 @@ class DefaultAudioPlayerController(
         live.leaveTransition()
         if (_state.value.status == PlaybackStatus.PLAYING) return@dispatch
         val position = live.resumePositionUntilPlaying ?: _state.value.positionMs
+        if (timeoutOwner != null) finishPendingTrace("START_TIMEOUT")
         abandonLoad()
         clearPreloadedState()
         // 保留手选来源与已交付资源：用户再次续播会经 loadAndPlay 重新设定。
@@ -872,8 +889,6 @@ class DefaultAudioPlayerController(
                     reqId = requestId,
                     action = "NEXT",
                     platform = plan.original.platform.id,
-                    trackId = plan.original.id,
-                    name = sanitizePerfField(plan.original.name),
                     reqQuality = plan.quality.lxKey,
                     autoMode = (pluginSettings?.value?.effectiveAutoSwitchSourceMode ?: AutoSwitchSourceMode.PLAYABLE_FIRST).name,
                     prefetchHit = true
@@ -890,13 +905,7 @@ class DefaultAudioPlayerController(
                     switched = resource.platform != plan.original.platform || resource.id != plan.original.id
                     durationVerified = plan.ready?.durationVerified ?: true
                 }
-                activeLoadTrace = trace
-                logger.d(
-                    TAG,
-                    "[PlaybackPerf] event=LOAD_START reqId=${trace.reqId} action=NEXT platform=${trace.platform} " +
-                        "trackId=${trace.trackId} name=${trace.name} reqQuality=${trace.reqQuality} " +
-                        "autoMode=${trace.autoMode} prefetchHit=true"
-                )
+                beginTrace(trace)
                 val token = requestId
                 transitionTimeout?.cancel()
                 transitionTimeout = scope.launch {
@@ -1432,6 +1441,7 @@ class DefaultAudioPlayerController(
      * 不触碰引擎绑定与断点，由调用方按场景组合。
      */
     private fun abandonLoad() {
+        finishPendingTrace("CANCELLED")
         cancelSystemLookup()
         live.leaveTransition()
         requestId++
@@ -1868,35 +1878,30 @@ class DefaultAudioPlayerController(
         var resolvedGeneration = scriptGeneration()
         val autoModeName = (pluginSettings?.value?.effectiveAutoSwitchSourceMode
             ?: AutoSwitchSourceMode.PLAYABLE_FIRST).name
+        val prior = activeLoadTrace?.takeIf { request.retried && it.reqId == token && !it.finished }
+        if (prior != null) finishPendingTrace("RETRY")
         val trace = ActiveLoadTrace(
             reqId = token,
             action = request.action,
             platform = track.platform.id,
-            trackId = track.id,
-            name = sanitizePerfField(track.name),
+            attempt = (prior?.attempt ?: 0) + 1,
+            requestStart = prior?.requestStart ?: TimeSource.Monotonic.markNow(),
             reqQuality = quality.lxKey,
             autoMode = autoModeName,
             prefetchHit = claimed != null
         )
-        activeLoadTrace = trace
-        logger.d(
-            TAG,
-            "[PlaybackPerf] event=LOAD_START reqId=${trace.reqId} action=${trace.action} platform=${trace.platform} " +
-                "trackId=${trace.trackId} name=${trace.name} reqQuality=${trace.reqQuality} " +
-                "autoMode=${trace.autoMode} prefetchHit=${trace.prefetchHit}"
-        )
+        beginTrace(trace)
 
         fun onResolveFailed(req: LoadRequest, failure: Resolution.Failed) {
             if (activeLoadTrace?.reqId == token) {
                 val rMs = trace.startMark.elapsedNow().inWholeMilliseconds
                 trace.resolveEndMark = TimeSource.Monotonic.markNow()
                 trace.resolveMs = rMs
-                val safeErr = sanitizePerfField(failure.error.message)
-                logger.w(
+                logger.playback(
                     TAG,
-                    "[PlaybackPerf] event=RESOLVE_DONE reqId=$token ok=false resolveMs=$rMs " +
+                    "[PlaybackPerf] event=RESOLVE_DONE scope=FRONT reqId=$token attempt=${trace.attempt} platform=${trace.platform} ok=false resolveMs=$rMs " +
                         "targetType=NONE switched=false srcPlatform=none actualQuality=none " +
-                        "durationVerified=false errorKind=${failure.kind.name} error=$safeErr"
+                        "durationVerified=false errorKind=${failure.kind.name} budgetExhausted=${failure.exhaustedAggregateRace}"
                 )
             }
             val position = live.pendingRestorePositionMs ?: safeStartMs
@@ -1904,19 +1909,25 @@ class DefaultAudioPlayerController(
             val isNetworkFailure = finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
                 (networkStatus?.value?.hasConnectivityIssue == true &&
                     (finalFailure.error is AppError.Network || finalFailure.error is AppError.Timeout))
-            val skipRetryForNetwork = finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
+            val skipRetry = failure.exhaustedAggregateRace ||
+                finalFailure.kind == FailureKind.NETWORK_OFFLINE ||
                 (finalFailure.kind == FailureKind.GLOBAL && isNetworkFailure) ||
                 req.strictQualityCandidates != null
             if (finalFailure.kind != FailureKind.MAINTENANCE &&
-                !skipRetryForNetwork &&
+                !skipRetry &&
                 recovery.mayRetry(live.playAfterResolve, req.selected != null)
             ) {
-                // 时长不符且为自动解析时，才让插件登记备用来源。
+                // 仅自动换源允许跳过已确认的错版或全档无链接原曲。
                 val alternativesOnly = req.alternativesOnly || failure.kind == FailureKind.MISMATCH &&
                     req.selected == null && resolver.plugin.begin() != null
-                loadAndPlayCurrentTrack(req.reload(position, retried = true, onlineOnly = true, alternativesOnly = alternativesOnly))
+                val sameScript = resolvedGeneration == scriptGeneration()
+                val tried = if (sameScript) failure.triedVersions else emptySet()
+                val skipPrimary = (track.platform to track.id) in tried && req.selected == null && resolver.plugin.begin() != null
+                val retry = req.reload(position, retried = true, onlineOnly = true, alternativesOnly = alternativesOnly || skipPrimary)
+                loadAndPlayCurrentTrack(if (tried.isEmpty()) retry else retry.copy(triedVersions = tried))
                 return
             }
+            finishPendingTrace("FAILED")
             live.endResolving()
             if (req.previous != null) {
                 engine.updateLoadingStatus(null)
@@ -2007,15 +2018,16 @@ class DefaultAudioPlayerController(
                 trace.resolveMs = rMs
                 trace.srcPlatform = resource.platform.id
                 trace.actualQuality = actualQuality.lxKey
-                trace.targetType = when (ready.target) {
-                    is EnginePlayTarget.Cached -> "CACHED"
-                    is EnginePlayTarget.Stream -> "STREAM"
+                trace.targetType = when {
+                    resource.isLocalTrack -> "LOCAL"
+                    ready.target is EnginePlayTarget.Cached -> "CACHED"
+                    else -> "STREAM"
                 }
                 trace.switched = switched
                 trace.durationVerified = ready.durationVerified
-                logger.d(
+                logger.playback(
                     TAG,
-                    "[PlaybackPerf] event=RESOLVE_DONE reqId=$token ok=true resolveMs=$rMs " +
+                    "[PlaybackPerf] event=RESOLVE_DONE scope=FRONT reqId=$token attempt=${trace.attempt} platform=${trace.platform} ok=true resolveMs=$rMs " +
                         "targetType=${trace.targetType} switched=$switched srcPlatform=${trace.srcPlatform} " +
                         "actualQuality=${trace.actualQuality} durationVerified=${ready.durationVerified} errorKind=NONE error=NONE"
                 )
@@ -2087,7 +2099,7 @@ class DefaultAudioPlayerController(
             prefetchNextTrack()
         }
 
-        resolveJob = scope.launch {
+        resolveJob = scope.launch(PlaybackLogContext(token, background = false)) {
             var effectiveOnlineOnly = request.onlineOnly
             var effectiveAlternativesOnly = request.alternativesOnly
             var effectiveExcludedPlatforms = request.excludedPlatforms
@@ -2127,10 +2139,12 @@ class DefaultAudioPlayerController(
                 }
             }
             val readyNext = claimed?.await()?.takeIf { it.eligible() }
+            trace.prefetchHit = readyNext != null
             val result = readyNext ?: resolver.resolve(track, quality, auto = selected == null && effectiveSelected == track,
                 selected = effectiveSelected, onlineOnly = effectiveOnlineOnly, alternativesOnly = effectiveAlternativesOnly,
                 position = { live.pendingRestorePositionMs ?: safeStartMs },
                 excludedPlatforms = effectiveExcludedPlatforms,
+                triedVersions = request.triedVersions,
                 allowQualityFallback = allowQualityFallback,
                 preferExactCacheQuality = request.preferExactCacheQuality,
                 strictQualityCandidates = request.strictQualityCandidates ?: request.fallbackQualityCandidates,
@@ -2235,6 +2249,7 @@ class DefaultAudioPlayerController(
     }
 
     private fun failPlayback(error: AppError, preservePositionMs: Long? = null) {
+        finishPendingTrace("ENGINE_FAILED")
         // 保留断点意图：用户通过 play() 或 resumeCurrentTrack() 重试时均从同一位置重新装载。
         live.invalidateActive()
         if (preservePositionMs != null) {
@@ -2454,17 +2469,20 @@ class DefaultAudioPlayerController(
             return
         }
         prefetchDeferredByNetwork = false
+        val prefetchId = ++prefetchSequence
         prefetch.schedule(index, track, id, targetQuality, session, resolve = {
             val prefetchMark = TimeSource.Monotonic.markNow()
             // 复用资源时优先升级为本地完整缓存，防止重复走网络或直链 Token 过期。
             if (repeat) reusableResource()?.let { return@schedule upgradeReusableToCachedIfAvailable(it) }
             var resolvedGeneration = scriptGeneration()
-            val resolved = resolver.resolve(
-                track,
-                targetQuality,
-                auto = true,
-                onScriptReadyGeneration = { gen -> if (gen != null) resolvedGeneration = gen }
-            ) as? Resolution.Ready
+            val resolved = withContext(PlaybackLogContext(prefetchId, background = true)) {
+                resolver.resolve(
+                    track,
+                    targetQuality,
+                    auto = true,
+                    onScriptReadyGeneration = { gen -> if (gen != null) resolvedGeneration = gen }
+                ) as? Resolution.Ready
+            }
             val pMs = prefetchMark.elapsedNow().inWholeMilliseconds
             if (resolved != null) {
                 val pTarget = when (resolved.target) {
@@ -2473,16 +2491,16 @@ class DefaultAudioPlayerController(
                 }
                 val pQuality = targetQualityOf(resolved.target).lxKey
                 val pSwitched = resolved.track.platform != track.platform || resolved.track.id != track.id
-                logger.d(
+                logger.playback(
                     TAG,
-                    "[PlaybackPerf] event=PREFETCH_DONE platform=${track.platform.id} trackId=${track.id} " +
+                    "[PlaybackPerf] event=PREFETCH_DONE scope=PREFETCH prefetchId=$prefetchId platform=${track.platform.id} " +
                         "reqQuality=${targetQuality.lxKey} ok=true ms=$pMs targetType=$pTarget " +
                         "switched=$pSwitched srcPlatform=${resolved.track.platform.id} actualQuality=$pQuality"
                 )
             } else {
-                logger.w(
+                logger.playback(
                     TAG,
-                    "[PlaybackPerf] event=PREFETCH_DONE platform=${track.platform.id} trackId=${track.id} " +
+                    "[PlaybackPerf] event=PREFETCH_DONE scope=PREFETCH prefetchId=$prefetchId platform=${track.platform.id} " +
                         "reqQuality=${targetQuality.lxKey} ok=false ms=$pMs targetType=NONE switched=false srcPlatform=none actualQuality=none"
                 )
             }

@@ -2059,8 +2059,423 @@ class AutoSwitchSourcePlaybackTest {
         assertEquals(1, resolvedIds.count { it.startsWith("tx_") }, "冷却平台其余版本应被立即跳过: $resolvedIds")
     }
 
+    private val alternatives = listOf(MusicPlatform.TX, MusicPlatform.KW, MusicPlatform.KG, MusicPlatform.MG)
+        .map { wyTrack.copy(id = it.id, songMid = it.id, platform = it) }
+
+    private class PerformanceLog : com.xmusic.core.model.AppLogger by com.xmusic.core.model.NoOpAppLogger {
+        val lines = mutableListOf<String>()
+        override fun playback(tag: String, message: String) { lines += message }
+    }
+
+    private fun emptyRoutes() = AppResult.Failure(AppError.ScriptExecutionFailed("无有效链接", routesExhausted = true))
+
     @Test
-    fun `聚合脚本模式下限制备选解析单并发且平台超时后不再连撞同平台其余版本`() = runTest {
+    fun `后台预取失败与前台起播日志分离且预取不制造前台失败`() = runTest {
+        val log = PerformanceLog()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track == secondTrack) emptyRoutes()
+                else AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope, logger = log
+        )
+        controller.playQueue(listOf(wyTrack, secondTrack))
+        runCurrent()
+        assertEquals(1, log.lines.count { "event=PLAYING_READY scope=FRONT" in it })
+        assertTrue(log.lines.any { "event=PREFETCH_DONE scope=PREFETCH" in it && "ok=false" in it })
+        assertTrue(log.lines.any { "event=RESOLVE_SUMMARY scope=PREFETCH" in it && "outcome=FAILED" in it })
+        assertFalse(log.lines.any { "scope=FRONT" in it && "ok=false" in it })
+    }
+
+    @Test
+    fun `多平台无链接且另一平台超时才提前结束最后一路卡住的查询并保留在途预检`() = runTest {
+        for (probing in listOf(false, true)) {
+            val log = PerformanceLog()
+            val scores = PlatformPriorityTracker()
+            val controller = DefaultAudioPlayerController(
+                urlResolver = PlayUrlResolver { track, quality ->
+                    when (track.platform) {
+                        MusicPlatform.TX, MusicPlatform.KW -> { delay(1_000L); emptyRoutes() }
+                        MusicPlatform.KG -> {
+                            delay(if (probing) 9_500L else 30_000L)
+                            AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                        }
+                        else -> { delay(30_000L); emptyRoutes() }
+                    }
+                },
+                engine = SimpleFakeEngine(), scope = backgroundScope, logger = log, platformPriorityTracker = scores,
+                isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+                durationProber = AudioDurationProber { _, _ -> delay(2_000L); wyTrack.durationMs },
+                fallbackProvider = TrackSourceFallbackProvider { alternatives.take(3) }
+            )
+            controller.playTrack(wyTrack)
+            advanceTimeBy(16_100L)
+            assertEquals(0, scores.scoreOf(MusicPlatform.KG))
+            if (probing) {
+                advanceTimeBy(1_500L)
+                assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+                assertFalse(log.lines.any { "EARLY_TIMEOUT" in it })
+            } else {
+                assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+                assertTrue(log.lines.any { "EARLY_TIMEOUT" in it })
+                assertEquals(1, log.lines.count { "event=LOAD_START" in it })
+            }
+        }
+    }
+
+    @Test
+    fun `同平台两次明确无链接后等待其他在途来源但不封死第三个版本`() = runTest {
+        for (otherWins in listOf(true, false)) {
+            val calls = mutableListOf<String>()
+            val versions = (1..3).map { txFallback.copy(id = "v$it") }
+            val controller = DefaultAudioPlayerController(
+                urlResolver = PlayUrlResolver { track, quality ->
+                    calls += track.id
+                    if (track == wyTrack) delay(if (otherWins) 5_950L else 30_000L)
+                    if (track == versions.last() || track == wyTrack && otherWins) {
+                        AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                    } else emptyRoutes()
+                },
+                engine = SimpleFakeEngine(), scope = backgroundScope,
+                isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+                fallbackProvider = TrackSourceFallbackProvider { versions }
+            )
+            controller.playTrack(wyTrack)
+            advanceTimeBy(5_900L)
+            assertEquals(listOf(wyTrack.id, "v1", "v2"), calls)
+            advanceTimeBy(200L)
+            assertEquals(!otherWins, "v3" in calls)
+            assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        }
+    }
+
+    @Test
+    fun `聚合空响应重试只请求新增版本且下次用户点播仍可探活`() = runTest {
+        val calls = mutableListOf<String>()
+        var searches = 0
+        val fresh = txFallback.copy(id = "fresh")
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                calls += track.id
+                if (track == fresh || calls.count { it == wyTrack.id } > 1) {
+                    AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                } else emptyRoutes()
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                if (++searches == 1) listOf(txFallback) else listOf(txFallback, fresh)
+            }
+        )
+        controller.playTrack(wyTrack)
+        runCurrent()
+        assertEquals(listOf(wyTrack.id, txFallback.id, fresh.id), calls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+        controller.playTrack(wyTrack)
+        runCurrent()
+        assertEquals(2, calls.count { it == wyTrack.id })
+    }
+
+    @Test
+    fun `快速起播及重试性能日志不包含脚本原文地址和曲目信息`() = runTest {
+        val log = PerformanceLog()
+        var attempts = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (++attempts == 1) AppResult.Failure(AppError.ScriptExecutionFailed("secret https://example.com/token"))
+                else AppResult.Success(ResolvedMusicUrl("https://example.com/secret", quality, track.platform))
+            }, engine = SimpleFakeEngine(), scope = backgroundScope, logger = log
+        )
+        controller.playTrack(wyTrack)
+        runCurrent()
+        val ready = log.lines.single { "event=PLAYING_READY" in it }
+        assertTrue("scope=FRONT" in ready && "attempt=2" in ready && "targetType=STREAM" in ready)
+        assertTrue(log.lines.any { "outcome=RETRY" in it })
+        assertTrue(log.lines.none { "secret" in it || "https://" in it || wyTrack.id in it || wyTrack.name in it })
+    }
+
+    @Test
+    fun `宽限内仅领先主源的正分异平台可以提前补位`() = runTest {
+        for (primaryScore in 0..1) {
+            val scores = PlatformPriorityTracker()
+            repeat(primaryScore) { scores.recordSuccess(MusicPlatform.WY) }
+            scores.recordSuccess(MusicPlatform.TX)
+            val calls = mutableListOf<MusicPlatform>()
+            val controller = DefaultAudioPlayerController(
+                urlResolver = PlayUrlResolver { track, quality ->
+                    calls += track.platform
+                    if (track.platform == MusicPlatform.WY) delay(3_000L)
+                    AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                },
+                engine = SimpleFakeEngine(), scope = backgroundScope, platformPriorityTracker = scores,
+                isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+                fallbackProvider = TrackSourceFallbackProvider { alternatives.reversed() }
+            )
+            controller.playTrack(wyTrack)
+            advanceTimeBy(1_800L)
+            assertEquals(listOf(MusicPlatform.WY), calls)
+            advanceTimeBy(1_300L)
+            val expected = if (primaryScore == 0) MusicPlatform.TX else MusicPlatform.WY
+            assertEquals(expected, controller.state.value.activeSourcePlatform)
+            assertEquals(if (primaryScore == 0) 0 else 2, scores.scoreOf(MusicPlatform.WY))
+            assertEquals(if (primaryScore == 0) 2 else 1, calls.size)
+        }
+    }
+
+    @Test
+    fun `负分历史映射不抢健康首选但新候选失败仍可回退旧映射`() = runTest {
+        val scores = PlatformPriorityTracker()
+        scores.recordFailure(MusicPlatform.TX)
+        val calls = mutableListOf<MusicPlatform>()
+        val provider = PlatformSearches.withResult(
+            supportedPlatforms = { setOf(MusicPlatform.KW, MusicPlatform.TX) },
+            cachedLookup = { _, _ -> listOf(txFallback) }
+        ) { _, platform ->
+            CandidateSearchResult.Found(alternatives.filter { it.platform == platform && platform == MusicPlatform.KW })
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                calls += track.platform
+                when (track.platform) {
+                    MusicPlatform.WY -> { delay(30_000L); AppResult.Failure(AppError.Timeout("慢源")) }
+                    MusicPlatform.TX -> AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("无结果"))
+                }
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope, platformPriorityTracker = scores,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true }, fallbackProvider = provider
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(4_100L)
+        assertEquals(listOf(MusicPlatform.WY, MusicPlatform.KW, MusicPlatform.TX), calls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `历史映射解析停滞会提前补搜新平台且不重复匹配记录`() = runTest {
+        val calls = mutableListOf<String>()
+        val provider = PlatformSearches.withResult(
+            supportedPlatforms = { setOf(MusicPlatform.KW, MusicPlatform.TX) },
+            cachedLookup = { _, _ -> listOf(txFallback) }
+        ) { _, platform ->
+            CandidateSearchResult.Found(if (platform == MusicPlatform.TX) listOf(txFallback) else listOf(alternatives[1]))
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                calls += track.id
+                if (track.platform != MusicPlatform.KW) delay(30_000L)
+                AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true }, fallbackProvider = provider
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(5_600L)
+        assertEquals(listOf(wyTrack.id, txFallback.id, alternatives[1].id), calls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `聚合错版重试跳过旧版本但允许同平台新版本且不丢失错版证据`() = runTest {
+        for (newVersion in listOf(false, true)) {
+            val calls = mutableListOf<String>()
+            var searches = 0
+            val fresh = txFallback.copy(id = "tx_new", songMid = "new")
+            val controller = DefaultAudioPlayerController(
+                urlResolver = PlayUrlResolver { track, quality ->
+                    calls += track.id
+                    AppResult.Success(ResolvedMusicUrl("https://example.com/${track.id}", quality, track.platform))
+                },
+                engine = SimpleFakeEngine(), scope = backgroundScope,
+                isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+                durationProber = AudioDurationProber { url, _ -> if (url.endsWith(fresh.id)) wyTrack.durationMs else 150_000L },
+                fallbackProvider = TrackSourceFallbackProvider {
+                    searches++
+                    if (newVersion && searches > 1) listOf(txFallback, fresh) else listOf(txFallback)
+                }
+            )
+            controller.playTrack(wyTrack)
+            runCurrent()
+            assertEquals(2, searches)
+            assertEquals(1, calls.count { it == txFallback.id })
+            if (newVersion) {
+                assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+                assertEquals(fresh.id, calls.last())
+            } else {
+                assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+                assertTrue(controller.state.value.error?.message.orEmpty().contains("时长"))
+            }
+        }
+    }
+
+    @Test
+    fun `错版补搜排除已耗尽的慢版本但允许瞬时故障恢复`() = runTest {
+        val calls = mutableListOf<MusicPlatform>()
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                calls += track.platform
+                when (track.platform) {
+                    MusicPlatform.TX -> {
+                        delay(30_000L)
+                        AppResult.Failure(AppError.Timeout("慢源"))
+                    }
+                    MusicPlatform.KW -> if (calls.count { it == MusicPlatform.KW } == 1) {
+                        AppResult.Failure(AppError.Network("网络闪断"))
+                    } else AppResult.Success(ResolvedMusicUrl("https://example.com/ok", quality, track.platform))
+                    else -> AppResult.Success(ResolvedMusicUrl("https://example.com/wrong", quality, track.platform))
+                }
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            durationProber = AudioDurationProber { url, _ -> if (url.endsWith("ok")) wyTrack.durationMs else 150_000L },
+            fallbackProvider = TrackSourceFallbackProvider { alternatives.take(2) }
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(12_100L)
+        assertEquals(listOf(MusicPlatform.WY, MusicPlatform.TX, MusicPlatform.KW, MusicPlatform.KW), calls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `切歌后慢历史映射不得触发旧曲补搜或结算健康分`() = runTest {
+        val scores = PlatformPriorityTracker()
+        var searches = 0
+        val provider = PlatformSearches.withResult(
+            supportedPlatforms = { setOf(MusicPlatform.TX) },
+            cachedLookup = { _, _ -> listOf(txFallback) }
+        ) { _, _ ->
+            searches++
+            CandidateSearchResult.Found(emptyList())
+        }
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (track.id != secondTrack.id) delay(30_000L)
+                AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope, platformPriorityTracker = scores,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true }, fallbackProvider = provider
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(5_400L)
+        controller.playTrack(secondTrack)
+        advanceTimeBy(25_000L)
+        assertEquals(0, searches)
+        assertEquals(0, scores.scoreOf(MusicPlatform.TX))
+        assertEquals(secondTrack.id, controller.state.value.currentTrack?.id)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `无成功记录的慢备选满一秒半仅增开异平台一路且胜出后取消慢请求`() = runTest {
+        val calls = mutableListOf<MusicPlatform>()
+        var active = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                calls += track.platform
+                active++
+                try {
+                    delay(if (track.platform == MusicPlatform.KW) 100L else 60_000L)
+                    AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
+                } finally {
+                    active--
+                }
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider {
+                listOf(txFallback) + alternatives
+            }
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(5_500L)
+        assertEquals(listOf(MusicPlatform.WY, MusicPlatform.TX), calls)
+        advanceTimeBy(200L)
+        assertEquals(listOf(MusicPlatform.WY, MusicPlatform.TX, MusicPlatform.KW), calls)
+        assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
+        assertEquals(0, active)
+    }
+
+    @Test
+    fun `聚合整轮超时和多路耗尽都不重跑且仅结算已超时平台`() = runTest {
+        for (count in listOf(2, 4)) {
+            val scores = PlatformPriorityTracker()
+            val calls = mutableListOf<String>()
+            val controller = DefaultAudioPlayerController(
+                urlResolver = PlayUrlResolver { track, _ ->
+                    calls += track.id
+                    delay(60_000L)
+                    AppResult.Failure(AppError.Timeout("慢源"))
+                },
+                engine = SimpleFakeEngine(), scope = backgroundScope,
+                isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+                platformPriorityTracker = scores,
+                fallbackProvider = TrackSourceFallbackProvider { alternatives.take(count) }
+            )
+            controller.playTrack(wyTrack)
+            advanceTimeBy(23_100L)
+            assertEquals(PlaybackStatus.ERROR, controller.state.value.status)
+            advanceTimeBy(26_000L)
+            assertEquals(count + 1, calls.size)
+            assertEquals(-1, scores.scoreOf(MusicPlatform.WY))
+            assertEquals(0, scores.scoreOf(MusicPlatform.KG))
+        }
+    }
+
+    @Test
+    fun `聚合整轮截止前返回的时长未知候选仍可兜底`() = runTest {
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                delay(if (track.platform == MusicPlatform.KG) 4_000L else 60_000L)
+                AppResult.Success(ResolvedMusicUrl("https://example.com/live", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            durationProber = AudioDurationProber { _, _ -> null },
+            fallbackProvider = TrackSourceFallbackProvider { alternatives }
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(23_100L)
+        assertEquals(MusicPlatform.KG, controller.state.value.activeSourcePlatform)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `聚合竞速最后半秒返回的已验证链接仍能胜出`() = runTest {
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                delay(if (track.platform == MusicPlatform.KG) 6_500L else 60_000L)
+                AppResult.Success(ResolvedMusicUrl("https://example.com/late", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { alternatives }
+        )
+        controller.playTrack(wyTrack)
+        advanceTimeBy(22_600L)
+        assertEquals(MusicPlatform.KG, controller.state.value.activeSourcePlatform)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `聚合脚本瞬时故障仍允许恢复重试`() = runTest {
+        var calls = 0
+        val controller = DefaultAudioPlayerController(
+            urlResolver = PlayUrlResolver { track, quality ->
+                if (++calls == 1) AppResult.Failure(AppError.Timeout("短暂故障"))
+                else AppResult.Success(ResolvedMusicUrl("https://example.com/recovered", quality, track.platform))
+            },
+            engine = SimpleFakeEngine(), scope = backgroundScope,
+            isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true },
+            fallbackProvider = TrackSourceFallbackProvider { emptyList() }
+        )
+        controller.playTrack(wyTrack)
+        runCurrent()
+        assertEquals(2, calls)
+        assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
+    }
+
+    @Test
+    fun `聚合脚本模式下快速备选保持单并发且平台超时后不再连撞同平台其余版本`() = runTest {
         val engine = SimpleFakeEngine()
         val txAlt1 = wyTrack.copy(id = "tx_a1", songMid = "tx_a1", platform = MusicPlatform.TX)
         val txAlt2 = wyTrack.copy(id = "tx_a2", songMid = "tx_a2", name = "${wyTrack.name} (现场版)", platform = MusicPlatform.TX)

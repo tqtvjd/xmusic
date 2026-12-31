@@ -35,7 +35,9 @@ sealed class AppError(
     data class ScriptExecutionFailed(
         override val message: String,
         override val cause: Throwable? = null,
-        val scriptStack: String? = null
+        val scriptStack: String? = null,
+        /** 本次所有已尝试音质均明确无链接，不含网络、超时和未知故障。 */
+        val routesExhausted: Boolean = false
     ) : AppError(message, cause)
 
     data class ScriptTimeout(
