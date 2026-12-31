@@ -38,10 +38,10 @@ data class PlaybackCollaborators(
  * 换源竞速与宽限时序策略（默认值与现网一致，支持在压测或 A/B 实验中覆盖调优）。
  */
 data class TrackResolveTimingPolicy(
-    val preSearchDelayMs: Long = 800L,
+    val preSearchDelayMs: Long = 400L,
     val primaryGraceMs: Long = 2_500L,
-    val aggregatePrimaryGraceMs: Long = 4_000L,
-    val earlyAlternativeMs: Long = 1_800L,
+    val aggregatePrimaryGraceMs: Long = 3_000L,
+    val earlyAlternativeMs: Long = 1_100L,
     val slowAlternativeMs: Long = 1_500L,
     val trustedAlternativeMs: Long = 2_500L
 )

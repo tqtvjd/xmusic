@@ -1422,11 +1422,11 @@ internal class TrackResolver(
 
     private companion object {
         /** 健康原源延迟启动纯元数据预搜的时间（毫秒），不消耗自定义脚本额度。 */
-        const val PRE_SEARCH_DELAY_MS = 800L
+        const val PRE_SEARCH_DELAY_MS = 400L
         /** 原源未熔断时的宽限等待时长（毫秒），超时未返回才开闸解析跨平台候选。 */
         const val PRIMARY_GRACE_MS = 2_500L
-        /** 聚合脚本模式下健康原源宽限等待时长（毫秒），减少慢首源（如 tx 2.5~4s）被并发抢跑与对冲超时。 */
-        const val AGGREGATE_PRIMARY_GRACE_MS = 4_000L
+        /** 聚合脚本模式下健康原源宽限等待时长（毫秒），平衡慢首源宽限与并发补位速度。 */
+        const val AGGREGATE_PRIMARY_GRACE_MS = 3_000L
         /** 超过此实测时长的 MISMATCH 属于完整错版而非 VIP 试听切片，跳过同曲其他音质轮询。 */
         const val MAX_TRIAL_ALT_QUALITY_DURATION_MS = 90_000L
         /** 单平台搜源超时（毫秒），与仓库层 6s 含补搜预算对齐。 */
@@ -1452,7 +1452,7 @@ internal class TrackResolver(
         /** 慢备选保留原预算，额外一路仅限异平台。 */
         const val SLOW_ALTERNATIVE_MS = 1_500L
         const val TRUSTED_ALTERNATIVE_MS = 2_500L
-        const val EARLY_ALTERNATIVE_MS = 1_800L
+        const val EARLY_ALTERNATIVE_MS = 1_100L
         const val RACE_DEADLINE_MS = 23_000L
         const val BUDGET_REVIEW_MS = 16_000L
         const val STALLED_LOOKUP_MS = 9_000L
