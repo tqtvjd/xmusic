@@ -313,7 +313,7 @@ class QuickJsLxScriptEngine(
             singer = artist,
             albumName = album,
             interval = formatDuration(durationMs),
-            hash = extra["hash"].orEmpty(),
+            hash = fileHash.orEmpty(),
             meta = LxMusicMetaPayload(
                 songId = songMid,
                 albumName = album

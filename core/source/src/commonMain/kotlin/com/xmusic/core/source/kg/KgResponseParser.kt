@@ -2,12 +2,14 @@ package com.xmusic.core.source.kg
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.LrcParser
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.TrackSourceMatcher
 import kotlinx.serialization.json.Json
@@ -44,15 +46,23 @@ internal object KgResponseParser {
             val tracks = lists.mapNotNull { el ->
                 (el as? JsonObject)?.let(::parseSearchTrack)
             }
-            AppResult.Success(
+            val rawCount = lists.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "酷狗搜索结果异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
-                    total = total,
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗搜索响应解析失败", e))
         }
@@ -232,10 +242,9 @@ internal object KgResponseParser {
     }
 
     private fun parseSearchTrack(obj: JsonObject): Track? {
-        val hash = (obj["FileHash"] ?: obj["HQFileHash"] ?: obj["SQFileHash"])
-            ?.jsonPrimitive?.contentOrNull?.trim()
-            ?: return null
-        if (hash.isEmpty()) return null
+        val hash = listOf("FileHash", "HQFileHash", "SQFileHash").firstNotNullOfOrNull { key ->
+            obj[key]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+        } ?: return null
 
         val songName = (obj["SongName"] ?: obj["FileName"])?.jsonPrimitive?.contentOrNull?.trim()
             ?.replace("<em>", "")?.replace("</em>", "")
@@ -245,8 +254,10 @@ internal object KgResponseParser {
             ?.replace("、", " / ")
             .orEmpty()
         val albumName = obj["AlbumName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val durationSec = obj["Duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-        val rawCover = obj["Image"]?.jsonPrimitive?.contentOrNull?.trim()
+        val durationSec = obj["Duration"]?.jsonPrimitive?.contentOrNull?.trim()?.toLongOrNull() ?: 0L
+        val rawCover = listOf("AlbumImage", "Image").firstNotNullOfOrNull { key ->
+            obj[key]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+        }
         val coverUrl = rawCover?.replace("{size}", "400")?.ifBlank { null }
 
         val qualities = buildList {
@@ -265,21 +276,22 @@ internal object KgResponseParser {
             if (isEmpty()) add(AudioQuality.STANDARD_128K)
         }
 
+        val validSingers = (obj["Singers"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            .mapNotNull { el ->
+                val sObj = el as? JsonObject ?: return@mapNotNull null
+                val sName = sObj["name"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val sId = sObj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                sName to sId
+            }
         val extra = buildMap {
+            put("hash", hash)
             obj["AlbumID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 put(TrackMetadataKeys.ALBUM_ID, it)
             }
             obj["Audioid"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 put("audioId", it)
             }
-            val validSingers = (obj["Singers"] as? kotlinx.serialization.json.JsonArray).orEmpty()
-                .mapNotNull { el ->
-                    val sObj = el as? JsonObject ?: return@mapNotNull null
-                    val sName = sObj["name"]?.jsonPrimitive?.contentOrNull?.trim()
-                        ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                    val sId = sObj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                    sName to sId
-                }
             val singerIds = if (validSingers.any { it.second.isNotEmpty() }) {
                 validSingers.joinToString(",") { it.second }
             } else {
@@ -295,8 +307,9 @@ internal object KgResponseParser {
             songMid = hash,
             name = songName,
             artist = singer,
+            artistRefs = validSingers.map { (name, id) -> ArtistRef(id.ifBlank { null }, name) },
             album = albumName,
-            durationMs = durationSec * 1000L,
+            durationMs = MetadataNormalizer.secondsToMillis(durationSec),
             coverUrl = coverUrl,
             platform = MusicPlatform.KG,
             availableQualities = qualities,

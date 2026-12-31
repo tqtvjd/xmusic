@@ -2131,7 +2131,7 @@ class AutoSwitchSourcePlaybackTest {
             val controller = DefaultAudioPlayerController(
                 urlResolver = PlayUrlResolver { track, quality ->
                     calls += track.id
-                    if (track == wyTrack) delay(if (otherWins) 5_950L else 30_000L)
+                    if (track == wyTrack) delay(if (otherWins) 4_950L else 30_000L)
                     if (track == versions.last() || track == wyTrack && otherWins) {
                         AppResult.Success(ResolvedMusicUrl("https://example.com/full", quality, track.platform))
                     } else emptyRoutes()
@@ -2141,7 +2141,7 @@ class AutoSwitchSourcePlaybackTest {
                 fallbackProvider = TrackSourceFallbackProvider { versions }
             )
             controller.playTrack(wyTrack)
-            advanceTimeBy(5_900L)
+            advanceTimeBy(4_900L)
             assertEquals(listOf(wyTrack.id, "v1", "v2"), calls)
             advanceTimeBy(200L)
             assertEquals(!otherWins, "v3" in calls)
@@ -2212,9 +2212,9 @@ class AutoSwitchSourcePlaybackTest {
                 fallbackProvider = TrackSourceFallbackProvider { alternatives.reversed() }
             )
             controller.playTrack(wyTrack)
-            advanceTimeBy(1_800L)
+            advanceTimeBy(1_100L)
             assertEquals(listOf(MusicPlatform.WY), calls)
-            advanceTimeBy(1_300L)
+            advanceTimeBy(2_000L)
             val expected = if (primaryScore == 0) MusicPlatform.TX else MusicPlatform.WY
             assertEquals(expected, controller.state.value.activeSourcePlatform)
             assertEquals(if (primaryScore == 0) 0 else 2, scores.scoreOf(MusicPlatform.WY))
@@ -2356,7 +2356,7 @@ class AutoSwitchSourcePlaybackTest {
             isAutoSwitchSourceEnabled = { true }, isAggregateScript = { true }, fallbackProvider = provider
         )
         controller.playTrack(wyTrack)
-        advanceTimeBy(5_400L)
+        advanceTimeBy(4_400L)
         controller.playTrack(secondTrack)
         advanceTimeBy(25_000L)
         assertEquals(0, searches)
@@ -2387,7 +2387,7 @@ class AutoSwitchSourcePlaybackTest {
             }
         )
         controller.playTrack(wyTrack)
-        advanceTimeBy(5_500L)
+        advanceTimeBy(4_500L)
         assertEquals(listOf(MusicPlatform.WY, MusicPlatform.TX), calls)
         advanceTimeBy(200L)
         assertEquals(listOf(MusicPlatform.WY, MusicPlatform.TX, MusicPlatform.KW), calls)

@@ -6,6 +6,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -80,22 +81,29 @@ internal object TxDiscoverParser {
                 )
             }
 
+            val rawCount = rawList.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
             val nextPageFlag = meta?.get("nextpage")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
             val hasMore = when {
-                items.isEmpty() -> false
+                rawCount == 0 -> false
                 nextPageFlag != null -> nextPageFlag > 0
-                total > 0 -> page * limit < total
-                else -> items.size >= limit
+                total > 0 -> page * limit < resolvedTotal
+                else -> rawCount >= limit
             }
-            AppResult.Success(
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "QQ音乐歌单搜索结果异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐歌单搜索响应解析失败", e))
         }
@@ -163,49 +171,65 @@ internal object TxDiscoverParser {
 
             val feedRsp = playlistData?.get("FeedRsp") as? JsonObject
             if (feedRsp != null) {
-                val items = (feedRsp["List"] as? JsonArray).orEmpty().mapNotNull { element ->
+                val rawList = (feedRsp["List"] as? JsonArray).orEmpty()
+                val items = rawList.mapNotNull { element ->
                     val playlist = (element as? JsonObject)?.get("Playlist") as? JsonObject
                         ?: return@mapNotNull null
                     val basic = playlist["basic"] as? JsonObject ?: return@mapNotNull null
                     parseSquareBasicItem(basic)
                 }
+                val rawCount = rawList.size
                 val fromLimit = feedRsp["FromLimit"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                val resolvedTotal = fromLimit.coerceAtLeast(rawCount)
                 val hasMoreFlag = feedRsp["HasMore"]?.jsonPrimitive?.booleanOrNull
                 val hasMore = when {
-                    items.isEmpty() -> false
-                    hasMoreFlag != null -> hasMoreFlag && (fromLimit == 0 || page * limit < fromLimit)
-                    fromLimit > 0 -> page * limit < fromLimit
-                    else -> items.size >= limit
+                    rawCount == 0 -> false
+                    hasMoreFlag != null -> hasMoreFlag && (fromLimit == 0 || page * limit < resolvedTotal)
+                    fromLimit > 0 -> page * limit < resolvedTotal
+                    else -> rawCount >= limit
                 }
-                return AppResult.Success(
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "QQ音乐歌单列表异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = fromLimit.coerceAtLeast(items.size),
+                        total = resolvedTotal,
                         page = page,
                         pageSize = limit,
                         hasMore = hasMore
                     )
-                )
+                }
             }
 
             val content = playlistData?.get("content") as? JsonObject
             if (content != null) {
-                val items = (content["v_item"] as? JsonArray).orEmpty().mapNotNull { element ->
+                val rawList = (content["v_item"] as? JsonArray).orEmpty()
+                val items = rawList.mapNotNull { element ->
                     val basic = (element as? JsonObject)?.get("basic") as? JsonObject
                         ?: return@mapNotNull null
                     parseSquareBasicItem(basic)
                 }
+                val rawCount = rawList.size
                 val total = content["total_cnt"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-                val hasMore = items.isNotEmpty() && (if (total > 0) page * limit < total else items.size >= limit)
-                return AppResult.Success(
+                val resolvedTotal = total.coerceAtLeast(rawCount)
+                val hasMore = rawCount > 0 && (if (total > 0) page * limit < resolvedTotal else rawCount >= limit)
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "QQ音乐歌单列表异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = total.coerceAtLeast(items.size),
+                        total = resolvedTotal,
                         page = page,
                         pageSize = limit,
                         hasMore = hasMore
                     )
-                )
+                }
             }
 
             val recomData = (root["recomPlaylist"] as? JsonObject)?.get("data") as? JsonObject
@@ -233,15 +257,21 @@ internal object TxDiscoverParser {
                         platform = MusicPlatform.TX
                     )
                 }
-                return AppResult.Success(
+                val rawCount = vHot.size
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = hotItems.size,
+                    hasMore = false,
+                    errorMessage = "QQ音乐推荐歌单异常"
+                ) {
                     SongListPage(
                         items = hotItems,
-                        total = hotItems.size,
+                        total = rawCount,
                         page = page,
                         pageSize = hotItems.size.coerceAtLeast(1),
                         hasMore = false
                     )
-                )
+                }
             }
 
             val data = (root["playlist"] as? JsonObject)?.get("data") as? JsonObject
@@ -279,15 +309,23 @@ internal object TxDiscoverParser {
                 )
             }
 
-            AppResult.Success(
+            val rawCount = rawList.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = rawCount >= limit && (total == 0 || page * limit < resolvedTotal)
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "QQ音乐歌单列表异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = items.size >= limit && (total == 0 || page * limit < total)
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐歌单列表解析失败", e))
         }
@@ -301,17 +339,23 @@ internal object TxDiscoverParser {
             val musicuData = (root["req_0"] as? JsonObject)?.get("data") as? JsonObject
             if (musicuData != null) {
                 val dirInfo = musicuData["dirinfo"] as? JsonObject
-                val tracks = musicuData["songlist"]?.jsonArray.orEmpty().mapNotNull { element ->
+                val rawSongList = musicuData["songlist"]?.jsonArray.orEmpty()
+                val tracks = rawSongList.mapNotNull { element ->
                     (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
                 }
+                val declaredSongNum = dirInfo?.get("songnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                if ((rawSongList.isNotEmpty() || (declaredSongNum ?: 0) > 0) && tracks.isEmpty()) {
+                    return AppResult.Failure(AppError.ParseError("QQ音乐歌单详情曲目异常"))
+                }
                 if (dirInfo != null || tracks.isNotEmpty()) {
+                    val total = (declaredSongNum ?: tracks.size).coerceAtLeast(rawSongList.size)
                     val info = SongListItem(
                         id = dirInfo?.get("id")?.jsonPrimitive?.contentOrNull?.trim() ?: listId,
                         name = dirInfo?.get("title")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                         coverUrl = dirInfo?.get("picurl")?.jsonPrimitive?.contentOrNull?.trim(),
                         author = dirInfo?.get("host_nick")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                         playCount = dirInfo?.get("listennum")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
-                        trackCount = dirInfo?.get("songnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: tracks.size,
+                        trackCount = total,
                         description = dirInfo?.get("desc")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                         platform = MusicPlatform.TX
                     )
@@ -319,7 +363,7 @@ internal object TxDiscoverParser {
                         SongListDetail(
                             info = info,
                             tracks = tracks,
-                            total = tracks.size,
+                            total = total,
                             page = 1,
                             pageSize = tracks.size.coerceAtLeast(1),
                             hasMore = false
@@ -331,16 +375,21 @@ internal object TxDiscoverParser {
             val cdObj = root["cdlist"]?.jsonArray?.firstOrNull() as? JsonObject
                 ?: return AppResult.Failure(AppError.ParseError("QQ音乐歌单详情为空"))
 
-            val tracks = cdObj["songlist"]?.jsonArray.orEmpty().mapNotNull { element ->
+            val rawCdSongs = cdObj["songlist"]?.jsonArray.orEmpty()
+            val tracks = rawCdSongs.mapNotNull { element ->
                 (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
             }
+            if (rawCdSongs.isNotEmpty() && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("QQ音乐歌单详情曲目异常"))
+            }
+            val total = rawCdSongs.size.coerceAtLeast(tracks.size)
             val info = SongListItem(
                 id = cdObj["dissid"]?.jsonPrimitive?.contentOrNull ?: listId,
                 name = cdObj["dissname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 coverUrl = cdObj["logo"]?.jsonPrimitive?.contentOrNull?.trim(),
                 author = cdObj["nickname"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 playCount = cdObj["visitnum"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
-                trackCount = tracks.size,
+                trackCount = total,
                 description = cdObj["desc"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 platform = MusicPlatform.TX
             )
@@ -348,7 +397,7 @@ internal object TxDiscoverParser {
                 SongListDetail(
                     info = info,
                     tracks = tracks,
-                    total = tracks.size,
+                    total = total,
                     page = 1,
                     pageSize = tracks.size.coerceAtLeast(1),
                     hasMore = false
@@ -375,24 +424,30 @@ internal object TxDiscoverParser {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
             val data = (root["detail"] as? JsonObject)?.get("data") as? JsonObject
-                ?: return AppResult.Success(
-                    SearchResult(tracks = emptyList(), total = 0, page = page, pageSize = limit, hasMore = false)
-                )
-            val songInfoList = data["songInfoList"]?.jsonArray.orEmpty()
-            val total = (data["data"] as? JsonObject)?.get("totalNum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                ?: songInfoList.size
+                ?: return AppResult.Failure(AppError.ParseError("榜单响应缺少详情"))
+            val songInfoList = data["songInfoList"]?.jsonArray
+                ?: return AppResult.Failure(AppError.ParseError("榜单曲目列表字段缺失"))
+            val rawCount = songInfoList.size
+            val total = ((data["data"] as? JsonObject)?.get("totalNum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: 0).coerceAtLeast(rawCount)
             val tracks = songInfoList.mapNotNull { element ->
                 (element as? JsonObject)?.let(TxResponseParser::parseMusicuTrack)
             }
-            AppResult.Success(
+            val hasMore = page * limit < total
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "QQ音乐排行榜曲目异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
                     total = total,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐排行榜曲目解析失败", e))
         }

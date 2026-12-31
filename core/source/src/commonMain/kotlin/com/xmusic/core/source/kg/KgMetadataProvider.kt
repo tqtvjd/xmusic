@@ -249,8 +249,8 @@ class KgMetadataProvider(
 
     private fun resourceInfoRequest(track: Track): HttpRequestSpec {
         val hash = track.songMid
-        val albumId = track.extra["albumId"].orEmpty()
-        val audioId = track.extra["audioId"].orEmpty().substringBefore('_')
+        val albumId = track.albumId.orEmpty()
+        val audioId = track.audioId.orEmpty().substringBefore('_')
         val body = buildJsonObject {
             put("appid", 1001)
             put("area_code", "1")

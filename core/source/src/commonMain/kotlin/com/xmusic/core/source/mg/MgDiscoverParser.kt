@@ -2,12 +2,11 @@ package com.xmusic.core.source.mg
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
-import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
-import com.xmusic.core.model.Track
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -66,15 +65,23 @@ internal object MgDiscoverParser {
                         platform = MusicPlatform.MG
                     )
                 }
-                return AppResult.Success(
+                val rawCount = listArr.size
+                val resolvedTotal = total.coerceAtLeast(rawCount)
+                val hasMore = page * limit < resolvedTotal
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "咪咕歌单搜索结果异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = total.coerceAtLeast(items.size),
+                        total = resolvedTotal,
                         page = page,
                         pageSize = limit,
-                        hasMore = page * limit < total
+                        hasMore = hasMore
                     )
-                )
+                }
             }
             val total = root["pgt"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                 ?.let { it * limit }
@@ -110,21 +117,28 @@ internal object MgDiscoverParser {
                 )
             }
 
+            val rawCount = listArr.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
             val hasMore = when {
-                items.isEmpty() -> false
+                rawCount == 0 -> false
                 totalPages > 0 -> page < totalPages
-                total > 0 -> page * limit < total
+                total > 0 -> page * limit < resolvedTotal
                 else -> false
             }
-            AppResult.Success(
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "咪咕歌单搜索结果异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("咪咕歌单搜索响应解析失败", e))
         }
@@ -138,11 +152,13 @@ internal object MgDiscoverParser {
             // 1. 按标签筛选返回: data.contentItemList[].itemList[]
             val contentItemList = dataObj?.get("contentItemList")?.jsonArray
             if (contentItemList != null) {
-                val items = contentItemList
+                val rawItems = contentItemList
                     .asSequence()
                     .mapNotNull { it as? JsonObject }
                     .flatMap { it["itemList"]?.jsonArray.orEmpty().asSequence() }
                     .mapNotNull { it as? JsonObject }
+                    .toList()
+                val items = rawItems
                     .mapNotNull { obj ->
                         val actionUrl = obj["actionUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val id = extractIdFromAction(actionUrl) ?: return@mapNotNull null
@@ -161,34 +177,44 @@ internal object MgDiscoverParser {
                         )
                     }
                     .distinctBy { it.id }
-                    .toList()
                 val hasMore = !dataObj["nextPageUrl"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
-                return AppResult.Success(
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawItems.size,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "咪咕歌单列表异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = items.size,
+                        total = rawItems.size,
                         page = page,
                         pageSize = limit,
                         hasMore = hasMore
                     )
-                )
+                }
             }
 
             // 2. 推荐歌单广场返回: data.contents 递归树
             val contents = dataObj?.get("contents")?.jsonArray
             if (contents != null) {
                 val collected = mutableListOf<SongListItem>()
-                collectRecommendSongLists(contents, collected)
+                val rawCount = collectRecommendSongLists(contents, collected)
                 val items = collected.distinctBy { it.id }
-                return AppResult.Success(
+                val hasMore = rawCount > 0
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "咪咕推荐歌单列表异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = items.size,
+                        total = rawCount,
                         page = page,
                         pageSize = limit,
-                        hasMore = items.isNotEmpty()
+                        hasMore = hasMore
                     )
-                )
+                }
             }
 
             // 3. 兼容旧版 retMsg.playlist 结构
@@ -212,15 +238,23 @@ internal object MgDiscoverParser {
                     platform = MusicPlatform.MG
                 )
             }
-            AppResult.Success(
+            val rawCount = playlists.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "咪咕歌单列表异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("咪咕歌单列表解析失败", e))
         }
@@ -229,12 +263,14 @@ internal object MgDiscoverParser {
     private fun collectRecommendSongLists(
         array: kotlinx.serialization.json.JsonArray,
         out: MutableList<SongListItem>
-    ) {
+    ): Int {
+        var rawCount = 0
         array.forEach { el ->
             val obj = el as? JsonObject ?: return@forEach
             val resType = obj["resType"]?.jsonPrimitive?.contentOrNull
             val view = obj["view"]?.jsonPrimitive?.contentOrNull
             if (resType == "2021" || view == "ZJ-SongList-Item") {
+                rawCount++
                 val id = obj["resId"]?.jsonPrimitive?.contentOrNull?.trim()
                     ?: extractIdFromAction(obj["action"]?.jsonPrimitive?.contentOrNull.orEmpty())
                 val name = obj["txt"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -253,9 +289,10 @@ internal object MgDiscoverParser {
             }
             val nested = obj["contents"]?.jsonArray
             if (nested != null) {
-                collectRecommendSongLists(nested, out)
+                rawCount += collectRecommendSongLists(nested, out)
             }
         }
+        return rawCount
     }
 
     private fun extractIdFromAction(action: String): String? {
@@ -280,10 +317,13 @@ internal object MgDiscoverParser {
             val dataObj = root["data"] as? JsonObject
             val songList = dataObj?.get("songList")?.jsonArray ?: root["contentList"]?.jsonArray.orEmpty()
             val tracks = songList.mapNotNull { el ->
-                (el as? JsonObject)?.let(::parseDetailTrack)
+                (el as? JsonObject)?.let { MgResponseParser.parseDiscoverTrack(it, requireSongId = false) }
             }
-            val totalCount = dataObj?.get("totalCount")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                ?: tracks.size
+            if (songList.isNotEmpty() && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("咪咕歌单详情曲目异常"))
+            }
+            val totalCount = (dataObj?.get("totalCount")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
+                .coerceAtLeast(songList.size)
             val info = SongListItem(
                 id = root["playListId"]?.jsonPrimitive?.contentOrNull ?: listId,
                 name = root["playListName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
@@ -321,9 +361,12 @@ internal object MgDiscoverParser {
                 ?: return AppResult.Failure(AppError.ParseError("咪咕排行榜响应缺少曲目列表"))
             val tracks = contents.mapNotNull { entry ->
                 val song = (entry as? JsonObject)?.get("objectInfo") as? JsonObject
-                song?.let(::parseRankTrack)
+                song?.let { MgResponseParser.parseDiscoverTrack(it, requireSongId = true) }
             }.distinctBy { it.id }
 
+            if (contents.isNotEmpty() && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("榜单中没有可识别的曲目"))
+            }
             // 接口一次返回整个榜单，按调用方要求在本地分页。
             val offset = (page.toLong() - 1).coerceAtLeast(0) * limit
             val start = offset.coerceAtMost(tracks.size.toLong()).toInt()
@@ -342,82 +385,6 @@ internal object MgDiscoverParser {
         }
     }
 
-    private fun parseRankTrack(song: JsonObject): Track? {
-        val songId = song.text("songId") ?: return null
-        val copyrightId = song.text("copyrightId") ?: songId
-        val name = song.text("songName") ?: return null
-        val artist = (song["artists"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.text("name") }
-            .joinToString(" / ")
-            .ifEmpty { song.text("singer").orEmpty().replace(",", " / ") }
-        val coverUrl = (song["albumImgs"] as? JsonArray).orEmpty()
-            .firstNotNullOfOrNull { (it as? JsonObject)?.text("img") }
-        val durationMs = parseRankDuration(song.text("length"))
-        val qualities = (song["newRateFormats"] as? JsonArray).orEmpty().mapNotNull { format ->
-            when ((format as? JsonObject)?.text("formatType")) {
-                "PQ" -> AudioQuality.STANDARD_128K
-                "HQ" -> AudioQuality.HIGH_320K
-                "SQ" -> AudioQuality.FLAC
-                "ZQ" -> AudioQuality.FLAC_24BIT
-                else -> null
-            }
-        }.distinct().ifEmpty { listOf(AudioQuality.STANDARD_128K) }
-
-        return Track(
-            id = "mg_$copyrightId",
-            songMid = copyrightId,
-            name = name,
-            artist = artist,
-            album = song.text("album").orEmpty(),
-            durationMs = durationMs,
-            coverUrl = coverUrl,
-            platform = MusicPlatform.MG,
-            availableQualities = qualities,
-            extra = buildMap {
-                put("songId", songId)
-                song.text("lrcUrl")?.let { put("lyricUrl", it) }
-            }
-        )
-    }
-
-    private fun parseRankDuration(length: String?): Long {
-        val parts = length?.split(':') ?: return 0L
-        if (parts.size !in 2..3) return 0L
-        val seconds = parts.fold(0L) { total, part ->
-            total * 60 + (part.toIntOrNull()?.takeIf { it >= 0 } ?: return 0L)
-        }
-        return seconds * 1000
-    }
-
     private fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-
-    private fun parseDetailTrack(obj: JsonObject): Track? {
-        val copyrightId = obj["copyrightId"]?.jsonPrimitive?.contentOrNull?.trim()
-            ?: obj["songId"]?.jsonPrimitive?.contentOrNull?.trim()
-            ?: obj["contentId"]?.jsonPrimitive?.contentOrNull?.trim()
-            ?: return null
-        if (copyrightId.isEmpty()) return null
-
-        val name = (obj["songName"] ?: obj["contentName"])?.jsonPrimitive?.contentOrNull?.trim()
-            ?: return null
-        val artist = (obj["singerName"] ?: obj["artists"])?.jsonPrimitive?.contentOrNull?.trim()
-            ?.replace(",", " / ")
-            .orEmpty()
-        val albumName = obj["albumName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val coverUrl = (obj["picM"] ?: obj["picL"] ?: obj["cover"])
-            ?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
-
-        return Track(
-            id = "mg_$copyrightId",
-            songMid = copyrightId,
-            name = name,
-            artist = artist,
-            album = albumName,
-            durationMs = 0L,
-            coverUrl = coverUrl,
-            platform = MusicPlatform.MG,
-            availableQualities = listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K, AudioQuality.FLAC)
-        )
-    }
 }

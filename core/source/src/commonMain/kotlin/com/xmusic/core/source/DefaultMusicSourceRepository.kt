@@ -22,7 +22,6 @@ import com.xmusic.core.model.SongListSortOption
 import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
-import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.model.isLocalTrack
 import com.xmusic.core.model.parseTrackArtistRefs
 import com.xmusic.core.script.LxScriptEngine
@@ -67,7 +66,7 @@ class DefaultMusicSourceRepository(
 ) : MusicSourceRepository {
 
     private val providerMap: Map<MusicPlatform, MusicMetadataProvider> =
-        providers.associateBy { it.platform }
+        providers.associateBy({ it.platform }, { NormalizedMetadataProvider(it) })
     private val nowEpochMs: () -> Long = metadataNowEpochMs
     private val hotKeywordMutex = Mutex()
     private val hotKeywordCache = mutableMapOf<String, CachedHotKeywords>()
@@ -92,7 +91,15 @@ class DefaultMusicSourceRepository(
         freshMs = 24 * 60 * 60 * 1000L,
         maxNegativeEntries = 400,
         nowEpochMs = metadataNowEpochMs,
-        read = metadataCacheStorage::loadCover,
+        read = { key, now ->
+            metadataCacheStorage.loadCover(key, now)?.let { entry ->
+                if (entry.value.isBlank()) {
+                    entry
+                } else {
+                    MetadataNormalizer.cover(entry.value)?.let { entry.copy(value = it) }
+                }
+            }
+        },
         write = metadataCacheStorage::saveCover,
         hasValue = String::isNotBlank
     )
@@ -869,7 +876,7 @@ class DefaultMusicSourceRepository(
 
         val now = nowEpochMs()
         val loaded = try {
-            metadataCacheStorage.loadOtherSources(trackKey, now)
+            metadataCacheStorage.loadOtherSources(trackKey, now)?.validatedMapping()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -894,14 +901,14 @@ class DefaultMusicSourceRepository(
         return otherSourceMutex.withLock {
             val now = nowEpochMs()
             val current = otherSourceMemory[trackKey] ?: try {
-                metadataCacheStorage.loadOtherSources(trackKey, now)
+                metadataCacheStorage.loadOtherSources(trackKey, now)?.validatedMapping()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logger.w(TAG, "读取异源映射缓存失败: $trackKey", e)
                 null
             }
-            val nextEntry = transform(current, now)
+            val nextEntry = transform(current, now).validatedMapping()
             otherSourceMemory.remove(trackKey)
             otherSourceMemory[trackKey] = nextEntry
             while (otherSourceMemory.size > OTHER_SOURCE_MEMORY_MAX_ENTRIES) {
@@ -980,16 +987,17 @@ class DefaultMusicSourceRepository(
         isManual: Boolean
     ) {
         if (original.isLocalTrack || replacement.isLocalTrack) return
-        if (original.platform == replacement.platform && original.id == replacement.id) return
+        val normalized = MetadataNormalizer.track(replacement, replacement.platform) ?: return
+        if (original.platform == normalized.platform && original.id == normalized.id) return
         val key = original.metadataCacheKey()
         val score = TrackSourceMatcher.matchScore(
             target = original,
-            candidate = replacement,
+            candidate = normalized,
             strictDurationFilter = false,
             allowSingerMismatch = true
         ).coerceAtLeast(TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE)
         val replacementCandidate = SwitchSourceCandidate(
-            track = replacement,
+            track = normalized,
             score = score,
             matchLabel = TrackSourceMatcher.matchLabel(score)
         )
@@ -1011,7 +1019,7 @@ class DefaultMusicSourceRepository(
                 OtherSourceMapping(
                     candidates = mergedCandidates,
                     searchedPlatformIds = mergedSearched,
-                    preferred = replacement,
+                    preferred = normalized,
                     isManualPreferred = isManual
                 )
             }
@@ -1454,7 +1462,7 @@ class DefaultMusicSourceRepository(
             .map { (albumTitle, tracks) ->
                 val sample = tracks.first()
                 ArtistAlbumItem(
-                    id = sample.extra[TrackMetadataKeys.ALBUM_ID].orEmpty(),
+                    id = sample.albumId.orEmpty(),
                     name = albumTitle,
                     artist = cleanName,
                     coverUrl = sample.coverUrl,
@@ -1518,11 +1526,7 @@ class DefaultMusicSourceRepository(
                 id = cleanId ?: "fallback_album_$cleanAlbum",
                 name = cleanAlbum.ifEmpty { sample?.album.orEmpty() },
                 artist = cleanArtist.ifEmpty { sample?.artist.orEmpty() },
-                artistIds = sample?.extra?.get(TrackMetadataKeys.ARTIST_IDS)
-                    ?.split(',')
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
-                    .orEmpty(),
+                artistIds = sample?.artistIds.orEmpty().map { it.orEmpty() },
                 coverUrl = sample?.coverUrl,
                 platform = sample?.platform ?: platform,
                 tracks = matchedTracks,

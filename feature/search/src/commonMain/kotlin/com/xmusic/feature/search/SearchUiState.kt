@@ -22,7 +22,7 @@ data class SearchUiState(
     val keyword: String = "",
     /** 选中搜索平台；`null` 表示“聚合搜索”全平台并发查找。 */
     val selectedPlatform: MusicPlatform? = null,
-    val availablePlatforms: List<MusicPlatform> = listOf(MusicPlatform.KW, MusicPlatform.WY),
+    val availablePlatforms: List<MusicPlatform> = MusicPlatform.defaultSearchPlatforms,
     val selectedCategory: SearchCategory = SearchCategory.SONG,
     val tracks: List<Track> = emptyList(),
     val isLoading: Boolean = false,

@@ -373,7 +373,7 @@ class TxCommentProvider(
     }
 
     private suspend fun resolveNumericSongId(track: Track): String? {
-        track.extra["songId"]?.trim()?.takeIf { CommentFormatUtils.isDigits(it) }?.let { return it }
+        track.songId?.takeIf { CommentFormatUtils.isDigits(it) }?.let { return it }
         if (CommentFormatUtils.isDigits(track.id)) return track.id.trim()
         val mid = track.songMid.trim().ifEmpty { return null }
 

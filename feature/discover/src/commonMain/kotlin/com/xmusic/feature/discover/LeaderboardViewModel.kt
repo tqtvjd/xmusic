@@ -5,6 +5,9 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.discoverPlatforms
+import com.xmusic.core.source.initialDiscoverPlatform
+import com.xmusic.core.source.loadLeaderboard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -27,11 +30,8 @@ class LeaderboardViewModel(
 ) {
     private val _state = MutableStateFlow(
         run {
-            val platforms = sourceRepository.supportedSearchPlatforms()
-                .ifEmpty { listOf(MusicPlatform.WY, MusicPlatform.KW) }
-            val defaultPlatform = initialPlatform?.takeIf { it in platforms }
-                ?: MusicPlatform.WY.takeIf { it in platforms }
-                ?: platforms.first()
+            val platforms = sourceRepository.discoverPlatforms()
+            val defaultPlatform = platforms.initialDiscoverPlatform(initialPlatform)
             LeaderboardUiState(
                 selectedPlatform = defaultPlatform,
                 availablePlatforms = platforms
@@ -110,7 +110,7 @@ class LeaderboardViewModel(
         forceRefresh: Boolean = false
     ) {
         val cacheKey = DiscoverCachePolicy.leaderboardKey(platform, bangId)
-        val cached = cacheStorage.loadEntry(cacheKey)
+        val cached = cacheStorage.loadBoard(cacheKey, platform)
         val useFreshCache = !forceRefresh &&
             cached != null &&
             DiscoverCachePolicy.isFresh(
@@ -138,7 +138,7 @@ class LeaderboardViewModel(
 
         loadJob?.cancel()
         val job = scope.launch {
-            val res = fetchBoardTracks(platform, bangId)
+            val res = sourceRepository.loadLeaderboard(platform, bangId)
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
@@ -176,28 +176,5 @@ class LeaderboardViewModel(
         job.invokeOnCompletion {
             if (loadJobs[cacheKey] === job) loadJobs.remove(cacheKey)
         }
-    }
-
-    private suspend fun fetchBoardTracks(platform: MusicPlatform, bangId: String): AppResult<List<Track>> {
-        val pageSize = 100
-        val first = when (val result = sourceRepository.getLeaderboardTracks(platform, bangId, 1, pageSize)) {
-            is AppResult.Failure -> return result
-            is AppResult.Success -> result.data
-        }
-        if (platform != MusicPlatform.KG || !first.hasMore) return AppResult.Success(first.tracks)
-
-        // 酷狗 TOP500、网络红歌榜等榜单需要继续取后续页，整榜可直接播放。
-        val tracks = first.tracks.toMutableList()
-        val lastPage = (first.total - 1) / pageSize + 1
-        for (page in 2..lastPage) {
-            when (val result = sourceRepository.getLeaderboardTracks(platform, bangId, page, pageSize)) {
-                is AppResult.Failure -> return result
-                is AppResult.Success -> {
-                    tracks += result.data.tracks
-                    if (!result.data.hasMore) break
-                }
-            }
-        }
-        return AppResult.Success(tracks.distinctBy { it.id })
     }
 }

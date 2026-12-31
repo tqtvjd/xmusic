@@ -77,7 +77,8 @@ internal class TrackResolver(
     private val cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
     private val isAggregateScript: () -> Boolean = { false },
     private val localUriReadable: (suspend (Track) -> Boolean)? = null,
-    private val logger: AppLogger = NoOpAppLogger
+    private val logger: AppLogger = NoOpAppLogger,
+    private val timingPolicy: TrackResolveTimingPolicy = TrackResolveTimingPolicy()
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -835,7 +836,10 @@ internal class TrackResolver(
                 // 快速失败仍串行轮转。只在同一备选持续无结果时允许异平台补位。
                 if (adaptiveRace && owner != null && isAggregateNow()) {
                     val timer = launch {
-                        delay(if (owner.priority(track.platform) > 0) TRUSTED_ALTERNATIVE_MS else SLOW_ALTERNATIVE_MS)
+                        delay(
+                            if (owner.priority(track.platform) > 0) timingPolicy.trustedAlternativeMs
+                            else timingPolicy.slowAlternativeMs
+                        )
                         replies.trySend(Reply.SlowAlternative(owner, job))
                     }
                     jobs += timer
@@ -990,7 +994,7 @@ internal class TrackResolver(
         fun schedulePreSearch(owner: AutoSwitchPlugin.Round) {
             preSearchJob?.cancel()
             preSearchJob = launch {
-                delay(PRE_SEARCH_DELAY_MS)
+                delay(timingPolicy.preSearchDelayMs.coerceAtLeast(0L))
                 replies.send(Reply.PreSearchElapsed(owner))
             }.also { job ->
                 jobs += job
@@ -1000,12 +1004,17 @@ internal class TrackResolver(
 
         fun schedulePrimaryGrace(owner: AutoSwitchPlugin.Round) {
             primaryGraceJob?.cancel()
-            val graceMs = if (isAggregateNow()) AGGREGATE_PRIMARY_GRACE_MS else PRIMARY_GRACE_MS
+            val graceMs = if (isAggregateNow()) {
+                timingPolicy.aggregatePrimaryGraceMs.coerceAtLeast(0L)
+            } else {
+                timingPolicy.primaryGraceMs.coerceAtLeast(0L)
+            }
             primaryGraceJob = launch {
-                if (adaptiveRace && graceMs == AGGREGATE_PRIMARY_GRACE_MS) {
-                    delay(EARLY_ALTERNATIVE_MS)
+                if (adaptiveRace && isAggregateNow()) {
+                    val earlyMs = timingPolicy.earlyAlternativeMs.coerceIn(0L, graceMs)
+                    delay(earlyMs)
                     replies.send(Reply.EarlyAlternative(owner))
-                    delay(graceMs - EARLY_ALTERNATIVE_MS)
+                    delay((graceMs - earlyMs).coerceAtLeast(0L))
                 } else delay(graceMs)
                 replies.send(Reply.PrimaryGraceElapsed(owner))
             }.also { job ->
@@ -1413,11 +1422,11 @@ internal class TrackResolver(
 
     private companion object {
         /** 健康原源延迟启动纯元数据预搜的时间（毫秒），不消耗自定义脚本额度。 */
-        const val PRE_SEARCH_DELAY_MS = 800L
+        const val PRE_SEARCH_DELAY_MS = 400L
         /** 原源未熔断时的宽限等待时长（毫秒），超时未返回才开闸解析跨平台候选。 */
         const val PRIMARY_GRACE_MS = 2_500L
-        /** 聚合脚本模式下健康原源宽限等待时长（毫秒），减少慢首源（如 tx 2.5~4s）被并发抢跑与对冲超时。 */
-        const val AGGREGATE_PRIMARY_GRACE_MS = 4_000L
+        /** 聚合脚本模式下健康原源宽限等待时长（毫秒），平衡慢首源宽限与并发补位速度。 */
+        const val AGGREGATE_PRIMARY_GRACE_MS = 3_000L
         /** 超过此实测时长的 MISMATCH 属于完整错版而非 VIP 试听切片，跳过同曲其他音质轮询。 */
         const val MAX_TRIAL_ALT_QUALITY_DURATION_MS = 90_000L
         /** 单平台搜源超时（毫秒），与仓库层 6s 含补搜预算对齐。 */
@@ -1443,7 +1452,7 @@ internal class TrackResolver(
         /** 慢备选保留原预算，额外一路仅限异平台。 */
         const val SLOW_ALTERNATIVE_MS = 1_500L
         const val TRUSTED_ALTERNATIVE_MS = 2_500L
-        const val EARLY_ALTERNATIVE_MS = 1_800L
+        const val EARLY_ALTERNATIVE_MS = 1_100L
         const val RACE_DEADLINE_MS = 23_000L
         const val BUDGET_REVIEW_MS = 16_000L
         const val STALLED_LOOKUP_MS = 9_000L

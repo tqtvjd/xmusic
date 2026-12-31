@@ -63,7 +63,7 @@ class KaraokeLyricUpgradeTest {
             artist = "周杰伦",
             durationMs = 269_000L,
             platform = MusicPlatform.KW,
-            songMid = "kw_1"
+            songMid = "1"
         )
         val wyCandidate = Track(
             id = "wy_1",
@@ -71,7 +71,7 @@ class KaraokeLyricUpgradeTest {
             artist = "周杰伦",
             durationMs = 269_500L,
             platform = MusicPlatform.WY,
-            songMid = "wy_1"
+            songMid = "1"
         )
         val kwLrc = LrcParser.parse(
             """
@@ -113,7 +113,7 @@ class KaraokeLyricUpgradeTest {
             artist = "周杰伦",
             durationMs = 269_000L,
             platform = MusicPlatform.KW,
-            songMid = "kw_align"
+            songMid = "align"
         )
         val wyCandidate = Track(
             id = "wy_align",
@@ -121,7 +121,7 @@ class KaraokeLyricUpgradeTest {
             artist = "周杰伦",
             durationMs = 269_500L,
             platform = MusicPlatform.WY,
-            songMid = "wy_align"
+            songMid = "align"
         )
         val kwLrc = LrcParser.parse(
             """
@@ -314,8 +314,8 @@ class KaraokeLyricUpgradeTest {
     @Test
     fun `弱网或离线状态下应跳过跨平台逐字歌词热升级，直接返回原平台歌词`() = runTest {
         val txTrack = Track(
-            id = "tx-weak-1",
-            songMid = "tx-weak-1",
+            id = "tx_weak-1",
+            songMid = "weak-1",
             name = "稻香",
             artist = "周杰伦",
             platform = MusicPlatform.TX,
@@ -329,7 +329,7 @@ class KaraokeLyricUpgradeTest {
                 LyricLine(timeMs = 20_000L, text = "为什么人要这么的脆弱堕落")
             )
         )
-        val wyCandidate = txTrack.copy(id = "wy-weak-1", songMid = "wy-weak-1", platform = MusicPlatform.WY)
+        val wyCandidate = txTrack.copy(id = "wy_weak-1", songMid = "weak-1", platform = MusicPlatform.WY)
         val wyYrc = LyricData(
             rawLrc = "",
             lines = listOf(

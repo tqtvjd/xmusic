@@ -694,15 +694,7 @@ private fun XMusicPlatformTag(
     platform: MusicPlatform,
     modifier: Modifier = Modifier
 ) {
-    val label = when (platform) {
-        MusicPlatform.KW -> "酷我"
-        MusicPlatform.WY -> "网易"
-        MusicPlatform.TX -> "QQ"
-        MusicPlatform.KG -> "酷狗"
-        MusicPlatform.MG -> "咪咕"
-        MusicPlatform.QS -> "汽水"
-        MusicPlatform.LOCAL -> "本地"
-    }
+    val label = platform.shortOriginalName
     Box(
         modifier = modifier
             .height(17.dp)

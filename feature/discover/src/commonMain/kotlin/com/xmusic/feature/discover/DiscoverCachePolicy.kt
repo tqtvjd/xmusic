@@ -1,6 +1,8 @@
 package com.xmusic.feature.discover
 
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.source.MetadataNormalizer
+import com.xmusic.core.source.leaderboardCacheKey
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -11,6 +13,18 @@ data class DiscoverCacheEntry<T>(
     val items: List<T>,
     val savedAtEpochMs: Long
 )
+
+/** 旧缓存可能早于字段校验上线，若内容损坏则按未命中处理。 */
+internal fun LeaderboardCacheStorage.loadBoard(key: String, platform: MusicPlatform) =
+    loadEntry(key)?.validated { MetadataNormalizer.tracks(it, platform) }
+
+internal fun SongListCacheStorage.loadLists(key: String, platform: MusicPlatform) =
+    loadEntry(key)?.validated { MetadataNormalizer.songLists(it, platform) }
+
+private inline fun <T> DiscoverCacheEntry<T>.validated(normalize: (List<T>) -> List<T>): DiscoverCacheEntry<T>? {
+    val valid = normalize(items)
+    return if (valid.size == items.size) copy(items = valid) else null
+}
 
 /**
  * 发现页缓存索引项：查询键与序列化后的字节数。
@@ -40,8 +54,7 @@ object DiscoverCachePolicy {
     fun songListKey(platform: MusicPlatform, sortId: String, tagId: String?): String =
         "${platform.id}_${sortId}_${tagId.orEmpty()}"
 
-    /** 排行榜缓存键：平台 + 榜单。 */
-    fun leaderboardKey(platform: MusicPlatform, bangId: String): String = "${platform.id}_$bangId"
+    fun leaderboardKey(platform: MusicPlatform, bangId: String): String = leaderboardCacheKey(platform, bangId)
 
     /**
      * 判断条目是否仍处于新鲜期；系统时间回拨或负年龄视为过期。

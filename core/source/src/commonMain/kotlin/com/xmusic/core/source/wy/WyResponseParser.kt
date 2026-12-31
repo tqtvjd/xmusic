@@ -3,6 +3,7 @@ package com.xmusic.core.source.wy
 import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.ArtistAlbumItem
 import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.AudioQuality
@@ -12,6 +13,7 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.KaraokeLyricParser
 import com.xmusic.core.source.LrcParser
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -49,16 +51,23 @@ internal object WyResponseParser {
                 parseTrack(obj)
             }
 
-            val hasMore = page * limit < total
-            AppResult.Success(
+            val rawCount = songs.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "网易云搜索结果异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
-                    total = total,
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云搜索响应解析失败", e))
         }
@@ -155,6 +164,7 @@ internal object WyResponseParser {
             songMid = songMid,
             name = name,
             artist = artists,
+            artistRefs = validArtists.map { (name, id) -> ArtistRef(id.ifBlank { null }, name) },
             album = albumName,
             durationMs = durationMs,
             coverUrl = coverUrl,

@@ -2,16 +2,19 @@ package com.xmusic.core.source.kw
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,16 +43,23 @@ internal object KwResponseParser {
                 parseTrack(obj)
             }
 
-            val hasMore = page * limit < total
-            AppResult.Success(
+            val rawCount = absList.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "酷我搜索结果异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
-                    total = total,
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷我搜索响应解析失败", e))
         }
@@ -113,35 +123,25 @@ internal object KwResponseParser {
         val name = UrlEncoder.decodeHtmlEntities(rawName).trim()
 
         val rawArtist = obj["ARTIST"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val artist = UrlEncoder.decodeHtmlEntities(rawArtist)
-            .split("&")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(" / ")
+        val artistRefs = parseArtistRefs(rawArtist, obj)
+        val artist = artistRefs.joinToString(" / ") { it.name }
 
         val album = UrlEncoder.decodeHtmlEntities(
             obj["ALBUM"]?.jsonPrimitive?.contentOrNull.orEmpty()
         ).trim()
 
-        val durationSec = obj["DURATION"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+        val durationSec = obj["DURATION"]?.jsonPrimitive?.contentOrNull?.trim()?.toLongOrNull() ?: 0L
         val coverUrl = resolveCoverUrl(obj)
-        val qualities = parseQualities(obj["N_MINFO"]?.jsonPrimitive?.contentOrNull.orEmpty())
-        val extra = buildMap {
-            obj["ARTISTID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                put(TrackMetadataKeys.ARTIST_IDS, it)
-            }
-            obj["ALBUMID"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                put(TrackMetadataKeys.ALBUM_ID, it)
-            }
-        }
-
+        val qualities = parseQualities(obj)
+        val extra = parseExtra(obj)
         return Track(
             id = "kw_$songMid",
             songMid = songMid,
             name = name,
             artist = artist,
+            artistRefs = artistRefs,
             album = album,
-            durationMs = durationSec * 1000L,
+            durationMs = MetadataNormalizer.secondsToMillis(durationSec),
             coverUrl = coverUrl,
             platform = MusicPlatform.KW,
             availableQualities = qualities,
@@ -149,31 +149,50 @@ internal object KwResponseParser {
         )
     }
 
-    private fun resolveCoverUrl(obj: JsonObject): String? {
-        val htsPic = obj["hts_MVPIC"]?.jsonPrimitive?.contentOrNull?.trim()
-        if (!htsPic.isNullOrEmpty()) return htsPic
-
-        val shortPic = obj["web_albumpic_short"]?.jsonPrimitive?.contentOrNull?.trim()
-        if (!shortPic.isNullOrEmpty()) {
-            return if (shortPic.startsWith("http")) shortPic else "$KUWO_COVER_PREFIX$shortPic"
+    internal fun resolveCoverUrl(obj: JsonObject): String? {
+        obj.text("albumpic")?.let { return it }
+        obj.text("web_albumpic_short")?.let {
+            return if (it.startsWith("http")) it else "$KUWO_COVER_PREFIX$it"
         }
-        return null
+        return obj.text("musicPic") ?: obj.text("pic") ?: obj.text("hts_MVPIC")
     }
 
-    private fun parseQualities(nMinfo: String): List<AudioQuality> {
-        if (nMinfo.isBlank()) return emptyList()
-        val list = mutableListOf<AudioQuality>()
-        if (nMinfo.contains("bitrate:128", ignoreCase = true)) {
-            list.add(AudioQuality.STANDARD_128K)
+    private fun JsonObject.text(key: String) =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
+
+    internal fun parseArtistRefs(rawArtist: String, obj: JsonObject): List<ArtistRef> {
+        val names = UrlEncoder.decodeHtmlEntities(rawArtist)
+            .split("&")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (names.isEmpty()) return emptyList()
+        val allIds = obj.text("allartistid")?.split('&')?.map { it.trim().ifEmpty { null } }
+        val singleId = (obj.text("ARTISTID") ?: obj.text("artistid"))?.trim()?.ifEmpty { null }
+        return names.mapIndexed { index, name ->
+            val id = when {
+                allIds != null -> allIds.getOrNull(index)
+                index == 0 -> singleId
+                else -> null
+            }
+            ArtistRef(id = id, name = name)
         }
-        if (nMinfo.contains("bitrate:320", ignoreCase = true)) {
-            list.add(AudioQuality.HIGH_320K)
+    }
+
+    internal fun parseExtra(obj: JsonObject): Map<String, String> = buildMap {
+        val ids = obj.text("allartistid") ?: obj.text("ARTISTID") ?: obj.text("artistid")
+        // 仅有主唱 ID 时保留单项，不把它分配给其余合唱歌手。
+        ids?.replace('&', ',')?.let { put(TrackMetadataKeys.ARTIST_IDS, it) }
+        (obj.text("ALBUMID") ?: obj.text("albumid"))?.let { put(TrackMetadataKeys.ALBUM_ID, it) }
+    }
+
+    internal fun parseQualities(obj: JsonObject): List<AudioQuality> {
+        val info = (obj.text("N_MINFO") ?: obj.text("n_minfo")).orEmpty().lowercase()
+        val formats = (obj.text("formats") ?: obj.text("FORMAT")).orEmpty()
+            .split('|').map { it.trim().uppercase() }.toSet()
+        return buildList {
+            if ("MP3128" in formats || "bitrate:128" in info) add(AudioQuality.STANDARD_128K)
+            if ("MP3H" in formats || "bitrate:320" in info) add(AudioQuality.HIGH_320K)
+            if ("ALFLAC" in formats || "format:flac" in info || "bitrate:2000" in info) add(AudioQuality.FLAC)
         }
-        if (nMinfo.contains("format:flac", ignoreCase = true) ||
-            nMinfo.contains("bitrate:2000", ignoreCase = true)
-        ) {
-            list.add(AudioQuality.FLAC)
-        }
-        return list
     }
 }

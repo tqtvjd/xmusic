@@ -128,7 +128,7 @@ class DiscoverCacheLifecycleTest {
             if (boardFailure) return AppResult.Failure(AppError.Network("榜单请求失败"))
             val track = Track(
                 id = "${platform.id}_${bangId}_net",
-                songMid = "1",
+                songMid = "${bangId}_net",
                 name = "网络榜单曲",
                 artist = "歌手",
                 platform = platform
@@ -164,7 +164,7 @@ class DiscoverCacheLifecycleTest {
         SongListItem(id = id, name = "歌单-$id", platform = platform)
 
     private fun trackItem(id: String, platform: MusicPlatform = MusicPlatform.WY) =
-        Track(id = id, songMid = "1", name = "歌曲-$id", artist = "歌手", platform = platform)
+        Track(id = id, songMid = id.substringAfter('_'), name = "歌曲-$id", artist = "歌手", platform = platform)
 
     @Test
     fun `新鲜歌单缓存命中不发起网络请求`() = runTest {
@@ -362,7 +362,7 @@ class DiscoverCacheLifecycleTest {
             items = listOf(trackItem("wy_cached")),
             savedAtEpochMs = nowMs - 10 * 60 * 1000L
         )
-        storage.entries["kw_hot"] = DiscoverCacheEntry(
+        storage.entries[DiscoverCachePolicy.leaderboardKey(MusicPlatform.KW, "hot")] = DiscoverCacheEntry(
             items = listOf(trackItem("kw_cached", MusicPlatform.KW)),
             savedAtEpochMs = nowMs - 10 * 60 * 1000L
         )
@@ -376,6 +376,45 @@ class DiscoverCacheLifecycleTest {
         assertEquals("kw_cached", vm.state.value.tracks.first().id)
         runCurrent()
         assertTrue(repo.boardRequests.isEmpty())
+    }
+
+    @Test
+    fun `榜单缓存规范化旧字段并拒绝串平台记录`() = runTest {
+        val repo = FakeRepo()
+        val storage = FakeLeaderboardStorage()
+        val key = DiscoverCachePolicy.leaderboardKey(MusicPlatform.WY, "hot")
+        val raw = trackItem("wy_old").copy(name = "  旧曲名 ", durationMs = -1L)
+        storage.entries[key] = DiscoverCacheEntry(listOf(raw), nowMs)
+        val cached = LeaderboardViewModel(repo, FakePlayerController(), backgroundScope, cacheStorage = storage, clock = clock)
+        cached.ensureLoaded()
+        assertEquals(raw.copy(name = "旧曲名", durationMs = 0L), cached.state.value.tracks.single())
+        assertTrue(repo.boardRequests.isEmpty())
+
+        storage.entries[key] = DiscoverCacheEntry(listOf(trackItem("kw_other", MusicPlatform.KW)), nowMs)
+        val vm = LeaderboardViewModel(repo, FakePlayerController(), backgroundScope, cacheStorage = storage, clock = clock)
+        vm.ensureLoaded()
+        assertTrue(vm.state.value.tracks.isEmpty())
+        runCurrent()
+        assertEquals(listOf(MusicPlatform.WY to "hot"), repo.boardRequests)
+        assertEquals("wy_hot_net", vm.state.value.tracks.single().id)
+    }
+
+    @Test
+    fun `小蜗排行榜忽略仍在新鲜期的旧版缓存并重新加载`() = runTest {
+        val repo = FakeRepo()
+        val storage = FakeLeaderboardStorage()
+        storage.entries["kw_hot"] = DiscoverCacheEntry(
+            items = listOf(trackItem("kw_legacy", MusicPlatform.KW)),
+            savedAtEpochMs = nowMs
+        )
+        val vm = LeaderboardViewModel(repo, FakePlayerController(), backgroundScope, cacheStorage = storage, clock = clock)
+        vm.selectPlatform(MusicPlatform.KW)
+        assertTrue(vm.state.value.tracks.isEmpty())
+        runCurrent()
+        assertEquals(listOf(MusicPlatform.KW to "hot"), repo.boardRequests)
+        assertEquals("kw_hot_net", vm.state.value.tracks.single().id)
+        val key = DiscoverCachePolicy.leaderboardKey(MusicPlatform.KW, "hot")
+        assertEquals(vm.state.value.tracks, storage.entries.getValue(key).items)
     }
 
     @Test
@@ -402,5 +441,27 @@ class DiscoverCacheLifecycleTest {
         assertEquals(2, repo.boardRequests.size)
         assertEquals("wy_hot_net", vm.state.value.tracks.first().id)
         assertEquals(nowMs, storage.entries.getValue("wy_hot").savedAtEpochMs)
+    }
+
+    @Test
+    fun `排行榜已有正常缓存时刷新返回解析失败不覆盖旧缓存`() = runTest {
+        val repo = FakeRepo()
+        val storage = FakeLeaderboardStorage()
+        val cachedTrack = trackItem("wy_cached_1")
+        storage.entries["wy_hot"] = DiscoverCacheEntry(
+            items = listOf(cachedTrack),
+            savedAtEpochMs = nowMs
+        )
+        val vm = LeaderboardViewModel(repo, FakePlayerController(), backgroundScope, cacheStorage = storage, clock = clock)
+
+        vm.ensureLoaded()
+        assertEquals(listOf("wy_cached_1"), vm.state.value.tracks.map { it.id })
+
+        repo.boardFailure = true
+        vm.refresh()
+        runCurrent()
+        assertEquals(listOf("wy_cached_1"), vm.state.value.tracks.map { it.id })
+        assertEquals(listOf(cachedTrack), storage.entries.getValue("wy_hot").items)
+        assertNotNull(vm.state.value.errorMessage)
     }
 }

@@ -4,6 +4,7 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
@@ -16,6 +17,28 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class KwMetadataProviderTest {
+
+    @Test
+    fun `小蜗排行榜只认歌曲时长且普通歌单继续使用原字段`() = runTest {
+        val body = """
+            {"num":5,"total":5,"musiclist":[
+              {"id":1,"name":"甲","duration":2,"song_duration":"273"},
+              {"id":2,"name":"乙","duration":7,"song_duration":208},
+              {"id":3,"name":"丙","duration":10},
+              {"id":4,"name":"丁","duration":1,"song_duration":"未知"},
+              {"id":5,"name":"戊","duration":1,"song_duration":-1}
+            ]}
+        """.trimIndent()
+        val provider = KwMetadataProvider(FakeHttpClient {
+            AppResult.Success(HttpResponseData(200, emptyMap(), body))
+        })
+        val board = assertIs<AppResult.Success<SearchResult>>(provider.getLeaderboardTracks("93", 1, 10))
+        assertEquals(listOf(273_000L, 208_000L, 0L, 0L, 0L), board.data.tracks.map { it.durationMs })
+        val detail = assertIs<AppResult.Success<SongListDetail>>(
+            provider.getSongListDetail("123", 1, 10)
+        )
+        assertEquals(listOf(2_000L, 7_000L, 10_000L, 1_000L, 1_000L), detail.data.tracks.map { it.durationMs })
+    }
 
     private class FakeHttpClient(
         private val responder: (HttpRequestSpec) -> AppResult<HttpResponseData>

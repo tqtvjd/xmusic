@@ -5,209 +5,48 @@ import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.NoOpAppLogger
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.coroutines.resume
 
 private const val PROBER_TAG = "AudioDurationProber"
-private const val PREFLIGHT_TIMEOUT_MS = 2_000L
-private const val PREFLIGHT_CONNECT_TIMEOUT_MS = 1_500
-private const val PREFLIGHT_READ_TIMEOUT_MS = 1_500
-private const val MAX_PREFLIGHT_REDIRECTS = 3
-private const val PREFLIGHT_RANGE_BYTES = 65_536
 private const val DURATION_PROBE_TIMEOUT_MS = 3_500L
-private const val TRIAL_SIZE_CHECK_MIN_NOMINAL_MS = 60_000L
 
 /**
  * Android 端两段式轻量音频直链探测器：
- * 1. 第 1 段（HTTP `Range: bytes=0-0` 预检）：毫秒级识别 403/404/5xx、HTML 错误页与明显 30 秒试听小文件；
- * 2. 第 2 段（[MediaMetadataRetriever] 精确测时长）：提交至独立 4 线程有界守护池，单次超时 3.5s 绝不阻塞起播。
+ * 1. 第 1 段复用跨平台共享的 [JvmHttpAudioDurationProber]（HTTP 64 KiB `Range` 预检 + `AudioStreamHeaderParser`）；
+ * 2. 第 2 段注入 Android 原生 [MediaMetadataRetriever] 精确测时长（独立 4 线程有界守护池，单次超时 3.5s）。
  */
 class AndroidAudioDurationProber(
     private val logger: AppLogger = NoOpAppLogger,
     private val timeoutMs: Long = DURATION_PROBE_TIMEOUT_MS,
-    private val preflightTimeoutMs: Long = PREFLIGHT_TIMEOUT_MS
+    preflightTimeoutMs: Long = DEFAULT_PREFLIGHT_TIMEOUT_MS
 ) : AudioDurationProber {
+
+    private val delegate = JvmHttpAudioDurationProber(
+        logger = logger,
+        preflightTimeoutMs = preflightTimeoutMs,
+        fallbackDurationProbe = ::probeDurationWithMediaMetadataRetriever
+    )
 
     override suspend fun probeStream(
         url: String,
         headers: Map<String, String>,
         quality: AudioQuality,
         nominalDurationMs: Long
-    ): StreamProbeResult {
-        val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", ignoreCase = true) &&
-            !trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            return StreamProbeResult.Invalid("无效的音频直链")
-        }
+    ): StreamProbeResult = delegate.probeStream(url, headers, quality, nominalDurationMs)
 
-        val preflight = withTimeoutOrNull(preflightTimeoutMs) {
-            runPreflightCheck(trimmed, headers, quality, nominalDurationMs)
-        }
-        if (preflight != null) {
-            return preflight
-        }
+    override suspend fun probeDurationMs(url: String, headers: Map<String, String>): Long? =
+        delegate.probeDurationMs(url, headers)
 
-        val duration = probeDurationMs(trimmed, headers)
-        return if (duration != null && duration > 0L) {
-            StreamProbeResult.Duration(duration)
-        } else {
-            StreamProbeResult.Unknown
-        }
-    }
-
-    private suspend fun runPreflightCheck(
+    private suspend fun probeDurationWithMediaMetadataRetriever(
         url: String,
-        headers: Map<String, String>,
-        quality: AudioQuality,
-        nominalDurationMs: Long
-    ): StreamProbeResult? = suspendCancellableCoroutine { cont ->
-        val activeConnection = AtomicReference<HttpURLConnection?>(null)
-        val future = runCatching {
-            preflightExecutor.submit {
-                if (!cont.isActive || Thread.currentThread().isInterrupted) return@submit
-                val startNs = System.nanoTime()
-                val verdict = try {
-                    executePreflightWithRedirects(
-                        initialUrl = url,
-                        headers = headers,
-                        quality = quality,
-                        nominalDurationMs = nominalDurationMs,
-                        activeConnection = activeConnection,
-                        startNs = startNs
-                    )
-                } catch (_: Throwable) {
-                    null
-                } finally {
-                    runCatching { activeConnection.getAndSet(null)?.disconnect() }
-                }
-                if (cont.isActive) {
-                    cont.resume(verdict)
-                }
-            }
-        }.getOrNull()
-
-        if (future == null) {
-            if (cont.isActive) cont.resume(null)
-            return@suspendCancellableCoroutine
-        }
-
-        cont.invokeOnCancellation {
-            runCatching { activeConnection.getAndSet(null)?.disconnect() }
-            future.cancel(true)
-            preflightExecutor.purge()
-        }
-    }
-
-    private fun executePreflightWithRedirects(
-        initialUrl: String,
-        headers: Map<String, String>,
-        quality: AudioQuality,
-        nominalDurationMs: Long,
-        activeConnection: AtomicReference<HttpURLConnection?>,
-        startNs: Long
-    ): StreamProbeResult? {
-        var currentUrl = initialUrl
-        for (hop in 0..MAX_PREFLIGHT_REDIRECTS) {
-            if (Thread.currentThread().isInterrupted) return null
-            val connection = (URL(currentUrl).openConnection() as? HttpURLConnection) ?: return null
-            activeConnection.set(connection)
-            try {
-                connection.requestMethod = "GET"
-                // 手动跟随重定向以支持国内音乐 CDN 常见的 http -> https 跨协议 302 跳转。
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = PREFLIGHT_CONNECT_TIMEOUT_MS
-                connection.readTimeout = PREFLIGHT_READ_TIMEOUT_MS
-                headers.forEach { (key, value) ->
-                    if (!key.equals("Range", ignoreCase = true)) {
-                        connection.setRequestProperty(key, value)
-                    }
-                }
-                connection.setRequestProperty("Range", "bytes=0-${PREFLIGHT_RANGE_BYTES - 1}")
-
-                val statusCode = connection.responseCode
-                if (statusCode in REDIRECT_STATUS_CODES && hop < MAX_PREFLIGHT_REDIRECTS) {
-                    val location = connection.getHeaderField("Location")?.trim().orEmpty()
-                    if (location.isEmpty()) return null
-                    val nextUrl = URL(URL(currentUrl), location).toString()
-                    if (!nextUrl.startsWith("http://", ignoreCase = true) &&
-                        !nextUrl.startsWith("https://", ignoreCase = true)
-                    ) {
-                        return null
-                    }
-                    currentUrl = nextUrl
-                    continue
-                }
-
-                val contentType = connection.contentType.orEmpty()
-                val totalBytes = parseTotalBytesFromHeaders(
-                    statusCode = statusCode,
-                    contentRange = connection.getHeaderField("Content-Range"),
-                    contentLengthHeader = connection.getHeaderField("Content-Length")
-                )
-                val costMs = (System.nanoTime() - startNs) / 1_000_000L
-                val basicVerdict = evaluatePreflightResponse(
-                    statusCode = statusCode,
-                    contentType = contentType,
-                    totalBytes = totalBytes,
-                    quality = quality,
-                    nominalDurationMs = nominalDurationMs
-                )
-                if (basicVerdict != null) {
-                    logger.w(PROBER_TAG, "极速预检拦截(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}, verdict=$basicVerdict")
-                    return basicVerdict
-                }
-                if (statusCode in 200..299) {
-                    val (headerBytes, readLen) = runCatching {
-                        val input = connection.inputStream
-                        val result = readPreflightBytes(input, PREFLIGHT_RANGE_BYTES)
-                        if (statusCode == 200 || result.second >= PREFLIGHT_RANGE_BYTES) {
-                            // 服务端忽略 Range 返回全量流时先断连，防止 OkHttp close() 阻塞排空剩余字节
-                            runCatching { connection.disconnect() }
-                        }
-                        runCatching { input.close() }
-                        result
-                    }.getOrNull() ?: return null
-                    when (val parsed = AudioStreamHeaderParser.parseHeader(headerBytes, readLen, totalBytes)) {
-                        is AudioStreamHeaderParser.Result.InvalidText -> {
-                            logger.w(PROBER_TAG, "极速预检拦截文本伪装(${costMs}ms): ${parsed.reason}")
-                            return StreamProbeResult.Invalid(parsed.reason)
-                        }
-                        is AudioStreamHeaderParser.Result.Duration -> {
-                            val headerCostMs = (System.nanoTime() - startNs) / 1_000_000L
-                            logger.d(PROBER_TAG, "轻量头直通(${headerCostMs}ms): duration=${parsed.durationMs}ms, readBytes=$readLen")
-                            return StreamProbeResult.Duration(parsed.durationMs, fromHeader = true)
-                        }
-                        AudioStreamHeaderParser.Result.Unknown -> Unit
-                    }
-                }
-                logger.d(PROBER_TAG, "极速预检通过(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}")
-                return null
-            } finally {
-                activeConnection.compareAndSet(connection, null)
-                runCatching { connection.disconnect() }
-            }
-        }
-        return null
-    }
-
-    override suspend fun probeDurationMs(url: String, headers: Map<String, String>): Long? {
-        val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", ignoreCase = true) &&
-            !trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            return null
-        }
+        headers: Map<String, String>
+    ): Long? {
         val startNs = System.nanoTime()
         val deferred = CompletableDeferred<Long?>()
         val future = runCatching {
@@ -217,7 +56,7 @@ class AndroidAudioDurationProber(
                 }
                 val retriever = MediaMetadataRetriever()
                 val duration = try {
-                    retriever.setDataSource(trimmed, headers)
+                    retriever.setDataSource(url, headers)
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toLongOrNull()
                         ?.takeIf { it > 0L }
@@ -249,19 +88,6 @@ class AndroidAudioDurationProber(
 
     internal companion object {
         private val threadCounter = AtomicInteger(1)
-        private val preflightThreadCounter = AtomicInteger(1)
-        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
-        private val FLAC_CONTENT_TYPES = setOf("audio/flac", "audio/x-flac")
-
-        // 独立轻量预检池：支持协程超时取消时立即 disconnect 打断阻塞 socket。
-        private val preflightExecutor = ThreadPoolExecutor(
-            4, 4, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8),
-            ThreadFactory { runnable ->
-                Thread(runnable, "xmusic-preflight-probe-${preflightThreadCounter.getAndIncrement()}").apply {
-                    isDaemon = true
-                }
-            }
-        )
 
         // 原生探测可能不响应中断。扩至 4 线程并限制队列，避免两个慢链堵死其余候选探测。
         private val probeExecutor = ThreadPoolExecutor(
@@ -273,83 +99,31 @@ class AndroidAudioDurationProber(
             }
         )
 
-        internal fun readPreflightBytes(input: InputStream, maxBytes: Int = PREFLIGHT_RANGE_BYTES): Pair<ByteArray, Int> {
-            val buffer = ByteArray(maxBytes)
-            var offset = 0
-            while (offset < maxBytes && !Thread.currentThread().isInterrupted) {
-                val read = input.read(buffer, offset, maxBytes - offset)
-                if (read <= 0) break
-                offset += read
-            }
-            return buffer to offset
-        }
+        internal fun readPreflightBytes(input: InputStream, maxBytes: Int = PREFLIGHT_RANGE_BYTES): Pair<ByteArray, Int> =
+            JvmHttpAudioDurationProber.readPreflightBytes(input, maxBytes)
 
         internal fun parseTotalBytesFromHeaders(
             statusCode: Int,
             contentRange: String?,
             contentLengthHeader: String?
-        ): Long? {
-            if (statusCode == 206 && !contentRange.isNullOrBlank()) {
-                val totalPart = contentRange.substringAfter('/', missingDelimiterValue = "").trim()
-                val parsed = totalPart.toLongOrNull()
-                if (parsed != null && parsed > 0L) return parsed
-            }
-            if (statusCode == 200 && !contentLengthHeader.isNullOrBlank()) {
-                val parsed = contentLengthHeader.trim().toLongOrNull()
-                if (parsed != null && parsed > 0L) return parsed
-            }
-            return null
-        }
+        ): Long? = JvmHttpAudioDurationProber.parseTotalBytesFromHeaders(
+            statusCode = statusCode,
+            contentRange = contentRange,
+            contentLengthHeader = contentLengthHeader
+        )
 
-        /**
-         * 跨音质保守试听字节下界：
-         * 仅在 Content-Type 明确为 FLAC 时采用无损下界，其余统一采用 500KB 绝对安全下界，
-         * 防止第三方脚本“声明 FLAC 实际下发 128k 完整版”被误杀。
-         */
-        internal fun minFullTrackBytesForResponse(quality: AudioQuality, normalizedContentType: String): Long {
-            if ((quality == AudioQuality.FLAC || quality == AudioQuality.FLAC_24BIT) &&
-                normalizedContentType in FLAC_CONTENT_TYPES
-            ) {
-                return 1_800_000L
-            }
-            return 500_000L
-        }
-
-        /**
-         * 评估极速预检响应：仅在确定失效或低于保守试听字节下界时拦截，其余返回 null 交第 2 段精确探测。
-         */
         internal fun evaluatePreflightResponse(
             statusCode: Int,
             contentType: String,
             totalBytes: Long?,
             quality: AudioQuality,
             nominalDurationMs: Long
-        ): StreamProbeResult? {
-            if (statusCode in setOf(401, 403, 404, 410) || statusCode in 500..599) {
-                return StreamProbeResult.Invalid("音频直链不可用 (HTTP $statusCode)")
-            }
-            if (statusCode in 200..299) {
-                val lowerType = contentType.substringBefore(';').trim().lowercase()
-                if (lowerType in NON_AUDIO_CONTENT_TYPES) {
-                    return StreamProbeResult.Invalid("音频直链返回非音频内容 ($lowerType)")
-                }
-                if (totalBytes != null &&
-                    totalBytes > 0L &&
-                    nominalDurationMs > TRIAL_SIZE_CHECK_MIN_NOMINAL_MS &&
-                    totalBytes < minFullTrackBytesForResponse(quality, lowerType)
-                ) {
-                    return StreamProbeResult.SuspectedTrial(totalBytes)
-                }
-            }
-            return null
-        }
-
-        private val NON_AUDIO_CONTENT_TYPES = setOf(
-            "text/html",
-            "application/json",
-            "text/plain",
-            "application/xml",
-            "text/xml"
+        ): StreamProbeResult? = JvmHttpAudioDurationProber.evaluatePreflightResponse(
+            statusCode = statusCode,
+            contentType = contentType,
+            totalBytes = totalBytes,
+            quality = quality,
+            nominalDurationMs = nominalDurationMs
         )
     }
 }

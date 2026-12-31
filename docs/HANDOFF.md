@@ -31,10 +31,11 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
-### 2027-01-01 v1.4.1 发版准备与终验通过
+### 2027-01-01 v1.4.2 发版准备与终验通过
 
-- 已将 `v1.4.0` 至 `23ecbdd` 之间的全部优化提交纳入 `v1.4.1`（`versionCode = 10401999`），更新 [`composeApp/build.gradle.kts`](../composeApp/build.gradle.kts) 兜底版本号为 `"1.4.1"`，并将上一阶段交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
-- 已同步编写 [`docs/releases/v1.4.1.md`](releases/v1.4.1.md)、[`docs/releases/v1.4.1-tech.md`](releases/v1.4.1-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。已完成终验门禁：`XMUSIC_RELEASE_VERSION_NAME=1.4.1` 下 `checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest` 与 `:composeApp:assembleDebug`（322 tasks，Debug APK 22,620,395 字节，`versionName = "1.4.1"`，`versionCode = 10401999`）全部通过；待合并 `main` 打 `v1.4.1` 标签发布。
+- 修复 `feature/mine/.../MineScreen.kt` 中「已缓存歌曲」入口标题未显式指定 `color = colors.onSurface` 导致的深色模式文字配色问题（`5117cec`）。
+- 已将 `v1.4.1` 至 `5117cec` 之间的全部核心模块 JVM 化、纯 JVM 压测调优升格、在线元数据边界规范化、展示层解耦及深色模式修复纳入 `v1.4.2`（`versionCode = 10402999`），更新 [`composeApp/build.gradle.kts`](../composeApp/build.gradle.kts) 兜底版本号为 `"1.4.2"`，并将本周期历史交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
+- 已同步编写 [`docs/releases/v1.4.2.md`](releases/v1.4.2.md)、[`docs/releases/v1.4.2-tech.md`](releases/v1.4.2-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。已完成终验门禁：`XMUSIC_RELEASE_VERSION_NAME=1.4.2` 下 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:core:source:jvmTest`、`:core:player:jvmTest`、`:tools:playback-bench:test` 与 `:composeApp:assembleDebug`（412 个任务，Debug APK `22,653,363` 字节 / `21.60 MB`，`versionName = "1.4.2"`，`versionCode = 10402999`）全部通过。
 
 ### 2026-12-31 沉浸听歌小游戏 H5（已隔离至 feat/immersive-h5）
 
@@ -46,7 +47,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 | 版本系列 | 覆盖范围 | 日期区间 | 归档文件 |
 | :--- | :--- | :--- | :--- |
-| **v1.4** | v1.4.0 – v1.4.1 开发周期 | 2026-12-26 – 2027-01-01 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
+| **v1.4** | v1.4.0 – v1.4.2 开发周期 | 2026-12-26 – 2027-01-01 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
 | **v1.3** | v1.3.0 – v1.3.3 | 2026-12-23 – 2026-12-26 | [`docs/handoff-archive/v1.3.md`](handoff-archive/v1.3.md) |
 | **v1.2** | v1.2.0 | 2026-12-22 – 2026-12-23 | [`docs/handoff-archive/v1.2.md`](handoff-archive/v1.2.md) |
 | **v1.1** | v1.1.0 – v1.1.5 | 2026-12-16 – 2026-12-22 | [`docs/handoff-archive/v1.1.md`](handoff-archive/v1.1.md) |

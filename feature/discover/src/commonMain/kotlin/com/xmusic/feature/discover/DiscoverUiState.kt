@@ -13,8 +13,8 @@ import com.xmusic.core.model.Track
  * 歌单广场不可变 UI 状态。
  */
 data class SongListUiState(
-    val selectedPlatform: MusicPlatform = MusicPlatform.WY,
-    val availablePlatforms: List<MusicPlatform> = listOf(MusicPlatform.WY, MusicPlatform.KW),
+    val selectedPlatform: MusicPlatform = MusicPlatform.defaultDiscoverPlatform,
+    val availablePlatforms: List<MusicPlatform> = MusicPlatform.defaultDiscoverPlatforms,
     val sort: SongListSort = SongListSort.HOT,
     val availableSorts: List<SongListSortOption> = listOf(
         SongListSortOption("hot", "最热"),
@@ -48,8 +48,8 @@ data class SongListDetailUiState(
  * 排行榜页面不可变 UI 状态。
  */
 data class LeaderboardUiState(
-    val selectedPlatform: MusicPlatform = MusicPlatform.WY,
-    val availablePlatforms: List<MusicPlatform> = listOf(MusicPlatform.WY, MusicPlatform.KW),
+    val selectedPlatform: MusicPlatform = MusicPlatform.defaultDiscoverPlatform,
+    val availablePlatforms: List<MusicPlatform> = MusicPlatform.defaultDiscoverPlatforms,
     val boards: List<LeaderboardItem> = emptyList(),
     val selectedBoardId: String? = null,
     val tracks: List<Track> = emptyList(),

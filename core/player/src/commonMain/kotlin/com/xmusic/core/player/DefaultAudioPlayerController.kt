@@ -114,7 +114,8 @@ class DefaultAudioPlayerController(
     cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
     private val isAggregateScript: () -> Boolean = { false },
     localUriReadable: (suspend (Track) -> Boolean)? = null,
-    private val onSwitchSourceSucceeded: (suspend (original: Track, replacement: Track, isManual: Boolean) -> Unit)? = null
+    private val onSwitchSourceSucceeded: (suspend (original: Track, replacement: Track, isManual: Boolean) -> Unit)? = null,
+    resolveTimingPolicy: TrackResolveTimingPolicy = TrackResolveTimingPolicy()
 ) : AudioPlayerController {
 
     /**
@@ -154,7 +155,8 @@ class DefaultAudioPlayerController(
         cachedTrackMatchScore = collaborators.cachedTrackMatchScore,
         isAggregateScript = policy.isAggregateScript,
         localUriReadable = collaborators.localUriReadable,
-        onSwitchSourceSucceeded = collaborators.onSwitchSourceSucceeded
+        onSwitchSourceSucceeded = collaborators.onSwitchSourceSucceeded,
+        resolveTimingPolicy = policy.resolveTimingPolicy
     )
 
     private val session = PlaybackCoordinator()
@@ -323,7 +325,8 @@ class DefaultAudioPlayerController(
         cachedTrackMatchScore = cachedTrackMatchScore,
         isAggregateScript = isAggregateScript,
         localUriReadable = localUriReadable,
-        logger = logger
+        logger = logger,
+        timingPolicy = resolveTimingPolicy
     )
 
     /** 同步捕获开关与移动网络音质策略的每条边沿，业务逻辑始终交回会话线程。 */

@@ -102,7 +102,7 @@ class MgMetadataProvider(
     }
 
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
-        val directUrl = track.extra["lyricUrl"]
+        val directUrl = track.lyricUrl
         if (!directUrl.isNullOrBlank()) {
             val directReq = HttpRequestSpec(
                 url = directUrl,
@@ -148,7 +148,7 @@ class MgMetadataProvider(
     }
 
     override suspend fun getCover(track: Track): AppResult<String> {
-        val resourceId = track.extra["songId"]?.takeIf { it.isNotBlank() } ?: track.songMid
+        val resourceId = track.songId?.takeIf { it.isNotBlank() } ?: track.songMid
         return fetchCover(resourceInfoRequest(resourceId))
     }
 

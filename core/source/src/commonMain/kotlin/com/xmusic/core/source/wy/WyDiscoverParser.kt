@@ -2,12 +2,14 @@ package com.xmusic.core.source.wy
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
+import com.xmusic.core.source.MetadataNormalizer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -52,17 +54,24 @@ internal object WyDiscoverParser {
                 )
             }
 
+            val rawCount = playlists.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
             val moreFlag = root.str("more")?.toBooleanStrictOrNull()
-            val hasMore = moreFlag ?: (page * limit < total)
-            AppResult.Success(
+            val hasMore = moreFlag ?: (page * limit < resolvedTotal)
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "网易云歌单列表异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云歌单列表解析失败", e))
         }
@@ -98,17 +107,24 @@ internal object WyDiscoverParser {
                 )
             }
 
+            val rawCount = playlists.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
             val hasMore = result.str("hasMore")?.toBooleanStrictOrNull()
-                ?: (items.isNotEmpty() && page * limit < total)
-            AppResult.Success(
+                ?: (rawCount > 0 && page * limit < resolvedTotal)
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "网易云歌单搜索结果异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云歌单搜索响应解析失败", e))
         }
@@ -132,11 +148,16 @@ internal object WyDiscoverParser {
                 ?: return AppResult.Failure(AppError.ParseError("网易云歌单详情缺少 playlist 字段"))
 
             val creatorObj = playlist["creator"] as? JsonObject
-            val tracks = parseTracks(playlist["tracks"])
-            val trackIds = extractPositiveIds(playlist["trackIds"], fallback = tracks)
+            val rawTracks = playlist["tracks"] as? JsonArray
+            val rawIds = playlist["trackIds"] as? JsonArray
+            val tracks = parseTracks(rawTracks)
+            val trackIds = extractPositiveIds(rawIds, fallback = tracks)
 
-            val rawTrackCount = playlist.str("trackCount")?.toIntOrNull()
-                ?: trackIds.size.coerceAtLeast(tracks.size)
+            val declaredTrackCount = playlist.str("trackCount")?.toIntOrNull()
+            if (trackIds.isEmpty() && (!rawTracks.isNullOrEmpty() || !rawIds.isNullOrEmpty() || (declaredTrackCount ?: 0) > 0)) {
+                return AppResult.Failure(AppError.ParseError("网易云歌单曲目标识无效"))
+            }
+            val rawTrackCount = declaredTrackCount ?: trackIds.size.coerceAtLeast(tracks.size)
             val trackCount = rawTrackCount.coerceAtLeast(trackIds.size)
 
             val info = SongListItem(
@@ -173,6 +194,14 @@ internal object WyDiscoverParser {
                 ?: return AppResult.Failure(AppError.ParseError("网易云榜单响应缺少 playlist 字段"))
             val tracks = parseTracks(playlist["tracks"])
             val ids = extractPositiveIds(playlist["trackIds"], fallback = tracks)
+            val rawTracks = playlist["tracks"] as? JsonArray
+            val rawIds = playlist["trackIds"] as? JsonArray
+            if (ids.isEmpty() && ((rawTracks == null && rawIds == null) ||
+                    !rawTracks.isNullOrEmpty() || !rawIds.isNullOrEmpty() ||
+                    (playlist.str("trackCount")?.toIntOrNull() ?: 0) > 0)
+            ) {
+                return AppResult.Failure(AppError.ParseError("榜单曲目标识无效"))
+            }
             AppResult.Success(LeaderboardTracks(ids, tracks))
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云榜单曲目解析失败", e))
@@ -186,7 +215,11 @@ internal object WyDiscoverParser {
             checkWyCode(root, "网易云曲目详情")?.let { return AppResult.Failure(it) }
             val songs = root["songs"] as? JsonArray
                 ?: return AppResult.Failure(AppError.ParseError("网易云曲目详情响应缺少曲目列表"))
-            AppResult.Success(parseTracks(songs))
+            val parsed = parseTracks(songs)
+            if (songs.isNotEmpty() && parsed.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("网易云曲目详情无效"))
+            }
+            AppResult.Success(parsed)
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("网易云曲目详情解析失败", e))
         }
@@ -252,6 +285,7 @@ internal object WyDiscoverParser {
             songMid = songMid,
             name = name,
             artist = artists,
+            artistRefs = validArtists.map { (name, id) -> ArtistRef(id.ifBlank { null }, name) },
             album = albumName,
             durationMs = durationMs,
             coverUrl = coverUrl,
