@@ -31,6 +31,42 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 元数据全链路异常保护补齐与永久对抗回归
+
+- **解析器原始 JSON 防丢弃保护**：为 KW/KG/WY/TX/MG 五平台全部搜索、歌单列表、歌单详情与排行榜解析器接入 `MetadataNormalizer.checkedParsedPage`，统一基于原始 JSON 数组长度计算 `rawCount`、`total` 与 `hasMore`，禁止 `mapNotNull` 提前丢弃坏记录后返回空结果并误覆盖正常缓存；`WyMetadataProvider.getSongListDetail` 补全空列表拦截。
+- **规范化、分页与缓存链路补齐**：`MetadataNormalizer.tracks` 补齐 `.distinctBy { it.id }` 防止同页重复曲目键冲突；`DiscoverMetadata.nextAvailablePage` 区分首屏合法空结果与跨页异常空页尾；`DefaultMusicSourceRepository.coverCache` 读取接入 `MetadataNormalizer.cover` 校验；KW 解析器补充结构化 `Track.artistRefs`（保留 `&` 边界，防止含斜杠歌手名错位）。
+- **永久回归与全量门禁**：新增 `MetadataAdversarialRegressionTest`（4 组原始 JSON 端到端及 6 项对抗场景永久回归）并在 `DiscoverCacheLifecycleTest` 补充缓存防覆盖用例；修正 6 项旧单测中未遵守 `id == "${platform.id}_$songMid"` 契约的假数据；`checkCodeGuardrails`、`:core:model:jvmTest`、`:core:source:jvmTest`、`testDebugUnitTest` 与 `:composeApp:assembleDebug` 全部通过（未做真机验证）。
+
+### 元数据对抗复审（仅审查，未修复）
+
+- 6 项临时 JVM 测试复现歌单键重复、全无效榜单返回成功、中间页过滤后提前结束、曲目标识冲突未拦截、换源缓存保留负时长、含斜杠歌手名被拆分造成编号错位。优先处理重复键和错误空榜覆盖缓存。未在真机触发崩溃或实际串播。
+- 已移除临时测试并恢复原有门禁，音源 JVM 测试强制重跑通过。复现补丁和失败报告保存在本地 `build/reports/metadata-review/`，构建清理会移除，未提交。
+
+### 在线元数据规范化与展示层解耦
+
+- 见 [ADR-008](DECISIONS.md)。仓库注册适配器时统一包装，校验曲目身份、名称、时长、封面、音质和扩展标识。发现页缓存读取复用规则，异常条目触发刷新。保留短曲、合唱编号空位及未知扩展字段。
+- `DiscoverMetadata.kt` 接管整榜分页、歌单摘要合并及平台策略。歌曲行复用模型简称，搜索和发现页面无在线平台枚举分支。保留原平台标签、首屏加载策略和存储格式。
+- 代码门禁、Debug 单测、模型和音源 JVM 测试、Debug 打包及原型同步脚本通过。已核对跨入口一致性、异常时长和旧缓存测试报告，未进行真机验证。
+
+### 排行榜、搜索和歌单曲目字段修复
+
+- 小蜗识别 `formats` 的无损标记、歌手及专辑 ID，搜索优先合唱 ID 和专辑图，歌单读取 `albumpic`。榜单缺图沿用播放时按需补全，实测封面接口能返回地址。小枸补齐哈希、音频及专辑 ID 和榜单歌手编号。小企优先完整标题并保留数字评论编号。
+- 小咪共用曲目解析，歌单读取 `singerList`、`audioFormats`、秒数和相对封面路径，榜单优先 03 规格封面，搜索缺时长时保留未知。小云抽样未见明显错配。小蜗榜单缓存升级至 v3，小枸、小企、小咪升至 v2。
+- `TrackMetadataMappingTest` 五个平台跨入口用例在 Android 和 JVM 均通过，代码门禁、Debug 单测、模型和音源 JVM 测试、Debug 打包通过。小企移动搜索实查空列表，旧搜索有数据，移动响应使用离线样例验证。未做真机点播。
+
+### 小蜗排行榜时长修复与跨平台抽查
+
+- 小蜗飙升榜前 10 条的 `duration` 为 1～10，`song_duration` 为 193～278 秒。排行榜统一改用后者，无效时记为未知，普通歌单沿用 `duration`，播放校验保持不变。小蜗榜单缓存切换到 `kw_v2_` 前缀，旧条目自然淘汰。
+- 抽查小蜗热歌榜、小枸／小云／小企飙升榜、小咪热歌榜各前 10 首，时长字段与修复后的解析一致。新增解析和旧缓存重载测试，代码门禁、单元测试、模型 JVM 测试与 Debug 打包均通过，未做真机点播。
+
+### 2027-01-01 核心逻辑跨平台 JVM 化与 Windows 换源压测工具（路线 A）
+
+- **核心模块补齐 `jvm()` 目标与 `jvmCommonMain`**：为 `:core:network`、`:core:script`、`:core:source`、`:core:player` 启用 `jvm()` Target（JVM 17），并建立 `jvmCommonMain` 共享源集，将 `HttpClientFactory`、`PlatformLock`、`PlatformScriptPrimitives`、`ZlibDecompressor` 迁入共享，消除重复实现；保留 `androidUnitTest` 现有发布/契约测试位置不变。
+- **轻量流头探测器下沉**：将 HTTP 64 KiB `Range` 预检、跨协议 302 跟随、200 全量流先 `disconnect()` 防阻塞及 `AudioStreamHeaderParser` 判定下沉至 `core:player/src/jvmCommonMain/.../JvmHttpAudioDurationProber.kt`，`AndroidAudioDurationProber` 精简为注入 `MediaMetadataRetriever` 的薄壳；新增 `JvmHttpAudioDurationProberTest`（5 项本地回环 HTTP 实测通过）。
+- **独立纯 JVM 换源压测模块 `:tools:playback-bench`**：不打包进 APK，严格维持 `core:source` 与 `core:player` 平级解耦；内置 `HeadlessAudioPlayerEngine` 与单线程 `sessionDispatcher`（对齐 Android 主线程调度模型）、严格对齐 `AppModule.kt` 的 `BenchAssembly`、`BenchMetricsCollector`（过滤 `PREFETCH`，明确拆分 `HEADER` 与 `UNVERIFIED_NO_MMR`，脱敏生成 Markdown/JSON 报表）及 `PlaybackBenchMain`（`suspend fun main` 无 `runBlocking`）。新增 `PlaybackBenchOfflineTest`（慢主源/30s 试听自动换源、`COOLDOWN` 统计、脱敏断言）并通过。
+- **对抗式审查与全量门禁**：`checkCodeGuardrails`（8 类红线）、5 个核心模块 `jvmTest` + `:tools:playback-bench:test`、`testDebugUnitTest`、`:composeApp:assembleDebug` 全部通过；核对 `composeApp-debug.apk` 无任何桌面 `.dll`/`.dylib` 或 `:tools:playback-bench` 类混入。
+- **Windows 实测驱动的 3 项优化与复测**：在 `JvmHttpAudioDurationProber` 补充通用 `User-Agent`（避免 `Java/17` UA 被 CDN 限速）、实现流头增量解析早停（命中 `FLAC`/`MP3` 头或文本伪装立即断连直通）与 `IOException` 超时容错；修正 `PlaybackBenchMain` 榜单抽样误传 `id` 改为 `bangId`；归口 `runPlaybackBench` 的 `workingDir` 至根工程并支持 `quality` 音质别名（`flac`/`320k`/`128k`）。5 平台 15 首榜单纯冷实测（`PLAYABLE_FIRST`、`flac`）：成功率 `100.0% (15/15)`，探测 P50 由 `57 ms` 降至 `15 ms`（P90 `111 ms` → `42 ms`，`HEADER=15/15`），端到端 P90 由 `3946 ms` 降至 `2849 ms`（Max `9184 ms` → `4951 ms`）。
+
 ### 2027-01-01 v1.4.1 发版准备与终验通过
 
 - 已将 `v1.4.0` 至 `23ecbdd` 之间的全部优化提交纳入 `v1.4.1`（`versionCode = 10401999`），更新 [`composeApp/build.gradle.kts`](../composeApp/build.gradle.kts) 兜底版本号为 `"1.4.1"`，并将上一阶段交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
