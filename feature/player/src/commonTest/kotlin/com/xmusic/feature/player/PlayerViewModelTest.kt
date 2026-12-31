@@ -117,7 +117,8 @@ class PlayerViewModelTest {
         override suspend fun findSwitchSourceCandidates(
             track: Track,
             platforms: List<MusicPlatform>?,
-            limitPerPlatform: Int
+            limitPerPlatform: Int,
+            forceRefresh: Boolean
         ): AppResult<List<com.xmusic.core.model.SwitchSourceCandidate>> {
             requestedSwitchPlatforms.add(platforms)
             return switchCandidatesProvider(track, platforms)

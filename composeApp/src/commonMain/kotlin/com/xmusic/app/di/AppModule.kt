@@ -211,6 +211,9 @@ val commonAppModule = module {
                 },
                 localUriReadable = { track ->
                     getOrNull<LocalMusicScanner>()?.isUriReadable(track) ?: true
+                },
+                onSwitchSourceSucceeded = { original, replacement, isManual ->
+                    get<MusicSourceRepository>().rememberPreferredSwitchSource(original, replacement, isManual)
                 }
             ),
             policy = PlaybackPolicyConfig(
@@ -432,7 +435,15 @@ private fun createPlatformFallbackProvider(
     supportedPlatforms = {
         extractPlayableScriptPlatforms(scriptEngineProvider()).orEmpty()
     },
-    includeOriginalPlatform = true
+    includeOriginalPlatform = true,
+    supportedQualities = { platform ->
+        extractScriptPlatformQualities(scriptEngineProvider(), platform)
+    },
+    cachedLookup = { track, allowedPlatforms ->
+        sourceRepositoryProvider()
+            .getCachedSwitchSourceCandidates(track, platforms = allowedPlatforms.toList())
+            .map { it.track }
+    }
 ) { track, platform ->
     val result = sourceRepositoryProvider().findSwitchSourceCandidates(track, platforms = listOf(platform))
     when (result) {

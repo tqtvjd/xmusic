@@ -294,7 +294,13 @@ fun XMusicGridItemSkeleton(
 }
 
 @Composable
-fun XMusicClearDialog(title: String, detail: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun XMusicClearDialog(
+    title: String,
+    detail: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    confirmLabel: String = "确认清空"
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -308,7 +314,7 @@ fun XMusicClearDialog(title: String, detail: String, onDismiss: () -> Unit, onCo
                     containerColor = MaterialTheme.colorScheme.error,
                     contentColor = MaterialTheme.colorScheme.onError
                 )
-            ) { Text("确认清空") }
+            ) { Text(confirmLabel) }
         }
     )
 }

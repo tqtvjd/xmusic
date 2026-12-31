@@ -650,6 +650,7 @@ internal class TrackResolver(
         data class PreSearchElapsed(val owner: AutoSwitchPlugin.Round) : Reply
         data class PrimaryGraceElapsed(val owner: AutoSwitchPlugin.Round) : Reply
         data object UnverifiedDeadline : Reply
+        data class CachedCandidates(val tracks: List<Track>, val owner: AutoSwitchPlugin.Round) : Reply
         data class Candidates(val tracks: List<Track>, val owner: AutoSwitchPlugin.Round, val failed: MusicPlatform? = null) : Reply
         data class Completed(
             val platform: MusicPlatform,
@@ -664,7 +665,8 @@ internal class TrackResolver(
         val owner: AutoSwitchPlugin.Round,
         val rankInPlatform: Int,
         val isOriginalPlatform: Boolean,
-        val arrivalOrder: Int
+        val arrivalOrder: Int,
+        val isCached: Boolean = false
     )
 
     private data class UnverifiedCandidate(
@@ -689,6 +691,8 @@ internal class TrackResolver(
         val activeResolveCounts = mutableMapOf<MusicPlatform, Int>()
         var failure = Resolution.Failed(AppError.PlaybackError("没有可播放的资源"))
         var pending = 0
+        var cachedLookupRound: AutoSwitchPlugin.Round? = null
+        var cachedLookupCompletedRound: AutoSwitchPlugin.Round? = null
         var searchedRound: AutoSwitchPlugin.Round? = null
         var preSearchJob: Job? = null
         var primaryGraceJob: Job? = null
@@ -698,6 +702,7 @@ internal class TrackResolver(
         var attemptedAlternatives = 0
         var candidateArrivalOrder = 0
         var unverifiedOrder = 0
+        val requiredQuality: AudioQuality? = if (!allowFallback) quality else null
         fun isAggregateNow(): Boolean = runCatching(isAggregateScript).getOrDefault(false)
         val pendingCandidates = mutableListOf<QueuedCandidate>()
         val queuedTrackKeys = mutableSetOf<Pair<MusicPlatform, String>>()
@@ -796,7 +801,8 @@ internal class TrackResolver(
                         (!aggregateNow || (activeResolveCounts[platform] ?: 0) == 0)
                 }
                 val bestIndex = eligibleIndices.minWithOrNull(
-                    compareBy<Int> { pendingCandidates[it].rankInPlatform }
+                    compareByDescending<Int> { pendingCandidates[it].isCached }
+                        .thenBy { pendingCandidates[it].rankInPlatform }
                         .thenByDescending { pendingCandidates[it].owner.priority(pendingCandidates[it].track.platform) }
                         .thenByDescending { pendingCandidates[it].isOriginalPlatform }
                         .thenBy { pendingCandidates[it].arrivalOrder }
@@ -817,7 +823,7 @@ internal class TrackResolver(
             searchedRound = owner
             preSearchJob?.cancel()
             preSearchJob = null
-            val searches = runCatching { owner.searches(original) }.getOrDefault(emptyList())
+            val searches = runCatching { owner.searches(original, requiredQuality) }.getOrDefault(emptyList())
             for (search in searches) {
                 if (search.platform != null && search.platform in excludedPlatforms) continue
                 pending++
@@ -843,11 +849,47 @@ internal class TrackResolver(
             }
         }
 
+        fun triggerCachedLookup(owner: AutoSwitchPlugin.Round) {
+            if (!owner.valid || cachedLookupRound === owner) return
+            cachedLookupRound = owner
+            pending++
+            val job = launch {
+                var tracks: List<Track> = emptyList()
+                try {
+                    tracks = withTimeoutOrNull(CACHED_CANDIDATE_LOOKUP_TIMEOUT_MS) {
+                        owner.cachedCandidates(original, requiredQuality)
+                    }.orEmpty()
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                } catch (_: Exception) {
+                    tracks = emptyList()
+                } finally {
+                    replies.trySend(Reply.CachedCandidates(tracks, owner))
+                }
+            }
+            jobs += job
+            owner.attach(job)
+        }
+
+        fun canFallbackSearch(): Boolean {
+            val activeRound = round ?: return false
+            return resolveGateOpen &&
+                activeRound.valid &&
+                cachedLookupCompletedRound === activeRound &&
+                searchedRound !== activeRound
+        }
+
         fun openResolveGate(owner: AutoSwitchPlugin.Round?) {
             primaryGraceJob?.cancel()
             primaryGraceJob = null
             resolveGateOpen = true
-            owner?.let(::triggerSearch)
+            if (owner != null) {
+                if (cachedLookupRound !== owner) {
+                    triggerCachedLookup(owner)
+                } else if (cachedLookupCompletedRound === owner && pendingCandidates.isEmpty() && searchedRound !== owner) {
+                    triggerSearch(owner)
+                }
+            }
             pumpCandidates()
         }
 
@@ -916,9 +958,13 @@ internal class TrackResolver(
         val unsubscribe = if (auto) plugin.observeEnabled { replies.trySend(Reply.Enabled(it)) } else null
         val available = ArrayDeque<Reply>()
         try {
-            while (pending > 0 || deferredPrimary) {
+            while (pending > 0 || deferredPrimary || canFallbackSearch()) {
                 // 熔断只影响请求顺序，候选耗尽且无 L2 兜底时给原平台一次探活机会。
                 if (pending == 0) {
+                    if (canFallbackSearch()) {
+                        round?.let(::triggerSearch)
+                        if (pending > 0) continue
+                    }
                     if (!resolveGateOpen && pendingCandidates.isNotEmpty()) {
                         openResolveGate(round)
                         if (pending > 0) continue
@@ -928,9 +974,13 @@ internal class TrackResolver(
                         commitRoundScore(unverifiedWinner = fallbackReady.track.platform)
                         return@coroutineScope fallbackReady
                     }
-                    deferredPrimary = false
-                    if (selected.platform in blockedPlatforms) continue
-                    startResolve(selected, owner = null, isPrimary = true)
+                    if (deferredPrimary) {
+                        deferredPrimary = false
+                        if (selected.platform in blockedPlatforms) continue
+                        startResolve(selected, owner = null, isPrimary = true)
+                    } else {
+                        break
+                    }
                 }
                 if (available.isEmpty()) {
                     val batch = mutableListOf(replies.receive())
@@ -945,6 +995,8 @@ internal class TrackResolver(
                                 90_000
                             msg is Reply.Enabled || msg is Reply.PreSearchElapsed || msg is Reply.PrimaryGraceElapsed ->
                                 50_000
+                            msg is Reply.CachedCandidates ->
+                                20_000
                             msg is Reply.Candidates ->
                                 10_000 + (msg.tracks.maxOfOrNull { msg.owner.priority(it.platform) } ?: 0)
                             msg is Reply.Completed && msg.result is Resolution.Ready ->
@@ -956,7 +1008,7 @@ internal class TrackResolver(
                     })
                 }
                 val reply = available.removeFirst()
-                if (reply is Reply.Candidates || reply is Reply.Completed) pending--
+                if (reply is Reply.CachedCandidates || reply is Reply.Candidates || reply is Reply.Completed) pending--
                 currentCoroutineContext().ensureActive()
                 when (reply) {
                     is Reply.Enabled -> if (reply.owner.valid) {
@@ -970,7 +1022,7 @@ internal class TrackResolver(
                                 PERF_TAG,
                                 "[PlaybackPerf] event=RACE_STAGE stage=PRE_SEARCH platform=${original.platform.id} aggregate=${isAggregateNow()} ms=${raceStartMark.elapsedNow().inWholeMilliseconds}"
                             )
-                            triggerSearch(reply.owner)
+                            triggerCachedLookup(reply.owner)
                         }
                     }
                     is Reply.PrimaryGraceElapsed -> {
@@ -987,6 +1039,39 @@ internal class TrackResolver(
                         if (fallbackReady != null) {
                             commitRoundScore(unverifiedWinner = fallbackReady.track.platform)
                             return@coroutineScope fallbackReady
+                        }
+                    }
+                    is Reply.CachedCandidates -> if (reply.owner.valid) {
+                        cachedLookupCompletedRound = reply.owner
+                        val usable = reply.tracks
+                            .filterNot { it.platform in excludedPlatforms || it.platform in blockedPlatforms }
+                            .filter { candidate ->
+                                val key = candidate.platform to candidate.id
+                                key !in attemptedTracks && key !in queuedTrackKeys
+                            }
+                        if (usable.isNotEmpty()) {
+                            logger.d(
+                                PERF_TAG,
+                                "[PlaybackPerf] event=RACE_STAGE stage=CACHED_CANDIDATES platform=${original.platform.id} count=${usable.size}"
+                            )
+                            usable.forEach { candidate ->
+                                val key = candidate.platform to candidate.id
+                                if (queuedTrackKeys.add(key)) {
+                                    val rank = platformRankCounters[candidate.platform] ?: 0
+                                    platformRankCounters[candidate.platform] = rank + 1
+                                    pendingCandidates += QueuedCandidate(
+                                        track = candidate,
+                                        owner = reply.owner,
+                                        rankInPlatform = rank,
+                                        isOriginalPlatform = candidate.platform == original.platform,
+                                        arrivalOrder = candidateArrivalOrder++,
+                                        isCached = true
+                                    )
+                                }
+                            }
+                            pumpCandidates()
+                        } else if (searchedRound !== reply.owner) {
+                            triggerSearch(reply.owner)
                         }
                     }
                     is Reply.Candidates -> if (reply.owner.valid) {
@@ -1143,6 +1228,8 @@ internal class TrackResolver(
         const val SEARCH_CANDIDATE_TIMEOUT_MS = 6_500L
         /** 已有 L2 时长未知兜底时，继续等待其他平台寻找 L1 的最长预算（毫秒）。 */
         const val UNVERIFIED_FALLBACK_WAIT_MS = 7_000L
+        /** 持久化异源映射前置查询超时（毫秒）。 */
+        const val CACHED_CANDIDATE_LOOKUP_TIMEOUT_MS = 500L
         /** 开启自动换源时单候选直链解析总超时（毫秒）。 */
         const val ALTERNATIVE_RESOLVE_TIMEOUT_MS = 12_000L
         /** 未开启自动换源时单曲解析总超时（毫秒）。 */

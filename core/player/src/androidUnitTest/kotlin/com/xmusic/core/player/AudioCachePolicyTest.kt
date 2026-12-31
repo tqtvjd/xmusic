@@ -10,6 +10,10 @@ import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,6 +23,32 @@ import kotlin.test.assertTrue
 
 @OptIn(UnstableApi::class)
 class AudioCachePolicyTest {
+    @Test
+    fun `删除单曲不会中断无关的在途写入且旧流无法复活该曲`() {
+        val media = FakeCache()
+        val policy = AudioCacheWritePolicy(media.cache, AtomicLong(512))
+        val first = assertNotNull(policy.cacheForWrite("first"))
+        val second = assertNotNull(policy.cacheForWrite("second"))
+        policy.evict("first")
+        val discarded = PendingFile("first")
+        val kept = PendingFile("second")
+        first.commitFile(discarded, 2L)
+        second.commitFile(kept, 2L)
+        assertTrue(discarded.deleted)
+        assertEquals(listOf<File>(kept), media.committed)
+    }
+
+    @Test
+    fun `清理其他缓存保留连续完整文件和仅有元数据的记录`() {
+        val media = FakeCache()
+        media.entries["完整"] = CachedAudio(12, listOf(0L..5L, 6L..11L))
+        media.entries["空洞"] = CachedAudio(12, listOf(0L..4L, 6L..11L))
+        media.entries["未知长度"] = CachedAudio(null, listOf(0L..4L))
+        media.entries["元数据"] = CachedAudio(null, emptyList())
+        AudioCacheWritePolicy(media.cache, AtomicLong(512)).clearIncomplete()
+        assertEquals(setOf("完整", "元数据"), media.entries.keys)
+    }
+
     @Test
     fun `只有长度已知且从开头到末尾无空洞才是完整缓存`() {
         val media = FakeCache()
@@ -118,7 +148,8 @@ class AudioCachePolicyTest {
     @Test
     fun `高音质完整缓存落盘后自动清理同曲目低音质缓存，未完整落盘前不清理`() {
         val media = FakeCache()
-        val policy = AudioCacheWritePolicy(media.cache, AtomicLong(1024L * 1024L))
+        var completions = 0
+        val policy = AudioCacheWritePolicy(media.cache, AtomicLong(1024L * 1024L)) { completions++ }
         val lowKey = audioCacheKey("wy_1", "wy", "128k")
         val midKey = audioCacheKey("wy_1", "wy", "320k")
         val highKey = audioCacheKey("wy_1", "wy", "flac")
@@ -132,12 +163,14 @@ class AudioCachePolicyTest {
         // 高音质仅写入前半段（尚未完整落盘）
         media.entries[highKey] = CachedAudio(400L, listOf(0L..199L))
         highWriter.commitFile(PendingFile("part1"), 200L)
+        assertEquals(0, completions)
         assertTrue(media.cache.coversAudioFile(lowKey), "高音质未完整落盘前不得提前删除旧低音质缓存")
         assertTrue(media.cache.coversAudioFile(midKey))
 
         // 高音质完整落盘
         media.entries[highKey] = CachedAudio(400L, listOf(0L..399L))
         highWriter.commitFile(PendingFile("part2"), 200L)
+        assertEquals(1, completions)
         assertFalse(media.cache.coversAudioFile(lowKey), "高音质完整落盘后应自动移除 128k 旧缓存")
         assertFalse(media.cache.coversAudioFile(midKey), "高音质完整落盘后应自动移除 320k 旧缓存")
         assertTrue(media.cache.coversAudioFile(highKey))
@@ -173,6 +206,57 @@ class AudioCachePolicyTest {
         assertTrue("kg:kg_10" in parsed)
     }
 
+    @Test
+    fun `ActiveCacheWriteTracker 在活跃写入关闭后立即唤醒，清空时唤醒且不泄漏计数`() = runBlocking {
+        val tracker = ActiveCacheWriteTracker()
+        val key = audioCacheKey("wy_1", "wy", "320k")
+
+        // 1. 无活跃写入时立即返回
+        tracker.awaitSettled(key, 500L)
+
+        // 2. 多并发写入时，必须等到全部关闭（计数归零）才唤醒
+        tracker.onWriteOpen(key)
+        tracker.onWriteOpen(key)
+        var settled = false
+        val waiter = async {
+            tracker.awaitSettled(key, 2_000L)
+            settled = true
+        }
+        yield()
+        assertFalse(settled)
+
+        tracker.onWriteClose(key)
+        yield()
+        assertFalse(settled, "仍有 1 个活跃写入未关闭，不应提前唤醒")
+
+        tracker.onWriteClose(key)
+        waiter.await()
+        assertTrue(settled)
+
+        // 3. signalInvalidated 立即唤醒等待者，且后续延迟到达的 onWriteClose 不会异常或破坏状态
+        val key2 = audioCacheKey("wy_2", "wy", "flac")
+        tracker.onWriteOpen(key2)
+        var invalidatedSettled = false
+        val waiter2 = async {
+            tracker.awaitSettled(key2, 2_000L)
+            invalidatedSettled = true
+        }
+        yield()
+        assertFalse(invalidatedSettled)
+        tracker.signalInvalidated()
+        waiter2.await()
+        assertTrue(invalidatedSettled)
+        tracker.onWriteClose(key2)
+        tracker.awaitSettled(key2, 100L)
+
+        // 4. 超时未关闭时正常返回不卡死
+        val key3 = audioCacheKey("wy_3", "wy", "128k")
+        tracker.onWriteOpen(key3)
+        tracker.awaitSettled(key3, 20L)
+        tracker.onWriteClose(key3)
+        delay(1L)
+    }
+
     private data class CachedAudio(val length: Long?, val spans: List<LongRange>) {
         val metadata: ContentMetadata
             get() = length?.let {
@@ -197,6 +281,12 @@ class AudioCachePolicyTest {
         val cache: Cache = Proxy.newProxyInstance(Cache::class.java.classLoader, arrayOf(Cache::class.java)) { _, method, args ->
             when (method.name) {
                 "getKeys" -> entries.keys
+                "getCachedSpans" -> {
+                    val key = args[0] as String
+                    entries[key]?.spans.orEmpty().mapTo(java.util.TreeSet()) {
+                        CacheSpan(key, it.first, it.last - it.first + 1, 1L, File(key))
+                    }
+                }
                 "removeResource" -> entries.remove(args[0] as String)
                 "getContentMetadata" -> entries[args[0] as String]?.metadata ?: DefaultContentMetadata.EMPTY
                 "isCached" -> {

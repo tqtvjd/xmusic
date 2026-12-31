@@ -75,11 +75,13 @@ fun XMusicInlineSearchBar(
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     accessibilityLabel: String = placeholder,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    if (autoFocus) androidx.compose.runtime.LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 

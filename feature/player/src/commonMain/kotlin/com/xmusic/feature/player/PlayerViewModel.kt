@@ -317,7 +317,7 @@ class PlayerViewModel(
         val target = _switchSourceState.value.targetTrack ?: return
         switchSourceJob?.cancel()
         _switchSourceState.update { it.copy(isLoading = true, errorMessage = null) }
-        loadSwitchSourceCandidates(target)
+        loadSwitchSourceCandidates(target, forceRefresh = true)
     }
 
     fun selectSwitchSourceCandidate(candidate: Track) {
@@ -326,7 +326,7 @@ class PlayerViewModel(
         playerController.switchTrackSource(replacement = candidate, targetTrack = target)
     }
 
-    private fun loadSwitchSourceCandidates(target: Track) {
+    private fun loadSwitchSourceCandidates(target: Track, forceRefresh: Boolean = false) {
         switchSourceJob = scope.launch {
             try {
                 // 按当前已初始化脚本声明的支持平台剪枝，避免展示脚本不支持的平台导致点击换源必失败。
@@ -344,7 +344,8 @@ class PlayerViewModel(
                 }
                 val result = sourceRepository.findSwitchSourceCandidates(
                     track = target,
-                    platforms = targetPlatforms
+                    platforms = targetPlatforms,
+                    forceRefresh = forceRefresh
                 )
                 ensureActive()
                 if (_switchSourceState.value.targetTrack?.metadataCacheKey() != target.metadataCacheKey()) {

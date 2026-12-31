@@ -250,6 +250,7 @@ class MainActivity : ComponentActivity() {
             }
             var showFavorites by rememberSaveable { mutableStateOf(false) }
             var showHistory by rememberSaveable { mutableStateOf(false) }
+            var showCachedAudio by rememberSaveable { mutableStateOf(false) }
             var showLocalMusic by rememberSaveable { mutableStateOf(false) }
             var showSearch by rememberSaveable { mutableStateOf(false) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -468,6 +469,7 @@ class MainActivity : ComponentActivity() {
                 showSettings ||
                 showFavorites ||
                 showHistory ||
+                showCachedAudio ||
                 showLocalMusic ||
                 showAgreementDocument ||
                 detailState.songList != null ||
@@ -486,6 +488,7 @@ class MainActivity : ComponentActivity() {
                     showWebDavSettings -> showWebDavSettings = false
                     showLocalBackup -> showLocalBackup = false
                     showAgreementDocument -> showAgreementDocument = false
+                    showCachedAudio -> showCachedAudio = false
                     showSettings -> showSettings = false
                     artistAlbumState.pendingArtistPickerTrack != null || artistAlbumState.activePage != null ->
                         artistAlbumDetailViewModel.handleBack()
@@ -583,6 +586,8 @@ class MainActivity : ComponentActivity() {
                     showSearch = showSearch,
                     onShowSearchChange = { showSearch = it },
                     onShowHistoryChange = { showHistory = it },
+                    showCachedAudio = showCachedAudio,
+                    onShowCachedAudioChange = { showCachedAudio = it },
                     showLocalMusic = showLocalMusic,
                     onShowLocalMusicChange = { showLocalMusic = it },
                     hasMediaStoreAudioPermission = hasMediaStoreAudioPermission,

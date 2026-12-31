@@ -82,7 +82,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import com.xmusic.core.designsystem.theme.skinStatusBarsPadding
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import com.xmusic.feature.discover.rememberSongListGridState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -120,7 +120,9 @@ import com.xmusic.feature.settings.AgreementDocument
 import com.xmusic.app.local.LocalMusicViewModel
 import com.xmusic.app.storage.UserPreferencesStorage
 import com.xmusic.app.storage.AppCacheCoordinator
-import com.xmusic.app.storage.CacheUsageSnapshot
+import com.xmusic.app.storage.CachedAudioViewModel
+import com.xmusic.core.player.AudioCacheManager
+import com.xmusic.feature.mine.CachedAudioScreen
 import com.xmusic.app.storage.UserPreferencesViewModel
 import com.xmusic.core.model.containsDefaultFavorite
 import com.xmusic.core.model.favoriteTrackKey
@@ -243,6 +245,8 @@ fun App(
     onShowSearchChange: (Boolean) -> Unit = {},
     showHistory: Boolean = false,
     onShowHistoryChange: (Boolean) -> Unit = {},
+    showCachedAudio: Boolean = false,
+    onShowCachedAudioChange: (Boolean) -> Unit = {},
     showLocalMusic: Boolean = false,
     onShowLocalMusicChange: (Boolean) -> Unit = {},
     hasMediaStoreAudioPermission: Boolean = false,
@@ -412,7 +416,20 @@ fun App(
     var sourceImportHighlightToken by remember { mutableLongStateOf(0L) }
     var sourcesRestored by remember { mutableStateOf(false) }
     var categoryPickerTrack by remember { mutableStateOf<Track?>(null) }
-    var cacheUsage by remember { mutableStateOf(CacheUsageSnapshot()) }
+    val audioCache: AudioCacheManager = koinInject()
+    val cachedAudio = remember(audioCache, appCacheCoordinator, playerController, userPrefsViewModel) {
+        CachedAudioViewModel(audioCache, appCacheCoordinator) {
+            userPrefsViewModel.listeningHistory.value + userPrefsViewModel.favoriteTracks.value +
+                playerController.state.value.queue
+        }
+    }
+    val cacheState by cachedAudio.state.collectAsState()
+
+    fun updateCache(action: suspend () -> Boolean) {
+        appScope.launch {
+            if (!action()) onShowToast("缓存操作失败，请重试")
+        }
+    }
 
     fun playWithSource(play: () -> Unit) {
         if (!sourcesRestored) return
@@ -440,6 +457,7 @@ fun App(
         onShowFullPlayerChange(false)
         onShowFavoritesChange(false)
         onShowHistoryChange(false)
+        onShowCachedAudioChange(false)
         onShowLocalMusicChange(false)
         onShowSearchChange(false)
         onShowDisplaySettingsChange(false)
@@ -483,10 +501,12 @@ fun App(
         }
     }
 
-    LaunchedEffect(showSettings) {
-        if (showSettings) {
-            cacheUsage = appCacheCoordinator.getCacheUsage()
-        }
+    val cacheVisible = isAppForeground && (showCachedAudio || showSettings || currentTab == MainTab.MINE)
+    LaunchedEffect(cacheVisible, showSettings, showCachedAudio, playerState.playback.currentTrack?.id) {
+        if (!cacheVisible) return@LaunchedEffect
+        val includeOther = showSettings || showCachedAudio
+        launch { audioCache.completedEvents.collect { cachedAudio.refresh(includeOther) } }
+        cachedAudio.refresh(includeOther, recover = showCachedAudio)
     }
 
     LaunchedEffect(currentTab) {
@@ -508,7 +528,7 @@ fun App(
         showWebDavSettings ||
         showLocalBackup ||
         showAgreementDocument
-    val hasMainSubOverlay = showFavorites || showHistory || showLocalMusic || hasSettingsSubOverlay
+    val hasMainSubOverlay = showFavorites || showHistory || showCachedAudio || showLocalMusic || hasSettingsSubOverlay
     val hasOverlay = detailState.songList != null || artistAlbumState.activePage != null || hasMainSubOverlay || showSearch
     // 详情吸顶后使用内容背景的明暗，离开时交还给皮肤的首页顶栏策略。
     val darkDetailBackground = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -526,7 +546,7 @@ fun App(
             onDetailSearchBackInterceptChange(false)
         }
     }
-    val songListGridState = rememberLazyGridState()
+    val songListGridState = rememberSongListGridState()
 
     LaunchedEffect(showFullPlayer, playerState.playback.currentTrack == null) {
         if (!showFullPlayer || playerState.playback.currentTrack == null) playerDetails.closeAll()
@@ -540,9 +560,10 @@ fun App(
             userPrefsViewModel.recordListeningHistory(currentTrack)
         }
     }
-    val searchKeyboardVisible = searchMounted && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val searchKeyboardVisible = (searchMounted || showCachedAudio) && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val showMiniBar = currentTrack != null && !searchKeyboardVisible &&
-        !showSettings &&
+        artistAlbumState.activePage == null && !playerChildVisible &&
+        (!showSettings || showCachedAudio) &&
         !showDisplaySettings &&
         !showSkinSettings &&
         !showBackgroundProtection &&
@@ -833,7 +854,6 @@ fun App(
                                     ArtistDetailScreen(
                                         state = pageState.artistState,
                                         rowPlayback = rowPlayback,
-                                        bottomContentPadding = if (inPlayer) 24.dp else overlayBottomPadding,
                                         favoriteCountProvider = favoriteCountProvider,
                                         onImmersiveStatusBarChange = { immersive ->
                                             if (inPlayer) playerChildImmersive = immersive else artistAlbumImmersiveStatusBar = immersive
@@ -869,7 +889,6 @@ fun App(
                                     AlbumDetailScreen(
                                         state = pageState.albumState,
                                         rowPlayback = rowPlayback,
-                                        bottomContentPadding = if (inPlayer) 24.dp else overlayBottomPadding,
                                         favoriteCountProvider = favoriteCountProvider,
                                         onImmersiveStatusBarChange = { immersive ->
                                             if (inPlayer) playerChildImmersive = immersive else artistAlbumImmersiveStatusBar = immersive
@@ -1071,6 +1090,8 @@ fun App(
                                                 createMineGroup = create
                                                 onShowFavoritesChange(true)
                                             },
+                                            cacheSubtitle = cacheState.subtitle(playbackPrefs.maxCacheSizeBytes),
+                                            onOpenCache = { onShowCachedAudioChange(true) },
                                             onOpenLocalMusic = { onShowLocalMusicChange(true) },
                                             localMusicCount = localMusicState.libraryEntriesCount,
                                             localCoverUrls = localMusicState.libraryCoverUrls,
@@ -1409,9 +1430,8 @@ fun App(
                                     currentQuality = playerState.playback.currentQuality,
                                     displayPreferences = displayPrefs,
                                     playbackPreferences = playbackPrefs,
-                                    currentCacheSizeBytes = cacheUsage.totalBytes,
-                                    currentAudioCacheSizeBytes = cacheUsage.audioBytes,
-                                    currentOtherCacheSizeBytes = cacheUsage.otherBytes,
+                                    currentCacheSizeBytes = cacheState.audioBytes + cacheState.otherBytes,
+                                    cachedSongCount = cacheState.songs.size,
                                     webDavConfigured = webDavState.config.isConfigured,
                                     onBack = { onShowSettingsChange(false) },
                                     onOpenDisplaySettings = { onShowDisplaySettingsChange(true) },
@@ -1423,19 +1443,7 @@ fun App(
                                     onToggleAutoPlayOnLaunch = userPrefsViewModel::setAutoPlayOnLaunch,
                                     onSelectAutoSwitchSourceMode = userPrefsViewModel::setAutoSwitchSourceMode,
                                     onToggleSmartSkipDurationMismatch = userPrefsViewModel::setSmartSkipDurationMismatch,
-                                    onSelectMaxCacheSize = { maxBytes ->
-                                        userPrefsViewModel.setMaxCacheSizeBytes(maxBytes)
-                                        appScope.launch {
-                                            appCacheCoordinator.updateMaxAudioCacheSizeBytes(maxBytes)
-                                            cacheUsage = appCacheCoordinator.getCacheUsage()
-                                        }
-                                    },
-                                    onClearAudioCache = {
-                                        appScope.launch {
-                                            appCacheCoordinator.clearAllCaches()
-                                            cacheUsage = appCacheCoordinator.getCacheUsage()
-                                        }
-                                    },
+                                    onOpenCache = { onShowCachedAudioChange(true) },
                                     onOpenWebDavSettings = {
                                         webDavSyncViewModel.clearMessage()
                                         onShowWebDavSettingsChange(true)
@@ -1444,6 +1452,46 @@ fun App(
                                         onShowLocalBackupChange(true)
                                     },
                                     onOpenAgreement = { onShowAgreementDocumentChange(true) }
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showCachedAudio,
+                                enter = slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(240)),
+                                exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200))
+                            ) {
+                                CachedAudioScreen(
+                                    state = cacheState,
+                                    limit = playbackPrefs.maxCacheSizeBytes,
+                                    fromSettings = showSettings,
+                                    playback = rowPlayback,
+                                    bottomPadding = overlayBottomPadding,
+                                    interceptBack = showCachedAudio && !showFullPlayer && !showQueueSheet,
+                                    onBack = { onShowCachedAudioChange(false) },
+                                    onReload = { appScope.launch { cachedAudio.refresh(true, recover = true) } },
+                                    onLimit = { bytes ->
+                                        updateCache {
+                                            cachedAudio.setLimit(bytes).also { ok ->
+                                                if (ok) userPrefsViewModel.setMaxCacheSizeBytes(bytes)
+                                            }
+                                        }
+                                    },
+                                    onClearAll = { updateCache(cachedAudio::clearAll) },
+                                    onClearOther = { updateCache(cachedAudio::clearOther) },
+                                    onDelete = { songs -> updateCache { cachedAudio.delete(songs) } },
+                                    onDeleteFragment = { frag -> updateCache { cachedAudio.deleteFragment(frag) } },
+                                    onClearFragments = { updateCache(cachedAudio::clearFragments) },
+                                    onPlayFragment = { track ->
+                                        playWithSource {
+                                            playerController.playQueue(listOf(track), 0)
+                                            onShowToast("开始联网播放，将自动继续缓存")
+                                        }
+                                    },
+                                    onPlay = playerController::playQueue,
+                                    onNext = { playerViewModel.insertNext(it) },
+                                    onQueue = playerController::addToQueue,
+                                    onFavorite = { categoryPickerTrack = it },
+                                    favoriteCount = favoriteCountProvider
                                 )
                             }
 

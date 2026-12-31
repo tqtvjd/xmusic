@@ -159,6 +159,16 @@ class KwMetadataProvider(
         }
     }
 
+    override suspend fun trackById(songMid: String): Track? {
+        if (songMid.toLongOrNull() == null) return null
+        val response = httpClient.execute(HttpRequestSpec(
+            url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$songMid",
+            headers = mapOf("Referer" to "https://m.kuwo.cn/")
+        )) as? AppResult.Success ?: return null
+        if (response.data.statusCode !in 200..299) return null
+        return KwResponseParser.parseTrackDetail(response.data.body, songMid)
+    }
+
     override suspend fun getLyric(track: Track): AppResult<LyricData> {
         val mid = UrlEncoder.encodeUrlComponent(track.songMid)
         val url = "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$mid"

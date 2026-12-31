@@ -39,6 +39,19 @@ class TxMetadataProvider(
 
     override val platform: MusicPlatform = MusicPlatform.TX
 
+    override suspend fun trackById(songMid: String): Track? {
+        val body = buildJsonObject {
+            putJsonObject("comm") { put("ct", 24); put("cv", 0) }
+            putJsonObject("songinfo") {
+                put("method", "get_song_detail_yqq")
+                put("module", "music.pf_song_detail_svr")
+                putJsonObject("param") { put("song_mid", songMid) }
+            }
+        }
+        val response = executeMobileSearchRequest(body.toString(), "歌曲信息") as? AppResult.Success ?: return null
+        return TxResponseParser.parseTrackDetail(response.data.body)?.takeIf { it.songMid == songMid }
+    }
+
     override suspend fun search(
         keyword: String,
         page: Int,

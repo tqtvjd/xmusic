@@ -107,6 +107,8 @@ fun MineScreen(
     rowPlayback: TrackRowPlayback?,
     bottomContentPadding: Dp,
     onOpenFavorites: (String?, Boolean) -> Unit,
+    cacheSubtitle: String,
+    onOpenCache: () -> Unit,
     onOpenLocalMusic: () -> Unit = {},
     localMusicCount: Int = 0,
     localCoverUrls: List<String?> = emptyList(),
@@ -188,6 +190,24 @@ fun MineScreen(
                     onFavorites = { onOpenFavorites(null, false) },
                     onLocalMusic = onOpenLocalMusic
                 )
+            }
+            item(key = "mine_cache") {
+                val shape = RoundedCornerShape(19.dp)
+                val colors = MaterialTheme.colorScheme
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp).sceneCardShadow(shape).clip(shape)
+                        .background(colors.surface).clickable(role = Role.Button, onClick = onOpenCache)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(36.dp).background(scene.heroBrush, RoundedCornerShape(12.dp)), Alignment.Center) {
+                        Icon(XMusicIcons.Storage, null, Modifier.size(22.dp), tint = scene.highlight)
+                    }
+                    Text("已缓存歌曲", Modifier.padding(horizontal = 10.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(cacheSubtitle, Modifier.weight(1f), color = colors.onSurfaceVariant, fontSize = 12.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(XMusicIcons.KeyboardArrowRight, null, Modifier.padding(start = 4.dp).size(16.dp), colors.onSurfaceVariant)
+                }
             }
             item(key = "mine_groups") {
                 MineGroupHeading(

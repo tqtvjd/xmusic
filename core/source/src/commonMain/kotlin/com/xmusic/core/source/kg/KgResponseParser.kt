@@ -196,6 +196,20 @@ internal object KgResponseParser {
         }
     }
 
+    fun parseTrackDetail(body: String, hash: String): Track? = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        if (root["error_code"]?.jsonPrimitive?.contentOrNull != "0") return null
+        val resource = root["data"]?.jsonArray?.singleOrNull() as? JsonObject ?: return null
+        val info = resource["info"] as? JsonObject ?: return null
+        fun field(name: String) = (info[name] ?: resource[name])?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (!field("hash").equals(hash, ignoreCase = true)) return null
+        val title = field("audio_name").ifBlank { field("songname") }.ifBlank { field("song_name") }
+        if (title.isBlank()) return null
+        Track("kg_$hash", hash, title, field("author_name").ifBlank { field("singername") },
+            album = field("album_name"), platform = MusicPlatform.KG,
+            coverUrl = (parseCoverResponse(body) as? AppResult.Success)?.data)
+    }.getOrNull()
+
     fun parseCoverResponse(rawJson: String): AppResult<String> {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject

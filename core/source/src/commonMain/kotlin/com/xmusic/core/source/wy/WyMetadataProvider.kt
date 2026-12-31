@@ -38,6 +38,12 @@ class WyMetadataProvider(
 
     override val platform: MusicPlatform = MusicPlatform.WY
 
+    override suspend fun trackById(songMid: String): Track? {
+        if (songMid.toLongOrNull()?.toString() != songMid || songMid.startsWith('-')) return null
+        val result = fetchTrackDetailsByIds(listOf(songMid), "歌曲信息读取失败")
+        return (result as? AppResult.Success)?.data?.get(songMid)
+    }
+
     override suspend fun search(
         keyword: String,
         page: Int,

@@ -1,5 +1,6 @@
 package com.xmusic.core.player
 
+import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import kotlinx.coroutines.Job
@@ -49,8 +50,11 @@ internal class AutoSwitchPlugin(
             if (!valid) job.cancel()
         }
 
-        fun searches(original: Track): List<CandidateSearch> =
-            provider?.searches(original).orEmpty()
+        fun searches(original: Track, requiredQuality: AudioQuality? = null): List<CandidateSearch> =
+            provider?.searches(original, requiredQuality).orEmpty()
+
+        suspend fun cachedCandidates(original: Track, requiredQuality: AudioQuality? = null): List<Track> =
+            provider?.cachedCandidates(original, requiredQuality).orEmpty()
 
         fun priority(platform: MusicPlatform) = scores.scoreOf(platform)
         fun order(tracks: List<Track>) = scores.sortCandidatesByPriority(tracks.distinctBy { it.platform to it.id })
@@ -67,7 +71,9 @@ internal class AutoSwitchPlugin(
 class PlatformSearches private constructor(
     private val query: PlatformCandidateQuery,
     private val supportedPlatforms: () -> Set<MusicPlatform> = { emptySet() },
-    private val includeOriginalPlatform: Boolean = false
+    private val includeOriginalPlatform: Boolean = false,
+    private val supportedQualities: (MusicPlatform) -> Set<AudioQuality>? = { null },
+    private val cachedLookup: (suspend (Track, Set<MusicPlatform>) -> List<Track>)? = null
 ) : TrackSourceFallbackProvider {
     private fun interface PlatformCandidateQuery {
         suspend fun search(original: Track, platform: MusicPlatform): CandidateSearchResult
@@ -77,7 +83,7 @@ class PlatformSearches private constructor(
         query = PlatformCandidateQuery { original, platform -> CandidateSearchResult.Found(search(original, platform)) }
     )
 
-    override fun searches(original: Track): List<CandidateSearch> {
+    private fun targetPlatformsFor(original: Track, requiredQuality: AudioQuality?): List<MusicPlatform> {
         val declared = runCatching(supportedPlatforms).getOrDefault(emptySet())
             .filter { it != MusicPlatform.LOCAL }
             .toSet()
@@ -86,12 +92,34 @@ class PlatformSearches private constructor(
         } else {
             MusicPlatform.entries.filter { it != MusicPlatform.LOCAL }
         }
-        val targets = if (includeOriginalPlatform) {
+        val byOrigin = if (includeOriginalPlatform) {
             base
         } else {
             base.filter { it != original.platform }
         }
-        return targets.map { platform -> CandidateSearch(platform) { query.search(original, platform) } }
+        if (requiredQuality == null) return byOrigin
+        return byOrigin.filter { platform ->
+            val qualities = runCatching { supportedQualities(platform) }.getOrNull()
+            qualities == null || requiredQuality in qualities
+        }
+    }
+
+    override fun searches(original: Track): List<CandidateSearch> =
+        searches(original, requiredQuality = null)
+
+    override fun searches(original: Track, requiredQuality: AudioQuality?): List<CandidateSearch> {
+        return targetPlatformsFor(original, requiredQuality)
+            .map { platform -> CandidateSearch(platform) { query.search(original, platform) } }
+    }
+
+    override suspend fun cachedCandidates(
+        original: Track,
+        requiredQuality: AudioQuality?
+    ): List<Track> {
+        val lookup = cachedLookup ?: return emptyList()
+        val allowed = targetPlatformsFor(original, requiredQuality).toSet()
+        if (allowed.isEmpty()) return emptyList()
+        return lookup(original, allowed).filter { it.platform in allowed }
     }
 
     override suspend fun findFallbackCandidates(track: Track): List<Track> =
@@ -102,11 +130,15 @@ class PlatformSearches private constructor(
         fun withResult(
             supportedPlatforms: () -> Set<MusicPlatform> = { emptySet() },
             includeOriginalPlatform: Boolean = false,
+            supportedQualities: (MusicPlatform) -> Set<AudioQuality>? = { null },
+            cachedLookup: (suspend (Track, Set<MusicPlatform>) -> List<Track>)? = null,
             search: suspend (Track, MusicPlatform) -> CandidateSearchResult
         ): PlatformSearches = PlatformSearches(
             query = PlatformCandidateQuery { original, platform -> search(original, platform) },
             supportedPlatforms = supportedPlatforms,
-            includeOriginalPlatform = includeOriginalPlatform
+            includeOriginalPlatform = includeOriginalPlatform,
+            supportedQualities = supportedQualities,
+            cachedLookup = cachedLookup
         )
     }
 }

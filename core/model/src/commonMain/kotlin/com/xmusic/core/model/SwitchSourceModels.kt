@@ -1,12 +1,26 @@
 package com.xmusic.core.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * 跨平台换源候选曲目。
  */
+@Serializable
 data class SwitchSourceCandidate(
     val track: Track,
     val score: Int,
     val matchLabel: String
+)
+
+/**
+ * 跨平台异源映射缓存条目：记录已搜索过的平台、候选列表及最近优选/手动指定的替代源。
+ */
+@Serializable
+data class OtherSourceMapping(
+    val candidates: List<SwitchSourceCandidate> = emptyList(),
+    val searchedPlatformIds: Set<String> = emptySet(),
+    val preferred: Track? = null,
+    val isManualPreferred: Boolean = false
 )
 
 /**

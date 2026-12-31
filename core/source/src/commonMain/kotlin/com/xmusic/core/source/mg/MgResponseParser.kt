@@ -115,6 +115,13 @@ internal object MgResponseParser {
         }
     }
 
+    fun parseTrackDetail(body: String, mid: String): Track? = runCatching {
+        val resource = json.parseToJsonElement(body).jsonObject["resource"]?.jsonArray?.firstOrNull {
+            (it as? JsonObject)?.get("copyrightId")?.jsonPrimitive?.contentOrNull == mid
+        } as? JsonObject ?: return null
+        parseSearchTrack(resource)
+    }.getOrNull()
+
     private fun parseSearchTrack(obj: JsonObject): Track? {
         val copyrightId = obj["copyrightId"]?.jsonPrimitive?.contentOrNull?.trim()
             ?: obj["id"]?.jsonPrimitive?.contentOrNull?.trim()

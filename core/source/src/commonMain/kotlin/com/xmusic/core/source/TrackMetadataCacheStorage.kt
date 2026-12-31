@@ -1,6 +1,7 @@
 package com.xmusic.core.source
 
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.OtherSourceMapping
 import com.xmusic.core.model.Track
 import kotlinx.serialization.Serializable
 
@@ -22,6 +23,9 @@ interface TrackMetadataCacheStorage {
     suspend fun saveLyric(trackKey: String, entry: TrackMetadataCacheEntry<LyricData>) {}
     suspend fun loadCover(trackKey: String, nowEpochMs: Long): TrackMetadataCacheEntry<String>? = null
     suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) {}
+    suspend fun loadOtherSources(trackKey: String, nowEpochMs: Long): TrackMetadataCacheEntry<OtherSourceMapping>? = null
+    suspend fun saveOtherSources(trackKey: String, entry: TrackMetadataCacheEntry<OtherSourceMapping>) {}
+    suspend fun removeOtherSources(trackKey: String) {}
 }
 
 /**

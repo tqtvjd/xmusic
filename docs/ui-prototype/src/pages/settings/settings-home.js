@@ -69,6 +69,14 @@ function renderSettings() {
   const wasOpen = el.querySelector('.settings-search-trigger')?.getAttribute('aria-expanded') === 'true';
   const previousQuery = el.querySelector('.settings-filter input')?.value || '';
   const activeSrc = SOURCES.find(s => s.active);
+  const cacheStats = globalThis.getCachedAudioStats?.() || {
+    totalMb: state.cacheAudioUsedMb + state.cacheOtherUsedMb,
+    count: 0,
+    disabled: state.cacheLimit === '关闭',
+  };
+  const cacheSubtitle = cacheStats.disabled
+    ? `总计已用 ${cacheStats.totalMb} MB · 音频缓存已关闭`
+    : `总计已用 ${cacheStats.totalMb} MB · ${cacheStats.count} 首音频 · 上限 ${state.cacheLimit}`;
   el.innerHTML = `
     <div class="top-nav-bar">
       <button class="icon-btn" onclick="closeSettingsOverlay()" aria-label="返回我的">${ICONS.backRounded}</button>
@@ -209,11 +217,11 @@ function renderSettings() {
         <span class="m3-switch ${state.smartSkipDurationMismatch ? 'on' : ''}" aria-hidden="true"><span class="m3-switch-thumb"></span></span>
       </button>
       <div class="settings-divider"></div>
-      <button type="button" class="settings-row" onclick="openCacheDialog()">
+      <button type="button" class="settings-row" onclick="openCachedAudioOverlay('settings')">
         <span class="settings-icon-box">${ICONS.storage}</span>
         <span class="settings-row-copy">
           <span class="track-title">本地缓存</span>
-          <span class="track-sub">总计已用 ${state.cacheAudioUsedMb + state.cacheOtherUsedMb} MB · ${state.cacheLimit === '关闭' ? '音频缓存已关闭' : `音频上限 ${state.cacheLimit}`}</span>
+          <span class="track-sub">${cacheSubtitle}</span>
         </span>
         ${ICONS.chevronRight}
       </button>
@@ -490,7 +498,7 @@ function showSettingsDialog(title, content) {
     </div>
   `;
   document.getElementById('dialog-scrim').classList.add('active');
-  card.querySelector('input:checked').focus();
+  (card.querySelector('input:checked') || card.querySelector('button'))?.focus();
 }
 
 function previewAutoStart() {
@@ -527,31 +535,17 @@ function showSettingsDialogPreview(size) {
 }
 
 function openCacheDialog() {
-  const totalUsedMb = state.cacheAudioUsedMb + state.cacheOtherUsedMb;
-  showSettingsDialog('本地缓存设置', `
-    <button type="button" class="icon-btn cache-dialog-close" onclick="closeDialog()" aria-label="关闭弹窗">${ICONS.closeRounded}</button>
-    <p class="settings-caption cache-usage" style="margin-bottom:4px;">总计已占用 <strong>${totalUsedMb} MB</strong></p>
-    <p class="settings-caption" style="margin:0 0 14px;">音频 ${state.cacheAudioUsedMb} MB · 图片与数据 ${state.cacheOtherUsedMb} MB</p>
-    <p class="settings-caption" style="margin:0 0 8px;font-weight:600;">音频缓存上限</p>
-    <div class="cache-option-grid" role="radiogroup" aria-label="音频缓存上限">
-      ${CACHE_LIMITS.map(limit => {
-        const selected = state.cacheLimit === limit;
-        return `
-          <label class="quality-option-card ${selected ? 'active' : ''}">
-            <input type="radio" name="cache-limit" value="${limit}" ${selected ? 'checked' : ''} onclick="setCacheLimit(this.value)" />
-            <span class="quality-option-title">${limit}</span>
-            ${selected ? `<span class="search-source-check" aria-hidden="true">${ICONS.check}</span>` : ''}
-          </label>
-        `;
-      }).join('')}
-    </div>
-    <div class="settings-dialog-actions">
-      <button type="button" class="settings-dialog-action cache-clear-action" onclick="requestCacheClear()">${ICONS.trashRounded}清空缓存</button>
-    </div>
-  `);
+  if (globalThis.openCachedAudioOverlay) {
+    globalThis.openCachedAudioOverlay('settings');
+    return;
+  }
 }
 
 function setCacheLimit(limit) {
+  if (globalThis.applyCacheLimitSelection) {
+    globalThis.applyCacheLimitSelection(limit);
+    return;
+  }
   state.cacheLimit = limit;
   if (limit === '关闭') state.cacheAudioUsedMb = 0;
   closeDialog();
@@ -564,6 +558,10 @@ function requestCacheClear() {
 }
 
 function clearAudioCache() {
+  if (globalThis.confirmClearAllCache) {
+    globalThis.confirmClearAllCache();
+    return;
+  }
   state.cacheAudioUsedMb = 0;
   state.cacheOtherUsedMb = 0;
   closeDialog();

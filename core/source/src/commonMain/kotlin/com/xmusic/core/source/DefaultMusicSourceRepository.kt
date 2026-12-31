@@ -12,6 +12,7 @@ import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricSearchCandidate
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.NoOpAppLogger
+import com.xmusic.core.model.OtherSourceMapping
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.SearchHotKeyword
 import com.xmusic.core.model.SongListDetail
@@ -22,6 +23,7 @@ import com.xmusic.core.model.SongListTags
 import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
+import com.xmusic.core.model.isLocalTrack
 import com.xmusic.core.model.parseTrackArtistRefs
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.CancellationException
@@ -45,6 +47,10 @@ private const val AGGREGATE_PLATFORM_TIMEOUT_MS = 6_000L
 private const val HOT_SEARCH_TIMEOUT_MS = 3_500L
 private const val SUGGEST_TIMEOUT_MS = 2_200L
 private const val HOT_SEARCH_CACHE_TTL_MS = 30 * 60 * 1000L
+private const val OTHER_SOURCE_CACHE_TTL_MS = 14L * 24 * 60 * 60 * 1000L
+private const val OTHER_SOURCE_MEMORY_MAX_ENTRIES = 200
+private const val OTHER_SOURCE_MAX_CANDIDATES = 24
+private const val COVER_FALLBACK_TIMEOUT_MS = 3_000L
 
 /**
  * 默认音源调度仓库：聚合平台元数据适配层与自定义 JS 脚本播放直链解析，并支持音质自动降级。
@@ -54,7 +60,7 @@ class DefaultMusicSourceRepository(
     providers: List<MusicMetadataProvider>,
     private val scriptEngine: LxScriptEngine,
     private val logger: AppLogger = NoOpAppLogger,
-    metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
+    private val metadataCacheStorage: TrackMetadataCacheStorage = NoOpTrackMetadataCacheStorage,
     playUrlTimeSource: TimeSource = TimeSource.Monotonic,
     metadataNowEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val isWeakOrOfflineNetwork: () -> Boolean = { false }
@@ -65,6 +71,8 @@ class DefaultMusicSourceRepository(
     private val nowEpochMs: () -> Long = metadataNowEpochMs
     private val hotKeywordMutex = Mutex()
     private val hotKeywordCache = mutableMapOf<String, CachedHotKeywords>()
+    private val otherSourceMutex = Mutex()
+    private val otherSourceMemory = LinkedHashMap<String, TrackMetadataCacheEntry<OtherSourceMapping>>()
 
     private data class CachedHotKeywords(
         val items: List<SearchHotKeyword>,
@@ -88,6 +96,13 @@ class DefaultMusicSourceRepository(
         write = metadataCacheStorage::saveCover,
         hasValue = String::isNotBlank
     )
+
+    override suspend fun trackById(platform: MusicPlatform, songMid: String): Track? {
+        if (!Regex("[a-zA-Z0-9_-]{1,128}").matches(songMid)) return null
+        return providerMap[platform]?.trackById(songMid)?.takeIf {
+            it.platform == platform && it.songMid == songMid && it.id == "${platform.id}_$songMid" && it.name.isNotBlank()
+        }
+    }
 
     override fun supportedSearchPlatforms(): List<MusicPlatform> {
         return providerMap.keys.toList()
@@ -634,6 +649,9 @@ class DefaultMusicSourceRepository(
     override suspend fun clearMetadataMemoryCache() {
         lyricCache.clearMemory()
         coverCache.clearMemory()
+        otherSourceMutex.withLock {
+            otherSourceMemory.clear()
+        }
     }
 
     override suspend fun getCoverWithCache(track: Track, onStale: (String) -> Unit): AppResult<String> {
@@ -652,10 +670,16 @@ class DefaultMusicSourceRepository(
                     if (scriptCover.value != null) {
                         logger.d(TAG, "封面已通过自定义脚本兜底获取：${track.platform.id} (${track.name})")
                         MetadataFetch(AppResult.Success(scriptCover.value))
-                    } else if (result is AppResult.Success) {
-                        MetadataFetch(AppResult.Success(""), confirmedMissing = scriptCover.completed)
                     } else {
-                        MetadataFetch(result)
+                        val fallbackCover = tryFetchCoverFromOtherSources(track)
+                        if (fallbackCover != null) {
+                            logger.d(TAG, "封面已通过异源映射兜底获取：${track.platform.id} (${track.name})")
+                            MetadataFetch(AppResult.Success(fallbackCover))
+                        } else if (result is AppResult.Success) {
+                            MetadataFetch(AppResult.Success(""), confirmedMissing = scriptCover.completed)
+                        } else {
+                            MetadataFetch(result)
+                        }
                     }
                 }
             }
@@ -663,6 +687,44 @@ class DefaultMusicSourceRepository(
         val hasCover = result is AppResult.Success && result.data.isNotBlank()
         val previousCover = track.coverUrl?.trim()?.takeIf(String::isNotEmpty)
         return if (!hasCover && previousCover != null) AppResult.Success(previousCover) else result
+    }
+
+    private suspend fun tryFetchCoverFromOtherSources(track: Track): String? {
+        if (track.isLocalTrack) return null
+        val cached = try {
+            getCachedSwitchSourceCandidates(track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (cached.isEmpty()) return null
+        val strictMatches = cached.filter { candidate ->
+            TrackSourceMatcher.matchScore(
+                target = track,
+                candidate = candidate.track,
+                strictDurationFilter = true,
+                allowSingerMismatch = false
+            ) >= TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE
+        }
+        if (strictMatches.isEmpty()) return null
+        strictMatches.firstNotNullOfOrNull { item ->
+            item.track.coverUrl?.trim()?.takeIf(String::isNotEmpty)
+        }?.let { return it }
+
+        if (isWeakOrOfflineNetwork()) return null
+        val best = strictMatches.first().track
+        val provider = providerMap[best.platform] ?: return null
+        val fetched = try {
+            withTimeoutOrNull(COVER_FALLBACK_TIMEOUT_MS) {
+                provider.getCover(best)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return (fetched as? AppResult.Success)?.data?.trim()?.takeIf(String::isNotEmpty)
     }
 
     private data class LyricFallback(
@@ -675,6 +737,56 @@ class DefaultMusicSourceRepository(
             // 弱网或离线时跳过多平台并发歌词兜底，避免雪崩抢占带宽，同时不写入负缓存。
             return LyricFallback(completed = false)
         }
+        val triedKeys = mutableSetOf<Pair<MusicPlatform, String>>()
+        val cachedCandidates = try {
+            getCachedSwitchSourceCandidates(track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val cachedPrioritized = cachedCandidates.mapNotNull { candidate ->
+            val provider = providerMap[candidate.track.platform] ?: return@mapNotNull null
+            val score = TrackSourceMatcher.matchScore(
+                target = track,
+                candidate = candidate.track,
+                strictDurationFilter = true,
+                allowSingerMismatch = false
+            )
+            if (score >= TrackSourceMatcher.MIN_LYRIC_MATCH_SCORE) {
+                Triple(provider, candidate.track, score)
+            } else {
+                null
+            }
+        }.sortedWith(
+            compareByDescending<Triple<MusicMetadataProvider, Track, Int>> { (_, _, score) -> score }
+                .thenByDescending { (provider, _, _) ->
+                    if (provider.platform in KaraokeLyricUpgradeMatcher.KARAOKE_PLATFORMS) 1 else 0
+                }
+                .thenBy { (_, candidate, _) ->
+                    if (track.durationMs > 0L && candidate.durationMs > 0L) {
+                        abs(track.durationMs - candidate.durationMs)
+                    } else {
+                        Long.MAX_VALUE
+                    }
+                }
+        )
+        for ((provider, candidate, _) in cachedPrioritized.take(MAX_LYRIC_FALLBACK_TRIES)) {
+            triedKeys += candidate.platform to candidate.id
+            val lyric = try {
+                withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
+                    provider.getLyric(candidate)
+                } ?: AppResult.Failure(AppError.Timeout("歌词兜底请求超时"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                AppResult.Failure(AppError.Unknown("歌词兜底请求异常"))
+            }
+            if (lyric is AppResult.Success && lyric.data.lines.isNotEmpty()) {
+                return LyricFallback(result = lyric)
+            }
+        }
+
         val otherProviders = providerMap.values.filter { it.platform != track.platform }
         if (otherProviders.isEmpty()) return LyricFallback()
 
@@ -703,6 +815,7 @@ class DefaultMusicSourceRepository(
         var completed = searches.all { it.second != null }
         val matches = searches.flatMap { (provider, result) ->
             result?.tracks.orEmpty().mapNotNull { candidate ->
+                if ((candidate.platform to candidate.id) in triedKeys) return@mapNotNull null
                 val score = TrackSourceMatcher.matchScore(
                     target = track,
                     candidate = candidate,
@@ -746,10 +859,172 @@ class DefaultMusicSourceRepository(
         return LyricFallback(completed = completed && matches.size <= MAX_LYRIC_FALLBACK_TRIES)
     }
 
+    private fun isFreshTimestamp(writtenAt: Long?, now: Long, ttl: Long): Boolean =
+        writtenAt != null && writtenAt in 0L..now && now - writtenAt < ttl
+
+    private suspend fun loadOtherSourceEntry(trackKey: String): TrackMetadataCacheEntry<OtherSourceMapping>? {
+        otherSourceMutex.withLock {
+            otherSourceMemory[trackKey]
+        }?.let { return it }
+
+        val now = nowEpochMs()
+        val loaded = try {
+            metadataCacheStorage.loadOtherSources(trackKey, now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.w(TAG, "读取异源映射缓存失败: $trackKey", e)
+            null
+        } ?: return null
+
+        return otherSourceMutex.withLock {
+            otherSourceMemory[trackKey]?.let { return@withLock it }
+            otherSourceMemory[trackKey] = loaded
+            while (otherSourceMemory.size > OTHER_SOURCE_MEMORY_MAX_ENTRIES) {
+                otherSourceMemory.remove(otherSourceMemory.keys.first())
+            }
+            loaded
+        }
+    }
+
+    private suspend fun updateOtherSourceEntry(
+        trackKey: String,
+        transform: (TrackMetadataCacheEntry<OtherSourceMapping>?, Long) -> TrackMetadataCacheEntry<OtherSourceMapping>
+    ): TrackMetadataCacheEntry<OtherSourceMapping> {
+        return otherSourceMutex.withLock {
+            val now = nowEpochMs()
+            val current = otherSourceMemory[trackKey] ?: try {
+                metadataCacheStorage.loadOtherSources(trackKey, now)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.w(TAG, "读取异源映射缓存失败: $trackKey", e)
+                null
+            }
+            val nextEntry = transform(current, now)
+            otherSourceMemory.remove(trackKey)
+            otherSourceMemory[trackKey] = nextEntry
+            while (otherSourceMemory.size > OTHER_SOURCE_MEMORY_MAX_ENTRIES) {
+                otherSourceMemory.remove(otherSourceMemory.keys.first())
+            }
+            try {
+                metadataCacheStorage.saveOtherSources(trackKey, nextEntry)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.w(TAG, "保存异源映射缓存失败: $trackKey", e)
+            }
+            nextEntry
+        }
+    }
+
+    private fun buildEffectiveCandidates(
+        original: Track,
+        mapping: OtherSourceMapping,
+        allowedPlatforms: Set<MusicPlatform>,
+        isFresh: Boolean
+    ): List<SwitchSourceCandidate> {
+        val base = if (isFresh) {
+            mapping.candidates
+                .filter { it.track.platform in allowedPlatforms }
+                .filterNot { it.track.platform == original.platform && it.track.id == original.id }
+                .distinctBy { it.track.platform to it.track.id }
+        } else {
+            emptyList()
+        }
+        val preferred = mapping.preferred?.takeIf { pref ->
+            (isFresh || mapping.isManualPreferred) &&
+                pref.platform in allowedPlatforms &&
+                !(pref.platform == original.platform && pref.id == original.id)
+        } ?: return base
+
+        val existing = base.firstOrNull { it.track.platform == preferred.platform && it.track.id == preferred.id }
+        val preferredCandidate = existing ?: run {
+            val rawScore = TrackSourceMatcher.matchScore(
+                target = original,
+                candidate = preferred,
+                strictDurationFilter = false,
+                allowSingerMismatch = true
+            )
+            val safeScore = rawScore.coerceAtLeast(TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE)
+            SwitchSourceCandidate(
+                track = preferred,
+                score = safeScore,
+                matchLabel = TrackSourceMatcher.matchLabel(safeScore)
+            )
+        }
+        return listOf(preferredCandidate) + base.filterNot {
+            it.track.platform == preferred.platform && it.track.id == preferred.id
+        }
+    }
+
+    override suspend fun getCachedSwitchSourceCandidates(
+        track: Track,
+        platforms: List<MusicPlatform>?
+    ): List<SwitchSourceCandidate> {
+        if (track.isLocalTrack) return emptyList()
+        val allowedPlatforms = if (platforms.isNullOrEmpty()) {
+            providerMap.keys.filter { it != track.platform }.toSet()
+        } else {
+            platforms.filter { it != MusicPlatform.LOCAL && it in providerMap }.toSet()
+        }
+        if (allowedPlatforms.isEmpty()) return emptyList()
+        val entry = loadOtherSourceEntry(track.metadataCacheKey()) ?: return emptyList()
+        val isFresh = isFreshTimestamp(entry.writtenAtEpochMs, nowEpochMs(), OTHER_SOURCE_CACHE_TTL_MS)
+        return buildEffectiveCandidates(track, entry.value, allowedPlatforms, isFresh)
+    }
+
+    override suspend fun rememberPreferredSwitchSource(
+        original: Track,
+        replacement: Track,
+        isManual: Boolean
+    ) {
+        if (original.isLocalTrack || replacement.isLocalTrack) return
+        if (original.platform == replacement.platform && original.id == replacement.id) return
+        val key = original.metadataCacheKey()
+        val score = TrackSourceMatcher.matchScore(
+            target = original,
+            candidate = replacement,
+            strictDurationFilter = false,
+            allowSingerMismatch = true
+        ).coerceAtLeast(TrackSourceMatcher.MIN_SWITCH_MATCH_SCORE)
+        val replacementCandidate = SwitchSourceCandidate(
+            track = replacement,
+            score = score,
+            matchLabel = TrackSourceMatcher.matchLabel(score)
+        )
+        updateOtherSourceEntry(key) { old, now ->
+            val oldFresh = old != null && isFreshTimestamp(old.writtenAtEpochMs, now, OTHER_SOURCE_CACHE_TTL_MS)
+            val oldMapping = old?.value
+            val preserveManual = !isManual && oldMapping?.isManualPreferred == true && oldMapping.preferred != null
+            val existingCandidates = if (oldFresh) oldMapping?.candidates.orEmpty() else emptyList()
+            val mergedCandidates = (listOf(replacementCandidate) + existingCandidates)
+                .distinctBy { it.track.platform to it.track.id }
+                .take(OTHER_SOURCE_MAX_CANDIDATES)
+            val mergedSearched = if (oldFresh) oldMapping?.searchedPlatformIds.orEmpty() else emptySet()
+            val nextMapping = if (preserveManual) {
+                oldMapping.copy(
+                    candidates = mergedCandidates,
+                    searchedPlatformIds = mergedSearched
+                )
+            } else {
+                OtherSourceMapping(
+                    candidates = mergedCandidates,
+                    searchedPlatformIds = mergedSearched,
+                    preferred = replacement,
+                    isManualPreferred = isManual
+                )
+            }
+            val writtenAt = if (oldFresh && old?.writtenAtEpochMs != null) old.writtenAtEpochMs else now
+            TrackMetadataCacheEntry(value = nextMapping, writtenAtEpochMs = writtenAt, accessedAtEpochMs = now)
+        }
+    }
+
     override suspend fun findSwitchSourceCandidates(
         track: Track,
         platforms: List<MusicPlatform>?,
-        limitPerPlatform: Int
+        limitPerPlatform: Int,
+        forceRefresh: Boolean
     ): AppResult<List<SwitchSourceCandidate>> {
         val targetProviders = if (platforms.isNullOrEmpty()) {
             providerMap.values.filter { it.platform != track.platform }
@@ -759,6 +1034,25 @@ class DefaultMusicSourceRepository(
         if (targetProviders.isEmpty()) {
             return AppResult.Success(emptyList())
         }
+        val targetPlatformSet = targetProviders.map { it.platform }.toSet()
+        val trackKey = track.metadataCacheKey()
+        val oldEntry = if (!track.isLocalTrack) loadOtherSourceEntry(trackKey) else null
+        val now = nowEpochMs()
+        val oldFresh = oldEntry != null && isFreshTimestamp(oldEntry.writtenAtEpochMs, now, OTHER_SOURCE_CACHE_TTL_MS)
+        val coveredPlatformIds = if (!forceRefresh && oldFresh) {
+            oldEntry.value.searchedPlatformIds
+        } else {
+            emptySet()
+        }
+        val missingProviders = if (forceRefresh) {
+            targetProviders
+        } else {
+            targetProviders.filter { it.platform.id !in coveredPlatformIds }
+        }
+        if (missingProviders.isEmpty() && oldEntry != null) {
+            return AppResult.Success(buildEffectiveCandidates(track, oldEntry.value, targetPlatformSet, isFresh = true))
+        }
+
         val keywords = TrackSourceMatcher.buildSearchKeywords(track)
         if (keywords.primary.isEmpty()) {
             return AppResult.Success(emptyList())
@@ -766,7 +1060,7 @@ class DefaultMusicSourceRepository(
 
         val perPlatform = limitPerPlatform.coerceIn(4, 15)
         val searches = coroutineScope {
-            targetProviders.map { provider ->
+            missingProviders.map { provider ->
                 async {
                     val outcome = try {
                         withTimeoutOrNull(AGGREGATE_PLATFORM_TIMEOUT_MS) {
@@ -795,12 +1089,14 @@ class DefaultMusicSourceRepository(
         }
 
         val allTracks = mutableListOf<Track>()
+        val succeededPlatforms = mutableSetOf<MusicPlatform>()
         var anySuccess = false
         var firstFailure: AppResult.Failure? = null
         for ((platform, res) in searches) {
             when (res) {
                 is AppResult.Success -> {
                     anySuccess = true
+                    succeededPlatforms += platform
                     allTracks.addAll(res.data.tracks)
                     logger.d(
                         TAG,
@@ -820,10 +1116,54 @@ class DefaultMusicSourceRepository(
         }
 
         if (!anySuccess) {
+            val cachedFallback = oldEntry?.let {
+                buildEffectiveCandidates(track, it.value, targetPlatformSet, oldFresh)
+            }.orEmpty()
+            if (cachedFallback.isNotEmpty()) {
+                return AppResult.Success(cachedFallback)
+            }
             return firstFailure ?: AppResult.Failure(AppError.Unknown("跨平台换源搜索失败"))
         }
 
-        return AppResult.Success(TrackSourceMatcher.rankCandidates(track, allTracks))
+        val rankedNew = TrackSourceMatcher.rankCandidates(track, allTracks)
+        if (!track.isLocalTrack) {
+            val saved = updateOtherSourceEntry(trackKey) { latestEntry, saveNow ->
+                val latestFresh = latestEntry != null &&
+                    isFreshTimestamp(latestEntry.writtenAtEpochMs, saveNow, OTHER_SOURCE_CACHE_TTL_MS)
+                val latestMapping = latestEntry?.value
+                val retainedOldCandidates = if (latestFresh) {
+                    latestMapping?.candidates.orEmpty().filter { it.track.platform !in succeededPlatforms }
+                } else {
+                    emptyList()
+                }
+                val mergedCandidates = (rankedNew + retainedOldCandidates)
+                    .distinctBy { it.track.platform to it.track.id }
+                    .sortedWith(
+                        compareByDescending<SwitchSourceCandidate> { it.score }
+                            .thenBy { candidate ->
+                                if (track.durationMs > 0L && candidate.track.durationMs > 0L) {
+                                    abs(track.durationMs - candidate.track.durationMs)
+                                } else {
+                                    Long.MAX_VALUE
+                                }
+                            }
+                    )
+                    .take(OTHER_SOURCE_MAX_CANDIDATES)
+                val oldSearched = if (latestFresh) latestMapping?.searchedPlatformIds.orEmpty() else emptySet()
+                val mergedSearched = oldSearched + succeededPlatforms.map { it.id }
+                val keepPreferred = latestFresh || latestMapping?.isManualPreferred == true
+                val nextMapping = OtherSourceMapping(
+                    candidates = mergedCandidates,
+                    searchedPlatformIds = mergedSearched,
+                    preferred = if (keepPreferred) latestMapping?.preferred else null,
+                    isManualPreferred = if (keepPreferred) latestMapping?.isManualPreferred == true else false
+                )
+                TrackMetadataCacheEntry(value = nextMapping, writtenAtEpochMs = saveNow, accessedAtEpochMs = saveNow)
+            }
+            return AppResult.Success(buildEffectiveCandidates(track, saved.value, targetPlatformSet, isFresh = true))
+        }
+
+        return AppResult.Success(rankedNew)
     }
 
     override fun getSongListSorts(platform: MusicPlatform): List<SongListSortOption> {

@@ -3,6 +3,7 @@ package com.xmusic.app.storage
 import android.content.Context
 import com.xmusic.core.model.AppLogger
 import com.xmusic.core.model.LyricData
+import com.xmusic.core.model.OtherSourceMapping
 import com.xmusic.core.source.TrackMetadataCacheEntry
 import com.xmusic.core.source.TrackMetadataCacheStorage
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,12 @@ class AndroidMediaMetadataCacheStorage(
     ) {
         it.trim().takeIf(String::isNotEmpty)
     }
+    private val otherSources = Bucket(
+        dir = File(rootDir, "other_sources"),
+        prefix = "other_source_",
+        maxEntries = 500,
+        valueSerializer = OtherSourceMapping.serializer()
+    ) { null }
 
     override suspend fun loadLyric(trackKey: String, nowEpochMs: Long) = load(lyrics, trackKey, nowEpochMs)
 
@@ -61,6 +68,21 @@ class AndroidMediaMetadataCacheStorage(
 
     override suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) =
         save(covers, trackKey, entry)
+
+    override suspend fun loadOtherSources(trackKey: String, nowEpochMs: Long) =
+        load(otherSources, trackKey, nowEpochMs)
+
+    override suspend fun saveOtherSources(trackKey: String, entry: TrackMetadataCacheEntry<OtherSourceMapping>) =
+        save(otherSources, trackKey, entry)
+
+    override suspend fun removeOtherSources(trackKey: String) {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                ensureActive()
+                runCatching { otherSources.fileFor(trackKey).delete() }
+            }
+        }
+    }
 
     /** 统计歌词与封面文件缓存的实际磁盘字节数。 */
     suspend fun getCacheSizeBytes(): Long = withContext(Dispatchers.IO) {

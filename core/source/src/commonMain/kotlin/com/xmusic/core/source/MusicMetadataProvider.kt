@@ -21,6 +21,9 @@ import com.xmusic.core.model.Track
 interface MusicMetadataProvider {
     val platform: MusicPlatform
 
+    /** 按平台原始歌曲标识读取公开元数据，不解析播放地址。 */
+    suspend fun trackById(songMid: String): Track? = null
+
     suspend fun search(
         keyword: String,
         page: Int = 1,

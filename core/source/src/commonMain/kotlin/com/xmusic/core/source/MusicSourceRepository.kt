@@ -23,6 +23,8 @@ import com.xmusic.core.model.Track
  * 音源统一调度仓库接口，负责聚合元数据搜索、歌单、排行榜与自定义脚本播放链接解析。
  */
 interface MusicSourceRepository {
+    suspend fun trackById(platform: MusicPlatform, songMid: String): Track? = null
+
     fun supportedSearchPlatforms(): List<MusicPlatform>
 
     suspend fun search(
@@ -137,13 +139,32 @@ interface MusicSourceRepository {
 
     /**
      * 跨平台搜索与指定曲目高度匹配的换源候选列表（默认排除原平台自身）。
+     * @param forceRefresh 为 true 时忽略本地异源映射缓存，强制重新向目标平台发起搜索。
      */
     suspend fun findSwitchSourceCandidates(
         track: Track,
         platforms: List<MusicPlatform>? = null,
-        limitPerPlatform: Int = 12
+        limitPerPlatform: Int = 12,
+        forceRefresh: Boolean = false
     ): AppResult<List<SwitchSourceCandidate>> =
         AppResult.Success(emptyList())
+
+    /**
+     * 读取已持久化的跨平台异源映射候选（不发起任何网络请求）。
+     */
+    suspend fun getCachedSwitchSourceCandidates(
+        track: Track,
+        platforms: List<MusicPlatform>? = null
+    ): List<SwitchSourceCandidate> = emptyList()
+
+    /**
+     * 记录已验证可播或用户手动选定的替代源，用于后续播放免搜歌复用。
+     */
+    suspend fun rememberPreferredSwitchSource(
+        original: Track,
+        replacement: Track,
+        isManual: Boolean = false
+    ) {}
 
     /**
      * 清除指定歌曲的已缓存播放直链（如直链过期或播放出错时调用）。

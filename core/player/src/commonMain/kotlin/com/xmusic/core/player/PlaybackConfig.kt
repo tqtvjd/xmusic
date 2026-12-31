@@ -30,7 +30,8 @@ data class PlaybackCollaborators(
     val coverProvider: TrackCoverProvider? = null,
     val networkStatus: StateFlow<NetworkStatus>? = null,
     val cachedTrackMatchScore: (target: Track, candidate: Track) -> Int = { _, _ -> -1 },
-    val localUriReadable: (suspend (Track) -> Boolean)? = null
+    val localUriReadable: (suspend (Track) -> Boolean)? = null,
+    val onSwitchSourceSucceeded: (suspend (original: Track, replacement: Track, isManual: Boolean) -> Unit)? = null
 )
 
 /**

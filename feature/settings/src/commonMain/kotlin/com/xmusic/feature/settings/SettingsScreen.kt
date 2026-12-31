@@ -46,7 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.xmusic.core.designsystem.component.XMusicClearDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,8 +99,7 @@ fun SettingsScreen(
     displayPreferences: DisplayPreferences,
     playbackPreferences: PlaybackPreferences,
     currentCacheSizeBytes: Long,
-    currentAudioCacheSizeBytes: Long = currentCacheSizeBytes,
-    currentOtherCacheSizeBytes: Long = 0L,
+    cachedSongCount: Int,
     webDavConfigured: Boolean,
     onBack: () -> Unit,
     onOpenDisplaySettings: () -> Unit,
@@ -116,8 +114,7 @@ fun SettingsScreen(
         onToggleAutoSwitchSource(mode != AutoSwitchSourceMode.DISABLED)
     },
     onToggleSmartSkipDurationMismatch: (Boolean) -> Unit,
-    onSelectMaxCacheSize: (Long) -> Unit,
-    onClearAudioCache: () -> Unit,
+    onOpenCache: () -> Unit,
     onOpenWebDavSettings: () -> Unit,
     onOpenLocalBackup: () -> Unit,
     onOpenAgreement: () -> Unit,
@@ -134,7 +131,6 @@ fun SettingsScreen(
     var showAutoSwitchSourceDialog by remember { mutableStateOf(false) }
     var showWidgetDialog by rememberSaveable { mutableStateOf(false) }
     var showDesktopLyricDialog by rememberSaveable { mutableStateOf(false) }
-    var showCacheDialog by remember { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
@@ -144,10 +140,10 @@ fun SettingsScreen(
     val sceneTokens = rememberSceneTokens()
     val skinName = activeSkin?.name ?: "默认主题"
     val displaySummary = "歌单 ${displayPreferences.playlistColumns} 列 · ${if (displayPreferences.compactNavigationBar) "精简" else "普通"}"
-    val cacheSummary = if (playbackPreferences.maxCacheSizeBytes <= 0L) {
+    val cacheSummary = if (playbackPreferences.maxCacheSizeBytes == PlaybackPreferences.CACHE_DISABLED) {
         "总计已用 ${formatByteSize(currentCacheSizeBytes)} · 音频缓存已关闭"
     } else {
-        "总计已用 ${formatByteSize(currentCacheSizeBytes)} · 音频上限 ${
+        "总计已用 ${formatByteSize(currentCacheSizeBytes)} · ${cachedSongCount} 首音频 · 上限 ${
             PlaybackPreferences.formatCacheLimit(playbackPreferences.maxCacheSizeBytes)
         }"
     }
@@ -236,7 +232,7 @@ fun SettingsScreen(
                 icon = XMusicIcons.Storage,
                 title = "本地缓存",
                 subtitle = cacheSummary,
-                onClick = { showCacheDialog = true }
+                onClick = onOpenCache
             ),
             SettingsItemSpec.Action(
                 icon = XMusicIcons.BackgroundProtection,
@@ -484,17 +480,7 @@ fun SettingsScreen(
             onDismiss = { showDesktopLyricDialog = false }
         )
     }
-    if (showCacheDialog) {
-        AudioCacheDialog(
-            currentUsage = formatByteSize(currentCacheSizeBytes),
-            audioUsage = formatByteSize(currentAudioCacheSizeBytes),
-            otherUsage = formatByteSize(currentOtherCacheSizeBytes),
-            selectedLimit = playbackPreferences.maxCacheSizeBytes,
-            onSelectLimit = onSelectMaxCacheSize,
-            onClearCache = onClearAudioCache,
-            onDismiss = { showCacheDialog = false }
-        )
-    }
+
 }
 
 @Composable
@@ -969,124 +955,6 @@ private fun PlaybackWidgetDialog(onOpenAutoStart: () -> Unit, onDismiss: () -> U
                 Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(onClick = onDismiss) { Text("取消") }
                     Button(onClick = { onAdd(expanded) }) { Text("添加到桌面") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AudioCacheDialog(
-    currentUsage: String,
-    audioUsage: String,
-    otherUsage: String,
-    selectedLimit: Long,
-    onSelectLimit: (Long) -> Unit,
-    onClearCache: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    var confirmClear by remember { mutableStateOf(false) }
-    if (confirmClear) {
-        XMusicClearDialog(
-            "清空缓存？", "将清除音频、图片与歌词等本地缓存，不影响收藏和试听记录。",
-            onDismiss = { confirmClear = false },
-            onConfirm = { onClearCache(); onDismiss() }
-        )
-    }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
-            Surface(
-                modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = colors.surface,
-                shadowElevation = 8.dp
-            ) {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "本地缓存设置",
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                imageVector = XMusicIcons.Close,
-                                contentDescription = "关闭弹窗",
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "总计已占用",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                        Text(
-                            text = currentUsage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "音频 $audioUsage · 图片与数据 $otherUsage",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "音频缓存上限",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(
-                        modifier = Modifier.selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PlaybackPreferences.CACHE_SIZE_OPTIONS.chunked(2).forEach { options ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                options.forEach { option ->
-                                    ChoiceCard(
-                                        label = option.label,
-                                        selected = option.bytes == selectedLimit,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            onSelectLimit(option.bytes)
-                                            onDismiss()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    TextButton(
-                        onClick = { confirmClear = true },
-                        modifier = Modifier.align(Alignment.End)
-                    ) {
-                        Icon(
-                            imageVector = XMusicIcons.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("清空缓存")
-                    }
                 }
             }
         }

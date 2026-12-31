@@ -2,6 +2,7 @@ package com.xmusic.app.storage
 
 import android.content.Context
 import coil3.SingletonImageLoader
+import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.player.AudioCacheManager
 import com.xmusic.core.player.XMusicPlaybackService
 import com.xmusic.core.source.MusicSourceRepository
@@ -23,6 +24,9 @@ class AndroidAppCacheCoordinator(
     private val appContext = context.applicationContext
     private val imageCacheDir = File(appContext.cacheDir, IMAGE_CACHE_DIR_NAME)
 
+    override suspend fun findTrack(platform: MusicPlatform, songMid: String) =
+        sourceRepository.trackById(platform, songMid)
+
     override suspend fun getCacheUsage(): CacheUsageSnapshot {
         val audioBytes = audioCacheManager.getCacheSizeBytes()
         val metadataBytes = metadataCacheStorage.getCacheSizeBytes()
@@ -42,6 +46,15 @@ class AndroidAppCacheCoordinator(
 
     override suspend fun clearAllCaches() {
         audioCacheManager.clearCache()
+        clearSupportingCaches()
+    }
+
+    override suspend fun clearOtherCaches() {
+        audioCacheManager.clearIncomplete()
+        clearSupportingCaches()
+    }
+
+    private suspend fun clearSupportingCaches() {
         metadataCacheStorage.clearAll()
         withContext(Dispatchers.IO) {
             songListCacheStorage.clearAll()

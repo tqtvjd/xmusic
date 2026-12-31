@@ -237,7 +237,17 @@ class KgMetadataProvider(
         }
     }
 
-    override suspend fun getCover(track: Track): AppResult<String> {
+    override suspend fun trackById(songMid: String): Track? {
+        if (!Regex("[a-fA-F0-9]{32}").matches(songMid)) return null
+        val probe = Track("kg_$songMid", songMid, "", "", platform = platform)
+        val response = httpClient.execute(resourceInfoRequest(probe).copy(
+            url = "https://media.store.kugou.com/v1/get_res_privilege"
+        )) as? AppResult.Success ?: return null
+        if (response.data.statusCode !in 200..299) return null
+        return KgResponseParser.parseTrackDetail(response.data.body, songMid)
+    }
+
+    private fun resourceInfoRequest(track: Track): HttpRequestSpec {
         val hash = track.songMid
         val albumId = track.extra["albumId"].orEmpty()
         val audioId = track.extra["audioId"].orEmpty().substringBefore('_')
@@ -262,7 +272,7 @@ class KgMetadataProvider(
             put("userid", 0)
             put("vip", 0)
         }.toString()
-        val request = HttpRequestSpec(
+        return HttpRequestSpec(
             url = "http://media.store.kugou.com/v1/get_res_privilege",
             method = "POST",
             headers = mapOf(
@@ -273,7 +283,10 @@ class KgMetadataProvider(
             ),
             body = body
         )
-        return when (val response = httpClient.execute(request)) {
+    }
+
+    override suspend fun getCover(track: Track): AppResult<String> {
+        return when (val response = httpClient.execute(resourceInfoRequest(track))) {
             is AppResult.Failure -> response
             is AppResult.Success -> {
                 if (response.data.statusCode !in 200..299) {

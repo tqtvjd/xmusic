@@ -13,7 +13,7 @@
 #phone[data-materials~="coverC"] { --placeholder-c:var(--skin-cover-c) center/cover; }
 
 #phone[data-materials~="emptyDecor"] {
-  :is(#overlay-favorites,#overlay-history,#screen-search,#overlay-detail)
+  :is(#overlay-favorites,#overlay-history,#overlay-cached-audio,#screen-search,#overlay-detail)
     .state-box:not(.result-error) > .state-icon:not(.error) {
     position:relative;
     color:var(--color-primary);

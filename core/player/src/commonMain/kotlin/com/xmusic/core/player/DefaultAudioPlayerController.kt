@@ -17,6 +17,7 @@ import com.xmusic.core.model.PlaybackSnapshot
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.isLocalTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -74,7 +75,9 @@ internal data class LoadRequest(
     /** HTTP 403 恢复时先核验本地是否已有完整缓存；若有则保留并直切本地播放，避免误删。 */
     val completeCacheFallbackTrack: Track? = null,
     /** 诊断日志标识当前装载动作来源（PLAY / NEXT / PREV / RESUME / RELOAD）。 */
-    val action: String = "PLAY"
+    val action: String = "PLAY",
+    /** 是否由用户手动换源触发。 */
+    val isManualSwitch: Boolean = false
 )
 
 /**
@@ -107,7 +110,8 @@ class DefaultAudioPlayerController(
     monotonicTimeMs: (() -> Long)? = null,
     cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
     private val isAggregateScript: () -> Boolean = { false },
-    localUriReadable: (suspend (Track) -> Boolean)? = null
+    localUriReadable: (suspend (Track) -> Boolean)? = null,
+    private val onSwitchSourceSucceeded: (suspend (original: Track, replacement: Track, isManual: Boolean) -> Unit)? = null
 ) : AudioPlayerController {
 
     /**
@@ -146,7 +150,8 @@ class DefaultAudioPlayerController(
         monotonicTimeMs = policy.monotonicTimeMs,
         cachedTrackMatchScore = collaborators.cachedTrackMatchScore,
         isAggregateScript = policy.isAggregateScript,
-        localUriReadable = collaborators.localUriReadable
+        localUriReadable = collaborators.localUriReadable,
+        onSwitchSourceSucceeded = collaborators.onSwitchSourceSucceeded
     )
 
     private val session = PlaybackCoordinator()
@@ -1221,7 +1226,8 @@ class DefaultAudioPlayerController(
                     playWhenReady = playing,
                     preserveSwitchedFlag = previous != null,
                     selected = effectiveReplacement,
-                    previous = previous
+                    previous = previous,
+                    isManualSwitch = true
                 )
             )
             return@dispatch
@@ -1229,7 +1235,7 @@ class DefaultAudioPlayerController(
         val index = queueManager.queue.indexOfFirst { it.id == targetTrack?.id && it.platform == targetTrack.platform }
         if (index >= 0) queueManager.selectIndex(index)
         else queueManager.setQueue(listOf(targetTrack ?: effectiveReplacement))
-        loadAndPlayCurrentTrack(LoadRequest(0, true, selected = effectiveReplacement))
+        loadAndPlayCurrentTrack(LoadRequest(0, true, selected = effectiveReplacement, isManualSwitch = true))
     }
 
     override fun downgradeCurrentTrackQuality() = session.dispatch {
@@ -1379,6 +1385,13 @@ class DefaultAudioPlayerController(
             engine.acceptWindow(acceptance.window)
             bindEnd()
             live.acceptSystemResume(acceptance, acceptance.resource.id)
+            val acceptedQuality = targetQualityOf(acceptance.result.target)
+            recordActiveCacheMetadata(
+                resource = acceptance.resource,
+                quality = acceptedQuality,
+                durationMs = acceptance.result.duration?.takeIf { acceptance.result.durationVerified && it > 0L },
+                originTrack = acceptance.original.takeIf { live.isCurrentTrackSwitched }
+            )
             val switchNotice = if (live.isCurrentTrackSwitched) {
                 live.activeSourcePlatform?.let { "已换源至 ${it.displayName}" }
             } else null
@@ -1668,7 +1681,23 @@ class DefaultAudioPlayerController(
             }
         }
         if (transitioned?.status == PlaybackStatus.PLAYING) queueManager.markPlaying()
-        val enteredQuality = entered?.ready?.target?.let(::targetQualityOf)
+        val enteredReady = entered?.ready
+        val enteredQuality = enteredReady?.target?.let(::targetQualityOf)
+        if (enteredReady != null && enteredQuality != null) {
+            val enteredResource = preparedResource ?: enteredReady.track
+            recordActiveCacheMetadata(
+                resource = enteredResource,
+                quality = enteredQuality,
+                durationMs = enteredReady.duration?.takeIf { enteredReady.durationVerified && it > 0L },
+                originTrack = entered.original.takeIf { switchedFromPrefetch }
+            )
+            rememberSwitchedSourceIfNeeded(
+                original = entered.original,
+                resource = enteredResource,
+                isManual = false,
+                durationVerified = enteredReady.durationVerified
+            )
+        }
         _state.update {
             it.copy(
                 currentTrack = queueManager.currentTrack,
@@ -1768,7 +1797,8 @@ class DefaultAudioPlayerController(
         excludedPlatforms = excludedPlatforms,
         strictQualityCandidates = strictQualityCandidates,
         fallbackQualityCandidates = fallbackQualityCandidates,
-        action = "RELOAD"
+        action = "RELOAD",
+        isManualSwitch = isManualSwitch
     )
 
     private fun loadAndPlayCurrentTrack(request: LoadRequest) {
@@ -1990,20 +2020,18 @@ class DefaultAudioPlayerController(
                         "actualQuality=${trace.actualQuality} durationVerified=${ready.durationVerified} errorKind=NONE error=NONE"
                 )
             }
-            audioCacheManager?.let { cache ->
-                val verifiedDuration = ready.duration?.takeIf { ready.durationVerified && it > 0L }
-                val origin = latestTrack.takeIf { switched }
-                scope.launch {
-                    runCatching {
-                        cache.recordTrackMetadata(
-                            track = resource,
-                            qualityKey = actualQuality.lxKey,
-                            durationMs = verifiedDuration,
-                            originTrack = origin
-                        )
-                    }
-                }
-            }
+            recordActiveCacheMetadata(
+                resource = resource,
+                quality = actualQuality,
+                durationMs = ready.duration?.takeIf { ready.durationVerified && it > 0L },
+                originTrack = latestTrack.takeIf { switched }
+            )
+            rememberSwitchedSourceIfNeeded(
+                original = latestTrack,
+                resource = resource,
+                isManual = req.isManualSwitch,
+                durationVerified = ready.durationVerified
+            )
             val isDowngradeSuccess = req.strictQualityCandidates != null
             if (isDowngradeSuccess) {
                 temporaryQuality = queueManager.currentId?.let { TemporaryQuality(it, actualQuality) }
@@ -2258,24 +2286,24 @@ class DefaultAudioPlayerController(
             // Media3 已确认真实时长合格，解除 L2 未验证观察期（此后即使 10 秒内切歌也保留缓存）。
             val wasUnverified = live.isUnverifiedDuration
             live.confirmDurationVerified()
-            if (wasUnverified) {
-                val active = live.activeResource
-                val cache = audioCacheManager
-                if (active != null && cache != null) {
-                    val activeQuality = targetQualityOf(active.target)
-                    val origin = track.takeIf {
-                        active.track.id != track.id || active.track.platform != track.platform
-                    }
-                    scope.launch {
-                        runCatching {
-                            cache.recordTrackMetadata(
-                                track = active.track,
-                                qualityKey = activeQuality.lxKey,
-                                durationMs = engineState.durationMs,
-                                originTrack = origin
-                            )
-                        }
-                    }
+            val active = live.activeResource
+            if (active != null && (wasUnverified || active.duration == null)) {
+                recordActiveCacheMetadata(
+                    resource = active.track,
+                    quality = targetQualityOf(active.target),
+                    durationMs = engineState.durationMs,
+                    originTrack = track.takeIf { active.track.id != track.id || active.track.platform != track.platform }
+                )
+                if (wasUnverified) {
+                    val isManual = live.manualSelection?.let {
+                        it.id == active.track.id && it.platform == active.track.platform
+                    } == true
+                    rememberSwitchedSourceIfNeeded(
+                        original = track,
+                        resource = active.track,
+                        isManual = isManual,
+                        durationVerified = true
+                    )
                 }
             }
             return false
@@ -2323,6 +2351,48 @@ class DefaultAudioPlayerController(
             ))
         } else if (live.manualSelection != null || !tryAutoSkipOnError(FailureKind.MISMATCH)) {
             restoreOrFail(error, positionMs)
+        }
+    }
+
+    private fun rememberSwitchedSourceIfNeeded(
+        original: Track,
+        resource: Track,
+        isManual: Boolean,
+        durationVerified: Boolean
+    ) {
+        val callback = onSwitchSourceSucceeded ?: return
+        if (!durationVerified) return
+        if (original.isLocalTrack || resource.isLocalTrack) return
+        if (original.id == resource.id && original.platform == resource.platform) return
+        scope.launch {
+            try {
+                callback(original, resource, isManual)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 异源记忆落盘失败不影响正常播放
+            }
+        }
+    }
+
+    private fun recordActiveCacheMetadata(
+        resource: Track,
+        quality: AudioQuality,
+        durationMs: Long?,
+        originTrack: Track?
+    ) {
+        val cache = audioCacheManager ?: return
+        val effectiveOrigin = originTrack?.takeIf { it.id != resource.id || it.platform != resource.platform }
+        val safeDuration = durationMs?.takeIf { it > 0L }
+        scope.launch {
+            runCatching {
+                cache.recordTrackMetadata(
+                    track = resource,
+                    qualityKey = quality.lxKey,
+                    durationMs = safeDuration,
+                    originTrack = effectiveOrigin
+                )
+            }
         }
     }
 

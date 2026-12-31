@@ -7,12 +7,15 @@ import com.xmusic.core.model.isSourceCooldown
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.LyricLine
 import com.xmusic.core.model.MusicPlatform
+import com.xmusic.core.model.OtherSourceMapping
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.ScriptMeta
 import com.xmusic.core.model.ScriptSourceCapability
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -102,6 +105,8 @@ class DefaultMusicSourceRepositoryTest {
         var lyric: LyricData? = null,
         var cover: String? = null
     ) : TrackMetadataCacheStorage {
+        val otherSources = mutableMapOf<String, TrackMetadataCacheEntry<OtherSourceMapping>>()
+
         override suspend fun loadLyric(trackKey: String, nowEpochMs: Long) =
             lyric?.let { TrackMetadataCacheEntry(it, nowEpochMs) }
 
@@ -114,6 +119,22 @@ class DefaultMusicSourceRepositoryTest {
 
         override suspend fun saveCover(trackKey: String, entry: TrackMetadataCacheEntry<String>) {
             cover = entry.value
+        }
+
+        override suspend fun loadOtherSources(
+            trackKey: String,
+            nowEpochMs: Long
+        ): TrackMetadataCacheEntry<OtherSourceMapping>? = otherSources[trackKey]
+
+        override suspend fun saveOtherSources(
+            trackKey: String,
+            entry: TrackMetadataCacheEntry<OtherSourceMapping>
+        ) {
+            otherSources[trackKey] = entry
+        }
+
+        override suspend fun removeOtherSources(trackKey: String) {
+            otherSources.remove(trackKey)
         }
     }
 
@@ -755,5 +776,245 @@ class DefaultMusicSourceRepositoryTest {
         )
         assertEquals(AudioQuality.STANDARD_128K, res.data.quality)
         assertEquals(listOf(AudioQuality.FLAC, AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K), attempted)
+    }
+
+    @Test
+    fun `异源映射缓存命中免搜歌与强刷及单平台失败不覆盖`() = runTest {
+        var nowMs = 1_000_000L
+        val storage = FakeMetadataCacheStorage()
+        val wyTarget = Track("wy_100", "100", "晴天", "周杰伦", durationMs = 269_000L, platform = MusicPlatform.WY)
+        val kwMatch = Track("kw_200", "200", "晴天", "周杰伦", durationMs = 269_500L, platform = MusicPlatform.KW)
+        val txMatch = Track("tx_300", "300", "晴天", "周杰伦", durationMs = 269_200L, platform = MusicPlatform.TX)
+
+        var kwSearches = 0
+        var txSearches = 0
+        var txFail = false
+        val kwProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.KW
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                kwSearches++
+                return AppResult.Success(SearchResult(listOf(kwMatch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+        val txProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.TX
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                txSearches++
+                if (txFail) return AppResult.Failure(AppError.Network("超时"))
+                return AppResult.Success(SearchResult(listOf(txMatch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(kwProvider, txProvider),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.UnsupportedAction("unused")) },
+            metadataCacheStorage = storage,
+            metadataNowEpochMs = { nowMs }
+        )
+
+        // 首次搜源应请求 KW 与 TX 并落盘
+        val first = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget)
+        )
+        assertEquals(2, first.data.size)
+        assertEquals(1, kwSearches)
+        assertEquals(1, txSearches)
+
+        // 再次调用应直接命中映射缓存（0 次搜索）
+        val second = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget)
+        )
+        assertEquals(2, second.data.size)
+        assertEquals(1, kwSearches)
+        assertEquals(1, txSearches)
+
+        // 强刷时即使 TX 失败，也保留原有 TX 候选不丢失
+        txFail = true
+        nowMs += 1_000L
+        val refreshed = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget, forceRefresh = true)
+        )
+        assertEquals(2, kwSearches)
+        assertEquals(2, txSearches)
+        assertTrue(refreshed.data.any { it.track.id == txMatch.id })
+    }
+
+    @Test
+    fun `手动换源置顶记忆不被自动换源覆盖且跨14天TTL保留`() = runTest {
+        var nowMs = 1_000_000L
+        val storage = FakeMetadataCacheStorage()
+        val wyTarget = Track("wy_101", "101", "七里香", "周杰伦", durationMs = 299_000L, platform = MusicPlatform.WY)
+        val manualPick = Track("tx_101", "101", "七里香", "周杰伦", durationMs = 299_000L, platform = MusicPlatform.TX)
+        val autoPick = Track("kw_101", "101", "七里香", "周杰伦", durationMs = 299_000L, platform = MusicPlatform.KW)
+
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(FakeProvider(MusicPlatform.TX), FakeProvider(MusicPlatform.KW)),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.UnsupportedAction("unused")) },
+            metadataCacheStorage = storage,
+            metadataNowEpochMs = { nowMs }
+        )
+
+        repo.rememberPreferredSwitchSource(wyTarget, manualPick, isManual = true)
+        repo.rememberPreferredSwitchSource(wyTarget, autoPick, isManual = false)
+
+        val cached = repo.getCachedSwitchSourceCandidates(wyTarget)
+        assertEquals(manualPick.id, cached.firstOrNull()?.track?.id, "自动换源不得覆盖已置顶的手动优选")
+
+        // 超过 14 天 TTL 后，普通自动候选失效，但手动优选仍保留置顶
+        nowMs += 15L * 24 * 60 * 60 * 1000L
+        val afterTtl = repo.getCachedSwitchSourceCandidates(wyTarget)
+        assertEquals(listOf(manualPick.id), afterTtl.map { it.track.id })
+    }
+
+    @Test
+    fun `歌词与封面兜底复用异源映射缓存零搜歌命中`() = runTest {
+        val storage = FakeMetadataCacheStorage()
+        val wyTarget = Track("wy_202", "202", "夜曲", "周杰伦", durationMs = 226_000L, platform = MusicPlatform.WY)
+        val kwMatch = Track(
+            id = "kw_202",
+            songMid = "202",
+            name = "夜曲",
+            artist = "周杰伦",
+            durationMs = 226_000L,
+            coverUrl = "https://img.example.com/kw_202.jpg",
+            platform = MusicPlatform.KW
+        )
+        var kwSearchCalls = 0
+        var kwLyricCalls = 0
+        val wyProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.WY
+            override suspend fun search(keyword: String, page: Int, limit: Int) =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+            override suspend fun getLyric(track: Track) =
+                AppResult.Failure(AppError.PlaybackError("原平台无歌词"))
+            override suspend fun getCover(track: Track) =
+                AppResult.Failure(AppError.PlaybackError("原平台无封面"))
+        }
+        val kwProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.KW
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                kwSearchCalls++
+                return AppResult.Success(SearchResult(listOf(kwMatch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> {
+                kwLyricCalls++
+                return AppResult.Success(LyricData(rawLrc = "[00:01.00]为你弹奏萧邦的夜曲", lines = listOf(LyricLine(1000L, "为你弹奏萧邦的夜曲"))))
+            }
+        }
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(wyProvider, kwProvider),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.UnsupportedAction("unused")) },
+            metadataCacheStorage = storage
+        )
+
+        repo.rememberPreferredSwitchSource(wyTarget, kwMatch, isManual = false)
+
+        val lyricRes = assertIs<AppResult.Success<LyricData>>(repo.getLyric(wyTarget))
+        assertEquals("为你弹奏萧邦的夜曲", lyricRes.data.lines.first().text)
+        assertEquals(1, kwLyricCalls)
+        assertEquals(0, kwSearchCalls, "歌词兜底应直接复用异源映射，无需额外搜歌")
+
+        val coverRes = assertIs<AppResult.Success<String>>(repo.getCover(wyTarget))
+        assertEquals("https://img.example.com/kw_202.jpg", coverRes.data)
+        assertEquals(0, kwSearchCalls)
+    }
+
+    @Test
+    fun `多平台并发单平台搜源合并落盘不互相覆盖`() = runTest {
+        val storage = FakeMetadataCacheStorage()
+        val wyTarget = Track("wy_303", "303", "稻香", "周杰伦", durationMs = 223_000L, platform = MusicPlatform.WY)
+        val kwMatch = Track("kw_303", "303", "稻香", "周杰伦", durationMs = 223_000L, platform = MusicPlatform.KW)
+        val txMatch = Track("tx_303", "303", "稻香", "周杰伦", durationMs = 223_000L, platform = MusicPlatform.TX)
+
+        var kwSearches = 0
+        var txSearches = 0
+        val kwProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.KW
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                kwSearches++
+                delay(20L)
+                return AppResult.Success(SearchResult(listOf(kwMatch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+        val txProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.TX
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                txSearches++
+                delay(60L)
+                return AppResult.Success(SearchResult(listOf(txMatch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(kwProvider, txProvider),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.UnsupportedAction("unused")) },
+            metadataCacheStorage = storage
+        )
+
+        val (kwRes, txRes) = listOf(
+            async { repo.findSwitchSourceCandidates(wyTarget, platforms = listOf(MusicPlatform.KW)) },
+            async { repo.findSwitchSourceCandidates(wyTarget, platforms = listOf(MusicPlatform.TX)) }
+        ).awaitAll()
+
+        assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(kwRes)
+        assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(txRes)
+
+        val cached = repo.getCachedSwitchSourceCandidates(wyTarget)
+        assertEquals(setOf(kwMatch.id, txMatch.id), cached.map { it.track.id }.toSet())
+
+        // 再次全平台查询应全部命中缓存，0 次额外搜索
+        val all = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget)
+        )
+        assertEquals(setOf(kwMatch.id, txMatch.id), all.data.map { it.track.id }.toSet())
+        assertEquals(1, kwSearches)
+        assertEquals(1, txSearches)
+    }
+
+    @Test
+    fun `rememberPreferredSwitchSource不污染searchedPlatformIds且过期自动优选不复活`() = runTest {
+        var nowMs = 1_000_000L
+        val storage = FakeMetadataCacheStorage()
+        val wyTarget = Track("wy_404", "404", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.WY)
+        val kwOldPreferred = Track("kw_404_a", "404a", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
+        val kwNewSearch = Track("kw_404_b", "404b", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
+
+        var kwSearches = 0
+        val kwProvider = object : MusicMetadataProvider {
+            override val platform = MusicPlatform.KW
+            override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
+                kwSearches++
+                return AppResult.Success(SearchResult(listOf(kwNewSearch), 1, page, limit, false))
+            }
+            override suspend fun getLyric(track: Track): AppResult<LyricData> =
+                AppResult.Failure(AppError.UnsupportedAction("unused"))
+        }
+        val repo = DefaultMusicSourceRepository(
+            providers = listOf(kwProvider),
+            scriptEngine = FakeScriptEngine { _, _ -> AppResult.Failure(AppError.UnsupportedAction("unused")) },
+            metadataCacheStorage = storage,
+            metadataNowEpochMs = { nowMs }
+        )
+
+        repo.rememberPreferredSwitchSource(wyTarget, kwOldPreferred, isManual = false)
+        val firstSearch = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget, platforms = listOf(MusicPlatform.KW))
+        )
+        assertEquals(1, kwSearches, "仅记住单曲优选不应跳过该平台全量搜源")
+        assertTrue(firstSearch.data.any { it.track.id == kwNewSearch.id })
+
+        // 超过 14 天 TTL 后重搜，过期的非手动 preferred 不得继续复活置顶
+        nowMs += 15L * 24 * 60 * 60 * 1000L
+        val afterTtl = assertIs<AppResult.Success<List<com.xmusic.core.model.SwitchSourceCandidate>>>(
+            repo.findSwitchSourceCandidates(wyTarget, platforms = listOf(MusicPlatform.KW))
+        )
+        assertEquals(2, kwSearches)
+        assertEquals(listOf(kwNewSearch.id), afterTtl.data.map { it.track.id })
     }
 }

@@ -42,6 +42,12 @@ function renderMine() {
   const groups = empty ? [] : state.favoriteCategories;
   const favorites = empty ? [] : getAllFavoriteTrackEntries();
   const localTracks = empty ? [] : (globalThis.getVisibleLocalTracks?.() || []);
+  const cacheStats = globalThis.getCachedAudioStats?.() || { count: 0, completeMb: 0, disabled: false };
+  const cacheStripSub = cacheStats.disabled
+    ? '音频缓存已关闭'
+    : cacheStats.count > 0
+      ? `${cacheStats.count} 首 · ${cacheStats.completeMb} MB`
+      : '暂无已缓存歌曲';
   el.innerHTML = `
     <div class="mine-pinned">
     <header class="home-head">
@@ -69,6 +75,12 @@ function renderMine() {
         <small>${localTracks.length} 首歌曲</small>
       </button>
     </div>
+    <button type="button" class="mine-cache-strip" onclick="openCachedAudioOverlay('mine')">
+      <span class="mine-cache-strip-icon">${ICONS.storage}</span>
+      <strong class="mine-cache-strip-title">已缓存歌曲</strong>
+      <span class="mine-cache-strip-sub">${cacheStripSub}</span>
+      ${ICONS.chevronRight}
+    </button>
     <div class="library-heading">
       <h3>收藏分组${groups.length ? `<small>${groups.length}</small>` : ''}</h3>
       ${groups.length > 3 ? `<button class="text-action-btn library-layout" onclick="openGroupMenu()" aria-label="查看全部收藏分组">全部${ICONS.chevronRight}</button>` : ''}

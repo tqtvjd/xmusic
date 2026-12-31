@@ -38,6 +38,7 @@ function switchTab(tab) {
   state.showFavoritesOverlay = false;
   state.showHistoryOverlay = false;
   state.showLocalMusicOverlay = false;
+  state.showCachedAudioOverlay = false;
   state.showSettingsOverlay = false;
   state.showDisplayOverlay = false;
   state.showSkinOverlay = false;
@@ -125,6 +126,7 @@ function syncChromeVisibility(routeMs) {
     state.showFavoritesOverlay ||
     state.showHistoryOverlay ||
     state.showLocalMusicOverlay ||
+    state.showCachedAudioOverlay ||
     state.showSettingsOverlay ||
     state.showDisplayOverlay ||
     state.showBgProtectionOverlay ||
@@ -146,8 +148,9 @@ function syncChromeVisibility(routeMs) {
     overlay.inert = state.isFullPlayerOpen && !child;
   }
   const miniVisible = state.showMiniBar && !child &&
+    !state.selectedArtistDetail && !state.selectedAlbumDetail &&
     !document.activeElement?.matches('#screen-search input') &&
-    !state.showSettingsOverlay &&
+    (!state.showSettingsOverlay || state.showCachedAudioOverlay) &&
     !state.showDisplayOverlay &&
     !state.showBgProtectionOverlay &&
     !state.showAudioEffectsOverlay &&
@@ -245,6 +248,9 @@ function jumpTo(target) {
   } else if (target === 'local-music') {
     switchTab('mine');
     openLocalMusicOverlay();
+  } else if (target === 'cached-audio') {
+    switchTab('mine');
+    openCachedAudioOverlay('mine');
   } else if (target === 'settings') {
     switchTab('mine');
     openSettingsOverlay();
@@ -312,6 +318,7 @@ function renderAll() {
   renderFavoritesOverlay();
   renderHistoryOverlay();
   globalThis.renderLocalMusicOverlay?.();
+  globalThis.renderCachedAudioOverlay?.();
   renderSettings();
   if (state.selectedDetailPlaylist && state.isFullPlayerOpen) updateDetailBody();
   else renderDetail();
@@ -446,6 +453,8 @@ const PAGE_ROUTE_MAP = {
   favorites: () => jumpTo('favorites'),
   history: () => jumpTo('history'),
   'local-music': () => jumpTo('local-music'),
+  'cached-audio': () => jumpTo('cached-audio'),
+  cache: () => jumpTo('cached-audio'),
   detail: () => jumpTo('detail'),
   'songlist-detail': () => jumpTo('detail'),
   settings: () => jumpTo('settings'),

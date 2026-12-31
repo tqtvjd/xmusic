@@ -136,6 +136,12 @@ internal object TxResponseParser {
         }
     }
 
+    fun parseTrackDetail(body: String): Track? = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        val item = root["songinfo"]?.jsonObject?.get("data")?.jsonObject?.get("track_info") as? JsonObject
+        item?.let(::parseMusicuTrack)
+    }.getOrNull()
+
     internal fun parseMusicuTrack(obj: JsonObject): Track? {
         val songMid = obj["mid"]?.jsonPrimitive?.contentOrNull?.trim()
             ?: obj["songmid"]?.jsonPrimitive?.contentOrNull?.trim()

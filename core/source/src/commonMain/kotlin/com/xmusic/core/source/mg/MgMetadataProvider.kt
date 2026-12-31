@@ -141,9 +141,18 @@ class MgMetadataProvider(
         }
     }
 
+    override suspend fun trackById(songMid: String): Track? {
+        val response = httpClient.execute(resourceInfoRequest(songMid)) as? AppResult.Success ?: return null
+        if (response.data.statusCode !in 200..299) return null
+        return MgResponseParser.parseTrackDetail(response.data.body, songMid)
+    }
+
     override suspend fun getCover(track: Track): AppResult<String> {
         val resourceId = track.extra["songId"]?.takeIf { it.isNotBlank() } ?: track.songMid
-        val request = HttpRequestSpec(
+        return fetchCover(resourceInfoRequest(resourceId))
+    }
+
+    private fun resourceInfoRequest(resourceId: String) = HttpRequestSpec(
             url = "https://c.musicapp.migu.cn/MIGUM2.0/v1.0/content/resourceinfo.do?resourceType=2",
             method = "POST",
             headers = mapOf(
@@ -153,6 +162,8 @@ class MgMetadataProvider(
             ),
             body = "resourceId=${UrlEncoder.encodeUrlComponent(resourceId)}"
         )
+
+    private suspend fun fetchCover(request: HttpRequestSpec): AppResult<String> {
         return when (val response = httpClient.execute(request)) {
             is AppResult.Failure -> response
             is AppResult.Success -> {

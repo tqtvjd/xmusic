@@ -93,6 +93,15 @@ internal object KwResponseParser {
         }
     }
 
+    fun parseTrackDetail(body: String, mid: String): Track? = runCatching {
+        val data = json.parseToJsonElement(body).jsonObject["data"] as? JsonObject ?: return null
+        val item = (data["musicInfo"] ?: data["musicinfo"]) as? JsonObject ?: return null
+        fun field(name: String) = item[name]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (field("rid").ifBlank { field("musicrid") }.removePrefix("MUSIC_") != mid || field("name").isBlank()) return null
+        Track("kw_$mid", mid, field("name"), field("artist"), field("album"), platform = MusicPlatform.KW,
+            coverUrl = field("pic").takeIf { it.isNotBlank() })
+    }.getOrNull()
+
     private fun parseTrack(obj: JsonObject): Track? {
         val rawMid = obj["MUSICRID"]?.jsonPrimitive?.contentOrNull ?: return null
         val songMid = rawMid.removePrefix("MUSIC_").trim()

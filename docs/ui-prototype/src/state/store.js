@@ -111,6 +111,33 @@ const state = {
   showFavoritesOverlay: false,
   showHistoryOverlay: false,
   showLocalMusicOverlay: false,
+  showCachedAudioOverlay: false,
+  cachedAudioOrigin: 'mine', // 'mine' | 'settings'
+  cachedAudio: {
+    entries: [
+      { key: 'wy_t1_FLAC', trackId: 't1', quality: 'FLAC', sizeMb: 38.6, lastTouchLabel: '刚刚', lastTouchTs: 1735613800000 },
+      { key: 'tx_t2_320k', trackId: 't2', quality: '320k', sizeMb: 9.4, lastTouchLabel: '18 分钟前', lastTouchTs: 1735612700000 },
+      { key: 'wy_t3_FLAC24', trackId: 't3', quality: 'FLAC24', sizeMb: 52.8, lastTouchLabel: '1 小时前', lastTouchTs: 1735610000000 },
+      { key: 'kg_t4_320k', trackId: 't4', quality: '320k', sizeMb: 8.9, lastTouchLabel: '3 小时前', lastTouchTs: 1735603000000 },
+      { key: 'kw_t5_FLAC', trackId: 't5', quality: 'FLAC', sizeMb: 34.2, lastTouchLabel: '5 小时前', lastTouchTs: 1735595000000 },
+      { key: 'wy_t6_128k', trackId: 't6', quality: '128k', sizeMb: 3.9, lastTouchLabel: '昨天', lastTouchTs: 1735540000000 },
+      { key: 'tx_st7_FLAC', trackId: 'st7', quality: 'FLAC', sizeMb: 31.5, lastTouchLabel: '昨天', lastTouchTs: 1735520000000 },
+      { key: 'kg_st8_128k', trackId: 'st8', quality: '128k', sizeMb: 3.6, lastTouchLabel: '2 天前', lastTouchTs: 1735450000000 },
+    ],
+    unidentifiedMb: 8.2, // 旧版缺少标签且无法匹配曲目的完整音频
+    fragments: [
+      { key: 'kw_st9_FLAC', trackId: 'st9', quality: 'FLAC', cachedMb: 12.6, totalMb: 30.0, lastTouchLabel: '10 分钟前', lastTouchTs: 1735613200000 },
+      { key: 'wy_st10_320k', trackId: 'st10', quality: '320k', cachedMb: 3.8, totalMb: 8.6, lastTouchLabel: '2 小时前', lastTouchTs: 1735606000000 },
+      { key: 'kg_st11_128k', trackId: 'st11', quality: '128k', cachedMb: 1.4, totalMb: null, lastTouchLabel: '昨天', lastTouchTs: 1735542000000 },
+    ],
+    unidentifiedFragmentMb: 0.6, // 极少数无标签临时片段
+    searchOpen: false,
+    searchQuery: '',
+    sortBy: 'recent', // 'recent' | 'size' | 'quality' | 'title'
+    qualityFilter: 'all', // 'all' | 'lossless' | 'hq' | 'standard'
+    manageMode: false,
+    selectedKeys: [],
+  },
   localMusic: {
     authMode: 'both', // 'none' | 'denied' | 'saf' | 'mediastore' | 'both'
     activeTab: 'tracks', // 'tracks' | 'folders' | 'artists' | 'albums'
