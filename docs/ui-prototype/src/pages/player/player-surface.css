@@ -25,7 +25,7 @@
   .mini-player-wrap, #dock-panel { filter:opacity(var(--surface-shell)); }
   /* 背景尚未升到状态栏时保留首页的底色和文字对比度。 */
   &[data-materials~="player"] .status-bar { --surface-ink:var(--skin-ink); }
-  &:not(.detail-immersive) .status-bar {
+  &:not(.detail-immersive, .player-child) .status-bar {
     position:relative; isolation:isolate; transition:none;
     color:color-mix(in srgb,var(--bar-ink,var(--scene-ink)) calc(100% * var(--surface-header)),
       var(--surface-ink,var(--deck-foreground))) !important;

@@ -1,3 +1,4 @@
+import { detailTopBarHtml, syncDetailSearch } from '../../components/DetailTopBar.js';
 import './album-detail.css';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
@@ -28,19 +29,11 @@ function toggleAlbumBio() {
 
 function setAlbumSearchOpen(next) {
   state.albumDetailSearchOpen = next;
-  if (!next) {
-    state.albumDetailSearchQuery = '';
-  }
-  renderAlbumDetail();
-  if (next) {
-    document.getElementById('album-filter-input')?.focus();
-  }
+  syncDetailSearch('album', next);
 }
 
 function onAlbumSearchInput(value) {
   state.albumDetailSearchQuery = value;
-  const bar = document.getElementById('album-top-bar');
-  if (bar) bar.classList.toggle('has-filter', Boolean(value.trim()));
   updateAlbumTracksBody();
 }
 
@@ -70,7 +63,7 @@ function onAlbumDetailScroll(scrollTop) {
   const overlay = document.getElementById('overlay-album-detail');
   if (!overlay) return;
   const progress = Math.max(0, Math.min(1, (scrollTop - 30) / 150));
-  overlay.style.setProperty('--album-scroll-progress', progress.toFixed(3));
+  overlay.style.setProperty('--detail-scroll-progress', progress.toFixed(3));
   const bar = document.getElementById('album-top-bar');
   if (bar) bar.classList.toggle('scrolled', progress >= 0.55);
   const heroContent = overlay.querySelector('.album-hero-content');
@@ -94,7 +87,7 @@ function updateAlbumTracksBody() {
   if (listEl) {
     listEl.innerHTML = filtered.length > 0
       ? filtered.map((t, i) => trackRowHtml(t, i, false, false)).join('')
-      : `<div class="empty-state" style="padding:36px 16px;">未找到与“${escapeHtml(state.albumDetailSearchQuery)}”匹配的曲目</div>`;
+      : `<div class="empty-state" style="padding:36px 16px;text-align:center;overflow-wrap:anywhere;">未找到与“${escapeHtml(state.albumDetailSearchQuery)}”匹配的曲目</div>`;
   }
 }
 
@@ -120,61 +113,40 @@ function renderAlbumDetail() {
   const tracks = getAlbumTracks(album);
   const filtered = filterTracksByQuery(tracks, state.albumDetailSearchQuery);
   const hasQuery = Boolean(state.albumDetailSearchQuery.trim());
-  const topBarClasses = [
-    'detail-top-bar',
-    state.albumDetailSearchOpen ? 'search-open' : '',
-    hasQuery ? 'has-filter' : ''
-  ].filter(Boolean).join(' ');
-
-  overlay.style.setProperty('--album-scroll-progress', '0');
+  overlay.style.setProperty('--detail-scroll-progress', '0');
   overlay.innerHTML = `
-    <div id="album-top-bar" class="${topBarClasses}">
-      <div style="display:flex;align-items:center;gap:4px;height:48px;">
-        <button type="button" class="icon-btn" onclick="closeArtistOrAlbumDetail()" aria-label="返回">${ICONS.backRounded}</button>
-        <div class="detail-search-slot">
-          <div class="detail-nav-title">${escapeHtml(album.name)}</div>
-          <div class="detail-search-pill">
-            <input id="album-filter-input" class="detail-search-input" type="search" placeholder="筛选专辑内曲目..." value="${escapeHtml(state.albumDetailSearchQuery)}" oninput="onAlbumSearchInput(this.value)" />
-            <button type="button" class="icon-btn detail-search-btn" onclick="setAlbumSearchOpen(true)" aria-label="搜索曲目">
-              ${ICONS.searchRounded(18)}
-              <span class="detail-search-dot"></span>
-            </button>
-            <button type="button" class="icon-btn detail-search-clear" onclick="setAlbumSearchOpen(false)" aria-label="关闭搜索">${ICONS.closeRounded}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="album-hero-backdrop">
-      <div class="album-hero-bg" style="background:${escapeHtml(grad)};"></div>
-      <div class="album-hero-scrim"></div>
-    </div>
+    ${detailTopBarHtml({
+      type: 'album', title: album.name,
+      open: state.albumDetailSearchOpen, query: state.albumDetailSearchQuery,
+    })}
 
     <div class="overlay-scroll detail-scroll" onscroll="onAlbumDetailScroll(this.scrollTop)">
-      <div class="album-hero-content">
-        <div class="album-hero-row">
-          <div class="cover album-hero-cover" style="background:${escapeHtml(grad)};">
-            <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-          </div>
-          <div class="album-hero-info">
-            <div class="album-hero-title">${escapeHtml(album.name)}</div>
-            <button type="button" class="album-artist-link" onclick="openArtistFromAlbum()">
-              <span>${escapeHtml(album.artist || '未知歌手')}</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>
-            </button>
-            <div class="album-hero-meta">
-              <span class="album-pill">${escapeHtml(getPlatformDisplayName(album.platform))}</span>
-              ${album.releaseDate ? `<span class="album-pill">${escapeHtml(album.releaseDate)}</span>` : ''}
-              ${album.company ? `<span class="album-pill">${escapeHtml(album.company)}</span>` : ''}
+      <div class="detail-hero" style="background-image:var(--detail-scrim), ${escapeHtml(grad)};">
+        <div class="album-hero-content">
+          <div class="album-hero-row">
+            <div class="cover album-hero-cover" style="background:${escapeHtml(grad)};">
+              <svg viewBox="0 0 24 24" fill="rgba(255,255,255,0.88)"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+            </div>
+            <div class="album-hero-info">
+              <div class="album-hero-title">${escapeHtml(album.name)}</div>
+              <button type="button" class="album-artist-link" onclick="openArtistFromAlbum()">
+                <span>${escapeHtml(album.artist || '未知歌手')}</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>
+              </button>
+              <div class="album-hero-meta">
+                <span class="album-pill">${escapeHtml(getPlatformDisplayName(album.platform))}</span>
+                ${album.releaseDate ? `<span class="album-pill">${escapeHtml(album.releaseDate)}</span>` : ''}
+                ${album.company ? `<span class="album-pill">${escapeHtml(album.company)}</span>` : ''}
+              </div>
             </div>
           </div>
+          ${album.bio ? `
+          <div class="album-bio-wrap ${state.albumBioExpanded ? 'expanded' : ''}" onclick="toggleAlbumBio()">
+            <div class="album-bio-text">${escapeHtml(album.bio)}</div>
+            <span class="album-bio-chevron">${ICONS.chevronDown}</span>
+          </div>
+          ` : ''}
         </div>
-        ${album.bio ? `
-        <div class="album-bio-wrap ${state.albumBioExpanded ? 'expanded' : ''}" onclick="toggleAlbumBio()">
-          <div class="album-bio-text">${escapeHtml(album.bio)}</div>
-          <span class="album-bio-chevron">${ICONS.chevronDown}</span>
-        </div>
-        ` : ''}
       </div>
 
       <div class="album-sheet">
@@ -190,7 +162,7 @@ function renderAlbumDetail() {
         <div id="album-track-list">
           ${filtered.length > 0
             ? filtered.map((t, i) => trackRowHtml(t, i, false, false)).join('')
-            : `<div class="empty-state" style="padding:36px 16px;">暂无专辑曲目</div>`
+            : `<div class="empty-state" style="padding:36px 16px;text-align:center;overflow-wrap:anywhere;">暂无专辑曲目</div>`
           }
         </div>
       </div>

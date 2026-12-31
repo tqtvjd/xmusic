@@ -1,3 +1,4 @@
+import { detailSearchSlotHtml, syncDetailSearch } from '../../components/DetailTopBar.js';
 import './songlist-detail.css';
 import { snowfall } from '../../components/Snowfall.js';
 import { registerGlobals } from '../../core/registry.js';
@@ -88,22 +89,11 @@ function updateDetailBody() {
 
 function setDetailSearchOpen(next, { auto = false, focus = false, clearQuery = false } = {}) {
   state.detailSearchOpen = next;
-  const bar = document.getElementById('detail-top-bar');
-  const input = document.getElementById('detail-filter-input');
-  const trigger = document.getElementById('detail-search-btn');
-  if (bar) bar.classList.toggle('search-open', next);
-  if (trigger) trigger.setAttribute('aria-expanded', String(next));
-  if (bar) bar.classList.toggle('has-filter', Boolean(state.detailSearchQuery.trim()) && !clearQuery);
-  if (!next) {
-    if (clearQuery) {
-      state.detailSearchQuery = '';
-      if (input) input.value = '';
-      updateDetailTrackList();
-    }
-    if (input && !auto) input.blur();
-  } else if (focus && input) {
-    input.focus();
+  if (!next && clearQuery) {
+    state.detailSearchQuery = '';
+    updateDetailTrackList();
   }
+  syncDetailSearch('detail', next, { focus, auto, clearQuery });
 }
 
 function onDetailScroll(scrollTop) {
@@ -177,24 +167,12 @@ function updateDetailTrackList() {
 
 function handleDetailSearchInput(val) {
   state.detailSearchQuery = val;
-  document.getElementById('detail-top-bar')?.classList.toggle('has-filter', Boolean(val.trim()));
   updateDetailTrackList();
-}
-
-function handleDetailSearchClear() {
-  const input = document.getElementById('detail-filter-input');
-  if (state.detailSearchQuery) {
-    if (input) { input.value = ''; input.focus(); }
-    handleDetailSearchInput('');
-  } else {
-    toggleDetailSearch(false);
-  }
 }
 
 function toggleDetailSearch(force) {
   const next = force ?? !state.detailSearchOpen;
   setDetailSearchOpen(next, { focus: next });
-  if (!next) document.getElementById('detail-search-btn')?.focus();
 }
 
 function formatDetailDesc(raw) {
@@ -313,14 +291,10 @@ function renderDetail() {
   el.innerHTML = `
     <div id="detail-top-bar" class="top-nav-bar detail-top-bar ${isSearchOpen ? 'search-open' : ''} ${state.detailSearchQuery.trim() ? 'has-filter' : ''}">
       <button class="icon-btn" onclick="closeDetail()" aria-label="返回">${ICONS.backRounded}</button>
-      <div class="detail-search-slot">
-        <span class="detail-nav-title">${maybeLong(p.name)}</span>
-        <div id="detail-search-pill" class="detail-search-pill" ${showSearchBtn ? '' : 'hidden'}>
-          <button id="detail-search-btn" type="button" class="detail-search-trigger" onclick="toggleDetailSearch()" aria-label="歌单内搜索" aria-expanded="${isSearchOpen}" title="歌单内搜索">${ICONS.searchRounded(18)}</button>
-          <input id="detail-filter-input" class="detail-search-input" type="text" value="${escapeHtml(state.detailSearchQuery)}" placeholder="搜索歌名、歌手或专辑..." aria-label="歌单内搜索" oninput="handleDetailSearchInput(this.value)" onkeydown="if(event.key==='Escape')toggleDetailSearch(false)" />
-          <button type="button" class="detail-search-clear" onclick="handleDetailSearchClear()" aria-label="清空或收起搜索">${ICONS.closeRounded}</button>
-        </div>
-      </div>
+      ${detailSearchSlotHtml({
+        type: 'detail', title: maybeLong(p.name), searchable: showSearchBtn,
+        open: isSearchOpen, query: state.detailSearchQuery,
+      })}
       <button id="detail-fav-btn" class="icon-btn ${isFavPlaylist ? 'fav-active' : ''}" onclick="toggleFavoriteSongList('${p.id}')" aria-label="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}" title="${isFavPlaylist ? '取消收藏歌单' : '收藏歌单'}">${ICONS.heartAction(isFavPlaylist)}</button>
     </div>
     <div class="overlay-scroll detail-scroll" onscroll="onDetailScroll(this.scrollTop)">
@@ -709,7 +683,6 @@ registerGlobals({
   filterEmptyHtml,
   updateDetailTrackList,
   handleDetailSearchInput,
-  handleDetailSearchClear,
   toggleDetailSearch,
   formatDetailDesc,
   toggleDetailDesc,
@@ -736,7 +709,6 @@ export {
   filterEmptyHtml,
   updateDetailTrackList,
   handleDetailSearchInput,
-  handleDetailSearchClear,
   toggleDetailSearch,
   formatDetailDesc,
   toggleDetailDesc,

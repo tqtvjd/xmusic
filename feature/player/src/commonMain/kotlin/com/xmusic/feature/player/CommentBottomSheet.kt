@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,19 +21,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,7 +64,6 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.xmusic.core.designsystem.component.XMusicEmptyState
 import com.xmusic.core.designsystem.icon.XMusicIcons
-import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.model.CommentItem
 import com.xmusic.core.model.CommentSort
@@ -94,10 +88,16 @@ private class ThumbMetaHolder(
     var memoryCacheKey: String? = null
 )
 
+/** 窗口负责系统栏、返回和拖动，评论内容在切换高度时保留同一份列表状态。 */
+@Composable
+internal expect fun CommentWindow(
+    onDismiss: () -> Unit,
+    content: @Composable (headerDrag: Modifier, sizeButton: @Composable () -> Unit, close: () -> Unit) -> Unit
+)
+
 /**
- * 歌曲公开评论底部弹窗（76% 高度 + 热门/最新懒加载双 Tab + 预展平高性能多层盖楼）。
+ * 歌曲公开评论支持底部窗口与全屏阅读。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CommentBottomSheet(
     state: CommentSheetUiState,
@@ -112,10 +112,7 @@ fun CommentBottomSheet(
     onShowMessage: (String) -> Unit = {}
 ) {
     val track = state.lockedTrack ?: return
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val skin = LocalFestivalSkin.current
     val clipboard = LocalClipboardManager.current
-    val sheetBg = MaterialTheme.colorScheme.surface
     val tab = state.currentTab
     val hotListState = remember(track.platform, track.id) { androidx.compose.foundation.lazy.LazyListState() }
     val newListState = remember(track.platform, track.id) { androidx.compose.foundation.lazy.LazyListState() }
@@ -135,28 +132,15 @@ fun CommentBottomSheet(
         { target: PhotoPreviewTarget -> previewTarget = target }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetBg,
-        tonalElevation = 0.dp,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = skin?.colorOrNull("player.accent") ?: MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-            )
-        }
-    ) {
+    CommentWindow(onDismiss) { headerDrag, sizeButton, close ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.76f)
                 .padding(horizontal = XMusicSpacing.lg)
         ) {
-            // 1. 头部：歌名 + 平台徽章 + 关闭
+            // 1. 标题区负责切换高度，评论列表独立滚动。
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = headerDrag.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -200,7 +184,8 @@ fun CommentBottomSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onDismiss) {
+                sizeButton()
+                IconButton(onClick = close) {
                     Icon(
                         imageVector = XMusicIcons.Close,
                         contentDescription = "关闭评论"

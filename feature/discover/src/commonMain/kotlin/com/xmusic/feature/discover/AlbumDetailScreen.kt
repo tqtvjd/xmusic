@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,7 +69,6 @@ import kotlin.math.roundToInt
 fun AlbumDetailScreen(
     state: AlbumDetailContentState,
     rowPlayback: TrackRowPlayback?,
-    bottomContentPadding: Dp = 96.dp,
     favoriteCountProvider: (Track) -> Int = { 0 },
     onBack: () -> Unit,
     onRetry: () -> Unit,
@@ -131,7 +128,7 @@ fun AlbumDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = bottomContentPadding + navPadding + 16.dp),
+            contentPadding = PaddingValues(bottom = navPadding + 24.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             item(key = "album_hero") {
@@ -148,11 +145,12 @@ fun AlbumDetailScreen(
                 )
             }
 
+            val sheetTop = Modifier.detailSheetTop(colors.background)
             when {
                 state.isLoading && detail == null -> {
                     item(key = "album_loading") {
                         Box(
-                            modifier = Modifier
+                            modifier = sheetTop
                                 .fillMaxWidth()
                                 .heightIn(min = 240.dp),
                             contentAlignment = Alignment.Center
@@ -164,7 +162,7 @@ fun AlbumDetailScreen(
                 state.errorMessage != null && detail == null -> {
                     item(key = "album_error") {
                         Box(
-                            modifier = Modifier
+                            modifier = sheetTop
                                 .fillMaxWidth()
                                 .padding(24.dp)
                         ) {
@@ -180,7 +178,7 @@ fun AlbumDetailScreen(
                     if (detail?.isFallbackSearch == true) {
                         item(key = "album_fallback") {
                             Box(
-                                modifier = Modifier
+                                modifier = sheetTop
                                     .fillMaxWidth()
                                     .padding(horizontal = XMusicSpacing.lg, vertical = 8.dp)
                             ) {
@@ -193,7 +191,7 @@ fun AlbumDetailScreen(
 
                     item(key = "album_play_all") {
                         Row(
-                            modifier = Modifier
+                            modifier = (if (detail?.isFallbackSearch == true) Modifier else sheetTop)
                                 .fillMaxWidth()
                                 .padding(horizontal = XMusicSpacing.lg, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -255,10 +253,11 @@ fun AlbumDetailScreen(
         ImmersiveDetailTopBar(
             title = title,
             scrollProgressProvider = { scrollProgressState.value },
+            scrolled = !isImmersiveHero,
             showSearch = allTracks.isNotEmpty(),
             searchOpen = state.searchOpen,
             searchQuery = state.searchQuery,
-            searchPlaceholder = "筛选专辑内曲目...",
+            searchPlaceholder = "搜索专辑中的歌曲",
             onBack = onBack,
             onOpenSearch = onOpenSearch,
             onSearchQueryChange = onSearchQueryChange,
@@ -267,7 +266,6 @@ fun AlbumDetailScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlbumHeroSection(
     title: String,
@@ -293,19 +291,22 @@ private fun AlbumHeroSection(
                 Brush.verticalGradient(
                     listOf(
                         colors.primary.copy(alpha = 0.78f),
-                        Color(0xFF14161D)
+                        DetailHeroEndColor
                     )
                 )
             )
-            .padding(top = statusTop + 60.dp, start = 18.dp, end = 18.dp, bottom = 26.dp)
-            .graphicsLayer {
-                alpha = (1f - scrollProgressProvider() * 0.85f).coerceIn(0.15f, 1f)
-            }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(top = statusTop + 58.dp, start = 18.dp, end = 18.dp, bottom = 16.dp)
+                .graphicsLayer {
+                    alpha = (1f - scrollProgressProvider() * 0.85f).coerceIn(0.15f, 1f)
+                },
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 XMusicCoverImage(
                     coverUrl = detail?.coverUrl,
@@ -356,14 +357,11 @@ private fun AlbumHeroSection(
                             }
                         }
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        HeroInfoPill(detail?.platform?.displayName ?: platformLabel)
-                        if (releaseDate.isNotBlank()) HeroInfoPill(releaseDate)
-                        if (company.isNotBlank()) HeroInfoPill(company)
-                    }
+                    DetailHeroMetadata(buildList {
+                        add(detail?.platform?.displayName ?: platformLabel)
+                        if (releaseDate.isNotBlank()) add(releaseDate)
+                        if (company.isNotBlank()) add(company)
+                    })
                 }
             }
 

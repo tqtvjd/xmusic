@@ -99,6 +99,22 @@ class ArtistAlbumDetailViewModelTest {
     }
 
     @Test
+    fun `专辑收起搜索保留筛选 再次展开可清空`() = runTest {
+        val vm = ArtistAlbumDetailViewModel(FakeDetailRepo(), backgroundScope)
+        vm.openAlbum(MusicPlatform.WY, "al_1", "叶惠美", "周杰伦", pushToBackStack = false)
+        runCurrent()
+        vm.setAlbumSearchOpen(true)
+        vm.updateAlbumSearchQuery("晴天")
+        assertTrue(vm.handleBack())
+        assertFalse(vm.uiState.value.albumState.searchOpen)
+        assertEquals("晴天", vm.uiState.value.albumState.searchQuery)
+        vm.setAlbumSearchOpen(true)
+        vm.updateAlbumSearchQuery("")
+        assertTrue(vm.uiState.value.albumState.searchOpen)
+        assertEquals("", vm.uiState.value.albumState.searchQuery)
+    }
+
+    @Test
     fun `单歌手直接打开详情 多歌手弹出选择弹窗`() = runTest {
         val repo = FakeDetailRepo()
         val vm = ArtistAlbumDetailViewModel(repo, backgroundScope)
@@ -182,6 +198,7 @@ class ArtistAlbumDetailViewModelTest {
         vm.updateArtistSearchQuery("晴天")
         assertTrue(vm.handleBack())
         assertFalse(vm.uiState.value.artistState.searchOpen)
+        assertEquals("晴天", vm.uiState.value.artistState.searchQuery)
         assertEquals(DetailPageType.ARTIST, vm.uiState.value.activePage)
 
         vm.setArtistSearchOpen(true)

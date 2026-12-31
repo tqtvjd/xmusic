@@ -602,10 +602,10 @@ fun SongListDetailScreen(
                         keyboard?.hide()
                         onBack()
                     },
-                    onOpenSearch = {
-                        if (isPastCollapse) manualOpened = true
-                        localSearchOpen = true
-                        focusRequestToken++
+                    onToggleSearch = {
+                        localSearchOpen = !localSearchOpen
+                        manualOpened = localSearchOpen && isPastCollapse
+                        if (localSearchOpen) focusRequestToken++ else focusManager.clearFocus(force = true)
                     },
                     onSearchQueryChange = { searchQuery = it },
                     onSearchFocusChange = { focused -> searchFocused = focused },
@@ -930,7 +930,7 @@ private fun DetailImmersiveTopBar(
     isFavorite: Boolean,
     showFavorite: Boolean,
     onBack: () -> Unit,
-    onOpenSearch: () -> Unit,
+    onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSearchFocusChange: (Boolean) -> Unit,
     onClearOrCloseSearch: () -> Unit,
@@ -1039,13 +1039,14 @@ private fun DetailImmersiveTopBar(
 
                 if (showSearch) {
                     DetailSearchPill(
+                        placeholder = "搜索歌单中的歌曲",
                         maxAvailableWidth = maxWidth,
                         scrolled = scrolled,
                         canOpenSearch = canOpenSearch,
                         searchOpen = searchOpen,
                         searchQuery = searchQuery,
                         focusRequestToken = focusRequestToken,
-                        onOpenSearch = onOpenSearch,
+                        onToggleSearch = onToggleSearch,
                         onSearchQueryChange = onSearchQueryChange,
                         onSearchFocusChange = onSearchFocusChange,
                         onClearOrCloseSearch = onClearOrCloseSearch
@@ -1096,14 +1097,15 @@ private fun DetailImmersiveTopBar(
  * `graphicsLayer`）延迟读取，260ms 自动收起与恢复动画期间仅在边界翻转时重组，确保高帧率惯性滚动零卡顿。
  */
 @Composable
-private fun DetailSearchPill(
+internal fun DetailSearchPill(
+    placeholder: String,
     maxAvailableWidth: Dp,
     scrolled: Boolean,
     canOpenSearch: Boolean,
     searchOpen: Boolean,
     searchQuery: String,
     focusRequestToken: Int,
-    onOpenSearch: () -> Unit,
+    onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSearchFocusChange: (Boolean) -> Unit,
     onClearOrCloseSearch: () -> Unit
@@ -1193,7 +1195,7 @@ private fun DetailSearchPill(
                 if (fullyCollapsed) {
                     Modifier
                         .clip(CircleShape)
-                        .clickable(enabled = canOpenSearch, role = Role.Button, onClick = onOpenSearch)
+                        .clickable(enabled = canOpenSearch, role = Role.Button, onClick = onToggleSearch)
                 } else {
                     Modifier
                 }
@@ -1235,12 +1237,14 @@ private fun DetailSearchPill(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(36.dp).then(
+                    if (searchOpen) Modifier.clickable(role = Role.Button, onClick = onToggleSearch) else Modifier
+                ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = XMusicIcons.Search,
-                    contentDescription = if (searchOpen) null else "歌单内搜索",
+                    contentDescription = if (searchOpen) "收起搜索" else placeholder,
                     tint = (if (scrolled) colors.onSurfaceVariant else Color.White).copy(alpha = searchIconAlpha),
                     modifier = Modifier.size(18.dp)
                 )
@@ -1269,7 +1273,7 @@ private fun DetailSearchPill(
                 ) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "搜索歌名、歌手或专辑...",
+                            text = placeholder,
                             fontSize = 13.sp,
                             color = searchHintColor,
                             maxLines = 1,
@@ -1297,7 +1301,7 @@ private fun DetailSearchPill(
                                     onSearchFocusChange(focusState.isFocused)
                                 }
                             }
-                            .semantics { contentDescription = "歌单内搜索" }
+                            .semantics { contentDescription = placeholder }
                     )
                 }
 

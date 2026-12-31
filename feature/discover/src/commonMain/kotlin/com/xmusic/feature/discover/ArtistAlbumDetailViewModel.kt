@@ -266,10 +266,7 @@ class ArtistAlbumDetailViewModel(
     fun setArtistSearchOpen(open: Boolean) {
         _uiState.update { current ->
             current.copy(
-                artistState = current.artistState.copy(
-                    searchOpen = open,
-                    searchQuery = if (!open) "" else current.artistState.searchQuery
-                )
+                artistState = current.artistState.copy(searchOpen = open)
             )
         }
     }
@@ -283,10 +280,7 @@ class ArtistAlbumDetailViewModel(
     fun setAlbumSearchOpen(open: Boolean) {
         _uiState.update { current ->
             current.copy(
-                albumState = current.albumState.copy(
-                    searchOpen = open,
-                    searchQuery = if (!open) "" else current.albumState.searchQuery
-                )
+                albumState = current.albumState.copy(searchOpen = open)
             )
         }
     }

@@ -647,7 +647,7 @@ function renderCommentSheet(preserveScroll = false) {
   const newCount = commentState.tabs.new.totalCount;
 
   el.innerHTML = `
-    <div class="sheet-handle"></div>
+    <div class="comment-grip" aria-hidden="true"><div class="sheet-handle"></div></div>
     <div class="comment-header">
       <div class="comment-header-meta">
         <div class="comment-title-row">
@@ -656,7 +656,15 @@ function renderCommentSheet(preserveScroll = false) {
         </div>
         <div class="comment-track-sub">${escapeHtml(track.artist)}${track.album ? ` · ${escapeHtml(track.album)}` : ''}</div>
       </div>
-      <button type="button" class="icon-btn" onclick="closeCommentSheet()" aria-label="关闭评论">${ICONS.closeRounded}</button>
+      <div class="comment-actions">
+        <button type="button" class="icon-btn comment-size" aria-label="全屏查看评论">
+          <svg class="comment-size-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path class="comment-expand" d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/>
+            <path class="comment-collapse" d="M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" onclick="closeCommentSheet()" aria-label="关闭评论">${ICONS.closeRounded}</button>
+      </div>
     </div>
 
     ${trackChanged ? `
@@ -688,6 +696,7 @@ function renderCommentSheet(preserveScroll = false) {
       ${renderCommentBodyHtml(tab, mode)}
     </div>
   `;
+  updateCommentSizeLabel();
   const scrollBox = el.querySelector('.comment-scroll');
   if (scrollBox) {
     if (preserveScroll && prevScrollTop > 0) {
@@ -710,9 +719,75 @@ function handleCommentScroll(scrollBox) {
   checkAutoLoadMore(scrollBox);
 }
 
+const commentSheet = document.getElementById('comment-sheet');
+let commentDrag = null;
+
+function updateCommentSizeLabel() {
+  const button = commentSheet.querySelector('.comment-size');
+  const label = commentSheet.classList.contains('expanded') ? '退出全屏评论' : '全屏查看评论';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
+function setCommentExpanded(expanded) {
+  commentSheet.classList.toggle('expanded', expanded);
+  updateCommentSizeLabel();
+}
+
+commentSheet.addEventListener('click', event => {
+  if (event.target.closest('.comment-size')) {
+    setCommentExpanded(!commentSheet.classList.contains('expanded'));
+  }
+});
+
+// 只有标题和把手参与拖动。捕获在外层，加载更多导致内容刷新时仍可结束手势。
+commentSheet.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0 || event.target.closest('button') ||
+      !event.target.closest('.comment-grip, .comment-header')) return;
+  const height = commentSheet.parentElement.getBoundingClientRect().height;
+  const range = height * .24;
+  const start = (commentSheet.getBoundingClientRect().height - height * .76) / range;
+  commentDrag = { id: event.pointerId, y: event.clientY, range, start, progress: start };
+  commentSheet.setPointerCapture(event.pointerId);
+});
+
+commentSheet.addEventListener('pointermove', event => {
+  if (commentDrag?.id !== event.pointerId) return;
+  const delta = commentDrag.y - event.clientY;
+  commentDrag.progress = Math.max(0, Math.min(1, commentDrag.start + delta / commentDrag.range));
+  commentSheet.classList.add('dragging');
+  commentSheet.style.setProperty('--comment-progress', commentDrag.progress);
+});
+
+function finishCommentDrag(event) {
+  if (commentDrag?.id !== event.pointerId) return;
+  if (event.type === 'pointerup') setCommentExpanded(commentDrag.progress >= .5);
+  commentDrag = null;
+  commentSheet.classList.remove('dragging');
+  commentSheet.style.removeProperty('--comment-progress');
+}
+
+commentSheet.addEventListener('pointerup', finishCommentDrag);
+commentSheet.addEventListener('lostpointercapture', finishCommentDrag);
+commentSheet.addEventListener('transitionend', event => {
+  if (event.target === commentSheet && event.propertyName === 'height') {
+    checkAutoLoadMore(commentSheet.querySelector('.comment-scroll'));
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (!commentState.open || event.key !== 'Escape' || event.isComposing || event.repeat) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (document.getElementById('photo-preview-scrim').classList.contains('active')) closeCommentPhotoPreview();
+  else if (commentSheet.classList.contains('expanded')) setCommentExpanded(false);
+  else closeCommentSheet();
+}, true);
+
 function openCommentSheet(demoMode = 'normal') {
   clearTimeout(loadTimer);
   clearReplyAsyncState();
+  commentSheet.classList.remove('expanded');
   commentState.open = true;
   commentState.demoMode = demoMode;
   commentState.lockedTrackId = state.currentTrackId;
@@ -729,6 +804,7 @@ function closeCommentSheet() {
   clearTimeout(loadTimer);
   clearReplyAsyncState();
   closeCommentPhotoPreview();
+  if (commentDrag) finishCommentDrag({ pointerId: commentDrag.id });
   commentState.open = false;
   commentState.demoMode = 'normal';
   document.getElementById('comment-scrim')?.classList.remove('active');

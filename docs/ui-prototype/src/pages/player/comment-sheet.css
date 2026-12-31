@@ -1,6 +1,35 @@
 #comment-sheet {
-  height: 76%;
-  max-height: 76%;
+  --comment-progress: 0;
+  height: calc(76% + 24% * var(--comment-progress));
+  max-height: 100%;
+  padding-top: calc(12px + (var(--status-height) - 12px) * var(--comment-progress));
+  border-radius: calc(28px * (1 - var(--comment-progress))) calc(28px * (1 - var(--comment-progress))) 0 0;
+  transition: transform .32s var(--ease-emphasized), height .28s var(--ease-emphasized),
+    padding-top .28s var(--ease-emphasized), border-radius .28s var(--ease-emphasized);
+
+  &.expanded { --comment-progress: 1; }
+  &.dragging { transition: none; }
+  .comment-grip, .comment-header {
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+  }
+  &.dragging :is(.comment-grip, .comment-header) { cursor: grabbing; }
+  .comment-grip {
+    height: calc(18px * (1 - var(--comment-progress)));
+    flex-shrink: 0;
+    overflow: hidden;
+    opacity: calc(1 - var(--comment-progress));
+    transition: height .28s var(--ease-emphasized), opacity .16s ease;
+  }
+  &.dragging .comment-grip { transition: none; }
+  .comment-actions { display: flex; }
+  .comment-actions .icon-btn { width: 44px; height: 44px; }
+  .comment-size-icon { width: 20px; height: 20px; }
+  &.expanded .comment-expand, &:not(.expanded) .comment-collapse { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    &, .comment-grip { transition: none; }
+  }
   display: flex;
   flex-direction: column;
   padding-bottom: 0;
@@ -131,6 +160,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 4px 2px calc(18px + env(safe-area-inset-bottom, 0px));
     scrollbar-width: none;
 
@@ -510,4 +540,12 @@
       background: rgb(255 255 255 / 26%);
     }
   }
+}
+
+/* 全屏评论覆盖播放页，状态栏沿用评论表面的前景色。 */
+#phone:has(#comment-scrim.active #comment-sheet.expanded) .status-bar {
+  z-index: 41;
+  color: var(--color-on-surface) !important;
+  background: transparent;
+  text-shadow: none;
 }

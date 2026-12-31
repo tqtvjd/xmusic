@@ -1,3 +1,4 @@
+import { detailTopBarHtml, syncDetailSearch } from '../../components/DetailTopBar.js';
 import './artist-detail.css';
 import { registerGlobals } from '../../core/registry.js';
 import { ICONS } from '../../components/icons.js';
@@ -91,19 +92,11 @@ function toggleArtistBio() {
 
 function setArtistSearchOpen(next) {
   state.artistDetailSearchOpen = next;
-  if (!next) {
-    state.artistDetailSearchQuery = '';
-  }
-  renderArtistDetail();
-  if (next) {
-    document.getElementById('artist-filter-input')?.focus();
-  }
+  syncDetailSearch('artist', next);
 }
 
 function onArtistSearchInput(value) {
   state.artistDetailSearchQuery = value;
-  const bar = document.getElementById('artist-top-bar');
-  if (bar) bar.classList.toggle('has-filter', Boolean(value.trim()));
   updateArtistSongsBody();
 }
 
@@ -129,7 +122,7 @@ function onArtistDetailScroll(scrollTop) {
   const overlay = document.getElementById('overlay-artist-detail');
   if (!overlay) return;
   const progress = Math.max(0, Math.min(1, (scrollTop - 30) / 150));
-  overlay.style.setProperty('--artist-scroll-progress', progress.toFixed(3));
+  overlay.style.setProperty('--detail-scroll-progress', progress.toFixed(3));
   const bar = document.getElementById('artist-top-bar');
   if (bar) bar.classList.toggle('scrolled', progress >= 0.55);
   const heroContent = overlay.querySelector('.artist-hero-content');
@@ -153,7 +146,7 @@ function updateArtistSongsBody() {
   if (listEl) {
     listEl.innerHTML = filtered.length > 0
       ? filtered.map((t, i) => trackRowHtml(t, i, true, false, '', { showPlatformCorner: true })).join('')
-      : `<div class="empty-state" style="padding:36px 16px;">未找到与“${escapeHtml(state.artistDetailSearchQuery)}”匹配的歌曲</div>`;
+      : `<div class="empty-state" style="padding:36px 16px;text-align:center;overflow-wrap:anywhere;">未找到与“${escapeHtml(state.artistDetailSearchQuery)}”匹配的歌曲</div>`;
   }
 }
 
@@ -172,58 +165,35 @@ function renderArtistDetail() {
   const albums = getArtistAlbums(artist);
   const isSongsTab = state.artistDetailTab === 'songs';
   const hasQuery = Boolean(state.artistDetailSearchQuery.trim());
-  const topBarClasses = [
-    'detail-top-bar',
-    state.artistDetailSearchOpen ? 'search-open' : '',
-    hasQuery ? 'has-filter' : ''
-  ].filter(Boolean).join(' ');
-
-  overlay.style.setProperty('--artist-scroll-progress', '0');
+  overlay.style.setProperty('--detail-scroll-progress', '0');
   overlay.innerHTML = `
-    <div id="artist-top-bar" class="${topBarClasses}">
-      <div style="display:flex;align-items:center;gap:4px;height:48px;">
-        <button type="button" class="icon-btn" onclick="closeArtistOrAlbumDetail()" aria-label="返回">${ICONS.backRounded}</button>
-        <div class="detail-search-slot">
-          <div class="detail-nav-title">${escapeHtml(artist.name)}</div>
-          ${isSongsTab ? `
-          <div class="detail-search-pill">
-            <input id="artist-filter-input" class="detail-search-input" type="search" placeholder="筛选歌手热门歌曲..." value="${escapeHtml(state.artistDetailSearchQuery)}" oninput="onArtistSearchInput(this.value)" />
-            <button type="button" class="icon-btn detail-search-btn" onclick="setArtistSearchOpen(true)" aria-label="搜索歌曲">
-              ${ICONS.searchRounded(18)}
-              <span class="detail-search-dot"></span>
-            </button>
-            <button type="button" class="icon-btn detail-search-clear" onclick="setArtistSearchOpen(false)" aria-label="关闭搜索">${ICONS.closeRounded}</button>
+    ${detailTopBarHtml({
+      type: 'artist', title: artist.name, searchable: isSongsTab,
+      open: state.artistDetailSearchOpen, query: state.artistDetailSearchQuery,
+    })}
+
+    <div class="overlay-scroll detail-scroll" onscroll="onArtistDetailScroll(this.scrollTop)">
+      <div class="detail-hero" style="background-image:var(--detail-scrim), ${escapeHtml(grad)};">
+        <div class="artist-hero-content">
+          <div class="artist-hero-row">
+            <div class="artist-avatar" style="background:${escapeHtml(grad)};">${escapeHtml(artist.name.slice(0, 1))}</div>
+            <div class="artist-hero-info">
+              <div class="artist-hero-name">${escapeHtml(artist.name)}</div>
+              ${artist.alias ? `<div class="artist-hero-alias">${escapeHtml(artist.alias)}</div>` : ''}
+              <div class="artist-hero-pills">
+                <span class="artist-pill">${escapeHtml(getPlatformDisplayName(artist.platform))}</span>
+                <span class="artist-pill">单曲 ${artist.songCount}</span>
+                <span class="artist-pill">专辑 ${artist.albumCount}</span>
+              </div>
+            </div>
+          </div>
+          ${artist.bio ? `
+          <div class="artist-bio-wrap ${state.artistBioExpanded ? 'expanded' : ''}" onclick="toggleArtistBio()">
+            <div class="artist-bio-text">${escapeHtml(artist.bio)}</div>
+            <span class="artist-bio-chevron">${ICONS.chevronDown}</span>
           </div>
           ` : ''}
         </div>
-      </div>
-    </div>
-
-    <div class="artist-hero-backdrop">
-      <div class="artist-hero-bg" style="background:${escapeHtml(grad)};"></div>
-      <div class="artist-hero-scrim"></div>
-    </div>
-
-    <div class="overlay-scroll detail-scroll" onscroll="onArtistDetailScroll(this.scrollTop)">
-      <div class="artist-hero-content">
-        <div class="artist-hero-row">
-          <div class="artist-avatar" style="background:${escapeHtml(grad)};">${escapeHtml(artist.name.slice(0, 1))}</div>
-          <div class="artist-hero-info">
-            <div class="artist-hero-name">${escapeHtml(artist.name)}</div>
-            ${artist.alias ? `<div class="artist-hero-alias">${escapeHtml(artist.alias)}</div>` : ''}
-            <div class="artist-hero-pills">
-              <span class="artist-pill">${escapeHtml(getPlatformDisplayName(artist.platform))}</span>
-              <span class="artist-pill">单曲 ${artist.songCount}</span>
-              <span class="artist-pill">专辑 ${artist.albumCount}</span>
-            </div>
-          </div>
-        </div>
-        ${artist.bio ? `
-        <div class="artist-bio-wrap ${state.artistBioExpanded ? 'expanded' : ''}" onclick="toggleArtistBio()">
-          <div class="artist-bio-text">${escapeHtml(artist.bio)}</div>
-          <span class="artist-bio-chevron">${ICONS.chevronDown}</span>
-        </div>
-        ` : ''}
       </div>
 
       <div class="artist-sheet">
@@ -233,8 +203,8 @@ function renderArtistDetail() {
         </div>
         ` : ''}
         <div class="artist-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected="${isSongsTab}" class="artist-tab-btn ${isSongsTab ? 'active' : ''}" onclick="switchArtistDetailTab('songs')">热门歌曲 (${tracks.length})</button>
-          <button type="button" role="tab" aria-selected="${!isSongsTab}" class="artist-tab-btn ${!isSongsTab ? 'active' : ''}" onclick="switchArtistDetailTab('albums')">专辑 (${albums.length})</button>
+          <button type="button" role="tab" aria-selected="${isSongsTab}" class="artist-tab-btn ${isSongsTab ? 'active' : ''}" onclick="switchArtistDetailTab('songs')">热门歌曲</button>
+          <button type="button" role="tab" aria-selected="${!isSongsTab}" class="artist-tab-btn ${!isSongsTab ? 'active' : ''}" onclick="switchArtistDetailTab('albums')">专辑</button>
         </div>
 
         ${isSongsTab ? `
@@ -245,7 +215,7 @@ function renderArtistDetail() {
         <div id="artist-track-list">
           ${filtered.length > 0
             ? filtered.map((t, i) => trackRowHtml(t, i, true, false, '', { showPlatformCorner: true })).join('')
-            : `<div class="empty-state" style="padding:36px 16px;">暂无相关歌曲</div>`
+            : `<div class="empty-state" style="padding:36px 16px;text-align:center;overflow-wrap:anywhere;">暂无相关歌曲</div>`
           }
         </div>
         ` : `

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -64,7 +61,6 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.TrackRowPlayback
 import com.xmusic.core.designsystem.component.XMusicCoverImage
 import com.xmusic.core.designsystem.component.XMusicEmptyState
-import com.xmusic.core.designsystem.component.XMusicInlineSearchBar
 import com.xmusic.core.designsystem.component.XMusicPlayAllButton
 import com.xmusic.core.designsystem.component.XMusicRequestErrorState
 import com.xmusic.core.designsystem.component.XMusicTrackRow
@@ -82,7 +78,6 @@ import com.xmusic.core.model.Track
 fun ArtistDetailScreen(
     state: ArtistDetailContentState,
     rowPlayback: TrackRowPlayback?,
-    bottomContentPadding: Dp = 96.dp,
     favoriteCountProvider: (Track) -> Int = { 0 },
     onBack: () -> Unit,
     onRetry: () -> Unit,
@@ -145,7 +140,7 @@ fun ArtistDetailScreen(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = bottomContentPadding + navPadding + 16.dp),
+            contentPadding = PaddingValues(bottom = navPadding + 24.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             item(key = "artist_hero") {
@@ -161,11 +156,7 @@ fun ArtistDetailScreen(
             }
 
             item(key = "artist_tabs") {
-                Surface(
-                    color = colors.background,
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                Box(Modifier.fillMaxWidth().detailSheetTop(colors.background)) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -179,12 +170,12 @@ fun ArtistDetailScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ArtistTabPill(
-                                label = "热门歌曲 (${allTracks.size})",
+                                label = "热门歌曲",
                                 selected = state.selectedTab == ArtistDetailTab.SONGS,
                                 onClick = { onSelectTab(ArtistDetailTab.SONGS) }
                             )
                             ArtistTabPill(
-                                label = "专辑 (${albums.size})",
+                                label = "专辑",
                                 selected = state.selectedTab == ArtistDetailTab.ALBUMS,
                                 onClick = { onSelectTab(ArtistDetailTab.ALBUMS) }
                             )
@@ -323,10 +314,11 @@ fun ArtistDetailScreen(
         ImmersiveDetailTopBar(
             title = title,
             scrollProgressProvider = { scrollProgressState.value },
+            scrolled = !isImmersiveHero,
             showSearch = state.selectedTab == ArtistDetailTab.SONGS && allTracks.isNotEmpty(),
             searchOpen = state.searchOpen,
             searchQuery = state.searchQuery,
-            searchPlaceholder = "筛选歌手热门歌曲...",
+            searchPlaceholder = "搜索这位歌手的热门歌曲",
             onBack = onBack,
             onOpenSearch = onOpenSearch,
             onSearchQueryChange = onSearchQueryChange,
@@ -335,7 +327,6 @@ fun ArtistDetailScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArtistHeroSection(
     title: String,
@@ -360,16 +351,19 @@ private fun ArtistHeroSection(
                 Brush.verticalGradient(
                     listOf(
                         colors.primary.copy(alpha = 0.78f),
-                        Color(0xFF14161D)
+                        DetailHeroEndColor
                     )
                 )
             )
-            .padding(top = statusTop + 60.dp, start = 18.dp, end = 18.dp, bottom = 26.dp)
-            .graphicsLayer {
-                alpha = (1f - scrollProgressProvider() * 0.85f).coerceIn(0.15f, 1f)
-            }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(top = statusTop + 58.dp, start = 18.dp, end = 18.dp, bottom = 16.dp)
+                .graphicsLayer {
+                    alpha = (1f - scrollProgressProvider() * 0.85f).coerceIn(0.15f, 1f)
+                },
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -403,7 +397,7 @@ private fun ArtistHeroSection(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 2,
@@ -418,14 +412,11 @@ private fun ArtistHeroSection(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        HeroInfoPill(detail?.platform?.displayName ?: platformLabel)
-                        if (songCount > 0) HeroInfoPill("单曲 $songCount")
-                        if (albumCount > 0) HeroInfoPill("专辑 $albumCount")
-                    }
+                    DetailHeroMetadata(buildList {
+                        add(detail?.platform?.displayName ?: platformLabel)
+                        if (songCount > 0) add("单曲 $songCount")
+                        if (albumCount > 0) add("专辑 $albumCount")
+                    })
                 }
             }
 
@@ -547,22 +538,21 @@ private fun ArtistAlbumGridCard(
     }
 }
 
+internal val DetailHeroEndColor = Color(0xFF14161D)
+
+// 将渐变末端的底色延伸至列表首行，避免圆角外露白，也不额外占用列表高度。
+internal fun Modifier.detailSheetTop(surface: Color): Modifier =
+    background(DetailHeroEndColor)
+        .background(surface, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+
 @Composable
-internal fun HeroInfoPill(text: String) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color.White.copy(alpha = 0.18f)
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-        )
-    }
+internal fun DetailHeroMetadata(parts: List<String>) {
+    Text(
+        text = parts.joinToString(" · "),
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        color = Color.White.copy(alpha = 0.88f)
+    )
 }
 
 @Composable
@@ -590,6 +580,7 @@ internal fun FallbackHintBanner(text: String) {
 internal fun ImmersiveDetailTopBar(
     title: String,
     scrollProgressProvider: () -> Float,
+    scrolled: Boolean,
     showSearch: Boolean,
     searchOpen: Boolean,
     searchQuery: String,
@@ -678,62 +669,30 @@ internal fun ImmersiveDetailTopBar(
                 )
 
                 if (showSearch) {
-                    if (searchOpen) {
-                        XMusicInlineSearchBar(
-                            query = searchQuery,
-                            placeholder = searchPlaceholder,
-                            onQueryChange = onSearchQueryChange,
-                            onClear = onCloseSearch,
-                            modifier = Modifier
-                                .width(maxWidth)
-                                .padding(end = 4.dp)
-                        )
-                    } else {
-                        IconButton(
-                            onClick = onOpenSearch,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .drawBehind {
-                                        val badgeAlpha = 0.30f * (1f - scrollProgressProvider())
-                                        if (badgeAlpha > 0.005f) {
-                                            drawRect(Color(0xFF0C0E12).copy(alpha = badgeAlpha))
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = XMusicIcons.Search,
-                                    contentDescription = "搜索",
-                                    tint = Color.White,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .graphicsLayer { alpha = 1f - scrollProgressProvider() }
-                                )
-                                Icon(
-                                    imageVector = XMusicIcons.Search,
-                                    contentDescription = null,
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .graphicsLayer { alpha = scrollProgressProvider() }
-                                )
-                                if (searchQuery.isNotBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(7.dp)
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.primary)
-                                    )
-                                }
+                    var focusToken by remember { mutableStateOf(0) }
+                    DetailSearchPill(
+                        placeholder = searchPlaceholder,
+                        maxAvailableWidth = maxWidth,
+                        scrolled = scrolled,
+                        canOpenSearch = true,
+                        searchOpen = searchOpen,
+                        searchQuery = searchQuery,
+                        focusRequestToken = focusToken,
+                        onToggleSearch = {
+                            if (searchOpen) onCloseSearch() else {
+                                focusToken++
+                                onOpenSearch()
+                            }
+                        },
+                        onSearchQueryChange = onSearchQueryChange,
+                        onSearchFocusChange = {},
+                        onClearOrCloseSearch = {
+                            if (searchQuery.isEmpty()) onCloseSearch() else {
+                                onSearchQueryChange("")
+                                focusToken++
                             }
                         }
-                    }
+                    )
                 }
             }
         }
