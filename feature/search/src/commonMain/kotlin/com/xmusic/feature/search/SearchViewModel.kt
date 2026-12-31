@@ -7,6 +7,8 @@ import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.loadSongListPage
+import com.xmusic.core.source.loadTrackPage
 import com.xmusic.core.source.SearchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,7 +34,7 @@ class SearchViewModel(
     private val _state = MutableStateFlow(
         run {
             val platforms = sourceRepository.supportedSearchPlatforms()
-                .ifEmpty { listOf(MusicPlatform.KW, MusicPlatform.WY) }
+                .ifEmpty { MusicPlatform.defaultSearchPlatforms }
             SearchUiState(
                 selectedPlatform = initialPlatform?.takeIf { it in platforms },
                 availablePlatforms = platforms,
@@ -322,7 +324,7 @@ class SearchViewModel(
                                 it.copy(
                                     tracks = result.data.tracks,
                                     hasMore = result.data.hasMore && result.data.tracks.isNotEmpty(),
-                                    currentPage = 1,
+                                    currentPage = result.data.page,
                                     isLoading = false,
                                     hasSearched = true,
                                     hasLoadedSongs = true,
@@ -366,7 +368,7 @@ class SearchViewModel(
                                 it.copy(
                                     playlists = result.data.items,
                                     playlistHasMore = result.data.hasMore && result.data.items.isNotEmpty(),
-                                    playlistCurrentPage = 1,
+                                    playlistCurrentPage = result.data.page,
                                     isPlaylistLoading = false,
                                     hasSearched = true,
                                     hasLoadedPlaylists = true,
@@ -417,7 +419,7 @@ class SearchViewModel(
                         prev.copy(
                             tracks = merged,
                             hasMore = result.data.hasMore && hasNewItems,
-                            currentPage = nextPage,
+                            currentPage = result.data.page,
                             isLoadingMore = false
                         )
                     }
@@ -452,7 +454,7 @@ class SearchViewModel(
                         prev.copy(
                             playlists = merged,
                             playlistHasMore = result.data.hasMore && hasNewItems,
-                            playlistCurrentPage = nextPage,
+                            playlistCurrentPage = result.data.page,
                             isPlaylistLoadingMore = false
                         )
                     }
@@ -470,17 +472,21 @@ class SearchViewModel(
     }
 
     private suspend fun fetchSongs(query: SearchQuery, page: Int): AppResult<SearchResult> =
-        if (query.platform == null) {
-            sourceRepository.searchAll(query.keyword, page = page, limit = 20)
-        } else {
-            sourceRepository.search(query.platform, query.keyword, page = page, limit = 20)
+        loadTrackPage(page) { requested ->
+            if (query.platform == null) {
+                sourceRepository.searchAll(query.keyword, page = requested, limit = 20)
+            } else {
+                sourceRepository.search(query.platform, query.keyword, page = requested, limit = 20)
+            }
         }
 
     private suspend fun fetchPlaylists(query: SearchQuery, page: Int): AppResult<SongListPage> =
-        if (query.platform == null) {
-            sourceRepository.searchSongListsAll(query.keyword, page = page, limit = 20)
-        } else {
-            sourceRepository.searchSongLists(query.platform, query.keyword, page = page, limit = 20)
+        loadSongListPage(page) { requested ->
+            if (query.platform == null) {
+                sourceRepository.searchSongListsAll(query.keyword, page = requested, limit = 20)
+            } else {
+                sourceRepository.searchSongLists(query.platform, query.keyword, page = requested, limit = 20)
+            }
         }
 
     fun onTrackClick(track: Track) {

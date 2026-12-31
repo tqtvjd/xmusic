@@ -30,7 +30,7 @@ enum class DetailPageType {
 
 @Immutable
 data class ArtistDetailContentState(
-    val platform: MusicPlatform = MusicPlatform.WY,
+    val platform: MusicPlatform = MusicPlatform.defaultDiscoverPlatform,
     val artistId: String? = null,
     val artistName: String = "",
     val isLoading: Boolean = false,
@@ -43,7 +43,7 @@ data class ArtistDetailContentState(
 
 @Immutable
 data class AlbumDetailContentState(
-    val platform: MusicPlatform = MusicPlatform.WY,
+    val platform: MusicPlatform = MusicPlatform.defaultDiscoverPlatform,
     val albumId: String? = null,
     val albumName: String = "",
     val artistName: String = "",
@@ -154,7 +154,7 @@ class ArtistAlbumDetailViewModel(
         val push = _uiState.value.activePage != null
         openAlbum(
             platform = track.platform,
-            albumId = track.extra[TrackMetadataKeys.ALBUM_ID],
+            albumId = track.albumId,
             albumName = track.album,
             artistName = track.artist,
             pushToBackStack = push

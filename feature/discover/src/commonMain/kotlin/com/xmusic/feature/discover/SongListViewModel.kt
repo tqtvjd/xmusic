@@ -8,6 +8,10 @@ import com.xmusic.core.model.SongListTag
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.source.MusicSourceRepository
+import com.xmusic.core.source.loadSongListPage
+import com.xmusic.core.source.discoverPlatforms
+import com.xmusic.core.source.initialDiscoverPlatform
+import com.xmusic.core.source.loadSongListDetail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -30,11 +34,8 @@ class SongListViewModel(
 ) {
     private val _state = MutableStateFlow(
         run {
-            val platforms = sourceRepository.supportedSearchPlatforms()
-                .ifEmpty { listOf(MusicPlatform.WY, MusicPlatform.KW) }
-            val defaultPlatform = initialPlatform?.takeIf { it in platforms }
-                ?: MusicPlatform.WY.takeIf { it in platforms }
-                ?: platforms.first()
+            val platforms = sourceRepository.discoverPlatforms()
+            val defaultPlatform = platforms.initialDiscoverPlatform(initialPlatform)
             val sorts = sourceRepository.getSongListSorts(defaultPlatform)
             val tags = sourceRepository.getSongListTags(defaultPlatform)
             val firstSortId = sorts.firstOrNull()?.id ?: "hot"
@@ -116,14 +117,16 @@ class SongListViewModel(
         _state.update { it.copy(isLoadingMore = true, loadMoreError = null) }
         listJob?.cancel()
         listJob = scope.launch {
-            val res = sourceRepository.getSongLists(
-                platform = expectedPlatform,
-                sort = current.sort,
-                page = nextPage,
-                limit = PAGE_SIZE,
-                sortId = expectedSortId,
-                tagId = expectedTagId
-            )
+            val res = loadSongListPage(nextPage) { requested ->
+                sourceRepository.getSongLists(
+                    platform = expectedPlatform,
+                    sort = current.sort,
+                    page = requested,
+                    limit = PAGE_SIZE,
+                    sortId = expectedSortId,
+                    tagId = expectedTagId
+                )
+            }
             ensureActive()
             val latest = _state.value
             if (latest.selectedPlatform != expectedPlatform ||
@@ -138,7 +141,7 @@ class SongListViewModel(
                         it.copy(
                             items = (it.items + res.data.items).distinctBy { item -> item.id },
                             hasMore = res.data.hasMore,
-                            currentPage = nextPage,
+                            currentPage = res.data.page,
                             isLoadingMore = false
                         )
                     }
@@ -154,21 +157,12 @@ class SongListViewModel(
         detailJob?.cancel()
         _detailState.value = SongListDetailUiState(songList = item, isLoading = true)
         detailJob = scope.launch {
-            val res = sourceRepository.getSongListDetail(item.platform, item.id, page = 1, limit = 100)
+            val res = sourceRepository.loadSongListDetail(item)
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
-                    val mergedInfo = res.data.info.copy(
-                        id = item.id,
-                        platform = item.platform,
-                        name = res.data.info.name.ifBlank { item.name },
-                        coverUrl = item.coverUrl?.takeIf { it.isNotBlank() } ?: res.data.info.coverUrl,
-                        author = res.data.info.author?.takeIf { it.isNotBlank() } ?: item.author,
-                        playCount = res.data.info.playCount.takeIf { it > 0L } ?: item.playCount,
-                        description = res.data.info.description?.takeIf { it.isNotBlank() } ?: item.description
-                    )
                     _detailState.value = SongListDetailUiState(
-                        songList = mergedInfo,
+                        songList = res.data.info,
                         tracks = res.data.tracks,
                         isLoading = false
                     )
@@ -219,7 +213,7 @@ class SongListViewModel(
             sortId = current.selectedSortId,
             tagId = current.selectedTag?.id
         )
-        val cached = cacheStorage.loadEntry(cacheKey)
+        val cached = cacheStorage.loadLists(cacheKey, current.selectedPlatform)
         val useFreshCache = !forceRefresh &&
             cached != null &&
             DiscoverCachePolicy.isFresh(
@@ -255,19 +249,21 @@ class SongListViewModel(
         val expectedSortId = current.selectedSortId
         val expectedTagId = current.selectedTag?.id
         val job = scope.launch {
-            val res = sourceRepository.getSongLists(
-                platform = expectedPlatform,
-                sort = current.sort,
-                page = 1,
-                limit = PAGE_SIZE,
-                sortId = expectedSortId,
-                tagId = expectedTagId
-            )
+            val res = loadSongListPage(1) { requested ->
+                sourceRepository.getSongLists(
+                    platform = expectedPlatform,
+                    sort = current.sort,
+                    page = requested,
+                    limit = PAGE_SIZE,
+                    sortId = expectedSortId,
+                    tagId = expectedTagId
+                )
+            }
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
-                    val freshItems = res.data.items
-                    cacheStorage.saveEntry(cacheKey, freshItems, clock())
+                    val freshItems = res.data.items.distinctBy { it.id }
+                    if (res.data.page == 1) cacheStorage.saveEntry(cacheKey, freshItems, clock())
                     val latest = _state.value
                     if (latest.selectedPlatform == expectedPlatform &&
                         latest.selectedSortId == expectedSortId &&
@@ -277,7 +273,7 @@ class SongListViewModel(
                             it.copy(
                                 items = freshItems,
                                 hasMore = res.data.hasMore,
-                                currentPage = 1,
+                                currentPage = res.data.page,
                                 isLoading = false,
                                 hasLoadedOnce = true,
                                 errorMessage = null

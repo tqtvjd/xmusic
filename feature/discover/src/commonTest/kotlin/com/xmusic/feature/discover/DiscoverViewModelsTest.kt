@@ -120,7 +120,7 @@ class DiscoverViewModelsTest {
                 val track = Track("kg_$page", "$page", "第${page}页", "歌手", platform = platform)
                 return AppResult.Success(SearchResult(listOf(track), 205, page, limit, page < 3))
             }
-            val tracks = listOf(Track("${platform.id}_$bangId", "1", "榜单歌-$bangId", "歌手", platform = platform))
+            val tracks = listOf(Track("${platform.id}_$bangId", bangId, "榜单歌-$bangId", "歌手", platform = platform))
             return AppResult.Success(SearchResult(tracks, 1, page, limit, false))
         }
     }
@@ -330,12 +330,12 @@ class DiscoverViewModelsTest {
 
     @Test
     fun `排行榜按平台与榜单分类隔离缓存并后台更新`() = runTest {
-        val wyHotCached = Track("wy_cached", "1", "网易缓存歌", "歌手", platform = MusicPlatform.WY)
-        val kwHotCached = Track("kw_cached", "1", "酷我缓存歌", "歌手", platform = MusicPlatform.KW)
+        val wyHotCached = Track("wy_cached", "cached", "网易缓存歌", "歌手", platform = MusicPlatform.WY)
+        val kwHotCached = Track("kw_cached", "cached", "酷我缓存歌", "歌手", platform = MusicPlatform.KW)
         val fakeStorage = object : LeaderboardCacheStorage {
             val map = mutableMapOf(
                 "wy_hot" to listOf(wyHotCached),
-                "kw_hot" to listOf(kwHotCached)
+                DiscoverCachePolicy.leaderboardKey(MusicPlatform.KW, "hot") to listOf(kwHotCached)
             )
             override fun load(key: String): List<Track> = map[key].orEmpty()
             override fun save(key: String, tracks: List<Track>) {
@@ -357,12 +357,12 @@ class DiscoverViewModelsTest {
         assertEquals("榜单歌-hot", vm.state.value.tracks.first().name)
         assertEquals("榜单歌-hot", fakeStorage.load("wy_hot").first().name)
 
-        // 切换平台到酷我，读取独立 key "kw_hot" 缓存，互不串扰
+        // 切换到小蜗，读取该平台独立的榜单缓存。
         vm.selectPlatform(MusicPlatform.KW)
         assertEquals("kw_cached", vm.state.value.tracks.first().id)
 
         runCurrent()
         assertEquals("榜单歌-hot", vm.state.value.tracks.first().name)
-        assertEquals("榜单歌-hot", fakeStorage.load("kw_hot").first().name)
+        assertEquals("榜单歌-hot", fakeStorage.load(DiscoverCachePolicy.leaderboardKey(MusicPlatform.KW, "hot")).first().name)
     }
 }
