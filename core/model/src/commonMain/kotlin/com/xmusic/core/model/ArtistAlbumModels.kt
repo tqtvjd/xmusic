@@ -3,11 +3,15 @@ package com.xmusic.core.model
 import kotlinx.serialization.Serializable
 
 /**
- * [Track.extra] 中与歌手/专辑详情跳转相关的标准扩展键。
+ * [Track.extra] 中的标准曲目扩展键。
  */
 object TrackMetadataKeys {
     const val ARTIST_IDS = "artistIds"
     const val ALBUM_ID = "albumId"
+    const val AUDIO_ID = "audioId"
+    const val SONG_ID = "songId"
+    const val HASH = "hash"
+    const val LYRIC_URL = "lyricUrl"
 }
 
 /**
@@ -69,16 +73,16 @@ data class AlbumDetail(
     val isFallbackSearch: Boolean = false
 )
 
-private val ARTIST_SPLIT_REGEX = Regex("""\s*[/、,&]\s*""")
+private val ARTIST_SPLIT_REGEX = Regex("""\s+/\s+|、|\s*[,＆&]\s+""")
 
 /**
  * 将 [Track.artist] 拆分为去重后的 [ArtistRef] 列表，并按位置对齐 [TrackMetadataKeys.ARTIST_IDS]。
  */
 fun parseTrackArtistRefs(track: Track): List<ArtistRef> {
-    val rawIds = track.extra[TrackMetadataKeys.ARTIST_IDS]
-        ?.split(',')
-        ?.map { it.trim().takeIf { id -> id.isNotEmpty() } }
-        .orEmpty()
+    if (track.artistRefs.isNotEmpty()) {
+        return track.artistRefs.distinctBy { it.id to it.name.lowercase() }
+    }
+    val rawIds = track.artistIds
     val rawNames = track.artist
         .split(ARTIST_SPLIT_REGEX)
         .map { it.trim() }

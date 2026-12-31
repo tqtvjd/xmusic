@@ -2,16 +2,20 @@ package com.xmusic.core.source.kg
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.TrackMetadataKeys
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -59,15 +63,23 @@ internal object KgDiscoverParser {
                 )
             }
 
-            AppResult.Success(
+            val rawCount = info.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = rawCount > 0 && page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "酷狗歌单搜索结果异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = items.isNotEmpty() && page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗歌单搜索响应解析失败", e))
         }
@@ -99,15 +111,22 @@ internal object KgDiscoverParser {
                         platform = MusicPlatform.KG
                     )
                 }
-                return AppResult.Success(
+                val rawCount = specialDb.size
+                val hasMore = rawCount >= 20
+                return MetadataNormalizer.checkedParsedPage(
+                    rawCount = rawCount,
+                    parsedCount = items.size,
+                    hasMore = hasMore,
+                    errorMessage = "酷狗歌单列表异常"
+                ) {
                     SongListPage(
                         items = items,
-                        total = items.size,
+                        total = rawCount,
                         page = page,
                         pageSize = limit,
-                        hasMore = items.size >= 20
+                        hasMore = hasMore
                     )
-                )
+                }
             }
 
             val plist = root["plist"] as? JsonObject ?: return AppResult.Success(
@@ -136,15 +155,23 @@ internal object KgDiscoverParser {
                 )
             }
             val pagesize = listObj["pagesize"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: limit
-            AppResult.Success(
+            val rawCount = info.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * pagesize < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "酷狗歌单列表异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = pagesize,
-                    hasMore = page * pagesize < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗歌单列表解析失败", e))
         }
@@ -170,14 +197,19 @@ internal object KgDiscoverParser {
                 val tracks = songs.mapNotNull { el ->
                     (el as? JsonObject)?.let(::parseKgSimpleTrack)
                 }
+                if (songs.isNotEmpty() && tracks.isEmpty()) {
+                    return AppResult.Failure(AppError.ParseError("酷狗歌单详情曲目异常"))
+                }
                 if (tracks.isNotEmpty() || (root["errcode"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() == 0)) {
+                    val total = (dataObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
+                        .coerceAtLeast(songs.size)
                     val info = SongListItem(
                         id = listId,
                         name = "",
                         coverUrl = null,
                         author = "",
                         playCount = 0L,
-                        trackCount = dataObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: tracks.size,
+                        trackCount = total,
                         description = "",
                         platform = MusicPlatform.KG
                     )
@@ -185,7 +217,7 @@ internal object KgDiscoverParser {
                         SongListDetail(
                             info = info,
                             tracks = tracks,
-                            total = tracks.size,
+                            total = total,
                             page = 1,
                             pageSize = tracks.size.coerceAtLeast(1),
                             hasMore = false
@@ -201,13 +233,17 @@ internal object KgDiscoverParser {
             val tracks = songs.mapNotNull { el ->
                 (el as? JsonObject)?.let(::parseKgSimpleTrack)
             }
+            if (songs.isNotEmpty() && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("酷狗歌单详情曲目异常"))
+            }
+            val total = songs.size.coerceAtLeast(tracks.size)
             val info = SongListItem(
                 id = infoObj?.get("specialid")?.jsonPrimitive?.contentOrNull ?: listId,
                 name = infoObj?.get("specialname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 coverUrl = infoObj?.get("imgurl")?.jsonPrimitive?.contentOrNull?.trim()?.replace("{size}", "400"),
                 author = infoObj?.get("nickname")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 playCount = infoObj?.get("playcount")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L,
-                trackCount = tracks.size,
+                trackCount = total,
                 description = infoObj?.get("intro")?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
                 platform = MusicPlatform.KG
             )
@@ -215,7 +251,7 @@ internal object KgDiscoverParser {
                 SongListDetail(
                     info = info,
                     tracks = tracks,
-                    total = tracks.size,
+                    total = total,
                     page = 1,
                     pageSize = tracks.size.coerceAtLeast(1),
                     hasMore = false
@@ -237,49 +273,49 @@ internal object KgDiscoverParser {
             val data = root["data"] as? JsonObject
             val list = data?.get("info")?.jsonArray
                 ?: return AppResult.Failure(AppError.ParseError("酷狗榜单响应缺少曲目列表"))
-            val total = data["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: list.size
+            val rawCount = list.size
+            val total = (data["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0).coerceAtLeast(rawCount)
             val tracks = list.mapNotNull { el ->
-                (el as? JsonObject)?.let(::parseKgRankTrack)
+                (el as? JsonObject)?.let(::parseKgSimpleTrack)
             }
-            AppResult.Success(
+            val hasMore = rawCount > 0 && page.toLong() * limit < total
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "酷狗排行榜曲目异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
                     total = total,
                     page = page,
                     pageSize = limit,
-                    hasMore = list.isNotEmpty() && page.toLong() * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷狗排行榜曲目解析失败", e))
         }
     }
 
-    private fun parseKgRankTrack(obj: JsonObject): Track? {
-        val songName = obj["songname"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
-        val track = parseKgSimpleTrack(obj, songName) ?: return null
-        val artists = (obj["authors"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.get("author_name")?.jsonPrimitive?.contentOrNull }
-            .filter { it.isNotBlank() }
-        val hasHiRes = (obj["filesize_high"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0) > 0
-        return track.copy(
-            artist = artists.joinToString(" / ").ifEmpty { track.artist },
-            availableQualities = if (hasHiRes) track.availableQualities + AudioQuality.FLAC_24BIT
-                else track.availableQualities,
-            extra = mapOf("hash" to track.songMid)
-        )
-    }
-
-    private fun parseKgSimpleTrack(obj: JsonObject, title: String? = null): Track? {
-        val hash = obj["hash"]?.jsonPrimitive?.contentOrNull?.trim() ?: return null
-        if (hash.isEmpty()) return null
+    private fun parseKgSimpleTrack(obj: JsonObject): Track? {
+        fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.ifBlank { null }
+        val hash = obj.text("hash") ?: return null
+        val title = obj.text("songname")
+        val authors = (obj["authors"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val author = item as? JsonObject ?: return@mapNotNull null
+            val name = author.text("author_name") ?: return@mapNotNull null
+            name to author.text("author_id").orEmpty()
+        }
         val filename = obj["filename"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val parts = filename.split(" - ", limit = 2)
-        val artist = if (parts.size == 2) parts[0].trim() else ""
+        val artist = authors.joinToString(" / ") { it.first }.ifEmpty {
+            if (parts.size == 2) parts[0].trim().replace("、", " / ") else ""
+        }
         val songName = (title ?: if (parts.size == 2) parts[1].trim() else filename).ifEmpty { return null }
-        val durationSec = obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+        val durationSec = obj["duration"]?.jsonPrimitive?.contentOrNull?.trim()?.toLongOrNull() ?: 0L
         val albumName = obj["remark"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        val rawCover = (obj["album_sizable_cover"] ?: obj["img"])?.jsonPrimitive?.contentOrNull?.trim()
+        val rawCover = obj.text("album_sizable_cover") ?: obj.text("img")
         val coverUrl = rawCover?.replace("{size}", "400")?.ifBlank { null }
 
         val qualities = buildList {
@@ -290,17 +326,27 @@ internal object KgDiscoverParser {
             if ((obj["sqfilesize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) > 0) {
                 add(AudioQuality.FLAC)
             }
+            if ((obj.text("filesize_high")?.toLongOrNull() ?: 0L) > 0) add(AudioQuality.FLAC_24BIT)
         }
         return Track(
             id = "kg_$hash",
             songMid = hash,
             name = songName,
             artist = artist,
+            artistRefs = authors.map { (name, id) -> ArtistRef(id.ifBlank { null }, name) },
             album = albumName,
-            durationMs = durationSec * 1000L,
+            durationMs = MetadataNormalizer.secondsToMillis(durationSec),
             coverUrl = coverUrl,
             platform = MusicPlatform.KG,
-            availableQualities = qualities
+            availableQualities = qualities,
+            extra = buildMap {
+                put("hash", hash)
+                obj.text("album_id")?.let { put(TrackMetadataKeys.ALBUM_ID, it) }
+                obj.text("audio_id")?.let { put("audioId", it) }
+                if (authors.any { it.second.isNotEmpty() }) {
+                    put(TrackMetadataKeys.ARTIST_IDS, authors.joinToString(",") { it.second })
+                }
+            }
         )
     }
 }

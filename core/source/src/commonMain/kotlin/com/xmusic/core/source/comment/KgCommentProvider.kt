@@ -33,7 +33,7 @@ class KgCommentProvider(
     override val supportsReplies: Boolean = true
 
     override fun supportsReplies(track: Track): Boolean =
-        track.extra["audioId"]?.trim()?.let { CommentFormatUtils.isDigits(it) } == true
+        track.audioId?.let { CommentFormatUtils.isDigits(it) } == true
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -46,7 +46,7 @@ class KgCommentProvider(
         cursor: String?,
         limit: Int
     ): AppResult<CommentPage> {
-        val hash = track.extra["hash"]?.trim()?.takeIf { it.isNotEmpty() }
+        val hash = track.fileHash
             ?: track.songMid.trim().takeIf { it.isNotEmpty() }
         if (hash == null || !HEX_HASH_REGEX.matches(hash)) {
             return AppResult.Failure(AppError.UnsupportedAction("缺少合法酷狗歌曲 hash"))
@@ -93,7 +93,7 @@ class KgCommentProvider(
         cursor: String?,
         limit: Int
     ): AppResult<CommentPage> {
-        val audioId = track.extra["audioId"]?.trim()?.takeIf { CommentFormatUtils.isDigits(it) }
+        val audioId = track.audioId?.takeIf { CommentFormatUtils.isDigits(it) }
             ?: return AppResult.Failure(AppError.UnsupportedAction("缺少酷狗音频 ID，暂无法拉取更多回复"))
         val cleanTid = rootCommentId.trim()
         if (!CommentFormatUtils.isDigits(cleanTid)) {

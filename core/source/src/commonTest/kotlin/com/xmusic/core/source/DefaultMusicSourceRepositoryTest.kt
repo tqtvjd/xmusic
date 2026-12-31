@@ -12,7 +12,10 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.ScriptMeta
 import com.xmusic.core.model.ScriptSourceCapability
+import com.xmusic.core.model.SongListDetail
+import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.parseTrackArtistRefs
 import com.xmusic.core.script.LxScriptEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,6 +28,118 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class DefaultMusicSourceRepositoryTest {
+    @Test
+    fun `复审合唱身份`() {
+        val raw = """{"req_0":{"data":{"body":{"item_song":[{"mid":"M","title":"歌","singer":[{"name":"AC/DC","mid":"A"},{"name":"乙","mid":"B"}]}]}}}}"""
+        val track = assertIs<AppResult.Success<SearchResult>>(
+            com.xmusic.core.source.tx.TxResponseParser.parseSearchResponse(raw, 1, 10)
+        ).data.tracks.single()
+        val normalized = MetadataNormalizer.tracks(listOf(track), MusicPlatform.TX).single()
+        assertEquals(listOf("AC/DC:A", "乙:B"), parseTrackArtistRefs(normalized).map { "${it.name}:${it.id}" })
+    }
+
+    @Test
+    fun `复审歌单键`() {
+        val items = listOf("1", "42", " 42 ").map { SongListItem(it, "歌单", platform = MusicPlatform.WY) }
+        val keys = MetadataNormalizer.songLists(items, MusicPlatform.WY).drop(1).map { "${it.platform.id}_${it.id}" }
+        assertEquals(keys.distinct(), keys)
+    }
+
+    @Test
+    fun `复审异源历史缓存`() = runTest {
+        val original = Track("wy_1", "1", "歌", "甲", platform = MusicPlatform.WY)
+        val manual = Track("tx_1", "1", "歌", "甲", durationMs = -1, platform = MusicPlatform.TX)
+        val repo = DefaultMusicSourceRepository(listOf(FakeProvider(MusicPlatform.TX)),
+            FakeScriptEngine { _, _ -> error("不应点播") }, metadataCacheStorage = FakeMetadataCacheStorage())
+        repo.rememberPreferredSwitchSource(original, manual, isManual = true)
+        assertEquals(0L, repo.getCachedSwitchSourceCandidates(original).single().track.durationMs)
+    }
+
+    private fun reviewRepo(blankPages: Set<Int>): MusicSourceRepository {
+        val source = MusicPlatform.KG
+        val provider = object : MusicMetadataProvider by FakeProvider(source) {
+            override suspend fun getLeaderboardTracks(bangId: String, page: Int, limit: Int): AppResult<SearchResult> {
+                val track = Track("kg_$page", "$page", if (page in blankPages) " " else "歌$page", "甲", platform = source)
+                return AppResult.Success(SearchResult(listOf(track), 300, page, limit, page < 3))
+            }
+        }
+        return DefaultMusicSourceRepository(listOf(provider), FakeScriptEngine { _, _ -> error("不应点播") })
+    }
+
+    @Test
+    fun `复审中间页被全部过滤`() = runTest {
+        val data = assertIs<AppResult.Success<List<Track>>>(reviewRepo(setOf(2)).loadLeaderboard(MusicPlatform.KG, "1")).data
+        assertEquals(listOf("kg_1", "kg_3"), data.map { it.id })
+    }
+
+    @Test
+    fun `复审全榜数据无效不可作为有效空榜`() = runTest {
+        assertIs<AppResult.Failure>(reviewRepo(setOf(1, 2, 3)).loadLeaderboard(MusicPlatform.KG, "1"))
+    }
+
+    @Test
+    fun `复审身份冲突`() {
+        val bad = Track("kw_999", "1", "歌", "甲", platform = MusicPlatform.KW)
+        assertTrue(MetadataNormalizer.tracks(listOf(bad), MusicPlatform.KW).isEmpty())
+    }
+
+
+    @Test
+    fun `搜索榜单和歌单在仓库出口获得相同曲目且保持分页及合唱位置`() = runTest {
+        val source = MusicPlatform.KW
+        val raw = Track(
+            " kw_1 ", " 1 ", "  歌名   (Live) ", " 甲、乙  /  丙 ", album = " 专辑 ",
+            durationMs = 2_000L, coverUrl = " //example.invalid/a b.jpg ", platform = source,
+            availableQualities = listOf(AudioQuality.FLAC, AudioQuality.STANDARD_128K, AudioQuality.FLAC),
+            extra = mapOf("artistIds" to " 1, ,3 ", "albumId" to " 2 ", "custom" to " 原值 ")
+        )
+        val songs = listOf(raw, raw.copy(songMid = ""), raw.copy(name = " "), raw.copy(platform = MusicPlatform.TX))
+        val provider = object : MusicMetadataProvider by FakeProvider(source) {
+            override suspend fun search(keyword: String, page: Int, limit: Int) =
+                AppResult.Success(SearchResult(songs, 52, page, limit, true))
+
+            override suspend fun getLeaderboardTracks(bangId: String, page: Int, limit: Int) =
+                search(bangId, page, limit)
+
+            override suspend fun getSongListDetail(listId: String, page: Int, limit: Int) =
+                AppResult.Success(SongListDetail(
+                    SongListItem("other", " ", author = " 作者 ", playCount = -1, platform = source),
+                    songs, 52, page, limit, true
+                ))
+        }
+        val repo = DefaultMusicSourceRepository(listOf(provider), FakeScriptEngine { _, _ -> error("不应解析音频") })
+        val page = assertIs<AppResult.Success<SearchResult>>(repo.search(source, "甲", 2, 10)).data
+        assertEquals(52, page.total)
+        assertTrue(page.hasMore)
+        assertEquals(2, page.page)
+        val track = page.tracks.single()
+        assertEquals("kw_1", track.id)
+        assertEquals("1", track.songMid)
+        assertEquals("歌名 (Live)", track.name)
+        assertEquals("甲 / 乙 / 丙", track.artist)
+        assertEquals(listOf("1", null, "3"), parseTrackArtistRefs(track).map { it.id })
+        assertEquals("2", track.albumId)
+        assertEquals(" 原值 ", track.extra["custom"])
+        assertEquals(2_000L, track.durationMs)
+        assertEquals("https://example.invalid/a%20b.jpg", track.coverUrl)
+        assertEquals(listOf(AudioQuality.STANDARD_128K, AudioQuality.FLAC), track.availableQualities)
+        assertEquals(track, MetadataNormalizer.track(track, source))
+        assertEquals(page.tracks, assertIs<AppResult.Success<List<Track>>>(repo.loadLeaderboard(source, "93")).data)
+
+        val summary = SongListItem("42", " 标题 ", author = "旧作者", playCount = 10, trackCount = 52, platform = source)
+        val detail = assertIs<AppResult.Success<SongListDetail>>(repo.loadSongListDetail(summary)).data
+        assertEquals(summary.copy(name = "标题", author = "作者"), detail.info)
+        assertEquals(page.tracks, detail.tracks)
+    }
+
+    @Test
+    fun `负时长和溢出秒数归为未知且保留正常短曲`() {
+        assertEquals(0L, MetadataNormalizer.secondsToMillis(-2))
+        assertEquals(0L, MetadataNormalizer.secondsToMillis(Long.MAX_VALUE))
+        assertEquals(1_000L, MetadataNormalizer.secondsToMillis(1))
+        val raw = Track("wy_1", "1", "歌", "AC/DC", durationMs = -1L, coverUrl = "file:///invalid", platform = MusicPlatform.WY)
+        assertEquals(raw.copy(durationMs = 0L, coverUrl = null), MetadataNormalizer.track(raw, raw.platform))
+    }
 
     @Test
     fun `逐档无链接才标记穷尽且不把脚本原文或歌曲信息写入性能日志`() = runTest {
@@ -451,7 +566,7 @@ class DefaultMusicSourceRepositoryTest {
             platform = MusicPlatform.KW
         )
         val wyWrongArtist = Track(
-            id = "wy_shiga",
+            id = "wy_shiga_1",
             songMid = "shiga_1",
             name = "水星逆行",
             artist = "连诗雅",
@@ -469,7 +584,7 @@ class DefaultMusicSourceRepositoryTest {
             platform = MusicPlatform.WY
         )
         val txExactSameArtist = Track(
-            id = "tx_sihai",
+            id = "tx_tx_sihai_1",
             songMid = "tx_sihai_1",
             name = "水星逆行",
             artist = "四海foresea",
@@ -527,8 +642,8 @@ class DefaultMusicSourceRepositoryTest {
             platform = MusicPlatform.WY
         )
         val wySamePlatformAlt = target.copy(id = "wy_alt", songMid = "alt", name = "月亮照山川 (DJ版)", durationMs = 228_100L)
-        val kgCand = target.copy(id = "kg_1", songMid = "kg1", name = "月亮照山川 (DJ默涵版)", durationMs = 228_050L, platform = MusicPlatform.KG)
-        val kwOther = target.copy(id = "kw_other", songMid = "kw1", name = "完全不同的歌", artist = "其他歌手", durationMs = 200_000L, platform = MusicPlatform.KW)
+        val kgCand = target.copy(id = "kg_1", songMid = "1", name = "月亮照山川 (DJ默涵版)", durationMs = 228_050L, platform = MusicPlatform.KG)
+        val kwOther = target.copy(id = "kw_kw1", songMid = "kw1", name = "完全不同的歌", artist = "其他歌手", durationMs = 200_000L, platform = MusicPlatform.KW)
 
         val wyProvider = LyricProvider(
             platform = MusicPlatform.WY,
@@ -1006,8 +1121,8 @@ class DefaultMusicSourceRepositoryTest {
         var nowMs = 1_000_000L
         val storage = FakeMetadataCacheStorage()
         val wyTarget = Track("wy_404", "404", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.WY)
-        val kwOldPreferred = Track("kw_404_a", "404a", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
-        val kwNewSearch = Track("kw_404_b", "404b", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
+        val kwOldPreferred = Track("kw_404a", "404a", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
+        val kwNewSearch = Track("kw_404b", "404b", "青花瓷", "周杰伦", durationMs = 239_000L, platform = MusicPlatform.KW)
 
         var kwSearches = 0
         val kwProvider = object : MusicMetadataProvider {

@@ -2,16 +2,17 @@ package com.xmusic.core.source.kw
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
-import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.SongListDetail
 import com.xmusic.core.model.SongListItem
 import com.xmusic.core.model.SongListPage
 import com.xmusic.core.model.Track
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import com.xmusic.core.source.UrlEncoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -21,8 +22,6 @@ import kotlinx.serialization.json.jsonPrimitive
  * 酷我音乐歌单广场、歌单详情与排行榜响应解析器。
  */
 internal object KwDiscoverParser {
-
-    private const val KUWO_COVER_PREFIX = "https://img2.kuwo.cn/star/albumcover/"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -60,15 +59,23 @@ internal object KwDiscoverParser {
                 )
             }
 
-            AppResult.Success(
+            val rawCount = listArr.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = rawCount > 0 && page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "酷我歌单搜索结果异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total.coerceAtLeast(items.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = items.isNotEmpty() && page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷我歌单搜索响应解析失败", e))
         }
@@ -79,7 +86,8 @@ internal object KwDiscoverParser {
             val root = json.parseToJsonElement(rawJson).jsonObject
             val dataObj = root["data"]?.jsonObject ?: root
             val total = dataObj["total"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-            val listArr = dataObj["data"]?.jsonArray ?: dataObj["list"]?.jsonArray.orEmpty()
+            val listArr = dataObj["data"]?.jsonArray ?: dataObj["list"]?.jsonArray
+                ?: return AppResult.Failure(AppError.ParseError("歌单列表字段缺失"))
 
             val items = listArr.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
@@ -105,15 +113,23 @@ internal object KwDiscoverParser {
                 )
             }
 
-            AppResult.Success(
+            val rawCount = listArr.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = items.size,
+                hasMore = hasMore,
+                errorMessage = "酷我歌单列表异常"
+            ) {
                 SongListPage(
                     items = items,
-                    total = total,
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷我歌单列表解析失败", e))
         }
@@ -148,14 +164,17 @@ internal object KwDiscoverParser {
             val musicList = root["musiclist"]?.jsonArray.orEmpty()
             val tracks = musicList.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
-                parseKwTrack(obj)
+                parseKwTrack(obj, durationField = "duration")
+            }
+            if (musicList.isNotEmpty() && tracks.isEmpty()) {
+                return AppResult.Failure(AppError.ParseError("酷我歌单详情曲目异常"))
             }
 
             AppResult.Success(
                 SongListDetail(
                     info = info,
                     tracks = tracks,
-                    total = total.coerceAtLeast(tracks.size),
+                    total = total.coerceAtLeast(musicList.size),
                     page = page,
                     pageSize = limit,
                     hasMore = page * limit < total
@@ -170,26 +189,36 @@ internal object KwDiscoverParser {
         return try {
             val root = json.parseToJsonElement(rawJson).jsonObject
             val total = root["num"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-            val musicList = root["musiclist"]?.jsonArray.orEmpty()
+            val musicList = root["musiclist"]?.jsonArray
+                ?: return AppResult.Failure(AppError.ParseError("榜单曲目列表字段缺失"))
             val tracks = musicList.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
-                parseKwTrack(obj)
+                // 榜单的 duration 是榜单统计值，缺少歌曲时长时也不能回退到它。
+                parseKwTrack(obj, durationField = "song_duration")
             }
-            AppResult.Success(
+            val rawCount = musicList.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "酷我排行榜曲目异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
-                    total = total.coerceAtLeast(tracks.size),
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("酷我排行榜解析失败", e))
         }
     }
 
-    private fun parseKwTrack(obj: JsonObject): Track? {
+    private fun parseKwTrack(obj: JsonObject, durationField: String): Track? {
         val rawId = obj["id"]?.jsonPrimitive?.contentOrNull
             ?: obj["musicrid"]?.jsonPrimitive?.contentOrNull
             ?: return null
@@ -203,52 +232,27 @@ internal object KwDiscoverParser {
         ).trim()
 
         val rawArtist = obj["artist"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val artist = UrlEncoder.decodeHtmlEntities(rawArtist)
-            .split("&")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(" / ")
+        val artistRefs = KwResponseParser.parseArtistRefs(rawArtist, obj)
+        val artist = artistRefs.joinToString(" / ") { it.name }
 
         val album = UrlEncoder.decodeHtmlEntities(
             obj["album"]?.jsonPrimitive?.contentOrNull.orEmpty()
         ).trim()
-        val durationSec = obj["duration"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-
-        val shortPic = obj["web_albumpic_short"]?.jsonPrimitive?.contentOrNull?.trim()
-        val coverUrl = obj["hts_MVPIC"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: obj["pic"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: shortPic?.takeIf { it.isNotEmpty() }?.let {
-                if (it.startsWith("http")) it else "$KUWO_COVER_PREFIX$it"
-            }
-
-        val nMinfo = obj["N_MINFO"]?.jsonPrimitive?.contentOrNull
-            ?: obj["n_minfo"]?.jsonPrimitive?.contentOrNull
-            ?: ""
-        val qualities = parseQualities(nMinfo)
+        val durationSec = (obj[durationField] as? JsonPrimitive)?.contentOrNull?.trim()
+            ?.toLongOrNull() ?: 0L
 
         return Track(
             id = "kw_$songMid",
             songMid = songMid,
             name = name,
             artist = artist,
+            artistRefs = artistRefs,
             album = album,
-            durationMs = durationSec * 1000L,
-            coverUrl = coverUrl,
+            durationMs = MetadataNormalizer.secondsToMillis(durationSec),
+            coverUrl = KwResponseParser.resolveCoverUrl(obj),
             platform = MusicPlatform.KW,
-            availableQualities = qualities
+            availableQualities = KwResponseParser.parseQualities(obj),
+            extra = KwResponseParser.parseExtra(obj)
         )
-    }
-
-    private fun parseQualities(nMinfo: String): List<AudioQuality> {
-        if (nMinfo.isBlank()) return listOf(AudioQuality.STANDARD_128K, AudioQuality.HIGH_320K)
-        val list = mutableListOf<AudioQuality>()
-        if (nMinfo.contains("bitrate:128", ignoreCase = true)) list.add(AudioQuality.STANDARD_128K)
-        if (nMinfo.contains("bitrate:320", ignoreCase = true)) list.add(AudioQuality.HIGH_320K)
-        if (nMinfo.contains("format:flac", ignoreCase = true) ||
-            nMinfo.contains("bitrate:2000", ignoreCase = true)
-        ) {
-            list.add(AudioQuality.FLAC)
-        }
-        return list
     }
 }

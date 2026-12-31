@@ -15,6 +15,23 @@ data class TrackMetadataCacheEntry<T>(
 
 fun Track.metadataCacheKey(): String = "${platform.id}:$id"
 
+/** 旧候选损坏时允许重新搜索对应平台，不改变手动优选的有效期。 */
+internal fun TrackMetadataCacheEntry<OtherSourceMapping>.validatedMapping(): TrackMetadataCacheEntry<OtherSourceMapping> {
+    val rejected = mutableSetOf<String>()
+    fun clean(track: Track): Track? = MetadataNormalizer.track(track, track.platform)
+        .also { if (it == null) rejected += track.platform.id }
+    val candidates = value.candidates.mapNotNull { candidate ->
+        clean(candidate.track)?.let { candidate.copy(track = it) }
+    }.distinctBy { it.track.platform to it.track.id }
+    val preferred = value.preferred?.let(::clean)
+    return copy(value = value.copy(
+        candidates = candidates,
+        preferred = preferred,
+        isManualPreferred = preferred != null && value.isManualPreferred,
+        searchedPlatformIds = value.searchedPlatformIds - rejected
+    ))
+}
+
 /**
  * 歌词与封面的本地缓存持久化接口，供元数据层按「缓存优先」策略复用。
  */

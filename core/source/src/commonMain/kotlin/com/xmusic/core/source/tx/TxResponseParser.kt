@@ -3,6 +3,7 @@ package com.xmusic.core.source.tx
 import com.xmusic.core.model.AlbumDetail
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.ArtistRef
 import com.xmusic.core.model.ArtistAlbumItem
 import com.xmusic.core.model.ArtistDetail
 import com.xmusic.core.model.AudioQuality
@@ -11,6 +12,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
 import com.xmusic.core.model.TrackMetadataKeys
 import com.xmusic.core.source.LrcParser
+import com.xmusic.core.source.MetadataNormalizer
 import com.xmusic.core.source.SearchResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -52,16 +54,23 @@ internal object TxResponseParser {
             val tracks = list.mapNotNull { el ->
                 (el as? JsonObject)?.let(::parseMusicuTrack)
             }
-            val hasMore = page * limit < total
-            AppResult.Success(
+            val rawCount = list.size
+            val resolvedTotal = total.coerceAtLeast(rawCount)
+            val hasMore = page * limit < resolvedTotal
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "QQ音乐搜索结果异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
-                    total = total,
+                    total = resolvedTotal,
                     page = page,
                     pageSize = limit,
                     hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐搜索响应解析失败", e))
         }
@@ -76,17 +85,24 @@ internal object TxResponseParser {
             val songObj = root["data"]?.jsonObject?.get("song") as? JsonObject
             val list = songObj?.get("list")?.jsonArray.orEmpty()
             val tracks = list.mapNotNull { el -> (el as? JsonObject)?.let(::parseMusicuTrack) }
-            val total = songObj?.get("totalnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                ?: tracks.size
-            AppResult.Success(
+            val rawCount = list.size
+            val total = (songObj?.get("totalnum")?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0)
+                .coerceAtLeast(rawCount)
+            val hasMore = page * limit < total
+            MetadataNormalizer.checkedParsedPage(
+                rawCount = rawCount,
+                parsedCount = tracks.size,
+                hasMore = hasMore,
+                errorMessage = "QQ音乐搜索结果异常"
+            ) {
                 SearchResult(
                     tracks = tracks,
                     total = total,
                     page = page,
                     pageSize = limit,
-                    hasMore = page * limit < total
+                    hasMore = hasMore
                 )
-            )
+            }
         } catch (e: Exception) {
             AppResult.Failure(AppError.ParseError("QQ音乐搜索响应解析失败", e))
         }
@@ -148,12 +164,10 @@ internal object TxResponseParser {
             ?: return null
         if (songMid.isEmpty()) return null
 
-        val name = (obj["name"]?.jsonPrimitive?.contentOrNull
-            ?: obj["title"]?.jsonPrimitive?.contentOrNull
-            ?: obj["songname"]?.jsonPrimitive?.contentOrNull)
-            ?.let(::stripHighlightTags)
-            ?.trim()
-            ?: return null
+        // 完整标题保留 Live 等版本信息，旧搜索接口只返回 songname。
+        val name = listOf("title", "name", "songname").firstNotNullOfOrNull { key ->
+            (obj[key] as? JsonPrimitive)?.contentOrNull?.let(::stripHighlightTags)?.trim()?.ifEmpty { null }
+        } ?: return null
 
         val singerList = (obj["singer"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val validSingers = singerList.mapNotNull { s ->
@@ -182,7 +196,7 @@ internal object TxResponseParser {
             "https://y.gtimg.cn/music/photo_new/T002R500x500M000$albumMid.jpg"
         } else null
 
-        val intervalSec = (obj["interval"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+        val intervalSec = (obj["interval"] as? JsonPrimitive)?.contentOrNull?.trim()?.toLongOrNull() ?: 0L
         val fileObj = obj["file"] as? JsonObject
         val qualities = buildList {
             val size128 = (fileObj?.get("size_128mp3") as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
@@ -201,6 +215,9 @@ internal object TxResponseParser {
         val extra = buildMap {
             if (artistIds.isNotEmpty()) put(TrackMetadataKeys.ARTIST_IDS, artistIds)
             if (albumMid.isNotEmpty()) put(TrackMetadataKeys.ALBUM_ID, albumMid)
+            listOf("songid", "id").firstNotNullOfOrNull { key ->
+                (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { (it.toLongOrNull() ?: 0L) > 0L }
+            }?.let { put("songId", it) }
         }
 
         return Track(
@@ -208,8 +225,9 @@ internal object TxResponseParser {
             songMid = songMid,
             name = name,
             artist = artists,
+            artistRefs = validSingers.map { (name, id) -> ArtistRef(id.ifBlank { null }, name) },
             album = albumName,
-            durationMs = intervalSec * 1000L,
+            durationMs = MetadataNormalizer.secondsToMillis(intervalSec),
             coverUrl = coverUrl,
             platform = MusicPlatform.TX,
             availableQualities = qualities,

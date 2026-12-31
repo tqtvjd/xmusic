@@ -39,7 +39,7 @@ class MgCommentProvider(
         cursor: String?,
         limit: Int
     ): AppResult<CommentPage> {
-        val songId = track.extra["songId"]?.trim()?.takeIf { CommentFormatUtils.isDigits(it) }
+        val songId = track.songId?.takeIf { CommentFormatUtils.isDigits(it) }
             ?: track.id.trim().takeIf { CommentFormatUtils.isDigits(it) }
             ?: track.songMid.trim().takeIf { CommentFormatUtils.isDigits(it) }
             ?: return AppResult.Failure(AppError.UnsupportedAction("缺少咪咕数字歌曲 ID"))
@@ -88,7 +88,7 @@ class MgCommentProvider(
         cursor: String?,
         limit: Int
     ): AppResult<CommentPage> {
-        val songId = track.extra["songId"]?.trim()?.takeIf { CommentFormatUtils.isDigits(it) }
+        val songId = track.songId?.takeIf { CommentFormatUtils.isDigits(it) }
             ?: track.id.trim().takeIf { CommentFormatUtils.isDigits(it) }
             ?: track.songMid.trim().takeIf { CommentFormatUtils.isDigits(it) }
             ?: return AppResult.Failure(AppError.UnsupportedAction("缺少咪咕数字歌曲 ID"))

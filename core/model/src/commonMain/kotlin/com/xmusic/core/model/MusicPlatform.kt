@@ -51,6 +51,11 @@ enum class MusicPlatform(
     }
 
     companion object {
+        /** 平台清单未就绪时的默认顺序，正常展示以已注册的数据源为准。 */
+        val defaultDiscoverPlatforms = listOf(WY, KW)
+        val defaultSearchPlatforms = listOf(KW, WY)
+        val defaultDiscoverPlatform: MusicPlatform get() = defaultDiscoverPlatforms.first()
+
         /**
          * 根据平台标识（忽略大小写）查找对应的枚举值。
          */

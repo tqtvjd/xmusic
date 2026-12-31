@@ -324,6 +324,9 @@ class WyMetadataProvider(
         }
 
         val tracks = pageIds.mapNotNull(tracksById::get)
+        if (pageIds.isNotEmpty() && tracks.isEmpty()) {
+            return AppResult.Failure(AppError.ParseError("网易云歌单曲目补全失败"))
+        }
         val total = totalIds.coerceAtLeast(tracks.size)
         return AppResult.Success(
             SongListDetail(
@@ -379,6 +382,7 @@ class WyMetadataProvider(
             }
         }
         val tracks = board.ids.mapNotNull(tracksById::get)
+        if (board.ids.isNotEmpty() && tracks.isEmpty()) return AppResult.Failure(AppError.ParseError("榜单曲目补全失败"))
         return AppResult.Success(SearchResult(tracks, tracks.size, page, limit, hasMore = false))
     }
 
