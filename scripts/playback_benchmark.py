@@ -119,6 +119,7 @@ class AttemptRecord:
     cache_layer: str | None = None
     cache_ms: int | None = None
     probe_outcomes: list[tuple[str, int]] = field(default_factory=list)
+    probe_sources: list[str] = field(default_factory=list)
     url_steps: list[dict[str, str]] = field(default_factory=list)
     aggregate: bool = False
     blocked_platforms: list[str] = field(default_factory=list)
@@ -126,6 +127,10 @@ class AttemptRecord:
     quality_first_fallback: bool = False
     pre_search_triggered: bool = False
     primary_grace_triggered: bool = False
+    early_timeouts: int = 0
+    candidate_starts: int = 0
+    cooldown_errors: int = 0
+    load_end_outcomes: list[str] = field(default_factory=list)
     search_candidates_count: int = 0
     retries: int = 0
     url_cache_hit: bool = False
@@ -210,9 +215,14 @@ def parse_logcat_lines(lines: list[str]) -> dict:
             continue
         kv = parse_kv(pb_m.group(1))
         event = kv.get("event", "")
+        scope = kv.get("scope", "")
+        if scope == "PREFETCH" and event != "PREFETCH_DONE":
+            continue
+
+        req_id = kv.get("reqId", "")
+        target_rec = active_by_req.get((current_group, req_id)) if req_id else None
 
         if event == "LOAD_START":
-            req_id = kv.get("reqId", "")
             auto_mode = kv.get("autoMode", "")
             if not has_explicit_group and auto_mode:
                 current_group = auto_mode
@@ -222,11 +232,13 @@ def parse_logcat_lines(lines: list[str]) -> dict:
                         "label": MODE_LABELS.get(current_group, current_group),
                     }
             key = (current_group, req_id)
-            if req_id and key in active_by_req and kv.get("action") == "RELOAD":
+            attempt_no = int(kv.get("attempt", "1")) if kv.get("attempt", "").isdigit() else 1
+            if req_id and key in active_by_req and (kv.get("action") == "RELOAD" or attempt_no > 1):
                 rec = active_by_req[key]
                 rec.retries += 1
                 last_attempt = rec
                 continue
+            prefetch_hit = (kv.get("prefetchHit") == "true") or (kv.get("prefetchClaimed") == "true")
             rec = AttemptRecord(
                 group=current_group,
                 platform=kv.get("platform", current_platform or "unknown"),
@@ -234,59 +246,81 @@ def parse_logcat_lines(lines: list[str]) -> dict:
                 action=kv.get("action", "PLAY"),
                 req_id=req_id,
                 req_quality=kv.get("reqQuality"),
-                prefetch_hit=kv.get("prefetchHit") == "true",
+                prefetch_hit=prefetch_hit,
             )
             attempts.append(rec)
             if req_id:
                 active_by_req[key] = rec
             last_attempt = rec
 
+        elif event == "LOAD_END":
+            rec = target_rec or last_attempt
+            if rec is not None:
+                outcome = kv.get("outcome", "UNKNOWN")
+                rec.load_end_outcomes.append(outcome)
+                if outcome in ("FAILED", "ENGINE_FAILED") and rec.total_ms is None and "totalMs" in kv:
+                    rec.total_ms = int(kv.get("totalMs", "0"))
+
         elif event == "CACHE_CHECK":
-            if last_attempt is not None:
+            rec = target_rec or last_attempt
+            if rec is not None:
                 layer = kv.get("layer")
                 # 仅记录最先命中的有效层级或 MISS
-                if last_attempt.cache_layer is None or (last_attempt.cache_layer == "MISS" and layer != "MISS"):
-                    last_attempt.cache_layer = layer
-                    last_attempt.cache_ms = int(kv.get("ms", "0"))
+                if rec.cache_layer is None or (rec.cache_layer == "MISS" and layer != "MISS"):
+                    rec.cache_layer = layer
+                    rec.cache_ms = int(kv.get("ms", "0"))
 
         elif event == "URL_RESOLVE":
-            if last_attempt is not None:
-                last_attempt.url_steps.append(kv)
+            rec = target_rec or last_attempt
+            if rec is not None:
+                rec.url_steps.append(kv)
                 if kv.get("cacheHit") == "true":
-                    last_attempt.url_cache_hit = True
+                    rec.url_cache_hit = True
                 if kv.get("aggregate") == "true":
-                    last_attempt.aggregate = True
+                    rec.aggregate = True
+                if kv.get("errorKind") == "COOLDOWN":
+                    rec.cooldown_errors += 1
 
         elif event == "PROBE":
-            if last_attempt is not None:
-                last_attempt.probe_outcomes.append((kv.get("outcome", "UNKNOWN"), int(kv.get("ms", "0"))))
+            rec = target_rec or last_attempt
+            if rec is not None:
+                rec.probe_outcomes.append((kv.get("outcome", "UNKNOWN"), int(kv.get("ms", "0"))))
+                rec.probe_sources.append(kv.get("source", "LEGACY"))
+
+        elif event == "CANDIDATE_START":
+            rec = target_rec or last_attempt
+            if rec is not None:
+                rec.candidate_starts += 1
 
         elif event == "RACE_STAGE":
-            if last_attempt is not None:
+            rec = target_rec or last_attempt
+            if rec is not None:
                 stage = kv.get("stage", "")
                 if kv.get("aggregate") == "true":
-                    last_attempt.aggregate = True
+                    rec.aggregate = True
                 if stage == "BLOCK_PLATFORM":
-                    last_attempt.blocked_platforms.append(kv.get("platform", ""))
+                    rec.blocked_platforms.append(kv.get("platform", ""))
                 elif stage == "ALT_QUALITY":
-                    last_attempt.alt_quality_switches += 1
+                    rec.alt_quality_switches += 1
                 elif stage == "QUALITY_FIRST_FALLBACK":
-                    last_attempt.quality_first_fallback = True
+                    rec.quality_first_fallback = True
                 elif stage == "PRE_SEARCH":
-                    last_attempt.pre_search_triggered = True
+                    rec.pre_search_triggered = True
                 elif stage == "PRIMARY_GRACE":
-                    last_attempt.primary_grace_triggered = True
+                    rec.primary_grace_triggered = True
+                elif stage == "EARLY_TIMEOUT":
+                    rec.early_timeouts += 1
                 elif stage == "SEARCH_CANDIDATES":
-                    last_attempt.search_candidates_count += int(kv.get("count", "0"))
+                    rec.search_candidates_count += int(kv.get("count", "0"))
 
         elif event == "RESOLVE_SUMMARY":
-            if last_attempt is not None:
+            rec = target_rec or last_attempt
+            if rec is not None:
                 if kv.get("aggregate") == "true":
-                    last_attempt.aggregate = True
+                    rec.aggregate = True
 
         elif event == "RESOLVE_DONE":
-            req_id = kv.get("reqId", "")
-            rec = active_by_req.get((current_group, req_id)) or last_attempt
+            rec = target_rec or last_attempt
             if rec is not None:
                 rec.resolve_ms = int(kv.get("resolveMs", "0"))
                 rec.target_type = kv.get("targetType")
@@ -300,8 +334,7 @@ def parse_logcat_lines(lines: list[str]) -> dict:
                     rec.error_msg = kv.get("error")
 
         elif event == "PLAYING_READY":
-            req_id = kv.get("reqId", "")
-            rec = active_by_req.get((current_group, req_id)) or last_attempt
+            rec = target_rec or last_attempt
             if rec is not None:
                 rec.ok = True
                 rec.src_platform = kv.get("srcPlatform", rec.src_platform)
@@ -368,6 +401,13 @@ def summarize_attempts(items: list[AttemptRecord]) -> dict:
     )
     error_kinds = Counter(x.error_kind or "UNKNOWN" for x in fail_items)
     cache_layers = Counter(x.cache_layer for x in items if x.cache_layer and x.cache_layer != "MISS")
+    probe_sources = Counter(src for x in items for src in x.probe_sources)
+    load_end_outcomes = Counter(out for x in items for out in x.load_end_outcomes)
+    candidate_counts = [x.candidate_starts for x in items if x.candidate_starts > 0]
+    candidate_avg = round(sum(candidate_counts) / len(candidate_counts), 2) if candidate_counts else 0.0
+    candidate_max = max(candidate_counts) if candidate_counts else 0
+    early_timeouts = sum(x.early_timeouts for x in items)
+    cooldown_errors = sum(x.cooldown_errors for x in items)
 
     return {
         "total": total,
@@ -395,6 +435,12 @@ def summarize_attempts(items: list[AttemptRecord]) -> dict:
         "blocked_platforms": block_count,
         "primary_grace": grace_count,
         "aggregate_hits": agg_count,
+        "early_timeouts": early_timeouts,
+        "cooldown_errors": cooldown_errors,
+        "candidate_avg": candidate_avg,
+        "candidate_max": candidate_max,
+        "probe_sources": dict(probe_sources),
+        "load_end_outcomes": dict(load_end_outcomes),
         "switch_flows": dict(switch_flows.most_common(5)),
         "error_kinds": dict(error_kinds.most_common(5)),
         "cache_layers": dict(cache_layers),
@@ -473,6 +519,14 @@ def render_markdown_report(parsed: dict) -> tuple[str, dict]:
             )
 
         g_overall = summary_json["groups"][g]["overall"]
+        lines.append(
+            f"- 换源与探测详情：单曲候选均值 {g_overall['candidate_avg']}（峰值 {g_overall['candidate_max']}），"
+            f"16s 提前收尾 {g_overall['early_timeouts']} 次，冷却报错 {g_overall['cooldown_errors']} 次，"
+            f"探测 P50/P90 {fmt_ms(g_overall['probe_p50'])} / {fmt_ms(g_overall['probe_p90'])}，"
+            f"探测来源 {g_overall['probe_sources'] or '-'}"
+        )
+        if g_overall["load_end_outcomes"]:
+            lines.append(f"- LOAD_END 结局分布：{g_overall['load_end_outcomes']}")
         if g_overall["error_kinds"]:
             lines.append(f"- 失败归因分布：{g_overall['error_kinds']}")
         if g_overall["cache_layers"]:
@@ -989,28 +1043,40 @@ def self_test() -> int:
         "12-29 23:55:00.000 I/XMusicBench( 1234): event=GROUP_START group=PLAYABLE_FIRST label=能播优先(FLAC) quality=FLAC",
         "12-29 23:55:00.100 I/XMusicBench( 1234): event=SCENARIO_START platform=wy scene=songlist",
         "12-29 23:55:00.200 D/MusicSourceRepo( 1234): [DiscoverPerf] event=DISCOVER_API api=song_lists platform=wy ms=420 ok=true count=20 error=NONE",
-        "12-29 23:55:01.000 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START reqId=1 action=PLAY platform=wy trackId=101 name=测试歌 reqQuality=flac autoMode=PLAYABLE_FIRST prefetchHit=false",
-        "12-29 23:55:01.010 D/TrackResolver( 1234): [PlaybackPerf] event=CACHE_CHECK layer=MISS platform=wy srcPlatform=none quality=flac score=-1 ms=8",
-        "12-29 23:55:01.500 D/ScriptPlayUrlResolver( 1234): [PlaybackPerf] event=URL_RESOLVE platform=wy trackId=101 reqQuality=flac actualQuality=flac cacheHit=false aggregate=true stepMs=480 totalMs=480 ok=true error=NONE",
-        "12-29 23:55:01.900 D/TrackResolver( 1234): [PlaybackPerf] event=PROBE platform=wy trackId=101 quality=flac ms=390 outcome=DURATION durationMs=240000",
-        "12-29 23:55:01.910 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=RESOLVE_DONE reqId=1 ok=true resolveMs=910 targetType=STREAM switched=false srcPlatform=wy actualQuality=flac durationVerified=true errorKind=NONE error=NONE",
-        "12-29 23:55:02.300 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY reqId=1 action=PLAY platform=wy srcPlatform=wy switched=false reqQuality=flac actualQuality=flac targetType=STREAM prefetchHit=false durationVerified=true resolveMs=910 engineMs=390 totalMs=1300",
-        "12-29 23:55:02.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PREFETCH_DONE platform=wy trackId=102 reqQuality=flac ok=true ms=520 targetType=STREAM switched=true srcPlatform=kw actualQuality=320k",
-        "12-29 23:55:04.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START reqId=2 action=NEXT platform=wy trackId=102 name=第二首 reqQuality=flac autoMode=PLAYABLE_FIRST prefetchHit=true",
-        "12-29 23:55:04.650 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY reqId=2 action=NEXT platform=wy srcPlatform=kw switched=true reqQuality=flac actualQuality=320k targetType=STREAM prefetchHit=true durationVerified=true resolveMs=0 engineMs=150 totalMs=150",
-        "12-29 23:55:06.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START reqId=3 action=PREV platform=wy trackId=101 name=测试歌 reqQuality=flac autoMode=PLAYABLE_FIRST prefetchHit=false",
-        "12-29 23:55:06.510 D/TrackResolver( 1234): [PlaybackPerf] event=CACHE_CHECK layer=L1_LOCAL platform=wy srcPlatform=wy quality=flac score=-1 ms=6",
-        "12-29 23:55:06.515 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=RESOLVE_DONE reqId=3 ok=true resolveMs=15 targetType=CACHED switched=false srcPlatform=wy actualQuality=flac durationVerified=true errorKind=NONE error=NONE",
-        "12-29 23:55:06.620 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY reqId=3 action=PREV platform=wy srcPlatform=wy switched=false reqQuality=flac actualQuality=flac targetType=CACHED prefetchHit=false durationVerified=true resolveMs=15 engineMs=105 totalMs=120",
+        "12-29 23:55:01.000 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START scope=FRONT reqId=1 attempt=1 action=PLAY platform=wy reqQuality=flac autoMode=PLAYABLE_FIRST prefetchClaimed=false",
+        "12-29 23:55:01.005 D/TrackResolver( 1234): [PlaybackPerf] event=CANDIDATE_START scope=FRONT reqId=1 platform=wy primary=true elapsedMs=1",
+        "12-29 23:55:01.008 D/TrackResolver( 1234): [PlaybackPerf] event=CANDIDATE_START scope=FRONT reqId=1 platform=kw primary=false elapsedMs=10",
+        "12-29 23:55:01.010 D/TrackResolver( 1234): [PlaybackPerf] event=CACHE_CHECK scope=FRONT reqId=1 layer=MISS platform=wy srcPlatform=none quality=flac score=-1 ms=8",
+        "12-29 23:55:01.500 D/ScriptPlayUrlResolver( 1234): [PlaybackPerf] event=URL_RESOLVE scope=FRONT reqId=1 platform=wy reqQuality=flac actualQuality=flac cacheHit=false aggregate=true stepMs=480 totalMs=480 ok=true error=NONE",
+        "12-29 23:55:01.600 D/ScriptPlayUrlResolver( 1234): [PlaybackPerf] event=URL_RESOLVE scope=PREFETCH prefetchId=9 platform=tx reqQuality=flac actualQuality=flac cacheHit=false aggregate=true stepMs=100 totalMs=100 ok=false errorKind=COOLDOWN",
+        "12-29 23:55:01.900 D/TrackResolver( 1234): [PlaybackPerf] event=PROBE scope=FRONT reqId=1 platform=wy quality=flac ms=390 outcome=DURATION source=HEADER",
+        "12-29 23:55:01.910 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=RESOLVE_DONE scope=FRONT reqId=1 attempt=1 ok=true resolveMs=910 targetType=STREAM switched=false srcPlatform=wy actualQuality=flac durationVerified=true errorKind=NONE error=NONE",
+        "12-29 23:55:02.300 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY scope=FRONT reqId=1 attempt=1 action=PLAY platform=wy srcPlatform=wy switched=false reqQuality=flac actualQuality=flac targetType=STREAM prefetchHit=false durationVerified=true resolveMs=910 engineMs=390 totalMs=1300",
+        "12-29 23:55:02.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PREFETCH_DONE scope=PREFETCH prefetchId=9 platform=wy reqQuality=flac ok=true ms=520 targetType=STREAM switched=true srcPlatform=kw actualQuality=320k",
+        "12-29 23:55:04.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START scope=FRONT reqId=2 attempt=1 action=NEXT platform=wy reqQuality=flac autoMode=PLAYABLE_FIRST prefetchClaimed=true",
+        "12-29 23:55:04.650 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY scope=FRONT reqId=2 attempt=1 action=NEXT platform=wy srcPlatform=kw switched=true reqQuality=flac actualQuality=320k targetType=STREAM prefetchHit=true durationVerified=true resolveMs=0 engineMs=150 totalMs=150",
+        "12-29 23:55:06.500 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START scope=FRONT reqId=3 attempt=1 action=PREV platform=wy reqQuality=flac autoMode=PLAYABLE_FIRST prefetchClaimed=false",
+        "12-29 23:55:06.510 D/TrackResolver( 1234): [PlaybackPerf] event=CACHE_CHECK scope=FRONT reqId=3 layer=L1_LOCAL platform=wy srcPlatform=wy quality=flac score=-1 ms=6",
+        "12-29 23:55:06.515 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=RESOLVE_DONE scope=FRONT reqId=3 attempt=1 ok=true resolveMs=15 targetType=CACHED switched=false srcPlatform=wy actualQuality=flac durationVerified=true errorKind=NONE error=NONE",
+        "12-29 23:55:06.620 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=PLAYING_READY scope=FRONT reqId=3 attempt=1 action=PREV platform=wy srcPlatform=wy switched=false reqQuality=flac actualQuality=flac targetType=CACHED prefetchHit=false durationVerified=true resolveMs=15 engineMs=105 totalMs=120",
+        "12-29 23:55:08.000 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_START scope=FRONT reqId=4 attempt=1 action=PLAY platform=kw reqQuality=flac autoMode=PLAYABLE_FIRST prefetchClaimed=false",
+        "12-29 23:55:09.000 D/ScriptPlayUrlResolver( 1234): [PlaybackPerf] event=URL_RESOLVE scope=FRONT reqId=4 platform=kw reqQuality=flac actualQuality=flac cacheHit=false aggregate=true stepMs=900 totalMs=900 ok=false errorKind=COOLDOWN",
+        "12-29 23:55:09.100 D/TrackResolver( 1234): [PlaybackPerf] event=RACE_STAGE scope=FRONT reqId=4 stage=EARLY_TIMEOUT emptyVersions=2 timeouts=1",
+        "12-29 23:55:09.200 D/DefaultAudioPlayerCtrl( 1234): [PlaybackPerf] event=LOAD_END scope=FRONT reqId=4 attempt=1 platform=kw outcome=FAILED totalMs=1200",
     ]
     parsed = parse_logcat_lines(sample_log)
     report, summary = render_markdown_report(parsed)
     g = summary["groups"]["PLAYABLE_FIRST"]["overall"]
-    assert g["total"] == 3 and g["ok"] == 3
+    assert g["total"] == 4 and g["ok"] == 3 and g["failed"] == 1
     assert g["switched"] == 1
     assert g["prefetch_hits"] == 1
     assert g["prev_cache_hits"] == 1
     assert g["cached"] == 1
+    assert g["early_timeouts"] == 1
+    assert g["cooldown_errors"] == 1
+    assert g["candidate_max"] == 2
+    assert g["probe_sources"] == {"HEADER": 1}
+    assert g["load_end_outcomes"] == {"FAILED": 1}
     assert summary["discover_apis"]["wy:song_lists"]["ok"] == 1
     assert "能播优先(FLAC)" in report
     print("playback_benchmark.py 自测通过。")
