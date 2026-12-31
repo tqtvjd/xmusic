@@ -37,7 +37,8 @@
   .skin-label strong { font-size:16px; }
   .skin-label small { display:block; margin-top:4px; color:var(--color-on-surface-variant); }
   .skin-label .skin-desc { line-height:1.4; }
-  .skin-label .skin-pkg-meta { margin-top:2px; font-size:11px; line-height:1.35; opacity:.82; }
+  .skin-label .skin-pkg-meta { margin-top:2px; font-size:11px; line-height:1.35; font-weight:400; opacity:.82; }
+  .skin-label .skin-size-num { font-weight:600; font-variant-numeric:tabular-nums; }
   .skin-progress-bar {
     display:block; height:4px; margin-top:6px; border-radius:999px;
     background:var(--color-surface-container-high); overflow:hidden;

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,8 +48,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -308,20 +312,8 @@ private fun SkinOptionRow(
     onDelete: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val sizeText = formatSkinBytes(entry.sizeBytes)
+    val sizeParts = if (!entry.builtin) formatSkinSizeParts(entry.sizeBytes) else null
     val descriptionLine = entry.description.trim()
-    val packageMetaLine = if (!entry.builtin) {
-        val verText = when (state) {
-            is SkinInstallState.Installed ->
-                if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
-            is SkinInstallState.Active ->
-                if (state.hasUpdate) "v${state.version} → v${entry.version}" else "v${state.version}"
-            else -> "v${entry.version}"
-        }
-        listOfNotNull(verText, sizeText).joinToString(" · ")
-    } else {
-        ""
-    }
 
     val canSwitchRow = state is SkinInstallState.BuiltIn || state is SkinInstallState.Installed
     val rowModifier = Modifier
@@ -385,12 +377,23 @@ private fun SkinOptionRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (packageMetaLine.isNotEmpty()) {
+                if (sizeParts != null) {
                     Text(
-                        packageMetaLine,
-                        style = MaterialTheme.typography.labelSmall.copy(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            ) {
+                                append(sizeParts.value)
+                            }
+                            append(" ${sizeParts.unit}")
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 11.sp,
-                            lineHeight = 14.sp
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Normal
                         ),
                         color = colors.onSurfaceVariant.copy(alpha = 0.82f),
                         maxLines = 1,
@@ -438,13 +441,43 @@ private fun SkinOptionRow(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant
                 )
-                is SkinInstallState.Installed -> SkinActionPill("使用", primary = false, onClick = onSelect)
-                is SkinInstallState.Active -> Text(
-                    "✓ 使用中",
-                    color = colors.primary,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
+                is SkinInstallState.Installed -> FlowRow(
+                    modifier = Modifier.widthIn(max = 128.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.hasUpdate) {
+                        SkinActionPill("更新", primary = true, onClick = onUpdate)
+                    }
+                    SkinActionPill("使用", primary = false, onClick = onSelect)
+                    if (state.removable) {
+                        SkinDangerGhostButton("删除", onClick = onDelete)
+                    }
+                }
+                is SkinInstallState.Active -> FlowRow(
+                    modifier = Modifier.widthIn(max = 128.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (state.hasUpdate) {
+                        SkinActionPill("更新", primary = true, onClick = onUpdate)
+                    }
+                    Text(
+                        "✓ 使用中",
+                        color = colors.primary,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    if (state.removable) {
+                        SkinDangerGhostButton("删除", onClick = onDelete)
+                    }
+                }
                 is SkinInstallState.Failed -> SkinActionPill("重试", primary = true, onClick = onDownload)
             }
         }
@@ -454,27 +487,6 @@ private fun SkinOptionRow(
                 progress = { (state.progress / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp))
             )
-        }
-
-        val hasUpdate = (state is SkinInstallState.Installed && state.hasUpdate) ||
-            (state is SkinInstallState.Active && state.hasUpdate)
-        val removable = (state is SkinInstallState.Installed && state.removable) ||
-            (state is SkinInstallState.Active && state.removable)
-        if (hasUpdate || removable) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (hasUpdate) {
-                    SkinActionPill("更新至 v${entry.version}", primary = true, onClick = onUpdate)
-                }
-                if (removable) {
-                    TextButton(onClick = onDelete) {
-                        Text("删除本地皮肤", color = colors.error, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
         }
     }
 }
@@ -515,16 +527,47 @@ private fun SkinActionPill(label: String, primary: Boolean, onClick: () -> Unit)
         Text(
             label,
             color = if (primary) colors.onPrimary else colors.onPrimaryContainer,
-            style = MaterialTheme.typography.labelLarge
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            maxLines = 1
         )
     }
 }
 
-private fun formatSkinBytes(bytes: Long?): String? {
+@Composable
+private fun SkinDangerGhostButton(label: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .defaultMinSize(minHeight = 36.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = colors.error,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            maxLines = 1
+        )
+    }
+}
+
+private data class SkinSizeParts(val value: String, val unit: String)
+
+private fun formatSkinSizeParts(bytes: Long?): SkinSizeParts? {
     if (bytes == null || bytes <= 0L) return null
-    if (bytes < 1024L * 1024L) return "${max(1, (bytes / 1024.0).roundToInt())} KB"
+    if (bytes < 1024L * 1024L) {
+        return SkinSizeParts(value = max(1, (bytes / 1024.0).roundToInt()).toString(), unit = "KB")
+    }
     val mb = ((bytes * 10.0) / (1024.0 * 1024.0)).roundToInt() / 10.0
-    return "$mb MB"
+    return SkinSizeParts(value = mb.toString(), unit = "MB")
 }
 
 @Composable

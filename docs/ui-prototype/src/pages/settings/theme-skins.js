@@ -6,7 +6,7 @@ import { THEME_PRESETS } from '../../state/mock/tracks.js';
 import { state } from '../../state/store.js';
 import {
   entries, pending, warning, missingSkinHint, simFailNext,
-  getSkinState, getEffectiveVersion,
+  getSkinState,
   selectSkin, downloadSkin, cancelDownload, updateSkin, deleteSkin,
   dismissMissingHint, toggleSimFail, toggleSimUpdate, simulateMissingSkin, repaintSkin
 } from '../../skins/skin-manager.js';
@@ -20,10 +20,10 @@ export function skinSummary() {
   return `默认 · ${color}`;
 }
 
-function formatSize(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '';
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+function formatSizeParts(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes < 1024 * 1024) return { value: String(Math.max(1, Math.round(bytes / 1024))), unit: 'KB' };
+  return { value: (bytes / (1024 * 1024)).toFixed(1), unit: 'MB' };
 }
 
 function preview(entry) {
@@ -36,13 +36,11 @@ function preview(entry) {
   return '';
 }
 
-function renderPackageMetaLine(item, skinState) {
+function renderPackageMetaHtml(item) {
   if (item.id === 'default') return '';
-  const ver = skinState.installedVersion
-    ? (skinState.hasUpdate ? `v${skinState.installedVersion} → v${getEffectiveVersion(item)}` : `v${skinState.installedVersion}`)
-    : `v${getEffectiveVersion(item)}`;
-  const size = formatSize(item.sizeBytes);
-  return [ver, size].filter(Boolean).join(' · ');
+  const parts = formatSizeParts(item.sizeBytes);
+  if (!parts) return '';
+  return `<small class="skin-pkg-meta"><span class="skin-size-num">${escapeHtml(parts.value)}</span> ${parts.unit}</small>`;
 }
 
 function formatReleaseCountdown(releaseAt, fallbackLabel) {
@@ -133,13 +131,13 @@ function renderSkinOverlay() {
           const skinState = getSkinState(item.id);
           const selected = skinState.status === 'active';
           const desc = (item.description || '').trim();
-          const pkgMeta = renderPackageMetaLine(item, skinState);
+          const pkgMetaHtml = renderPackageMetaHtml(item);
           return `<div class="settings-row skin-row" data-skin-choice="${item.id}" aria-current="${selected ? 'true' : 'false'}">
             <span class="skin-thumb">${preview(item)}</span>
             <span class="skin-label">
               <span class="skin-title-row"><strong>${escapeHtml(item.name)}</strong>${item.badge ? `<span class="skin-badge">${escapeHtml(item.badge)}</span>` : ''}</span>
               ${desc ? `<small class="skin-desc">${escapeHtml(desc)}</small>` : ''}
-              ${pkgMeta ? `<small class="skin-pkg-meta">${escapeHtml(pkgMeta)}</small>` : ''}
+              ${pkgMetaHtml}
               ${skinState.status === 'downloading' ? `<span class="skin-progress-bar"><i style="width:${skinState.progress}%"></i></span>` : ''}
             </span>
             <span class="skin-actions">${renderActions(item, skinState)}</span>

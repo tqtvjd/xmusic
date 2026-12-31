@@ -31,6 +31,11 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-31 主题皮肤包大小展示与删除按钮对齐 H5 原型
+
+- 同步调整 H5 原型（`docs/ui-prototype/src/pages/settings/theme-skins.js`、`theme-skins.css`）与 Compose `SkinSettingsScreen`：皮肤元信息行去除版本号（如 `v7`），仅展示包大小（如 `731 KB`）并对数字轻微加粗（`600` / `FontWeight.SemiBold` + `tnum`）。
+- Compose 端将「删除本地皮肤」与「更新至 vX」按钮对齐 H5 `.skin-actions`，改为右侧并排的 `删除`（透明红色幽灵按钮）与 `更新`，移除底部独立第二行。
+
 ### 2026-12-31 v1.4.0 发版收口与终验通过
 
 - 已将 12-30/31 纳入 `v1.4.0` 的全部功能、优化与 `61037be` Release APK 瘦身提交至 `dev`，并将对应交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
