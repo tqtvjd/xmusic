@@ -77,7 +77,8 @@ internal class TrackResolver(
     private val cachedTrackMatchScore: (Track, Track) -> Int = { _, _ -> -1 },
     private val isAggregateScript: () -> Boolean = { false },
     private val localUriReadable: (suspend (Track) -> Boolean)? = null,
-    private val logger: AppLogger = NoOpAppLogger
+    private val logger: AppLogger = NoOpAppLogger,
+    private val timingPolicy: TrackResolveTimingPolicy = TrackResolveTimingPolicy()
 ) {
     val plugin = AutoSwitchPlugin(provider, scores) { autoSwitchMode() != AutoSwitchSourceMode.DISABLED }
     private val mismatch = Resolution.Failed(AppError.PlaybackError("音频时长与原曲相差至少 30 秒"), FailureKind.MISMATCH)
@@ -835,7 +836,10 @@ internal class TrackResolver(
                 // 快速失败仍串行轮转。只在同一备选持续无结果时允许异平台补位。
                 if (adaptiveRace && owner != null && isAggregateNow()) {
                     val timer = launch {
-                        delay(if (owner.priority(track.platform) > 0) TRUSTED_ALTERNATIVE_MS else SLOW_ALTERNATIVE_MS)
+                        delay(
+                            if (owner.priority(track.platform) > 0) timingPolicy.trustedAlternativeMs
+                            else timingPolicy.slowAlternativeMs
+                        )
                         replies.trySend(Reply.SlowAlternative(owner, job))
                     }
                     jobs += timer
@@ -990,7 +994,7 @@ internal class TrackResolver(
         fun schedulePreSearch(owner: AutoSwitchPlugin.Round) {
             preSearchJob?.cancel()
             preSearchJob = launch {
-                delay(PRE_SEARCH_DELAY_MS)
+                delay(timingPolicy.preSearchDelayMs.coerceAtLeast(0L))
                 replies.send(Reply.PreSearchElapsed(owner))
             }.also { job ->
                 jobs += job
@@ -1000,12 +1004,17 @@ internal class TrackResolver(
 
         fun schedulePrimaryGrace(owner: AutoSwitchPlugin.Round) {
             primaryGraceJob?.cancel()
-            val graceMs = if (isAggregateNow()) AGGREGATE_PRIMARY_GRACE_MS else PRIMARY_GRACE_MS
+            val graceMs = if (isAggregateNow()) {
+                timingPolicy.aggregatePrimaryGraceMs.coerceAtLeast(0L)
+            } else {
+                timingPolicy.primaryGraceMs.coerceAtLeast(0L)
+            }
             primaryGraceJob = launch {
-                if (adaptiveRace && graceMs == AGGREGATE_PRIMARY_GRACE_MS) {
-                    delay(EARLY_ALTERNATIVE_MS)
+                if (adaptiveRace && isAggregateNow()) {
+                    val earlyMs = timingPolicy.earlyAlternativeMs.coerceIn(0L, graceMs)
+                    delay(earlyMs)
                     replies.send(Reply.EarlyAlternative(owner))
-                    delay(graceMs - EARLY_ALTERNATIVE_MS)
+                    delay((graceMs - earlyMs).coerceAtLeast(0L))
                 } else delay(graceMs)
                 replies.send(Reply.PrimaryGraceElapsed(owner))
             }.also { job ->

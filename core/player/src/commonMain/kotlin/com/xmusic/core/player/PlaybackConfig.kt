@@ -35,6 +35,18 @@ data class PlaybackCollaborators(
 )
 
 /**
+ * 换源竞速与宽限时序策略（默认值与现网一致，支持在压测或 A/B 实验中覆盖调优）。
+ */
+data class TrackResolveTimingPolicy(
+    val preSearchDelayMs: Long = 800L,
+    val primaryGraceMs: Long = 2_500L,
+    val aggregatePrimaryGraceMs: Long = 4_000L,
+    val earlyAlternativeMs: Long = 1_800L,
+    val slowAlternativeMs: Long = 1_500L,
+    val trustedAlternativeMs: Long = 2_500L
+)
+
+/**
  * 播控策略与动态配置源，集中管理自动换源、智能跳过、预加载延迟与脚本代次监听。
  */
 data class PlaybackPolicyConfig(
@@ -49,5 +61,6 @@ data class PlaybackPolicyConfig(
     val isAggregateScript: () -> Boolean = { false },
     val networkAutoResumeDelayMs: Long = DEFAULT_NETWORK_AUTO_RESUME_DELAY_MS,
     val networkAutoResumeWindowMs: Long = DEFAULT_NETWORK_AUTO_RESUME_WINDOW_MS,
-    val monotonicTimeMs: (() -> Long)? = null
+    val monotonicTimeMs: (() -> Long)? = null,
+    val resolveTimingPolicy: TrackResolveTimingPolicy = TrackResolveTimingPolicy()
 )
