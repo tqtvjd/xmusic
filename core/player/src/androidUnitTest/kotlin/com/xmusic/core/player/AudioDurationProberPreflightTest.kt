@@ -1,6 +1,7 @@
 package com.xmusic.core.player
 
 import com.xmusic.core.model.AudioQuality
+import java.io.ByteArrayInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -109,5 +110,13 @@ class AudioDurationProberPreflightTest {
                 nominalDurationMs = 45_000L
             )
         )
+    }
+
+    @Test
+    fun `预检读取应严格截断在64KiB上限内绝不消费完整流`() {
+        val fullStream = ByteArray(256 * 1024) { 0x41 }
+        val (bytes, readLen) = AndroidAudioDurationProber.readPreflightBytes(ByteArrayInputStream(fullStream))
+        assertEquals(65_536, readLen)
+        assertEquals(65_536, bytes.size)
     }
 }

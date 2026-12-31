@@ -62,6 +62,11 @@ import org.koin.dsl.module
 private class AndroidAppLogger(
     private val crashReporter: CrashReporter
 ) : AppLogger {
+    override fun playback(tag: String, message: String) {
+        // 正式版会移除普通调试日志。性能事件仅写系统日志，不进入错误文件或远端面包屑。
+        Log.println(Log.INFO, tag, message)
+    }
+
     override fun d(tag: String, message: String) {
         Log.d(tag, message)
         CrashDiagnosticsManager.recordLog("D", tag, message)

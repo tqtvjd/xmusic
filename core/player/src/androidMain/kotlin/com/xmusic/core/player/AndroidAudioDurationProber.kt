@@ -7,6 +7,7 @@ import com.xmusic.core.model.NoOpAppLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ArrayBlockingQueue
@@ -22,6 +23,7 @@ private const val PREFLIGHT_TIMEOUT_MS = 2_000L
 private const val PREFLIGHT_CONNECT_TIMEOUT_MS = 1_500
 private const val PREFLIGHT_READ_TIMEOUT_MS = 1_500
 private const val MAX_PREFLIGHT_REDIRECTS = 3
+private const val PREFLIGHT_RANGE_BYTES = 65_536
 private const val DURATION_PROBE_TIMEOUT_MS = 3_500L
 private const val TRIAL_SIZE_CHECK_MIN_NOMINAL_MS = 60_000L
 
@@ -131,7 +133,7 @@ class AndroidAudioDurationProber(
                         connection.setRequestProperty(key, value)
                     }
                 }
-                connection.setRequestProperty("Range", "bytes=0-0")
+                connection.setRequestProperty("Range", "bytes=0-${PREFLIGHT_RANGE_BYTES - 1}")
 
                 val statusCode = connection.responseCode
                 if (statusCode in REDIRECT_STATUS_CODES && hop < MAX_PREFLIGHT_REDIRECTS) {
@@ -154,19 +156,43 @@ class AndroidAudioDurationProber(
                     contentLengthHeader = connection.getHeaderField("Content-Length")
                 )
                 val costMs = (System.nanoTime() - startNs) / 1_000_000L
-                val verdict = evaluatePreflightResponse(
+                val basicVerdict = evaluatePreflightResponse(
                     statusCode = statusCode,
                     contentType = contentType,
                     totalBytes = totalBytes,
                     quality = quality,
                     nominalDurationMs = nominalDurationMs
                 )
-                if (verdict != null) {
-                    logger.w(PROBER_TAG, "极速预检拦截(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}, verdict=$verdict")
-                } else {
-                    logger.d(PROBER_TAG, "极速预检通过(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}")
+                if (basicVerdict != null) {
+                    logger.w(PROBER_TAG, "极速预检拦截(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}, verdict=$basicVerdict")
+                    return basicVerdict
                 }
-                return verdict
+                if (statusCode in 200..299) {
+                    val (headerBytes, readLen) = runCatching {
+                        val input = connection.inputStream
+                        val result = readPreflightBytes(input, PREFLIGHT_RANGE_BYTES)
+                        if (statusCode == 200 || result.second >= PREFLIGHT_RANGE_BYTES) {
+                            // 服务端忽略 Range 返回全量流时先断连，防止 OkHttp close() 阻塞排空剩余字节
+                            runCatching { connection.disconnect() }
+                        }
+                        runCatching { input.close() }
+                        result
+                    }.getOrNull() ?: return null
+                    when (val parsed = AudioStreamHeaderParser.parseHeader(headerBytes, readLen, totalBytes)) {
+                        is AudioStreamHeaderParser.Result.InvalidText -> {
+                            logger.w(PROBER_TAG, "极速预检拦截文本伪装(${costMs}ms): ${parsed.reason}")
+                            return StreamProbeResult.Invalid(parsed.reason)
+                        }
+                        is AudioStreamHeaderParser.Result.Duration -> {
+                            val headerCostMs = (System.nanoTime() - startNs) / 1_000_000L
+                            logger.d(PROBER_TAG, "轻量头直通(${headerCostMs}ms): duration=${parsed.durationMs}ms, readBytes=$readLen")
+                            return StreamProbeResult.Duration(parsed.durationMs, fromHeader = true)
+                        }
+                        AudioStreamHeaderParser.Result.Unknown -> Unit
+                    }
+                }
+                logger.d(PROBER_TAG, "极速预检通过(${costMs}ms): HTTP $statusCode, bytes=${totalBytes ?: -1}")
+                return null
             } finally {
                 activeConnection.compareAndSet(connection, null)
                 runCatching { connection.disconnect() }
@@ -246,6 +272,17 @@ class AndroidAudioDurationProber(
                 }
             }
         )
+
+        internal fun readPreflightBytes(input: InputStream, maxBytes: Int = PREFLIGHT_RANGE_BYTES): Pair<ByteArray, Int> {
+            val buffer = ByteArray(maxBytes)
+            var offset = 0
+            while (offset < maxBytes && !Thread.currentThread().isInterrupted) {
+                val read = input.read(buffer, offset, maxBytes - offset)
+                if (read <= 0) break
+                offset += read
+            }
+            return buffer to offset
+        }
 
         internal fun parseTotalBytesFromHeaders(
             statusCode: Int,

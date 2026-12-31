@@ -4,12 +4,16 @@ import com.xmusic.core.model.AppError
 import com.xmusic.core.model.isSourceCooldown
 import com.xmusic.core.model.isSourceMaintenance
 import com.xmusic.core.model.AppLogger
+import com.xmusic.core.model.playbackLogFields
 import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.AudioQuality
 import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,12 +23,28 @@ private const val TAG = "ScriptPlayUrlResolver"
 private const val SINGLE_QUALITY_TIMEOUT_MS = 3_500L
 private const val AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS = 8_500L
 
+/** 只接受逐线路、逐档明确的否定响应。混合超时、未知格式或部分失败均保留重试。 */
+internal fun AppError.isExplicitRouteMiss(): Boolean {
+    if (this !is AppError.ScriptExecutionFailed || message.length > 4096) return false
+    return message.trim().removePrefix("Error:").trim().split("||").all { part ->
+        val group = part.trim()
+        val rawKey = group.substringBefore(" [").removePrefix("所有API均失败(").removeSuffix(")").trim()
+        val key = rawKey.lowercase()
+        if (AudioQuality.fromLxKey(key) == null || !group.startsWith("所有API均失败($rawKey) [") ||
+            !group.endsWith("]")) return@all false
+        group.substringAfter(" [").dropLast(1).split('|').all { route ->
+            val reason = route.substringAfter(':', "").trim()
+            reason == "响应中未找到有效链接" || reason.equals("不支持$key", ignoreCase = true)
+        }
+    }
+}
+
 private val AGGREGATE_META_KEYWORDS = listOf(
-    "整合", "聚合", "合集", "多源", "多音源", "allinone", "all-in-one", "aggregate"
+    "整合", "聚合", "allinone", "all-in-one", "aggregate"
 )
 
 private val AGGREGATE_ROUTE_KEYWORDS = listOf(
-    "apiList", "endpoints", "providers", "所有API", "resolve-url"
+    "apiList", "providers", "所有API"
 )
 private val AGGREGATE_DISPATCH_MARKERS = listOf(
     "Promise.any", "Promise.race", "hedgeDelay", "totalTimeoutMs", "cooldown", "冷却", "所有API"
@@ -84,9 +104,17 @@ internal class ScriptPlayUrlResolver(
 
     private fun resolveIsAggregateScript(generation: Long?): Boolean {
         if (generation != null) {
-            cachedAggregateDecision?.takeIf { it.first == generation }?.let { return it.second }
+            cachedAggregateDecision?.takeIf { it.first == generation }?.let { cached ->
+                if (cached.second) return true
+                if (scriptEngine.hasObservedMultiUpstreamFanout) {
+                    cachedAggregateDecision = generation to true
+                    return true
+                }
+                return false
+            }
         }
-        val decision = isAggregateScript(scriptEngine.currentInitResult)
+        val decision = isAggregateScript(scriptEngine.currentInitResult) ||
+            scriptEngine.hasObservedMultiUpstreamFanout
         if (generation != null) {
             cachedAggregateDecision = generation to decision
         }
@@ -100,16 +128,16 @@ internal class ScriptPlayUrlResolver(
     ): AppResult<ResolvedMusicUrl> {
         currentCoroutineContext().ensureActive()
         val generation = scriptEngine.currentSessionGeneration
+        val context = playbackLogFields()
         val cacheKey = generation?.let {
             PlayUrlCache.Key(it, track.platform, track.id, preferredQuality, allowFallback)
         }
         val lookup = cacheKey?.let(cache::lookup)
         if (sessionChanged(generation)) return changedSession()
         lookup?.url?.let { url ->
-            logger.d(TAG, "命中直链缓存: ${track.name} (${preferredQuality.lxKey})")
-            logger.d(
+            logger.playback(
                 TAG,
-                "[PlaybackPerf] event=URL_RESOLVE platform=${track.platform.id} trackId=${track.id} " +
+                "[PlaybackPerf] event=URL_RESOLVE $context platform=${track.platform.id} " +
                     "reqQuality=${preferredQuality.lxKey} actualQuality=${url.quality.lxKey} cacheHit=true " +
                     "aggregate=${resolveIsAggregateScript(generation)} stepMs=0 totalMs=0 ok=true error=NONE"
             )
@@ -129,17 +157,39 @@ internal class ScriptPlayUrlResolver(
             SINGLE_QUALITY_TIMEOUT_MS
         }
         val exhaustedQualities = mutableSetOf<AudioQuality>()
+        var allExplicitMisses = true
         for (quality in candidates) {
             if (sessionChanged(generation)) return changedSession()
             if (quality in exhaustedQualities) {
-                logger.d(TAG, "跳过脚本已穷举失败的音质 ${quality.lxKey}: ${track.name}")
                 continue
             }
             val stepStartMark = TimeSource.Monotonic.markNow()
             val result = if (candidates.size > 1) {
-                withTimeoutOrNull(singleQualityTimeoutMs) {
-                    scriptEngine.resolveMusicUrl(track, quality)
-                } ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                coroutineScope {
+                    val resolveDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                        scriptEngine.resolveMusicUrl(track, quality)
+                    }
+                    try {
+                        val initialWait = withTimeoutOrNull(singleQualityTimeoutMs) { resolveDeferred.await() }
+                        if (initialWait != null) {
+                            initialWait
+                        } else if (singleQualityTimeoutMs < AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS &&
+                            scriptEngine.hasObservedMultiUpstreamFanout
+                        ) {
+                            if (generation != null) {
+                                cachedAggregateDecision = generation to true
+                            }
+                            singleQualityTimeoutMs = AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS
+                            val extraWaitMs = AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS - SINGLE_QUALITY_TIMEOUT_MS
+                            withTimeoutOrNull(extraWaitMs) { resolveDeferred.await() }
+                                ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                        } else {
+                            AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                        }
+                    } finally {
+                        resolveDeferred.cancel()
+                    }
+                }
             } else {
                 scriptEngine.resolveMusicUrl(track, quality)
             }
@@ -152,13 +202,9 @@ internal class ScriptPlayUrlResolver(
                     }
                     val stepMs = stepStartMark.elapsedNow().inWholeMilliseconds
                     val totalMs = totalStartMark.elapsedNow().inWholeMilliseconds
-                    logger.d(
+                    logger.playback(
                         TAG,
-                        "解析成功: ${track.name} (${quality.lxKey}), 本次耗时 ${stepMs}ms, 总耗时 ${totalMs}ms"
-                    )
-                    logger.d(
-                        TAG,
-                        "[PlaybackPerf] event=URL_RESOLVE platform=${track.platform.id} trackId=${track.id} " +
+                        "[PlaybackPerf] event=URL_RESOLVE $context platform=${track.platform.id} " +
                             "reqQuality=${preferredQuality.lxKey} actualQuality=${result.data.quality.lxKey} cacheHit=false " +
                             "aggregate=${resolveIsAggregateScript(generation)} stepMs=$stepMs totalMs=$totalMs ok=true error=NONE"
                     )
@@ -180,13 +226,21 @@ internal class ScriptPlayUrlResolver(
                         }
                         singleQualityTimeoutMs = AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS
                     }
-                    logger.w(TAG, "解析音质 ${quality.lxKey} 失败 (${stepMs}ms): ${result.error.message}")
-                    val safeMsg = result.error.message.replace('\n', ' ').replace('\r', ' ').replace('=', ':').take(80)
-                    logger.w(
+                    val explicitMiss = result.error.isExplicitRouteMiss()
+                    allExplicitMisses = allExplicitMisses && explicitMiss
+                    val reason = when {
+                        explicitMiss -> "NO_LINK"
+                        lastError is AppError.Timeout || lastError is AppError.ScriptTimeout -> "TIMEOUT"
+                        lastError is AppError.Network -> "NETWORK"
+                        lastError.isSourceMaintenance() -> "MAINTENANCE"
+                        lastError.isSourceCooldown() -> "COOLDOWN"
+                        else -> "OTHER"
+                    }
+                    logger.playback(
                         TAG,
-                        "[PlaybackPerf] event=URL_RESOLVE platform=${track.platform.id} trackId=${track.id} " +
+                        "[PlaybackPerf] event=URL_RESOLVE $context platform=${track.platform.id} " +
                             "reqQuality=${preferredQuality.lxKey} actualQuality=${quality.lxKey} cacheHit=false " +
-                            "aggregate=${resolveIsAggregateScript(generation)} stepMs=$stepMs totalMs=${totalStartMark.elapsedNow().inWholeMilliseconds} ok=false error=$safeMsg"
+                            "aggregate=${resolveIsAggregateScript(generation)} stepMs=$stepMs totalMs=${totalStartMark.elapsedNow().inWholeMilliseconds} ok=false errorKind=$reason"
                     )
                     exhaustedQualities += extractExhaustedQualitiesFromError(result.error.message)
                     if (result.error.isSourceMaintenance() || result.error is AppError.ScriptInitFailed ||
@@ -198,8 +252,9 @@ internal class ScriptPlayUrlResolver(
             }
         }
 
-        val totalMs = totalStartMark.elapsedNow().inWholeMilliseconds
-        logger.w(TAG, "全部音质解析失败 (${totalMs}ms): ${track.name} (${lastError.message})")
+        if (allExplicitMisses && lastError is AppError.ScriptExecutionFailed) {
+            return AppResult.Failure(lastError.copy(routesExhausted = true))
+        }
         return AppResult.Failure(lastError)
     }
 

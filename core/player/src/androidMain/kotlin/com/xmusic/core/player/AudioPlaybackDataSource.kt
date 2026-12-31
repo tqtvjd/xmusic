@@ -2,11 +2,77 @@ package com.xmusic.core.player
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
+
+private const val MAX_AUDIO_TAIL_BYTES = 64 * 1024L
+
+/** 解码器可能在最后一帧结束时停止读取，文件末尾仍有标签或填充数据。 */
+@OptIn(UnstableApi::class)
+internal class TailCompletingDataSource(
+    private val source: DataSource,
+    private val canFinish: (String, Long) -> Boolean
+) : DataSource by source {
+    private var request: DataSpec? = null
+    private var remaining = 0L
+
+    override fun open(dataSpec: DataSpec): Long {
+        request = null
+        val size = source.open(dataSpec)
+        // 限定长度的区间请求末端不一定是文件末尾。
+        if (size > 0 && dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            request = dataSpec
+            remaining = size
+        }
+        return size
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        val spec = request ?: return source.read(buffer, offset, length)
+        request = null
+        val count = source.read(buffer, offset, length)
+        if (count >= 0) {
+            remaining -= count
+            request = spec
+        }
+        return count
+    }
+
+    override fun close() {
+        val spec = request
+        request = null
+        try {
+            val key = spec?.key ?: return
+            if (remaining in 1..MAX_AUDIO_TAIL_BYTES && canFinish(key, spec.position)) {
+                readAudioTail(source, remaining)
+            }
+        } finally {
+            source.close()
+        }
+    }
+}
+
+/** 沿用当前缓存流，缺失的字节必须实际写入。补读失败时保留片段。 */
+@OptIn(UnstableApi::class)
+internal fun readAudioTail(source: DataReader, remaining: Long) {
+    if (remaining !in 1..MAX_AUDIO_TAIL_BYTES) return
+    var left = remaining.toInt()
+    val buffer = ByteArray(minOf(left, 8192))
+    try {
+        while (left > 0 && !Thread.currentThread().isInterrupted) {
+            val read = source.read(buffer, 0, minOf(left, buffer.size))
+            if (read <= 0) break
+            left -= read
+        }
+    } catch (_: IOException) {
+        // 音频已解码结束，附加数据读取失败不应触发播放重试。
+    }
+}
 
 private const val CACHED_AUDIO_SCHEME = "xmusic-cache"
 private const val CACHED_AUDIO_AUTHORITY = "audio"

@@ -38,11 +38,15 @@ internal class LxScriptSession(
     private val activeTimers = MutableStateFlow<Map<Long, OwnedJob>>(emptyMap())
     private val activeHttpRequests = MutableStateFlow<Map<String, OwnedJob>>(emptyMap())
     private val activeZlibTasks = MutableStateFlow<Map<String, OwnedJob>>(emptyMap())
+    private val fanoutTrackedDispatches = MutableStateFlow<Set<String>>(emptySet())
+    private val dispatchFanouts = MutableStateFlow<Map<String, DispatchFanoutSnapshot>>(emptyMap())
+    val observedMultiUpstream = MutableStateFlow(false)
     private val updateAlertEmitted = MutableStateFlow(false)
     // 所有原生求值在 evalMutex 内。由回调触发的后续求值继承最初的派发。
     private var evaluationOwner: String? = null
 
     private data class OwnedJob(val dispatchId: String?, val job: Job)
+    private data class DispatchFanoutSnapshot(val hosts: Set<String>, val count: Int)
 
     data class AbortedCallbacks(
         val httpIds: List<String>,
@@ -50,15 +54,21 @@ internal class LxScriptSession(
         val zlibIds: List<String> = emptyList()
     )
 
-    fun createDispatch(): Pair<String, CompletableDeferred<String>> {
+    fun createDispatch(trackFanout: Boolean = true): Pair<String, CompletableDeferred<String>> {
         val id = nextRequestId.getAndUpdate { it + 1 }.toString()
         val result = CompletableDeferred<String>(job)
         pendingDispatches.update { it + (id to result) }
+        if (trackFanout) {
+            fanoutTrackedDispatches.update { it + id }
+        }
         return id to result
     }
 
-    fun removeDispatch(id: String): CompletableDeferred<String>? =
-        pendingDispatches.getAndUpdate { it - id }[id]
+    fun removeDispatch(id: String): CompletableDeferred<String>? {
+        fanoutTrackedDispatches.update { it - id }
+        dispatchFanouts.update { it - id }
+        return pendingDispatches.getAndUpdate { it - id }[id]
+    }
 
     fun completeDispatch(id: String, result: String) {
         pendingDispatches.value[id]?.complete(result)
@@ -90,6 +100,41 @@ internal class LxScriptSession(
             timerIds = cancelOwned(activeTimers, id),
             zlibIds = cancelOwned(activeZlibTasks, id)
         )
+    }
+
+    /** 统计单次解析派发内的业务上游请求扇出（排除 HEAD 及 Range 检活请求）。 */
+    fun recordUpstreamRequest(
+        dispatchId: String?,
+        url: String,
+        method: String,
+        headers: Map<String, String>
+    ) {
+        if (dispatchId.isNullOrBlank() || observedMultiUpstream.value) return
+        if (dispatchId !in fanoutTrackedDispatches.value || !isDispatchPending(dispatchId)) return
+        if (method.trim().equals("HEAD", ignoreCase = true)) return
+        val isRangeProbe = headers.entries.any { (key, value) ->
+            key.equals("Range", ignoreCase = true) && value.trim().startsWith("bytes=0-", ignoreCase = true)
+        }
+        if (isRangeProbe) return
+        val host = extractUrlHost(url) ?: return
+        var multi = false
+        dispatchFanouts.update { current ->
+            if (dispatchId !in fanoutTrackedDispatches.value || !isDispatchPending(dispatchId)) {
+                return@update current
+            }
+            val prev = current[dispatchId]
+            val nextHosts = if (prev == null) setOf(host) else prev.hosts + host
+            val nextCount = (prev?.count ?: 0) + 1
+            if (nextHosts.size >= 2 || nextCount >= 3) {
+                multi = true
+            }
+            current + (dispatchId to DispatchFanoutSnapshot(nextHosts, nextCount))
+        }
+        if (multi) {
+            observedMultiUpstream.value = true
+            dispatchFanouts.value = emptyMap()
+            fanoutTrackedDispatches.value = emptySet()
+        }
     }
 
     fun launchHttpRequest(id: String, block: suspend (String?) -> Unit): Boolean {
@@ -204,4 +249,21 @@ internal class LxScriptSession(
         const val MAX_ACTIVE_TIMERS: Int = 64
         const val MAX_ACTIVE_ZLIB_TASKS: Int = 16
     }
+}
+
+internal fun extractUrlHost(url: String): String? {
+    val trimmed = url.trim()
+    val schemeIdx = trimmed.indexOf("://")
+    if (schemeIdx < 0) return null
+    val afterScheme = trimmed.substring(schemeIdx + 3)
+    val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    if (authority.isBlank()) return null
+    val hostPart = authority.substringAfterLast('@')
+    val host = if (hostPart.startsWith("[")) {
+        val endIdx = hostPart.indexOf(']')
+        if (endIdx > 0) hostPart.substring(0, endIdx + 1) else hostPart
+    } else {
+        hostPart.substringBefore(':')
+    }
+    return host.trim().lowercase().takeIf { it.isNotEmpty() }
 }

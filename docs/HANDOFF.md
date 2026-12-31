@@ -31,15 +31,10 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
-### 2026-12-31 主题皮肤包大小展示与删除按钮对齐 H5 原型
+### 2027-01-01 v1.4.1 发版准备与终验通过
 
-- 同步调整 H5 原型（`docs/ui-prototype/src/pages/settings/theme-skins.js`、`theme-skins.css`）与 Compose `SkinSettingsScreen`：皮肤元信息行去除版本号（如 `v7`），仅展示包大小（如 `731 KB`）并对数字轻微加粗（`600` / `FontWeight.SemiBold` + `tnum`）。
-- Compose 端将「删除本地皮肤」与「更新至 vX」按钮对齐 H5 `.skin-actions`，改为右侧并排的 `删除`（透明红色幽灵按钮）与 `更新`，移除底部独立第二行。
-
-### 2026-12-31 v1.4.0 发版收口与终验通过
-
-- 已将 12-30/31 纳入 `v1.4.0` 的全部功能、优化与 `61037be` Release APK 瘦身提交至 `dev`，并将对应交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
-- 已同步更新 [`docs/releases/v1.4.0.md`](releases/v1.4.0.md)、[`docs/releases/v1.4.0-tech.md`](releases/v1.4.0-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。已完成阶段三终验：H5 原型 `vite build`（110 modules）、`XMUSIC_RELEASE_VERSION_NAME=1.4.0` 下 `checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest` 与 `:composeApp:assembleDebug`（Debug APK 22,574,787 字节）全部通过；待阶段四合并 `main` 打 `v1.4.0` 标签发布，同级 `xmusic-skins` 仓库已推 `main`（`ac67a1b`），待在 GitHub Actions 手动触发预打包（`publish_to_index: false`）。
+- 已将 `v1.4.0` 至 `23ecbdd` 之间的全部优化提交纳入 `v1.4.1`（`versionCode = 10401999`），更新 [`composeApp/build.gradle.kts`](../composeApp/build.gradle.kts) 兜底版本号为 `"1.4.1"`，并将上一阶段交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
+- 已同步编写 [`docs/releases/v1.4.1.md`](releases/v1.4.1.md)、[`docs/releases/v1.4.1-tech.md`](releases/v1.4.1-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。已完成终验门禁：`XMUSIC_RELEASE_VERSION_NAME=1.4.1` 下 `checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest` 与 `:composeApp:assembleDebug`（322 tasks，Debug APK 22,620,395 字节，`versionName = "1.4.1"`，`versionCode = 10401999`）全部通过；待合并 `main` 打 `v1.4.1` 标签发布。
 
 ### 2026-12-31 沉浸听歌小游戏 H5（已隔离至 feat/immersive-h5）
 
@@ -51,7 +46,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 | 版本系列 | 覆盖范围 | 日期区间 | 归档文件 |
 | :--- | :--- | :--- | :--- |
-| **v1.4** | v1.4.0 开发周期 | 2026-12-26 – 2026-12-31 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
+| **v1.4** | v1.4.0 – v1.4.1 开发周期 | 2026-12-26 – 2027-01-01 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
 | **v1.3** | v1.3.0 – v1.3.3 | 2026-12-23 – 2026-12-26 | [`docs/handoff-archive/v1.3.md`](handoff-archive/v1.3.md) |
 | **v1.2** | v1.2.0 | 2026-12-22 – 2026-12-23 | [`docs/handoff-archive/v1.2.md`](handoff-archive/v1.2.md) |
 | **v1.1** | v1.1.0 – v1.1.5 | 2026-12-16 – 2026-12-22 | [`docs/handoff-archive/v1.1.md`](handoff-archive/v1.1.md) |

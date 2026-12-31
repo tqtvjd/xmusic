@@ -1,12 +1,14 @@
 package com.xmusic.core.player
 
 import androidx.annotation.OptIn
+import androidx.media3.common.DataReader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.DefaultContentMetadata
 import java.io.File
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
@@ -23,6 +25,35 @@ import kotlin.test.assertTrue
 
 @OptIn(UnstableApi::class)
 class AudioCachePolicyTest {
+    @Test
+    fun `音频帧结束后分次读完尾部标签且不越界`() {
+        var written = 3_600_000L
+        val total = written + 12_345
+        val reader = DataReader { _, _, length ->
+            minOf(length, 1024).also { written += it }
+        }
+        readAudioTail(reader, total - written)
+        assertEquals(total, written)
+    }
+
+    @Test
+    fun `未知长度已读完或剩余过多时不补读`() {
+        val reader = DataReader { _, _, _ -> error("不应读取") }
+        for (remaining in listOf(-1L, 0L, 65537L)) readAudioTail(reader, remaining)
+    }
+
+    @Test
+    fun `尾部提前结束或断网不重试也不抛出播放异常`() {
+        for (result in listOf(-1, 0, null)) {
+            var calls = 0
+            readAudioTail(DataReader { _, _, _ ->
+                calls++
+                if (calls == 1) 10 else result ?: throw IOException("连接中断")
+            }, 128)
+            assertEquals(2, calls)
+        }
+    }
+
     @Test
     fun `删除单曲不会中断无关的在途写入且旧流无法复活该曲`() {
         val media = FakeCache()

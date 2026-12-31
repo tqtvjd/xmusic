@@ -26,6 +26,30 @@ import kotlin.test.assertTrue
 
 class DefaultMusicSourceRepositoryTest {
 
+    @Test
+    fun `逐档无链接才标记穷尽且不把脚本原文或歌曲信息写入性能日志`() = runTest {
+        val track = Track("secret_id", "secret_mid", "私有歌名", "歌手", platform = MusicPlatform.KW,
+            availableQualities = listOf(AudioQuality.HIGH_320K, AudioQuality.STANDARD_128K))
+        for (transient in listOf(false, true)) {
+            val lines = mutableListOf<String>()
+            val logger = object : com.xmusic.core.model.AppLogger by com.xmusic.core.model.NoOpAppLogger {
+                override fun playback(tag: String, message: String) { lines += message }
+            }
+            val repo = DefaultMusicSourceRepository(emptyList(), FakeScriptEngine { _, q ->
+                val key = q.lxKey
+                val reason = if (transient && q == AudioQuality.HIGH_320K) "超时 https://example.com/private" else "响应中未找到有效链接"
+                AppResult.Failure(AppError.ScriptExecutionFailed("所有API均失败($key) [a:不支持$key | private:$reason]"))
+            }, logger = logger)
+            val result = repo.resolvePlayUrl(track, AudioQuality.HIGH_320K, allowFallback = true)
+            val error = assertIs<AppResult.Failure>(result).error
+            assertEquals(!transient, assertIs<AppError.ScriptExecutionFailed>(error).routesExhausted)
+            assertEquals(2, lines.size)
+            assertTrue(lines.none { "private" in it || track.id in it || track.name in it || "https:" in it })
+        }
+        assertFalse(AppError.ScriptExecutionFailed("所有API均失败(320k) [a:不支持320k | b:超时]").isExplicitRouteMiss())
+        assertFalse(AppError.Network("所有API均失败(320k) [a:不支持320k]").isExplicitRouteMiss())
+    }
+
     private class FakeProvider(override val platform: MusicPlatform) : MusicMetadataProvider {
         var searchCalled = false
         override suspend fun search(keyword: String, page: Int, limit: Int): AppResult<SearchResult> {
