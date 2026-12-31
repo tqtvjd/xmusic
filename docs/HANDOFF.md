@@ -31,12 +31,14 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
-### 2026-12-30 准备 v1.4.0 发布
+### 2026-12-31 v1.4.0 发版收口与原子提交准备
 
-- 将本地音乐扫描混排、远程皮肤加速索引与渲染优化、春节提醒、前后台保活及全局视觉对齐改动原子提交至 `dev`（`20c394c`），并按发版归档规范将 `v1.3.3` 周期交接记录无损归档至 [`docs/handoff-archive/v1.3.md`](handoff-archive/v1.3.md)、将 `v1.4.0` 开发周期条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
-- 更新无标签构建回退版本号为 `1.4.0`，同步更新 [`docs/STATUS.md`](STATUS.md) 与 [`docs/ROADMAP.md`](ROADMAP.md)，补齐[用户更新说明](releases/v1.4.0.md)和[技术日志](releases/v1.4.0-tech.md)。
-- 指定 `XMUSIC_RELEASE_VERSION_NAME=1.4.0` 运行全量门禁（`checkCodeGuardrails` 8 类红线、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug`，共 395 个任务）全部通过；H5 原型 Vite 构建与 18 项 `skin-schema.test.mjs` 通过；Debug APK 为 25,941,081 字节，版本元数据 `1.4.0` / `10400999`，包内无 `assets/skins` 且保留 `spring_invite.webp`（39,744 字节）。
-- 本次仅在 `dev` 分支准备发布内容，暂未合并 `main`、未推送远端、未打 `v1.4.0` 标签；同级 `xmusic-skins` 仓库推送及真机可选补测（公网皮肤拉取与春节提醒、非空本地曲库播放混排、默认主题首张歌单间距与前后台切回）待后续安排。
+- 已将 12-30/31 纳入 `v1.4.0` 的 6 项功能与优化（详情页顶部搜索与评论全屏、新春烟花与滑动优化、迷你播放器无歌手居中、已缓存歌曲/临时片段/自动补全与秒播修复、持久化异源映射缓存与音质前置裁剪）按模块拆分为原子提交入库 `dev`，并将对应交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
+- 已同步更新 [`docs/releases/v1.4.0.md`](releases/v1.4.0.md)、[`docs/releases/v1.4.0-tech.md`](releases/v1.4.0-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。待执行阶段三 `XMUSIC_RELEASE_VERSION_NAME=1.4.0` 全量终验门禁与阶段四合并 `main` 打标发布；同级 `xmusic-skins` 仓库已推 `main`（`ac67a1b`），待在 GitHub Actions 手动触发预打包（`publish_to_index: false`）。
+
+### 2026-12-31 沉浸听歌小游戏 H5（已隔离至 feat/immersive-h5）
+
+- 原 `docs/ui-prototype/standalone/immersive.html` 沉浸听歌、音乐泡泡与指尖烟花 H5 实验原型（含 PLW110 5173 转发预览记录）已无损隔离至独立分支 `feat/immersive-h5`（`382a927`），不纳入 `v1.4.0`，留后续版本继续体验与同步 Compose。
 
 ## 5. 历史交接归档索引
 
@@ -44,7 +46,7 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 | 版本系列 | 覆盖范围 | 日期区间 | 归档文件 |
 | :--- | :--- | :--- | :--- |
-| **v1.4** | v1.4.0 开发周期 | 2026-12-26 – 2026-12-30 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
+| **v1.4** | v1.4.0 开发周期 | 2026-12-26 – 2026-12-31 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
 | **v1.3** | v1.3.0 – v1.3.3 | 2026-12-23 – 2026-12-26 | [`docs/handoff-archive/v1.3.md`](handoff-archive/v1.3.md) |
 | **v1.2** | v1.2.0 | 2026-12-22 – 2026-12-23 | [`docs/handoff-archive/v1.2.md`](handoff-archive/v1.2.md) |
 | **v1.1** | v1.1.0 – v1.1.5 | 2026-12-16 – 2026-12-22 | [`docs/handoff-archive/v1.1.md`](handoff-archive/v1.1.md) |
