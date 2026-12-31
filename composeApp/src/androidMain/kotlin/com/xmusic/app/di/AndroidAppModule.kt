@@ -54,7 +54,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 /**
@@ -89,7 +88,7 @@ private class AndroidAppLogger(
  */
 val androidAppModule = module {
     single {
-        val context = androidContext()
+        val context = get<Context>()
         val prefs = context.getSharedPreferences("release_updates", Context.MODE_PRIVATE)
         @Suppress("DEPRECATION")
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -119,7 +118,7 @@ val androidAppModule = module {
     }
     single {
         SentryCrashReporter(
-            context = androidContext(),
+            context = get<Context>(),
             dsn = BuildConfig.SENTRY_DSN,
             isDebug = BuildConfig.DEBUG,
             enableInDebug = BuildConfig.SENTRY_ENABLE_IN_DEBUG,
@@ -158,7 +157,7 @@ val androidAppModule = module {
     }
     single<AudioPlayerEngine> {
         Media3AudioPlayerEngine(
-            context = androidContext(),
+            context = get<Context>(),
             scope = get(),
             logger = get()
         )
@@ -166,7 +165,7 @@ val androidAppModule = module {
     single { AndroidRestoreAccess() }
     single {
         AndroidScriptStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get(),
             restoreAccess = get()
         )
@@ -174,43 +173,43 @@ val androidAppModule = module {
     single<ScriptStorage> { get<AndroidScriptStorage>() }
     single {
         AndroidUserPreferencesStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get(),
             restoreAccess = get()
         )
     }
     single<UserPreferencesStorage> { get<AndroidUserPreferencesStorage>() }
-    single { AndroidWebDavRestoreStore(androidContext(), get(), get(), get(), get()) }
+    single { AndroidWebDavRestoreStore(get<Context>(), get(), get(), get(), get()) }
     single<WebDavRestoreStore> { get<AndroidWebDavRestoreStore>() }
     single {
         AndroidSongListCacheStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
     single<SongListCacheStorage> { get<AndroidSongListCacheStorage>() }
     single<SearchHistoryStorage> {
         AndroidSearchHistoryStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
     single<LyricOffsetStorage> {
         AndroidLyricOffsetStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
     single {
         AndroidLeaderboardCacheStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
     single<LeaderboardCacheStorage> { get<AndroidLeaderboardCacheStorage>() }
     single {
         AndroidMediaMetadataCacheStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
@@ -218,13 +217,13 @@ val androidAppModule = module {
     single<AudioCacheManager> {
         val prefs = get<UserPreferencesStorage>().loadPlaybackPreferences()
         AndroidAudioCacheManager.getOrCreate(
-            context = androidContext(),
+            context = get<Context>(),
             initialMaxBytes = prefs.maxCacheSizeBytes
         )
     }
     single<AppCacheCoordinator> {
         AndroidAppCacheCoordinator(
-            context = androidContext(),
+            context = get<Context>(),
             audioCacheManager = get(),
             metadataCacheStorage = get(),
             sourceRepository = get(),
@@ -235,13 +234,13 @@ val androidAppModule = module {
     single<AudioDurationProber> { AndroidAudioDurationProber(logger = get()) }
     single<NetworkMonitor> {
         AndroidNetworkMonitor(
-            context = androidContext(),
+            context = get<Context>(),
             scope = get(),
             logger = get()
         )
     }
     single<SkinRepository> {
-        val context = androidContext()
+        val context = get<Context>()
         val versionName = runCatching {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -259,13 +258,13 @@ val androidAppModule = module {
     }
     single<LocalMusicScanner> {
         AndroidLocalMusicScanner(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }
     single<LocalMusicStorage> {
         AndroidLocalMusicStorage(
-            context = androidContext(),
+            context = get<Context>(),
             logger = get()
         )
     }

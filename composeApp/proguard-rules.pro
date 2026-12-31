@@ -18,9 +18,6 @@
     public static kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.xmusic.**$$serializer { *; }
--keepclassmembers class com.xmusic.** {
-    *** Companion;
-}
 
 # 保活 QuickJS JNI 绑定（避免跨边界反射/原生回调丢失）
 -keep class com.dokar.quickjs.** { *; }

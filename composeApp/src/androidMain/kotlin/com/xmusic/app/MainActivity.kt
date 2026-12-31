@@ -49,12 +49,13 @@ import com.xmusic.core.model.ThemeMode
 import com.xmusic.feature.sync.MAX_IMPORT_RAW_BYTES
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.AudioPlayerEngine
-import org.koin.android.ext.android.get
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.get
 
 internal const val ACTION_OPEN_CURRENT_TRACK = "com.xmusic.app.action.OPEN_CURRENT_TRACK"
 private const val MAX_SCRIPT_FILE_BYTES = 2 * 1024 * 1024
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), KoinComponent {
 
     private var playerOpenRequests by mutableStateOf(0)
     private var isInForeground by mutableStateOf(true)

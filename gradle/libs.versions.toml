@@ -45,7 +45,6 @@ ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx
 # 依赖注入 (Koin)
 koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
 koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
-koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
 
 # 媒体播放 (Android Media3)
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }

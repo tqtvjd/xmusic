@@ -31,6 +31,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-31 Release APK 瘦身优化与对抗式审查
+
+- **切断 AppCompat 传递链**：移除 `koin-android` 依赖（[libs.versions.toml](file:///d:/AndroidDev/Proj/XMusic/gradle/libs.versions.toml)、[composeApp/build.gradle.kts](file:///d:/AndroidDev/Proj/XMusic/composeApp/build.gradle.kts)），改在 [XMusicApplication.kt](file:///d:/AndroidDev/Proj/XMusic/composeApp/src/androidMain/kotlin/com/xmusic/app/XMusicApplication.kt) 直接注册 `Context` / `Application` 单例，[AndroidAppModule.kt](file:///d:/AndroidDev/Proj/XMusic/composeApp/src/androidMain/kotlin/com/xmusic/app/di/AndroidAppModule.kt) 改为 `get<Context>()`，[MainActivity.kt](file:///d:/AndroidDev/Proj/XMusic/composeApp/src/androidMain/kotlin/com/xmusic/app/MainActivity.kt) 实现 `KoinComponent`。`androidx.appcompat` 由 132 类降至 4 类（`appcompat-resources` 少量兼容类），`androidx.fragment` 清零，`abc_*` 布局与图片资源大幅裁减。
+- **Media3 纯音频管线**：新增 [AudioOnlyMediaComponents.kt](file:///d:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/AudioOnlyMediaComponents.kt) 与 [AudioOnlyMediaComponentsTest.kt](file:///d:/AndroidDev/Proj/XMusic/core/player/src/androidUnitTest/kotlin/com/xmusic/core/player/AudioOnlyMediaComponentsTest.kt)，并在 [XMusicPlaybackService.kt](file:///d:/AndroidDev/Proj/XMusic/core/player/src/androidMain/kotlin/com/xmusic/core/player/XMusicPlaybackService.kt) 改用 `ExoPlayer.Builder(context, renderersFactory, mediaSourceFactory)` 三参构造器彻底断开 `DefaultMediaSourceFactory` 静态引用（保留 `DefaultAudioOffloadSupportProvider` 与 `MetadataRenderer`）。`media3.extractor.mkv` 清零、`extractor.text` 58→2 类、`extractor.ts` 32→5 类、`exoplayer.video` 36→1 类。
+- **语言过滤、`.so` 压缩与打包/混淆收紧**：[composeApp/build.gradle.kts](file:///d:/AndroidDev/Proj/XMusic/composeApp/build.gradle.kts) 配置 `localeFilters += listOf("zh", "zh-rCN", "en")`（`resources.arsc` 由 438.7 KB 降至 37.3 KB）、`jniLibs.useLegacyPackaging = true`（`libquickjs.so` 969.2 KB→433.1 KB）、排除 `/META-INF/androidx/**` 与 `/kotlin/**`；[proguard-rules.pro](file:///d:/AndroidDev/Proj/XMusic/composeApp/proguard-rules.pro) 移除过宽的 `com.xmusic.** { *** Companion; }`。
+- **对抗式审查与验证**：核查 `usage.txt` 无 `@Serializable` 伴生/序列化器误删；为遵循 Apache-2.0 第三方声明条款，保留 `META-INF/SENTRY_THIRD_PARTY_NOTICES.md`。`checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug`、`:composeApp:assembleRelease`（925 任务）全部通过；Release APK 由 5,795,667 字节（5.53 MB）降至 4,454,348 字节（4.25 MB），净减 **1,341,319 字节（1,309.88 KB / -23.14%）**。未实机安装验证。
+
 ### 2026-12-31 v1.4.0 发版收口与原子提交准备
 
 - 已将 12-30/31 纳入 `v1.4.0` 的 6 项功能与优化（详情页顶部搜索与评论全屏、新春烟花与滑动优化、迷你播放器无歌手居中、已缓存歌曲/临时片段/自动补全与秒播修复、持久化异源映射缓存与音质前置裁剪）按模块拆分为原子提交入库 `dev`，并将对应交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。

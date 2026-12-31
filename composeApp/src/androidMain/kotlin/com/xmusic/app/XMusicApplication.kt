@@ -48,10 +48,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.Path.Companion.toOkioPath
-import org.koin.android.ext.koin.androidContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.context.startKoin
+import org.koin.dsl.module
 import java.io.File
 
 /**
@@ -167,8 +167,14 @@ class XMusicApplication : Application(), KoinComponent {
         CrashDiagnosticsManager.install(this)
         configureSharedImageLoader()
         startKoin {
-            androidContext(this@XMusicApplication)
-            modules(androidAppModule, commonAppModule)
+            modules(
+                module {
+                    single<android.content.Context> { this@XMusicApplication }
+                    single<android.app.Application> { this@XMusicApplication }
+                },
+                androidAppModule,
+                commonAppModule
+            )
         }
         CrashDiagnosticsManager.setPlaybackSummaryProvider {
             val active = runCatching { get<PlaybackControls>().active?.state?.value }.getOrNull()

@@ -31,7 +31,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.session.CommandButton
@@ -171,11 +171,14 @@ class XMusicPlaybackService : MediaLibraryService() {
         }.also { bandwidthEventListener = it }
         meter.addEventListener(Handler(Looper.getMainLooper()), bwListener)
 
-        val exoPlayer = ExoPlayer.Builder(this)
+        val exoPlayer = ExoPlayer.Builder(
+            this,
+            createAudioOnlyRenderersFactory(this),
+            ProgressiveMediaSource.Factory(playbackDataSourceFactory, createAudioOnlyExtractorsFactory())
+        )
             .setTrackSelector(selector)
             .setLoadControl(loadControl)
             .setBandwidthMeter(meter)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(playbackDataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(wakeMode)

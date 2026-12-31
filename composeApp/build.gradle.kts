@@ -77,7 +77,6 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             // 显式对齐至 1.1.0，覆盖 Compose 传递引入的旧版以修复 16 KB 内存页对齐告警
             implementation(libs.androidx.graphics.path)
-            implementation(libs.koin.android)
             implementation(libs.sentry.android.core)
         }
         commonMain.dependencies {
@@ -137,17 +136,26 @@ android {
         buildConfigField("boolean", "SENTRY_ENABLE_IN_DEBUG", sentryEnableInDebug.toString())
     }
 
+    androidResources {
+        localeFilters += listOf("zh", "zh-rCN", "en")
+    }
+
     buildFeatures {
         buildConfig = true
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/DebugProbesKt.bin"
             excludes += "/kotlin-tooling-metadata.json"
             excludes += "/META-INF/*.version"
             excludes += "/META-INF/proguard/**"
+            excludes += "/META-INF/androidx/**"
+            excludes += "/kotlin/**"
         }
     }
 
