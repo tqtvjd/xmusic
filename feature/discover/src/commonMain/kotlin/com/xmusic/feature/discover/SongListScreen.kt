@@ -51,7 +51,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -106,6 +105,9 @@ import com.xmusic.core.model.SongListTag
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
+@Composable
+expect fun rememberSongListGridState(): LazyGridState
+
 /**
  * 歌单广场页面：支持 2 / 3 / 4 列自适应网格、左下角圆角半透明耳麦播放量胶囊与吸顶筛选。
  */
@@ -115,7 +117,7 @@ fun SongListScreen(
     state: SongListUiState,
     columns: Int = 3,
     bottomContentPadding: Dp = 84.dp,
-    gridState: LazyGridState = rememberLazyGridState(),
+    gridState: LazyGridState = rememberSongListGridState(),
     coverModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     titleModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },
     badgeModifierProvider: @Composable (SongListItem) -> Modifier = { Modifier },

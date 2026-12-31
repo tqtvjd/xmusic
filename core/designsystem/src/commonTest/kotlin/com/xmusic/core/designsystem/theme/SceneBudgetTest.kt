@@ -13,6 +13,21 @@ import kotlin.test.assertTrue
 
 class SceneBudgetTest {
     @Test
+    fun 换向只在下一次动画更新时改变烟花绘制精度() {
+        val clock = SkinClockState()
+        val interval = SkinFrameRate.AMBIENT_30.minIntervalNanos
+        clock.onFrame(0L, interval)
+        assertFalse(clock.onFrame(11_000_000L, interval, scrolling = true))
+        assertFalse(clock.interacting)
+        assertTrue(clock.onFrame(34_000_000L, interval, scrolling = true))
+        assertTrue(clock.interacting)
+        assertFalse(clock.onFrame(45_000_000L, interval))
+        assertTrue(clock.interacting)
+        assertTrue(clock.onFrame(67_000_000L, interval))
+        assertFalse(clock.interacting)
+    }
+
+    @Test
     fun 仅裁掉完全透明边缘且保留一个采样像素() {
         val bounds = opaqueBounds(40, 36) { y, row ->
             row.fill(0x00ffffff)

@@ -99,6 +99,12 @@ private fun BoxScope.LayerRange(
     val skin = LocalFestivalSkin.current ?: return
     val bars = WindowInsets.statusBars
     val stamp = rememberSoftGlowStamp()
+    // 同层的焰火顺序提交，布局缓存重建时也复用同一份颜色和坐标缓冲。
+    val fireworks = remember(stack, start, end, skin.scenes.home.preset) {
+        if (skin.scenes.home.preset == "spring" && (start until end).any { stack[it].isFirework() }) {
+            SpringFireworks()
+        } else null
+    }
     val images = arrayOfNulls<SceneBitmap>(end - start)
     for (index in start until end) {
         val asset = stack[index].asset ?: continue
@@ -108,11 +114,13 @@ private fun BoxScope.LayerRange(
     Spacer(Modifier.matchParentSize().graphicsLayer().drawWithCache {
         val commands = Array(end - start) { i ->
             val layer = stack[start + i]
-            LayerCommand(layer, images[i], size, density, bars.getTop(this).toFloat(), stamp)
+            LayerCommand(layer, images[i], size, density, bars.getTop(this).toFloat(), stamp, fireworks)
         }
         val ambient = commands.any { it.layer.effect != null || it.layer.motion?.onlyWhenPlaying == false }
         val playing = commands.any { it.layer.motion?.onlyWhenPlaying == true }
         onDrawBehind {
+            // 只在现有动画帧采样滚动状态，换向时不额外触发整层重绘。
+            if (fireworks != null) fireworks.interacting = clock.interacting
             val seconds = if (ambient) clock.elapsedSeconds else 0f
             val playTime = if (playing) playback.elapsedSeconds else 0f
             beginSceneTrace(if (ambient || playing) "Skin.dynamic" else "Skin.static")
@@ -127,13 +135,17 @@ private fun BoxScope.LayerRange(
     })
 }
 
+private fun SceneLayer.isFirework() =
+    effect?.type == "fireworks" || (asset == "sceneBurst" && motion?.type == "burstCycle")
+
 private class LayerCommand(
     val layer: SceneLayer,
     val bitmap: SceneBitmap?,
     size: Size,
     density: Float,
     barHeight: Float,
-    stamp: ImageBitmap
+    stamp: ImageBitmap,
+    sparks: SpringFireworks?
 ) {
     private val colors = layer.colors.map { parseHexColorOrDefault(it, Color.Transparent) }
     private val inset = barHeight * layer.inset
@@ -145,7 +157,9 @@ private class LayerCommand(
         "radial" -> Brush.radialGradient(colors, Offset(size.width * layer.left, size.width * layer.top), size.width * .52f)
         else -> Brush.verticalGradient(colors, endY = height.coerceAtLeast(1f))
     }
-    private val effect = layer.effect?.let { SceneEffect(it, colors, stamp) }
+    private val fireworks = if (layer.isFirework()) sparks else null
+    private val statusBottom = barHeight
+    private val effect = layer.effect?.takeIf { fireworks == null }?.let { SceneEffect(it, colors, stamp) }
     private val pieces = Array(if (bitmap == null) 0 else maxOf(1, layer.points.size)) { index ->
         val point = layer.points.getOrNull(index)
         val scale = point?.scale ?: 1f
@@ -160,6 +174,26 @@ private class LayerCommand(
                     drawRect(brush, size = Size(size.width, size.width), alpha = layer.opacity)
                 }
             } else drawRect(brush, alpha = layer.opacity)
+        }
+        if (fireworks != null && running) {
+            val motion = layer.motion
+            if (motion != null) {
+                val phase = seconds + motion.phaseSec
+                val period = motion.periodSec
+                val age = ((phase % period + period) % period) / period * 1.7f
+                val right = layer.anchorX > .5f
+                val x = layer.left * size.width + ((if (right) .36f else .56f) - layer.anchorX) * width
+                val cycle = kotlin.math.floor(phase / period).toInt()
+                val index = kotlin.math.abs(cycle * 3 + if (right) 1 else 0)
+                with(fireworks) {
+                    val radius = width * .30f
+                    shell(Offset(x, maxOf(size.height * .29f, statusBottom + radius * .4f)),
+                        radius, age, index, minOf(1f, layer.opacity * 1.65f), statusBottom)
+                }
+            } else {
+                with(fireworks) { sky(seconds, statusBottom) }
+            }
+            return
         }
         if (effect != null && running) with(effect) { paint(seconds) }
         if (bitmap != null && width > 0 && height > 0) {

@@ -42,6 +42,7 @@ import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.theme.XMusicSpacing
 import com.xmusic.core.designsystem.theme.isReducedMotionOrPowerSave
+import com.xmusic.core.designsystem.theme.rememberSceneCacheReady
 
 /** 补齐容器两侧既有留白，不改变返回按钮、搜索锚点和列表的位置。 */
 @Composable
@@ -149,10 +150,16 @@ fun XMusicHomeHeaderContainer(
         Brush.verticalGradient(listOf(sceneMist, sceneMist, background))
     }
     val archHeight = if (headerBrush != null) 14.dp else 10.dp
+    val cacheHeader = activeSceneTab != null && activeSceneTab != HomeSceneTab.MINE &&
+        skin?.scenes?.home?.preset == "spring"
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            // 以烟花帧率更新整个固定页头，高刷列表的中间帧只合成一张纹理。
+            .then(if (!cacheHeader) Modifier else Modifier.graphicsLayer {
+                compositingStrategy = sceneLayerStrategy(size.width, size.height)
+            })
             .drawBehind {
                 drawRect(headerBrush ?: defaultBrush)
             }
@@ -190,7 +197,7 @@ fun XMusicHomeHeaderContainer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (activeSceneTab == null) Modifier else Modifier.graphicsLayer {
+                    .then(if (activeSceneTab == null || cacheHeader) Modifier else Modifier.graphicsLayer {
                         compositingStrategy = sceneLayerStrategy(size.width, size.height)
                     })
                     .statusBarsPadding()
@@ -222,6 +229,9 @@ fun Modifier.homeTabContentEnter(scroll: ScrollableState, tab: HomeSceneTab): Mo
     }
     val cacheIdle = animated && gate.animationsAllowed && gate.homeVisible && !gate.isTransitioning &&
         !isReducedMotionOrPowerSave()
+    val idle = if (cacheIdle && skin?.scenes?.home?.preset == "spring" && tab != HomeSceneTab.MINE) {
+        rememberSceneCacheReady(remember(scroll) { { scroll.isScrollInProgress } })
+    } else null
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         progress.animateTo(
@@ -232,7 +242,7 @@ fun Modifier.homeTabContentEnter(scroll: ScrollableState, tab: HomeSceneTab): Mo
     graphicsLayer {
         val p = progress.value
         // 仅在动画页头下缓存静止列表。触摸、惯性滚动和超大窗口走直接绘制。
-        compositingStrategy = if (cacheIdle && p == 1f && !scroll.isScrollInProgress &&
+        compositingStrategy = if (cacheIdle && p == 1f && idle?.invoke() != false && !scroll.isScrollInProgress &&
             size.width * size.height <= 2_100_000f
         ) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         alpha = floatLerp(0.45f, 1f, p)

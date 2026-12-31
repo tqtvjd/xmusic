@@ -132,3 +132,57 @@ internal fun fadedArgb(color: Int, alpha: Float): Int =
 internal expect fun Color.fireworkArgb(): Int
 
 internal expect fun DrawScope.paintFireworkLines(rays: FireworkRays, count: Int)
+
+/** 仅春节场景创建，复用绘制缓冲，单帧不创建粒子对象。 */
+class SpringFireworks {
+    internal var interacting = false
+    internal val particles = SpringParticles()
+    internal val paint = Paint()
+
+    fun DrawScope.sky(seconds: Float, statusBottom: Float = 0f) {
+        val scale = minOf(size.width / 412f, size.height / 154f)
+        for (i in springLaunches.indices) {
+            val launch = springLaunches[i]
+            val age = launch.age(seconds)
+            if (age < 1f) {
+                val radius = launch.radius * scale
+                val y = maxOf(launch.y * scale, statusBottom + radius * .4f)
+                shell(Offset(size.width * launch.x / 412f, y), radius, age, i, statusBottom = statusBottom)
+            }
+        }
+    }
+
+    fun DrawScope.shell(
+        center: Offset, radius: Float, age: Float, index: Int,
+        opacity: Float = 1f, statusBottom: Float = 0f
+    ) {
+        if (!age.isFinite() || age < 0f || age >= 1f || radius <= 1f || index < 0) return
+        val scale = minOf(density * 1.35f, radius / 44f)
+        if (age < .19f) {
+            val drift = if (index % 2 == 0) 7f else -6f
+            for (i in 0 until 16) {
+                val t = age / .19f - i * .022f
+                if (t < 0f) break
+                val x = scale * (drift + .7f * sin(t * 9)) * (1 - t)
+                val y = radius * 1.62f * (1 - t).pow(1.65f)
+                val fade = 1f - i / 16f
+                drawCircle(
+                    if (i < 3) Color(0xFFFFF6CB) else Color(0xFFFFD174),
+                    scale * if (i == 0) 1.35f else .85f,
+                    center + Offset(x, y), opacity * minOf(1f, t * 6) * fade * fade
+                )
+            }
+            return
+        }
+        val u = (age - .19f) / .81f
+        val flash = kotlin.math.exp(-17f * u) * opacity
+        if (flash > .01f) {
+            for (i in 1..8) drawCircle(Color(0xFFFFB855), radius * .08f * i, center, flash * .105f)
+            drawCircle(Color(0xFFFFF6CB), 2.6f * scale, center, flash)
+        }
+        particles.prepare(center.x, center.y, radius, u, index, interacting, statusBottom)
+        paintSpringParticles(this@SpringFireworks, scale, u, opacity)
+    }
+}
+
+internal expect fun DrawScope.paintSpringParticles(sparks: SpringFireworks, scale: Float, u: Float, opacity: Float)

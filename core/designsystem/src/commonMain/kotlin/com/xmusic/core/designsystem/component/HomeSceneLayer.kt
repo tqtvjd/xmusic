@@ -20,6 +20,7 @@ import com.xmusic.core.designsystem.theme.FestivalSkin
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
 import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.designsystem.theme.SkinFrameRate
+import com.xmusic.core.designsystem.theme.isReducedMotionOrPowerSave
 import com.xmusic.core.designsystem.theme.rememberSkinAnimationClock
 import com.xmusic.core.designsystem.theme.rememberSkinSlotBitmap
 import com.xmusic.core.designsystem.theme.rememberSoftGlowStamp
@@ -95,8 +96,8 @@ fun HomeSceneLayer(
         interacting = interacting
     )
     val glowStamp = rememberSoftGlowStamp()
-    val leftRays = remember { FireworkRays() }
-    val rightRays = remember { FireworkRays() }
+    val fireworks = remember(tab) { if (tab != HomeSceneTab.MINE) SpringFireworks() else null }
+    val showFireworks = motionActive && !isReducedMotionOrPowerSave()
 
     val hangingBitmap = when (tab) {
         HomeSceneTab.CHART -> rememberSkinSlotBitmap(currentSkin, "sceneChartHanging", maxWidthPx = 864, maxHeightPx = 384)
@@ -148,16 +149,7 @@ fun HomeSceneLayer(
         when (tab) {
             HomeSceneTab.DISCOVER -> {
                 drawDiscoverStaffAndGlow(t, staffPath, staffStroke, glowStamp, accentColor, accentFilter)
-                // 两侧错相周期烟花
-                val leftAge = ((t + 0.8f) % 4.6f) / 2.25f
-                val rightAge = ((t + 3.1f) % 4.6f) / 2.25f
-                if (leftAge in 0f..1f) {
-                    drawFireworkBurst(Offset(size.width * 0.16f, size.height * 0.34f), 32.dp.toPx(), leftAge, 1.3f, leftRays)
-                }
-                if (rightAge in 0f..1f) {
-                    drawFireworkBurst(Offset(size.width * 0.84f, size.height * 0.28f), 36.dp.toPx(), rightAge, 4.1f, rightRays)
-                }
-                // 居中主图
+                if (showFireworks && fireworks != null) with(fireworks) { sky(t) }
                 discoverMainBitmap?.let { bmp ->
                     val drawW = minOf(size.width * 0.42f, 169.dp.toPx()).roundToInt()
                     val drawH = (drawW * bmp.height.toFloat() / bmp.width.coerceAtLeast(1)).roundToInt()
@@ -169,13 +161,11 @@ fun HomeSceneLayer(
                 }
             }
             HomeSceneTab.CHART -> {
-                val leftAge = ((t + 1.0f) % 5.6f) / 2.4f
-                val rightAge = ((t + 3.8f) % 5.6f) / 2.4f
-                if (leftAge in 0f..1f) {
-                    drawFireworkBurst(Offset(size.width * 0.12f, size.height * 0.32f), 42.dp.toPx(), leftAge, 2.1f, leftRays)
-                }
-                if (rightAge in 0f..1f) {
-                    drawFireworkBurst(Offset(size.width * 0.88f, size.height * 0.38f), 36.dp.toPx(), rightAge, 5.4f, rightRays)
+                if (showFireworks && fireworks != null) with(fireworks) {
+                    shell(Offset(size.width * .19f, size.height * .29f), size.width * .129f,
+                        (t + 1f) % 5.6f / 5.6f * 1.7f, 0)
+                    shell(Offset(size.width * .81f, size.height * .29f), size.width * .108f,
+                        (t + 3.8f) % 5.6f / 5.6f * 1.7f, 1)
                 }
                 hangingBitmap?.let { bmp ->
                     val drawW = minOf(size.width * 0.48f, 189.dp.toPx()).roundToInt()

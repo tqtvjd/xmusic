@@ -1,3 +1,4 @@
+import { drawSpringSky, drawSpringShell } from '../components/SpringFireworks.js';
 import { drawFirework } from '../components/Fireworks.js';
 
 // 只给当前可见的场景分配画布。原预设留在下层，任意切图未就绪时仍有静态回退。
@@ -32,6 +33,15 @@ function motionImage(ctx, layer, point, width, height, bar) {
     const period = point?.periodSec ?? m.periodSec;
     const seconds = (m.onlyWhenPlaying ? playback : elapsed) + (m.phaseSec ?? 0) + (point?.phaseSec ?? 0);
     const t = ((seconds % period) + period) % period / period;
+    if (m.type === 'burstCycle' && asset === 'sceneBurst' && phone.dataset.homeScene === 'spring') {
+      // 排行榜沿用图层原来的左右相位，减少动态效果时仍显示静态素材。
+      const cycle = Math.floor(seconds / period);
+      const index = Math.abs(cycle * 3 + (anchorX ? 1 : 0));
+      ctx.globalAlpha = Math.min(1, ctx.globalAlpha * 1.65);
+      drawSpringShell(ctx, w * (anchorX ? .36 : .56), height * .29 - y, w * .30, t * 1.7, index);
+      ctx.restore();
+      return;
+    }
     const ease = .5 - .5 * Math.cos(Math.PI*2*t);
     const px = w * (m.pivotX ?? .5), py = h * (m.pivotY ?? .5);
     ctx.translate(px,py);
@@ -71,6 +81,7 @@ function effect(ctx, layer, w, h) {
   const {effect:e, colors} = layer;
   const {count=24,periodSec=4,sizeDp:r=2,wind=12,fadeStart=.78,fadeEnd=1} = e;
   if (e.type === 'fireworks') {
+    if (phone.dataset.homeScene === 'spring') return drawSpringSky(ctx, w, h, elapsed);
     let shell = launches.get(e);
     if (!shell || elapsed >= shell.next) {
       const box = e.regions?.length ? e.regions : [0,0,1,1];

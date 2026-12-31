@@ -36,6 +36,9 @@ val LocalSceneMotionGate = staticCompositionLocalOf { SceneMotionGate() }
 @Stable
 class SkinClockState {
     private val _elapsed = mutableFloatStateOf(0f)
+    // 与动画相位一起采样，不单独订阅手势变化。
+    internal var interacting = false
+        private set
     private var deferred = false
     private var remainderNanos = 0L
     private var lastEmitNanos: Long = Long.MIN_VALUE
@@ -51,7 +54,8 @@ class SkinClockState {
         frameNanos: Long,
         minIntervalNanos: Long,
         speedScale: Float = 1f,
-        yieldToInput: Boolean = false
+        yieldToInput: Boolean = false,
+        scrolling: Boolean = false
     ): Boolean {
         if (lastEmitNanos == Long.MIN_VALUE || frameNanos < lastEmitNanos) {
             deferred = false
@@ -74,6 +78,7 @@ class SkinClockState {
             .coerceIn(0L, minIntervalNanos / 2)
         lastEmitNanos = frameNanos
         val dt = (deltaNanos / 1_000_000_000f).coerceAtMost(0.05f) * speedScale.coerceIn(0.1f, 4f)
+        interacting = scrolling
         _elapsed.floatValue += dt
         return true
     }
@@ -95,6 +100,10 @@ class SkinClockState {
  */
 @Composable
 expect fun isReducedMotionOrPowerSave(): Boolean
+
+/** 由平台决定何时恢复静止列表缓存，返回值仅在图层更新时读取。 */
+@Composable
+internal expect fun rememberSceneCacheReady(scrolling: () -> Boolean): () -> Boolean
 
 /**
  * 创建并驱动遵循生命周期、省电模式与帧率节流的皮肤动效时钟。

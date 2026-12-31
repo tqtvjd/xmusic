@@ -1,11 +1,11 @@
 import market from '../../styles/spring/market.svg?raw';
-import { drawFirework } from '../../components/Fireworks.js';
+import { drawSpringSky } from '../../components/SpringFireworks.js';
 import './market.css';
 
 const screen = document.getElementById('screen-playlist');
 const phone = document.getElementById('phone');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
-let layer, frame, last = 0, elapsed = 0, nextLaunch = 0, shells = [];
+let layer, frame, last = 0, elapsed = 0;
 const size = new ResizeObserver(() => {
   if (!layer) return;
   const ratio = Math.min(devicePixelRatio, 2);
@@ -21,14 +21,7 @@ function paint(now) {
   const ctx = layer.getContext('2d');
   ctx.setTransform(layer.width / 412, 0, 0, layer.height / 181, 0, 0);
   ctx.clearRect(0,0,412,181);
-  if (elapsed >= nextLaunch) {
-    const left = Math.random() < .5;
-    shells.push({ x:(left ? 25 : 287) + Math.random() * 99, y:27 + Math.random() * 37,
-      r:31 + Math.random() * 34, born:elapsed, seed:Math.random() * 6 });
-    nextLaunch = elapsed + 2.4 + Math.random() * 2.6;
-  }
-  shells = shells.filter(s => elapsed - s.born < 2.25);
-  for (const s of shells) drawFirework(ctx,s.x,s.y,s.r,(elapsed - s.born) / 2.25,s.seed);
+  drawSpringSky(ctx, 412, 181, elapsed);
   // 沿五线谱的三次贝塞尔曲线点亮金色流光。
   for (let i = 0; i < 3; i++) {
     const t = (elapsed / 8 + i / 3) % 1, u = 1 - t;

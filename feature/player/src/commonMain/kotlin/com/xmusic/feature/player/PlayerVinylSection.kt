@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.WaveStyle
 import com.xmusic.core.designsystem.component.XMusicPlaybackWave
+import com.xmusic.core.designsystem.component.SpringFireworks
 import com.xmusic.core.designsystem.component.FireworkRays
 import com.xmusic.core.designsystem.component.drawFireworkBurst
 import com.xmusic.core.designsystem.component.parseHexColorOrDefault
@@ -254,6 +255,7 @@ internal fun AnimatedFavoriteHeartButton(
     }
 
     val skin = LocalFestivalSkin.current
+    val spring = skin?.scenes?.player?.preset == "spring"
     val burstColors = remember(skin) {
         skin?.scenes?.layers?.get("discover")?.firstOrNull { it.effect?.type == "fireworks" }
             ?.colors?.map { parseHexColorOrDefault(it, Color.White) }
@@ -266,7 +268,7 @@ internal fun AnimatedFavoriteHeartButton(
     LaunchedEffect(pulseToken, fireworkEnabled) {
         if (pulseToken > 0 && fireworkEnabled) {
             sparkProgress.snapTo(0f)
-            sparkProgress.animateTo(1f, tween(durationMillis = 680))
+            sparkProgress.animateTo(1f, tween(durationMillis = 680, easing = { it }))
         }
     }
     Box(
@@ -274,10 +276,13 @@ internal fun AnimatedFavoriteHeartButton(
         contentAlignment = Alignment.Center
     ) {
         if (fireworkEnabled && isFavorite && pulseToken > 0) {
-            val rays = remember { FireworkRays() }
+            val sparks = remember(spring) { if (spring) SpringFireworks() else null }
+            val rays = remember(spring) { if (!spring) FireworkRays() else null }
             Canvas(Modifier.matchParentSize()) {
                 val t = sparkProgress.value
-                if (t < 0.995f) {
+                if (t < .995f && sparks != null) {
+                    with(sparks) { shell(center, 39.dp.toPx(), .19f + .81f * t, 3) }
+                } else if (t < .995f && rays != null) {
                     drawFireworkBurst(
                         center = center,
                         radius = 42.dp.toPx(),

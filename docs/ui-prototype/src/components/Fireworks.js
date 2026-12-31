@@ -1,3 +1,5 @@
+import { drawSpringShell } from './SpringFireworks.js';
+
 // 单朵烟花共用归一化时间轴，粒子轨迹在一次绽放中保持稳定。
 export function drawFirework(ctx, x, y, radius, age, seed, palette) {
   if (age < 0 || age >= 1) return;
@@ -53,7 +55,7 @@ export function celebrate(button) {
     if (t >= 1 || !button.isConnected || !button.closest('.full-player.active') ||
         button.getAttribute('aria-pressed') !== 'true') return canvas.remove();
     ctx.clearRect(0,0,92,92);
-    drawFirework(ctx,46,46,42,.32 + .68 * t,2);
+    drawSpringShell(ctx,46,46,39,.19 + .81 * t,3);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
