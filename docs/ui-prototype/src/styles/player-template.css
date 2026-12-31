@@ -223,7 +223,7 @@
 
 /* 自带播放材质的皮肤继续独立绘制。普通配色使用独立的深色播放背景。 */
 #phone:not([data-materials~="player"]) {
-  &:has(#full-player.active):not(:has(#overlay-audio-effects.active)) .status-bar {
+  &:has(#full-player.active):not(.player-child, :has(#overlay-audio-effects.active)) .status-bar {
     background:transparent;
     color:var(--deck-foreground);
   }

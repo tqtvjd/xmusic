@@ -24,9 +24,15 @@ for (const [id, selector] of Object.entries({
 }
 
 export function renderDockTrack(name, singer, saved) {
+  const artistText = (singer || '').trim();
+  const hasArtist = artistText.length > 0;
   title.textContent = name;
-  artist.textContent = singer;
-  panel.querySelector('.dock-track').setAttribute('aria-label', '打开全屏播放，' + name + '，' + singer);
+  artist.textContent = artistText;
+  artist.hidden = !hasArtist;
+  panel.querySelector('.dock-track').setAttribute(
+    'aria-label',
+    hasArtist ? `打开全屏播放，${name}，${artistText}` : `打开全屏播放，${name}`
+  );
   favorite.setAttribute('aria-pressed', String(saved));
   favorite.setAttribute('aria-label', saved ? '取消收藏' : '收藏');
 }

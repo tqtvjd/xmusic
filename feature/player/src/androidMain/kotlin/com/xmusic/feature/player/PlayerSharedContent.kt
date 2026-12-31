@@ -92,12 +92,14 @@ internal fun SharedPlayerLabels(motion: AndroidPlayerTransition, track: Track) {
         }
         if (splitFade <= 0f) return@Canvas
 
-        // 停靠态采用 V5 双行布局（标题 14sp 居中偏上，歌手 12sp 居中偏下），展开全屏时平滑插值至全屏字号与位置。
+        // 停靠态采用 V5 双行布局（有歌手时标题 14sp 居中偏上、歌手 12sp 居中偏下；无歌手时标题垂直居中），展开全屏时平滑插值至全屏字号与位置。
+        val hasArtist = track.artist.isNotBlank()
         val titleMiniWidth = minOf(title.size.width * 14f / 22f, mini.width).coerceAtLeast(0f)
         val artistMiniWidth = minOf(artist.size.width * 12f / 15f, mini.width).coerceAtLeast(0f)
         val arc = p.cover * p.lyrics * ((motion.rect(PlayerSlot.Disc)?.width ?: 272.dp.toPx()) - 44.dp.toPx())
         val x = p.blend(mini.left, cover.left, lyrics.left) + arc
-        val y = p.blend(mini.center.y - 9.dp.toPx(), cover.center.y - 11.dp.toPx(), lyrics.center.y - 8.dp.toPx())
+        val miniTitleOffsetPx = if (folded) -9.dp.toPx() else resolveMiniTitleCenterOffsetDp(track.artist).dp.toPx()
+        val y = p.blend(mini.center.y + miniTitleOffsetPx, cover.center.y - 11.dp.toPx(), lyrics.center.y - 8.dp.toPx())
         fun artistY(v: PlayerWeights) =
             v.blend(mini.center.y + 9.dp.toPx(), cover.center.y + 13.dp.toPx(), lyrics.center.y + 10.dp.toPx())
         val stagger = smooth(0f, .24f, open) * p.mini
@@ -112,8 +114,10 @@ internal fun SharedPlayerLabels(motion: AndroidPlayerTransition, track: Track) {
         drawLabel(title, x, y, minOf(width, toolsLimit), p.blend(14f, 22f, 15f) / 22f, splitFade, titleColor)
         val ratio = a.blend(12f, 15f, 12f) / 15f
         val artistWidth = a.blend(artistMiniWidth, cover.width, lyrics.width)
-        drawLabel(artist, ax, ay, artistWidth, ratio, splitFade, artistColor)
-        val advance = artist.size.width * ratio
+        if (hasArtist) {
+            drawLabel(artist, ax, ay, artistWidth, ratio, splitFade, artistColor)
+        }
+        val advance = if (hasArtist) artist.size.width * ratio else 0f
         drawLabel(album, ax + advance, ay, artistWidth - advance, ratio, smooth(.72f, .98f, a.cover) * splitFade, artistColor)
     }
 }

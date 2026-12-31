@@ -205,11 +205,16 @@ fun MiniPlayerBar(
                     layout(w, p.height) { p.placeRelative(0, 0) }
                 }
             )
+            val miniTextDescription = if (track.artist.isBlank()) {
+                track.name
+            } else {
+                "${track.name} - ${track.artist}"
+            }
             Spacer(
                 Modifier
                     .weight(1f)
                     .height(38.dp)
-                    .then(transition.anchor(PlayerSlot.MiniText, "${track.name} - ${track.artist}"))
+                    .then(transition.anchor(PlayerSlot.MiniText, miniTextDescription))
             )
             Spacer(
                 Modifier.layout { measurable, constraints ->
@@ -263,6 +268,10 @@ fun MiniPlayerBar(
         }
     }
 }
+
+/** 计算迷你播放器停靠态歌名的垂直偏移量：无歌手时居中（0dp），有歌手时上移 9dp。 */
+internal fun resolveMiniTitleCenterOffsetDp(artist: String): Float =
+    if (artist.isBlank()) 0f else -9f
 
 /** 深色播放曲面独立配色，不改变导航及弹窗。 */
 @Composable

@@ -23,8 +23,12 @@ function renderMiniAndFullPlayer() {
   shared.title.firstElementChild.textContent = maybeLong(t.name);
   shared.artist.firstElementChild.textContent = t.artist;
   shared.artist.lastElementChild.textContent = ` · ${t.album}`;
+  const miniArtistEl = document.getElementById('mini-artist');
+  const artistText = (t.artist || '').trim();
+  const hasArtist = artistText.length > 0;
   document.getElementById('mini-title').textContent = maybeLong(t.name);
-  document.getElementById('mini-artist').textContent = t.artist;
+  miniArtistEl.textContent = artistText;
+  miniArtistEl.hidden = !hasArtist;
   renderPlaybackNotice();
   document.getElementById('fp-title').textContent = maybeLong(t.name);
   const album = document.createElement('span');
@@ -177,7 +181,10 @@ function layoutPlayer(dockOnly = false) {
   if (dockOnly === true && anchors) {
     anchors.art[0] = box('#mini-vinyl');
     anchors.title[0] = box('#mini-title');
-    anchors.artist[0] = box('#mini-artist');
+    const miniArtistNode = phoneFrame.querySelector('#mini-artist');
+    anchors.artist[0] = miniArtistNode && !miniArtistNode.hidden
+      ? box(miniArtistNode)
+      : { ...anchors.title[0], w: 0, h: 0 };
     anchors.mini = miniButtons.map(box);
     syncDockTargets();
     if (!playerMotion) drawPlayer();
@@ -185,10 +192,17 @@ function layoutPlayer(dockOnly = false) {
   }
   const toolbar = box('.fp-topbar');
   const panel = movingFromDock && entryMode === 'expanded';
+  const dockArtistSelector = panel ? '#dock-artist' : '#mini-artist';
+  const dockArtistNode = phoneFrame.querySelector(dockArtistSelector);
+  const titleAnchors = [panel ? '#dock-title' : '#mini-title', '#fp-title', '#fp-mini-title'].map(box);
   anchors = {
     art: ['#mini-vinyl', '.fp-vinyl-halo', '#fp-mini-cover'].map(box),
-    title: [panel ? '#dock-title' : '#mini-title', '#fp-title', '#fp-mini-title'].map(box),
-    artist: [panel ? '#dock-artist' : '#mini-artist', '#fp-artist', '#fp-mini-artist'].map(box),
+    title: titleAnchors,
+    artist: [
+      dockArtistNode && !dockArtistNode.hidden ? box(dockArtistNode) : { ...titleAnchors[0], w: 0, h: 0 },
+      box('#fp-artist'),
+      box('#fp-mini-artist')
+    ],
     mini: miniButtons.map(box), full: fullButtons.map(box),
     titleWidth: shared.title.firstElementChild.offsetWidth, artistWidth: shared.artist.firstElementChild.offsetWidth,
     albumWidth: shared.artist.lastElementChild.offsetWidth,

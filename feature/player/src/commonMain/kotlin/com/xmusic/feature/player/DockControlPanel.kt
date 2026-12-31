@@ -168,6 +168,7 @@ fun DockControlPanel(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val hasArtist = track.artist.isNotBlank()
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -177,7 +178,11 @@ fun DockControlPanel(
                         .clickable(onClick = onOpenFullPlayer)
                         .padding(vertical = 2.dp)
                         .semantics {
-                            contentDescription = "打开全屏播放，${track.name}，${track.artist}"
+                            contentDescription = if (hasArtist) {
+                                "打开全屏播放，${track.name}，${track.artist}"
+                            } else {
+                                "打开全屏播放，${track.name}"
+                            }
                         }
                 ) {
                     Text(
@@ -189,14 +194,16 @@ fun DockControlPanel(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = track.artist,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = dockTokens.miniSecondaryInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (hasArtist) {
+                        Text(
+                            text = track.artist,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = dockTokens.miniSecondaryInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Spacer(Modifier.width(4.dp))
                 PanelIconButton(
