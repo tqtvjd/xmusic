@@ -8,7 +8,7 @@ import kotlin.math.abs
  */
 sealed interface StreamProbeResult {
     /** 探测出真实音频时长（毫秒）。 */
-    data class Duration(val durationMs: Long) : StreamProbeResult
+    data class Duration(val durationMs: Long, val fromHeader: Boolean = false) : StreamProbeResult
     /** 极速预检确认链接失效（如 403/404/5xx 或非音频错误页）。 */
     data class Invalid(val reason: String) : StreamProbeResult
     /** 极速预检按文件总字节数与码率保守下界确认属于试听短片。 */

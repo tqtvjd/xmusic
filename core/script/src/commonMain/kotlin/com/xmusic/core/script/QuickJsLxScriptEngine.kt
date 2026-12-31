@@ -92,6 +92,9 @@ class QuickJsLxScriptEngine(
     override val currentInitResult: ScriptInitResult? get() = runtime.value.initResult
     override val currentSessionGeneration: Long?
         get() = runtime.value.let { state -> state.generation.takeIf { state.initResult != null } }
+
+    override val hasObservedMultiUpstreamFanout: Boolean
+        get() = runtime.value.session?.observedMultiUpstream?.value == true
     override val diagnostics: LxScriptDiagnostics get() = runtime.value.toDiagnostics()
     override val diagnosticsUpdates = runtime.map { it.toDiagnostics() }.distinctUntilChanged()
     override val updateAlerts = _updateAlerts.asSharedFlow()
@@ -253,7 +256,7 @@ class QuickJsLxScriptEngine(
             )
         }
 
-        val (reqId, deferred) = session.createDispatch()
+        val (reqId, deferred) = session.createDispatch(trackFanout = action == "musicUrl")
         val startMark = TimeSource.Monotonic.markNow()
         var completed = false
         return try {
@@ -554,7 +557,7 @@ class QuickJsLxScriptEngine(
                 val reqId = args.getOrNull(1)?.toString().orEmpty()
                 val rawReq = args.getOrNull(2)?.toString().orEmpty()
                 val accepted = session.launchHttpRequest(reqId) { owner ->
-                    val rawResult = handleBridgeHttpRequest(rawReq)
+                    val rawResult = handleBridgeHttpRequest(rawReq, owner, session)
                     if (!session.claimHttpForCallback(reqId)) return@launchHttpRequest
                     try {
                         val escapedReqId = json.encodeToString(reqId)
@@ -840,7 +843,11 @@ class QuickJsLxScriptEngine(
         }
     }
 
-    private suspend fun handleBridgeHttpRequest(rawReq: String): String {
+    private suspend fun handleBridgeHttpRequest(
+        rawReq: String,
+        owner: String? = null,
+        session: LxScriptSession? = null
+    ): String {
         val startMark = TimeSource.Monotonic.markNow()
         return try {
             val req = json.decodeFromString<BridgeHttpRequest>(rawReq)
@@ -859,6 +866,7 @@ class QuickJsLxScriptEngine(
                 binaryResponse = req.binary,
                 bodyBytesBase64 = req.bodyBase64
             )
+            session?.recordUpstreamRequest(owner, spec.url, spec.method, spec.headers)
             val response = withTimeoutOrNull(spec.timeoutMs) { networkClient.execute(spec) }
                 ?: AppResult.Failure(AppError.Timeout("音源网络请求超时（${spec.timeoutMs}ms）"))
             when (val result = response) {

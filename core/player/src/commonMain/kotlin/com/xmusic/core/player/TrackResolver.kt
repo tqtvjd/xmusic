@@ -527,9 +527,14 @@ internal class TrackResolver(
             is StreamProbeResult.Invalid -> "INVALID"
             StreamProbeResult.Unknown -> "UNKNOWN"
         }
+        val sourceLabel = when (probe) {
+            is StreamProbeResult.Duration -> if (probe.fromHeader) "HEADER" else "MMR"
+            is StreamProbeResult.Invalid, is StreamProbeResult.SuspectedTrial -> "PREFLIGHT"
+            StreamProbeResult.Unknown -> "MMR"
+        }
         logger.playback(
             PERF_TAG,
-            "[PlaybackPerf] event=PROBE ${playbackLogFields()} platform=${candidate.platform.id} quality=${url.quality.lxKey} ms=$probeMs outcome=$outcomeLabel"
+            "[PlaybackPerf] event=PROBE ${playbackLogFields()} platform=${candidate.platform.id} quality=${url.quality.lxKey} ms=$probeMs outcome=$outcomeLabel source=$sourceLabel"
         )
 
         return when (probe) {
@@ -755,6 +760,8 @@ internal class TrackResolver(
         val deferredDuplicates = mutableSetOf<MusicPlatform>()
         val stalled = mutableListOf<Reply.StalledLookup>()
         var budgetReviewDue = false
+        var primaryActive = false
+        var cooldownTriggered = false
         fun repeatedMiss(platform: MusicPlatform) = emptyVersions.count { it.first == platform } >= 2
         val logFields = playbackLogFields()
         val raceStartMark = TimeSource.Monotonic.markNow()
@@ -795,7 +802,9 @@ internal class TrackResolver(
             logger.playback(PERF_TAG, "[PlaybackPerf] event=CANDIDATE_START $logFields platform=${track.platform.id} " +
                 "primary=$isPrimary elapsedMs=${raceStartMark.elapsedNow().inWholeMilliseconds}")
             activeResolveCounts[track.platform] = (activeResolveCounts[track.platform] ?: 0) + 1
-            if (!isPrimary) {
+            if (isPrimary) {
+                primaryActive = true
+            } else {
                 activeAlternativeResolves++
             }
             val job = launch {
@@ -840,11 +849,19 @@ internal class TrackResolver(
         fun pumpCandidates() {
             if (!resolveGateOpen && (!earlyAlternativeAllowed || attemptedAlternatives > 0)) return
             val aggregateNow = isAggregateNow()
-            val maxConcurrentAlternatives = if (aggregateNow) {
-                val slow = slowAlternatives.any { it.owner.valid && it.attempt.isActive }
-                if (slow && unverifiedPool.isEmpty()) 2 else 1
+            val maxConcurrentAlternatives = when {
+                !aggregateNow -> MAX_CONCURRENT_ALTERNATIVE_RESOLVES
+                cooldownTriggered -> 1
+                adaptiveRace && !primaryActive && unverifiedPool.isEmpty() -> 2
+                else -> {
+                    val slow = slowAlternatives.any { it.owner.valid && it.attempt.isActive }
+                    if (slow && unverifiedPool.isEmpty()) 2 else 1
+                }
+            }
+            val maxTotalConcurrent = if (aggregateNow && cooldownTriggered) {
+                2
             } else {
-                MAX_CONCURRENT_ALTERNATIVE_RESOLVES
+                AGGREGATE_MAX_TOTAL_CONCURRENT_RESOLVES
             }
             val maxAttemptedCandidates = if (aggregateNow) {
                 AGGREGATE_MAX_ATTEMPTED_CANDIDATES
@@ -853,6 +870,7 @@ internal class TrackResolver(
             }
             while (
                 activeAlternativeResolves < maxConcurrentAlternatives &&
+                (!aggregateNow || activeResolveCounts.values.sum() < maxTotalConcurrent) &&
                 attemptedAlternatives < maxAttemptedCandidates &&
                 pendingCandidates.isNotEmpty()
             ) {
@@ -1107,6 +1125,7 @@ internal class TrackResolver(
                         emptyVersions.clear()
                         deferredDuplicates.clear()
                         stalled.clear()
+                        cooldownTriggered = false
                         openResolveGate(reply.owner)
                     }
                     is Reply.PreSearchElapsed -> {
@@ -1222,7 +1241,9 @@ internal class TrackResolver(
                     }
                     is Reply.Completed -> {
                         activeResolveCounts[reply.platform] = ((activeResolveCounts[reply.platform] ?: 1) - 1).coerceAtLeast(0)
-                        if (!reply.isPrimary) {
+                        if (reply.isPrimary) {
+                            primaryActive = false
+                        } else {
                             activeAlternativeResolves = (activeAlternativeResolves - 1).coerceAtLeast(0)
                         }
                         if (reply.owner?.valid == false) {
@@ -1295,6 +1316,9 @@ internal class TrackResolver(
                                         result.error is AppError.Timeout ||
                                         result.error is AppError.ScriptTimeout
                                 )
+                                if (result.kind == FailureKind.COOLDOWN) {
+                                    cooldownTriggered = true
+                                }
                                 if (result.kind == FailureKind.COOLDOWN || isPlatformLevelAggregateFailure) {
                                     blockPlatform(reply.platform)
                                 }
@@ -1312,7 +1336,8 @@ internal class TrackResolver(
                 // 不抢占健康来源、原曲探活、未完成搜索、已取得的链接或同批返回的结果。
                 if (budgetReviewDue && available.isEmpty() && pending == 1 && activeAlternativeResolves == 1 &&
                     initial?.valid == true && isAggregateNow() && !deferredPrimary && !canFallbackSearch() &&
-                    pendingCandidates.isEmpty() && unverifiedPool.isEmpty() && failure.kind == FailureKind.UNAVAILABLE &&
+                    (pendingCandidates.isEmpty() || attemptedAlternatives >= AGGREGATE_MAX_ATTEMPTED_CANDIDATES) &&
+                    unverifiedPool.isEmpty() && failure.kind == FailureKind.UNAVAILABLE &&
                     timedOutPlatforms.isNotEmpty() && emptyVersions.size >= 2 &&
                     stalled.any { it.lookup.isActive && initial.priority(it.platform) <= 0 } &&
                     networkStatus?.value?.hasConnectivityIssue != true
@@ -1413,6 +1438,8 @@ internal class TrackResolver(
         const val STREAM_PROBE_TIMEOUT_MS = 4_500L
         /** 跨平台候选同时解析直链的并发上限，保护脚本限流与时长探测线程池。 */
         const val MAX_CONCURRENT_ALTERNATIVE_RESOLVES = 3
+        /** 聚合脚本模式下总在途解析并发上限（含主源，且同平台严格单并发）。 */
+        const val AGGREGATE_MAX_TOTAL_CONCURRENT_RESOLVES = 3
         /** 慢备选保留原预算，额外一路仅限异平台。 */
         const val SLOW_ALTERNATIVE_MS = 1_500L
         const val TRUSTED_ALTERNATIVE_MS = 2_500L

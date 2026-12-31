@@ -2526,7 +2526,7 @@ class AutoSwitchSourcePlaybackTest {
 
         assertEquals(PlaybackStatus.PLAYING, controller.state.value.status)
         assertEquals(MusicPlatform.KW, controller.state.value.activeSourcePlatform)
-        assertEquals(1, maxObservedActive, "聚合脚本模式下备选解析应严格保持单并发")
+        assertTrue(maxObservedActive <= 2, "聚合脚本模式下主源失败后备选并发不超过两路")
         assertEquals(1, resolvedIds.count { it.startsWith("tx_") }, "聚合脚本下 TX 超时后不应继续连撞 tx_a2: $resolvedIds")
     }
 
@@ -3169,5 +3169,154 @@ class AutoSwitchSourcePlaybackTest {
         runCurrent()
 
         assertEquals(listOf(manualKw.id to true), remembered.map { it.first.id to it.second })
+    }
+
+    @Test
+    fun `聚合模式下主源失败后应直接并发两路异平台且总在途不超过三路，遇冷却自动退避为一`() = runTest {
+        var active = 0
+        var maxActive = 0
+        var txFinished = false
+        var kgStartedAfterTxFinished = false
+        val kwTrack = wyTrack.copy(id = "kw_1", platform = MusicPlatform.KW)
+        val txTrack = wyTrack.copy(id = "tx_1", platform = MusicPlatform.TX)
+        val kgTrack = wyTrack.copy(id = "kg_1", platform = MusicPlatform.KG)
+        val mgTrack = wyTrack.copy(id = "mg_1", platform = MusicPlatform.MG)
+        val provider = TrackSourceFallbackProvider { _ ->
+            listOf(kwTrack, txTrack, kgTrack, mgTrack)
+        }
+
+        val resolver = TrackResolver(
+            urls = PlayUrlResolver { track, quality ->
+                active++
+                if (active > maxActive) maxActive = active
+                if (track.platform == MusicPlatform.KG) {
+                    kgStartedAfterTxFinished = txFinished
+                }
+                try {
+                    when (track.platform) {
+                        MusicPlatform.WY -> {
+                            delay(50L)
+                            AppResult.Failure(AppError.ScriptExecutionFailed("原源失败"))
+                        }
+                        MusicPlatform.KW -> {
+                            delay(100L)
+                            AppResult.Failure(AppError.ScriptExecutionFailed("所有可用线路均在冷却中"))
+                        }
+                        MusicPlatform.TX -> {
+                            delay(300L)
+                            txFinished = true
+                            AppResult.Failure(AppError.ScriptExecutionFailed("tx 失败"))
+                        }
+                        MusicPlatform.KG -> {
+                            delay(500L)
+                            AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/kg.mp3", quality, MusicPlatform.KG))
+                        }
+                        else -> AppResult.Failure(AppError.ScriptExecutionFailed("其余失败"))
+                    }
+                } finally {
+                    active--
+                }
+            },
+            cache = null,
+            prober = AudioDurationProber { _, _ -> wyTrack.durationMs },
+            provider = provider,
+            scores = PlatformPriorityTracker(),
+            isAggregateScript = { true }
+        )
+
+        val res = resolver.resolve(wyTrack, AudioQuality.HIGH_320K, auto = true)
+        assertTrue(res is Resolution.Ready)
+        assertEquals(MusicPlatform.KG, res.track.platform)
+        assertEquals(2, maxActive, "主源失败后直接 2 路异平台并发且不超 3 路")
+        assertTrue(kgStartedAfterTxFinished, "触发 COOLDOWN 后应退避回 1 路串行，等 TX 结束后再启动 KG")
+    }
+
+    @Test
+    fun `聚合模式下已有L2未验证兜底时备选保持单路串行不并发两路`() = runTest {
+        var active = 0
+        var maxAltActive = 0
+        val kwTrack = wyTrack.copy(id = "kw_l2", platform = MusicPlatform.KW)
+        val txTrack = wyTrack.copy(id = "tx_l2", platform = MusicPlatform.TX)
+        val provider = TrackSourceFallbackProvider { _ -> listOf(kwTrack, txTrack) }
+
+        val resolver = TrackResolver(
+            urls = PlayUrlResolver { track, quality ->
+                if (track.platform != MusicPlatform.WY) {
+                    active++
+                    if (active > maxAltActive) maxAltActive = active
+                }
+                try {
+                    delay(150L)
+                    AppResult.Success(ResolvedMusicUrl("https://cdn.example.com/${track.id}.mp3", quality, track.platform))
+                } finally {
+                    if (track.platform != MusicPlatform.WY) active--
+                }
+            },
+            cache = null,
+            prober = object : AudioDurationProber {
+                override suspend fun probeDurationMs(url: String, headers: Map<String, String>) = null
+                override suspend fun probeStream(
+                    url: String,
+                    headers: Map<String, String>,
+                    quality: AudioQuality,
+                    nominalDurationMs: Long
+                ): StreamProbeResult = if ("wy" in url) {
+                    StreamProbeResult.Unknown
+                } else {
+                    StreamProbeResult.Duration(wyTrack.durationMs)
+                }
+            },
+            provider = provider,
+            scores = PlatformPriorityTracker(),
+            isAggregateScript = { true }
+        )
+
+        val res = resolver.resolve(wyTrack, AudioQuality.HIGH_320K, auto = true)
+        assertTrue(res is Resolution.Ready)
+        assertEquals(1, maxAltActive, "已有 L2 兜底时备选应保持单路串行")
+    }
+
+    @Test
+    fun `聚合模式跑满五路备选且队列仍有未消费候选时仍应触发16秒提前收尾`() = runTest {
+        val kw1 = wyTrack.copy(id = "kw_a", platform = MusicPlatform.KW)
+        val kw2 = wyTrack.copy(id = "kw_b", platform = MusicPlatform.KW)
+        val tx1 = wyTrack.copy(id = "tx_a", platform = MusicPlatform.TX)
+        val kg1 = wyTrack.copy(id = "kg_a", platform = MusicPlatform.KG)
+        val mg1 = wyTrack.copy(id = "mg_a", platform = MusicPlatform.MG)
+        val extra1 = wyTrack.copy(id = "wy_extra1", platform = MusicPlatform.WY)
+        val extra2 = wyTrack.copy(id = "wy_extra2", platform = MusicPlatform.WY)
+        val provider = TrackSourceFallbackProvider { _ ->
+            listOf(kw1, kw2, tx1, kg1, mg1, extra1, extra2)
+        }
+
+        val resolver = TrackResolver(
+            urls = PlayUrlResolver { track, _ ->
+                when (track.id) {
+                    wyTrack.id -> AppResult.Failure(AppError.ScriptExecutionFailed("原源失败"))
+                    kw1.id, kw2.id -> AppResult.Failure(AppError.ScriptExecutionFailed("无链接", routesExhausted = true))
+                    tx1.id -> {
+                        delay(13_000L) // 触发 12s 单路超时
+                        AppResult.Failure(AppError.Timeout("tx 超时"))
+                    }
+                    kg1.id -> AppResult.Failure(AppError.ScriptExecutionFailed("kg 失败"))
+                    mg1.id -> {
+                        delay(15_000L) // 超过 9s 阻塞并持续到 16s review 后
+                        AppResult.Failure(AppError.Timeout("mg 超时"))
+                    }
+                    else -> AppResult.Failure(AppError.ScriptExecutionFailed("多余候选"))
+                }
+            },
+            cache = null,
+            prober = AudioDurationProber { _, _ -> wyTrack.durationMs },
+            provider = provider,
+            scores = PlatformPriorityTracker(),
+            isAggregateScript = { true }
+        )
+
+        val res = resolver.resolve(wyTrack, AudioQuality.HIGH_320K, auto = true)
+        assertTrue(res is Resolution.Failed)
+        val failed = res as Resolution.Failed
+        assertTrue(failed.exhaustedAggregateRace)
+        assertTrue(testScheduler.currentTime < 22_500L, "跑满 5 备选即使 pendingCandidates 非空也应在 16s 审查后提前收尾，实际耗时=${testScheduler.currentTime}ms")
     }
 }

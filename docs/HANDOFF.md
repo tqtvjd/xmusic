@@ -31,6 +31,16 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2026-12-31 沙箱扇出识别、聚合并发自适应与轻量流头直通探测
+
+- **前置提交与采样脚本升级**：先将改前工作区提交至本地（`61ab411`），随后升级 `scripts/playback_benchmark.py`（过滤 `scope=PREFETCH` 污染，新增 `LOAD_END` / `EARLY_TIMEOUT` / `COOLDOWN` / 单曲候选均值与 `PROBE` 来源 `HEADER`/`MMR` 统计）并提交（`a8fde9a`）。
+- **沙箱运行期多线路识别与无感续等**：`LxScriptSession` 排除 `HEAD` 与 `Range: bytes=0-` 检活后统计同一派发的业务 host 数与总次数（`≥ 2` host 或 `≥ 3` 次置为多上游聚合）；`ScriptPlayUrlResolver` 首曲以 `CoroutineStart.UNDISPATCHED` 分段续等（3.5s 若已观测到多上游则续等至 8.5s），收紧静态关键词并修正 `isExplicitRouteMiss` 大小写归一化。
+- **聚合并发放宽与提前收尾修复**：`TrackResolver` 改按总在途 ≤ 3（每平台单并发）控制，主源失败/跳过直启 2 路异平台并发，遇 `FailureKind.COOLDOWN` 自适应退避回 1 路；修复 `EARLY_TIMEOUT` 在跑满 5 备选且 `pendingCandidates` 非空时的漏判。
+- **轻量音频头直通探测**：新增纯 Kotlin `AudioStreamHeaderParser`（拦截 HTML/XML/JSON 伪装，支持 FLAC `STREAMINFO` 精确时长与 MP3 ID3v2 跳过/`Xing`/`Info`/`VBRI`/强 CBR 3 帧一致时长估算）；`AndroidAudioDurationProber` 预检升为 `Range: bytes=0-65535` 硬截断读取，命中即跳过 `MediaMetadataRetriever`。
+- **门禁与 PLW110 真机对比（`com.xmusic.app.debug`）**：`checkCodeGuardrails`（8 类红线）、`testDebugUnitTest`、`:core:model:jvmTest`、`:composeApp:assembleDebug` 全部通过。PLW110 改前/改后各采样 12 次排行榜起播（均 100% 成功、0 磁盘缓存命中）：探测 P50 由 372 ms 降至 37 ms（P90 408 ms → 45 ms，11/11 走 `HEADER` 跳过 MMR），解析 P50 由 512 ms 降至 171 ms，端到端 P50 由 709 ms 降至 298 ms（P90 5134 ms → 2647 ms，Max 5838 ms → 3710 ms）。
+- **多平台纯冷起播专项对照（`com.xmusic.app.debug`，强停并清 `cache/*`）**：使用同口径纯冷脚本覆盖 `tx`/`kw`/`kg` 榜单（改前 16 次、改后 15 次，均 0 磁盘缓存命中，换源率分别为 71.4% 与 66.7%）。改前→改后：起播成功率 `43.8% (7/16)` → `60.0% (9/15)`（`tx` `71.4%` → `100.0%`、`kg` `66.7%` → `100.0%`）；端到端 P50 `5470 ms` → `2506 ms`（P90 `7970 ms` → `6834 ms`）；解析 P50 `5128 ms` → `2325 ms`；探测 P50 `3621 ms` → `98 ms`（11/15 走 `HEADER` 跳过 MMR，4 次安全回退 `MMR`）；单曲候选均值 `3.77` → `1.91`，`cooldown_errors = 0`。
+- **对抗审查补强与二次门禁**：对本轮代码进行对抗审查并修正 6 项边界缺陷（`AudioStreamHeaderParser` 收紧 JSON 魔数要求冒号、前置拦截 `ftyp`/`OggS`/`RIFF`/`MThd` 容器并跳过 MP3 伪同步帧继续扫描；`AndroidAudioDurationProber` 读取 200 全量流或满 64 KiB 后先 `disconnect()` 再关流防 OkHttp 阻塞；`TrackResolver` 仅在 `adaptiveRace && !primaryActive && unverifiedPool.isEmpty()` 时放宽备选至 2 路；`LxScriptSession` 仅跟踪 `musicUrl` 派发并防已移除派发的迟到写入且命中后清理字典）。补齐 5 项回归单测并再次全量通过三项门禁与 Debug 构建。工作区改动暂未提交。
+
 ### 2026-12-31 V2196A 第三轮无效解析、等待预算与性能日志
 
 - 聚合可播优先模式下，同平台两个版本全档明确无链接后对其他在途来源最多让等待试版本延后 2 秒，重试按版本去重，重新点播可探活。整轮 16 秒后仅当至少两个版本明确无链接、另有单路超时、仅剩低分或零分备选查链已满 9 秒且没有搜索、探活、预检或兜底等保护条件时才提前结束。其他情况保留 23 秒窗口。

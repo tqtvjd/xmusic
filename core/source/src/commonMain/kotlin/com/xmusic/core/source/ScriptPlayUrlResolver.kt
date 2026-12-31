@@ -11,6 +11,9 @@ import com.xmusic.core.model.ResolvedMusicUrl
 import com.xmusic.core.model.ScriptInitResult
 import com.xmusic.core.model.Track
 import com.xmusic.core.script.LxScriptEngine
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,22 +28,23 @@ internal fun AppError.isExplicitRouteMiss(): Boolean {
     if (this !is AppError.ScriptExecutionFailed || message.length > 4096) return false
     return message.trim().removePrefix("Error:").trim().split("||").all { part ->
         val group = part.trim()
-        val key = group.substringBefore(" [").removePrefix("所有API均失败(").removeSuffix(")")
-        if (AudioQuality.fromLxKey(key) == null || !group.startsWith("所有API均失败($key) [") ||
+        val rawKey = group.substringBefore(" [").removePrefix("所有API均失败(").removeSuffix(")").trim()
+        val key = rawKey.lowercase()
+        if (AudioQuality.fromLxKey(key) == null || !group.startsWith("所有API均失败($rawKey) [") ||
             !group.endsWith("]")) return@all false
         group.substringAfter(" [").dropLast(1).split('|').all { route ->
             val reason = route.substringAfter(':', "").trim()
-            reason == "响应中未找到有效链接" || reason == "不支持$key"
+            reason == "响应中未找到有效链接" || reason.equals("不支持$key", ignoreCase = true)
         }
     }
 }
 
 private val AGGREGATE_META_KEYWORDS = listOf(
-    "整合", "聚合", "合集", "多源", "多音源", "allinone", "all-in-one", "aggregate"
+    "整合", "聚合", "allinone", "all-in-one", "aggregate"
 )
 
 private val AGGREGATE_ROUTE_KEYWORDS = listOf(
-    "apiList", "endpoints", "providers", "所有API", "resolve-url"
+    "apiList", "providers", "所有API"
 )
 private val AGGREGATE_DISPATCH_MARKERS = listOf(
     "Promise.any", "Promise.race", "hedgeDelay", "totalTimeoutMs", "cooldown", "冷却", "所有API"
@@ -100,9 +104,17 @@ internal class ScriptPlayUrlResolver(
 
     private fun resolveIsAggregateScript(generation: Long?): Boolean {
         if (generation != null) {
-            cachedAggregateDecision?.takeIf { it.first == generation }?.let { return it.second }
+            cachedAggregateDecision?.takeIf { it.first == generation }?.let { cached ->
+                if (cached.second) return true
+                if (scriptEngine.hasObservedMultiUpstreamFanout) {
+                    cachedAggregateDecision = generation to true
+                    return true
+                }
+                return false
+            }
         }
-        val decision = isAggregateScript(scriptEngine.currentInitResult)
+        val decision = isAggregateScript(scriptEngine.currentInitResult) ||
+            scriptEngine.hasObservedMultiUpstreamFanout
         if (generation != null) {
             cachedAggregateDecision = generation to decision
         }
@@ -153,9 +165,31 @@ internal class ScriptPlayUrlResolver(
             }
             val stepStartMark = TimeSource.Monotonic.markNow()
             val result = if (candidates.size > 1) {
-                withTimeoutOrNull(singleQualityTimeoutMs) {
-                    scriptEngine.resolveMusicUrl(track, quality)
-                } ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                coroutineScope {
+                    val resolveDeferred = async(start = CoroutineStart.UNDISPATCHED) {
+                        scriptEngine.resolveMusicUrl(track, quality)
+                    }
+                    try {
+                        val initialWait = withTimeoutOrNull(singleQualityTimeoutMs) { resolveDeferred.await() }
+                        if (initialWait != null) {
+                            initialWait
+                        } else if (singleQualityTimeoutMs < AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS &&
+                            scriptEngine.hasObservedMultiUpstreamFanout
+                        ) {
+                            if (generation != null) {
+                                cachedAggregateDecision = generation to true
+                            }
+                            singleQualityTimeoutMs = AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS
+                            val extraWaitMs = AGGREGATE_SINGLE_QUALITY_TIMEOUT_MS - SINGLE_QUALITY_TIMEOUT_MS
+                            withTimeoutOrNull(extraWaitMs) { resolveDeferred.await() }
+                                ?: AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                        } else {
+                            AppResult.Failure(AppError.Timeout("解析音质 ${quality.lxKey} 超时"))
+                        }
+                    } finally {
+                        resolveDeferred.cancel()
+                    }
+                }
             } else {
                 scriptEngine.resolveMusicUrl(track, quality)
             }

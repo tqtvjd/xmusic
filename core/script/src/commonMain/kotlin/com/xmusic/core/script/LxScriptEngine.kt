@@ -38,6 +38,12 @@ interface LxScriptEngine {
         get() = null
 
     /**
+     * 当前运行会话是否已实际观测到单次解析向多上游/多线路发起扇出请求。
+     */
+    val hasObservedMultiUpstreamFanout: Boolean
+        get() = false
+
+    /**
      * 当前引擎的只读诊断快照：初始化耗时、失败阶段与首行原因、
      * 最近一次播放地址解析耗时以及已注册能力列表。未提供诊断能力的实现返回空快照。
      */
