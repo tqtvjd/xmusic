@@ -75,7 +75,7 @@ internal fun createAudioOnlyRenderersFactory(context: Context): RenderersFactory
             appContext,
             MediaCodecAdapter.Factory.getDefault(appContext),
             MediaCodecSelector.DEFAULT,
-            false,
+            true,
             eventHandler,
             audioListener,
             audioSink

@@ -43,4 +43,99 @@ class Media3PlaybackErrorClassificationTest {
         assertEquals(PlaybackErrorKind.GENERIC, classifyPlaybackErrorCode(code))
         assertFalse(isExternalSourcePlaybackErrorCode(code))
     }
+
+    @Test
+    fun `硬解失败归类为 UNSUPPORTED_FORMAT 以便触发坏缓存清理与换源兜底`() {
+        val code = PlaybackException.ERROR_CODE_DECODING_FAILED
+
+        assertEquals(PlaybackErrorKind.UNSUPPORTED_FORMAT, classifyPlaybackErrorCode(code))
+        assertFalse(isExternalSourcePlaybackErrorCode(code))
+    }
+
+    @Test
+    fun `卡顿超时错误仅在同一播放窗口且有意播放时触发一次原位自愈`() {
+        val timeout = PlaybackException.ERROR_CODE_TIMEOUT
+        assertTrue(isStuckPlayerTimeoutErrorCode(timeout))
+        assertFalse(isStuckPlayerTimeoutErrorCode(PlaybackException.ERROR_CODE_DECODING_FAILED))
+
+        assertTrue(
+            shouldAttemptStuckPlaybackSelfHeal(
+                errorCode = timeout,
+                currentWindowId = "xm-load:1:track-1",
+                lastRecoveredWindowId = null,
+                playWhenReady = true
+            )
+        )
+        assertFalse(
+            shouldAttemptStuckPlaybackSelfHeal(
+                errorCode = timeout,
+                currentWindowId = "xm-load:1:track-1",
+                lastRecoveredWindowId = "xm-load:1:track-1",
+                playWhenReady = true
+            )
+        )
+        assertFalse(
+            shouldAttemptStuckPlaybackSelfHeal(
+                errorCode = timeout,
+                currentWindowId = "xm-load:1:track-1",
+                lastRecoveredWindowId = null,
+                playWhenReady = false
+            )
+        )
+        assertTrue(
+            shouldAttemptStuckPlaybackSelfHeal(
+                errorCode = timeout,
+                currentWindowId = "xm-load:2:track-1",
+                lastRecoveredWindowId = "xm-load:1:track-1",
+                playWhenReady = true
+            )
+        )
+    }
+
+    @Test
+    fun `STATE_IDLE 先行回调时正确抑制 ERROR 泄露并在二次超时放行报错`() {
+        val timeout = PlaybackException.ERROR_CODE_TIMEOUT
+        val window = "xm-load:1:track-1"
+
+        // 1. onPlayerError 尚未标记但 STATE_IDLE 先回调时，应抑制 ERROR 防止击穿自愈
+        assertTrue(
+            shouldSuppressErrorForStuckSelfHeal(
+                errorCode = timeout,
+                currentWindowId = window,
+                lastRecoveredWindowId = null,
+                recoveryInFlightWindowId = null,
+                playWhenReady = true
+            )
+        )
+        // 2. 已进入 in-flight（lastRecovered 已记录、post 尚未执行），仍需保持抑制（即使期间用户暂停）
+        assertTrue(
+            shouldSuppressErrorForStuckSelfHeal(
+                errorCode = timeout,
+                currentWindowId = window,
+                lastRecoveredWindowId = window,
+                recoveryInFlightWindowId = window,
+                playWhenReady = false
+            )
+        )
+        // 3. 自愈执行完毕（in-flight 清零）后若同一窗口二次超时，不再抑制，正常上报 ERROR
+        assertFalse(
+            shouldSuppressErrorForStuckSelfHeal(
+                errorCode = timeout,
+                currentWindowId = window,
+                lastRecoveredWindowId = window,
+                recoveryInFlightWindowId = null,
+                playWhenReady = true
+            )
+        )
+        // 4. 非超时错误绝不抑制
+        assertFalse(
+            shouldSuppressErrorForStuckSelfHeal(
+                errorCode = PlaybackException.ERROR_CODE_DECODING_FAILED,
+                currentWindowId = window,
+                lastRecoveredWindowId = null,
+                recoveryInFlightWindowId = window,
+                playWhenReady = true
+            )
+        )
+    }
 }

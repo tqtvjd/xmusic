@@ -119,6 +119,10 @@ class Media3AudioPlayerEngine(
     /** 当前会话期望播放的唯一曲目 ID，在 MediaController 尚未完成切换前丢弃旧曲目轮询与回调。 */
     @Volatile
     private var expectedMediaId: String? = null
+    @Volatile
+    private var lastStuckRecoveryWindowId: String? = null
+    @Volatile
+    private var stuckRecoveryInFlightWindowId: String? = null
 
     private var instanceCounter = 0L
     private var seekRevision = 0L
@@ -127,6 +131,9 @@ class Media3AudioPlayerEngine(
     private fun listenerFor(owner: MediaController) = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (owner !== mediaController || isReleased.get()) return
+            if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) {
+                stuckRecoveryInFlightWindowId = null
+            }
             if (playbackState == Player.STATE_READY) {
                 prepareStartMark?.let { mark ->
                     logger.d(TAG, "Media3 缓冲就绪耗时: ${mark.elapsedNow().inWholeMilliseconds}ms")
@@ -164,6 +171,8 @@ class Media3AudioPlayerEngine(
             val isAutoAdvance = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
             expectedMediaId = mediaId
+            lastStuckRecoveryWindowId = null
+            stuckRecoveryInFlightWindowId = null
             logger.d(TAG, "播放器切换媒体项: $mediaId，原因=$reason，索引=$indexAtTransition")
             syncPlayerState(allowBufferingReset = true)
             if (player.isPlaying) startProgressPolling()
@@ -187,6 +196,59 @@ class Media3AudioPlayerEngine(
         override fun onPlayerError(error: PlaybackException) {
             if (owner !== mediaController || isReleased.get()) return
             if (owner.currentMediaItem?.mediaId != expectedMediaId || owner.playerError == null) return
+            val activeWindowId = expectedMediaId
+            if (shouldAttemptStuckPlaybackSelfHeal(
+                    errorCode = error.errorCode,
+                    currentWindowId = activeWindowId,
+                    lastRecoveredWindowId = lastStuckRecoveryWindowId,
+                    playWhenReady = owner.playWhenReady
+                )
+            ) {
+                lastStuckRecoveryWindowId = activeWindowId
+                stuckRecoveryInFlightWindowId = activeWindowId
+                val resumePositionMs = owner.currentPosition.coerceAtLeast(0L)
+                logger.w(TAG, "Media3 播放卡顿超时，尝试原位恢复一次: window=$activeWindowId, pos=${resumePositionMs}ms", error)
+                stopProgressPolling()
+                _engineState.update {
+                    it.copy(
+                        status = PlaybackStatus.BUFFERING,
+                        error = null
+                    )
+                }
+                mainHandler.post {
+                    val controller = mediaController?.takeIf { it === owner }
+                    if (controller == null || isReleased.get() || expectedMediaId != activeWindowId) {
+                        if (stuckRecoveryInFlightWindowId == activeWindowId) {
+                            stuckRecoveryInFlightWindowId = null
+                        }
+                        return@post
+                    }
+                    try {
+                        val shouldResumePlay = controller.playWhenReady
+                        controller.seekTo(resumePositionMs)
+                        controller.prepare()
+                        if (shouldResumePlay) {
+                            controller.play()
+                        }
+                    } catch (e: RuntimeException) {
+                        logger.w(TAG, "Media3 卡顿超时原位恢复失败", e)
+                        if (stuckRecoveryInFlightWindowId == activeWindowId) {
+                            stuckRecoveryInFlightWindowId = null
+                        }
+                        publishPlayerError(error)
+                        return@post
+                    } finally {
+                        if (stuckRecoveryInFlightWindowId == activeWindowId) {
+                            stuckRecoveryInFlightWindowId = null
+                        }
+                    }
+                }
+                return
+            }
+            publishPlayerError(error)
+        }
+
+        private fun publishPlayerError(error: PlaybackException) {
             val errorKind = classifyPlaybackError(error)
             if (isExternalSourcePlaybackError(error)) {
                 logger.w(TAG, "Media3 播放出错: ${error.errorCodeName}", error)
@@ -299,6 +361,8 @@ class Media3AudioPlayerEngine(
         commandGeneration.incrementAndGet()
         pendingActions.clear()
         expectedMediaId = id
+        lastStuckRecoveryWindowId = null
+        stuckRecoveryInFlightWindowId = null
     }
 
     override fun registerControls(controls: SessionControls) {
@@ -380,6 +444,8 @@ class Media3AudioPlayerEngine(
         stopProgressPolling()
         val window = newWindow(track)
         expectedMediaId = window
+        lastStuckRecoveryWindowId = null
+        stuckRecoveryInFlightWindowId = null
         val safeStartMs = startPositionMs.coerceAtLeast(0L)
         clockAnchor = PlaybackClockAnchor(positionMs = safeStartMs, speed = desiredPlaybackSpeed, isPlaying = false)
         _engineState.update {
@@ -680,9 +746,21 @@ class Media3AudioPlayerEngine(
         val position: Long
         val currentMediaId: String?
         try {
+            currentMediaId = controller.currentMediaItem?.mediaId
+            val playerError = controller.playerError
             status = when (controller.playbackState) {
                 Player.STATE_IDLE -> {
-                    if (controller.playerError != null) PlaybackStatus.ERROR else PlaybackStatus.IDLE
+                    when {
+                        playerError == null -> PlaybackStatus.IDLE
+                        shouldSuppressErrorForStuckSelfHeal(
+                            errorCode = playerError.errorCode,
+                            currentWindowId = currentMediaId,
+                            lastRecoveredWindowId = lastStuckRecoveryWindowId,
+                            recoveryInFlightWindowId = stuckRecoveryInFlightWindowId,
+                            playWhenReady = controller.playWhenReady
+                        ) -> PlaybackStatus.BUFFERING
+                        else -> PlaybackStatus.ERROR
+                    }
                 }
                 Player.STATE_BUFFERING -> PlaybackStatus.BUFFERING
                 Player.STATE_READY -> if (controller.isPlaying) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
@@ -691,7 +769,6 @@ class Media3AudioPlayerEngine(
             }
             duration = controller.duration.takeIf { it > 0L } ?: 0L
             position = controller.currentPosition.coerceAtLeast(0L)
-            currentMediaId = controller.currentMediaItem?.mediaId
         } catch (e: RuntimeException) {
             logger.w(TAG, "同步 MediaController 状态失败", e)
             return
@@ -748,9 +825,40 @@ internal fun isExternalSourcePlaybackErrorCode(errorCode: Int): Boolean =
 internal fun classifyPlaybackError(error: PlaybackException): PlaybackErrorKind =
     classifyPlaybackErrorCode(error.errorCode, extractHttpStatusCode(error.cause))
 
+internal fun isStuckPlayerTimeoutErrorCode(errorCode: Int): Boolean =
+    errorCode == PlaybackException.ERROR_CODE_TIMEOUT
+
+internal fun shouldAttemptStuckPlaybackSelfHeal(
+    errorCode: Int,
+    currentWindowId: String?,
+    lastRecoveredWindowId: String?,
+    playWhenReady: Boolean
+): Boolean = isStuckPlayerTimeoutErrorCode(errorCode) &&
+    playWhenReady &&
+    !currentWindowId.isNullOrBlank() &&
+    currentWindowId != lastRecoveredWindowId
+
+internal fun shouldSuppressErrorForStuckSelfHeal(
+    errorCode: Int,
+    currentWindowId: String?,
+    lastRecoveredWindowId: String?,
+    recoveryInFlightWindowId: String?,
+    playWhenReady: Boolean
+): Boolean {
+    if (!isStuckPlayerTimeoutErrorCode(errorCode) || currentWindowId.isNullOrBlank()) return false
+    if (recoveryInFlightWindowId == currentWindowId) return true
+    return shouldAttemptStuckPlaybackSelfHeal(
+        errorCode = errorCode,
+        currentWindowId = currentWindowId,
+        lastRecoveredWindowId = lastRecoveredWindowId,
+        playWhenReady = playWhenReady
+    )
+}
+
 internal fun classifyPlaybackErrorCode(errorCode: Int, httpStatusCode: Int? = null): PlaybackErrorKind {
     if (errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-        errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+        errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+        errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
     ) {
         return PlaybackErrorKind.UNSUPPORTED_FORMAT
     }

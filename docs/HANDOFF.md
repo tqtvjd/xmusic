@@ -31,6 +31,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2027-01-01 Sentry 稳定性问题修复（XMUSIC-J / XMUSIC-H / XMUSIC-K）与 XMUSIC-F 清理
+
+- **重复 Key 崩溃修复（`XMUSIC-J`）**：`SongListViewModel` 在读取本地歌单缓存、首屏拉取与分页合并时统一按 `"${platform.id}_${id}"` 去重；`SongListScreen` 在 `LazyVerticalGrid` 外层通过 `remember(state.items)` 统一去重后再派生 Featured 与网格项；`SwitchSourceDialog` 候选列表改用 `itemsIndexed` 并包含索引键。补充 `DiscoverCacheLifecycleTest` 跨页重复去重回归测试。
+- **硬解失败软解回退（`XMUSIC-H`）**：`AudioOnlyMediaComponents.createAudioOnlyRenderersFactory` 开启 `MediaCodecAudioRenderer` 的 `enableDecoderFallback = true`（覆盖初始化阶段回退）；`Media3AudioPlayerEngine.classifyPlaybackErrorCode` 将 `ERROR_CODE_DECODING_FAILED` 归类为 `PlaybackErrorKind.UNSUPPORTED_FORMAT`（保留内部错误日志级别），以便运行中硬解异常时自动驱逐坏缓存并降级/换源兜底。
+- **后台播放卡顿超时自愈（`XMUSIC-K`）**：`XMusicPlaybackService` 构建 `ExoPlayer` 时将 `setStuckPlayingDetectionTimeoutMs` 设为 `15_000ms`；`Media3AudioPlayerEngine` 对同一播放窗口首次 `ERROR_CODE_TIMEOUT` 触发单次原位 `seekTo` + `prepare` + 按需 `play` 自愈，并在 `syncPlayerState()` 与异常分支闭环抑制 `STATE_IDLE` 抢跑报错及暂停态误起播。补充 `Media3PlaybackErrorClassificationTest` 回归测试。
+- **Sentry 清理**：已将 `v1.4.0+` 早已支持的 `XMUSIC-F`（`utils.crypto.aesEncrypt`）在 Sentry 标记为 `resolved`。
+
 ### 2027-01-01 v1.4.2 发版准备与终验通过
 
 - 修复 `feature/mine/.../MineScreen.kt` 中「已缓存歌曲」入口标题未显式指定 `color = colors.onSurface` 导致的深色模式文字配色问题（`5117cec`）。

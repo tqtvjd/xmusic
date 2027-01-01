@@ -139,7 +139,7 @@ class SongListViewModel(
                 is AppResult.Success -> {
                     _state.update {
                         it.copy(
-                            items = (it.items + res.data.items).distinctBy { item -> item.id },
+                            items = (it.items + res.data.items).distinctBySongListKey(),
                             hasMore = res.data.hasMore,
                             currentPage = res.data.page,
                             isLoadingMore = false
@@ -224,7 +224,7 @@ class SongListViewModel(
 
         _state.update {
             it.copy(
-                items = cached?.items.orEmpty(),
+                items = cached?.items.orEmpty().distinctBySongListKey(),
                 isLoading = !useFreshCache,
                 isLoadingMore = false,
                 hasMore = cached != null && cached.items.size >= PAGE_SIZE,
@@ -262,7 +262,7 @@ class SongListViewModel(
             ensureActive()
             when (res) {
                 is AppResult.Success -> {
-                    val freshItems = res.data.items.distinctBy { it.id }
+                    val freshItems = res.data.items.distinctBySongListKey()
                     if (res.data.page == 1) cacheStorage.saveEntry(cacheKey, freshItems, clock())
                     val latest = _state.value
                     if (latest.selectedPlatform == expectedPlatform &&
@@ -310,3 +310,6 @@ class SongListViewModel(
         const val PAGE_SIZE = 30
     }
 }
+
+private fun List<SongListItem>.distinctBySongListKey(): List<SongListItem> =
+    distinctBy { "${it.platform.id}_${it.id}" }

@@ -207,6 +207,9 @@ fun SongListScreen(
             )
         }
 
+        val uniqueItems = remember(state.items) {
+            state.items.distinctBy { "${it.platform.id}_${it.id}" }
+        }
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(safeColumns),
@@ -220,7 +223,7 @@ fun SongListScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.weight(1f).fillMaxWidth().homeTabContentEnter(gridState, HomeSceneTab.DISCOVER)
         ) {
-            if (state.errorMessage != null && state.items.isNotEmpty()) {
+            if (state.errorMessage != null && uniqueItems.isNotEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "refresh_error") {
                     XMusicErrorBanner(
                         message = "歌单刷新失败，当前显示已缓存的歌单。",
@@ -229,7 +232,7 @@ fun SongListScreen(
                 }
             }
 
-            if (state.errorMessage != null && state.items.isEmpty()) {
+            if (state.errorMessage != null && uniqueItems.isEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "error") {
                     XMusicRequestErrorState(title = "歌单广场加载失败", onRetry = onRefresh)
                 }
@@ -245,7 +248,7 @@ fun SongListScreen(
                         alphaState = skeletonAlphaState
                     )
                 }
-            } else if (state.items.isEmpty()) {
+            } else if (uniqueItems.isEmpty()) {
                 item(span = { GridItemSpan(safeColumns) }, key = "empty") {
                     XMusicEmptyState(
                         icon = XMusicIcons.GridView,
@@ -254,7 +257,7 @@ fun SongListScreen(
                     )
                 }
             } else {
-                val featured = if (!gridOnly) state.items.firstOrNull() else null
+                val featured = if (!gridOnly) uniqueItems.firstOrNull() else null
                 if (featured != null) {
                     item(span = { GridItemSpan(safeColumns) }, key = "featured_playlist", contentType = "featured") {
                         FeaturedPlaylistHeroCard(
@@ -278,7 +281,7 @@ fun SongListScreen(
                         onChangeColumns = onChangeColumns
                     )
                 }
-                val gridItems = if (featured != null) state.items.drop(1) else state.items
+                val gridItems = if (featured != null) uniqueItems.drop(1) else uniqueItems
                 items(
                     items = gridItems,
                     key = { "${it.platform.id}_${it.id}" },

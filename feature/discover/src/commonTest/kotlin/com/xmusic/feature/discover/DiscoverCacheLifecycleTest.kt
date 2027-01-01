@@ -464,4 +464,57 @@ class DiscoverCacheLifecycleTest {
         assertEquals(listOf(cachedTrack), storage.entries.getValue("wy_hot").items)
         assertNotNull(vm.state.value.errorMessage)
     }
+
+    @Test
+    fun `歌单列表分页合并遇到重复平台与ID时自动去重并保持顺序`() = runTest {
+        val repo = object : MusicSourceRepository by FakeRepo() {
+            override suspend fun getSongLists(
+                platform: MusicPlatform,
+                sort: SongListSort,
+                page: Int,
+                limit: Int,
+                sortId: String?,
+                tagId: String?
+            ): AppResult<SongListPage> {
+                val items = if (page == 1) {
+                    listOf(
+                        SongListItem(id = "3823475", name = "歌单A", platform = platform),
+                        SongListItem(id = "998877", name = "歌单B", platform = platform)
+                    )
+                } else {
+                    listOf(
+                        SongListItem(id = "3823475", name = "歌单A重复", platform = platform),
+                        SongListItem(id = "556677", name = "歌单C", platform = platform)
+                    )
+                }
+                return AppResult.Success(
+                    SongListPage(
+                        items = items,
+                        total = 60,
+                        page = page,
+                        pageSize = limit,
+                        hasMore = page == 1
+                    )
+                )
+            }
+        }
+        val storage = FakeSongListStorage()
+        val vm = SongListViewModel(
+            repo,
+            FakePlayerController(),
+            backgroundScope,
+            initialPlatform = MusicPlatform.WY,
+            cacheStorage = storage,
+            clock = clock
+        )
+
+        vm.ensureLoaded()
+        runCurrent()
+        assertEquals(listOf("3823475", "998877"), vm.state.value.items.map { it.id })
+
+        vm.loadMore()
+        runCurrent()
+        assertEquals(listOf("3823475", "998877", "556677"), vm.state.value.items.map { it.id })
+        assertEquals("歌单A", vm.state.value.items.first().name)
+    }
 }

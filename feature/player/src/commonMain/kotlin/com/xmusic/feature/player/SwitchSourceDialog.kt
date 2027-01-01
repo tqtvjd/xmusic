@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -191,10 +191,10 @@ fun SwitchSourceDialog(
                         }
 
                         else -> {
-                            items(
+                            itemsIndexed(
                                 items = otherCandidates,
-                                key = { "${it.track.platform.id}_${it.track.id}" }
-                            ) { candidate ->
+                                key = { idx, it -> "${it.track.platform.id}_${it.track.id}_$idx" }
+                            ) { _, candidate ->
                                 SwitchSourceOptionRow(
                                     track = candidate.track,
                                     selected = false,

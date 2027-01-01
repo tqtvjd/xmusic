@@ -182,6 +182,7 @@ class XMusicPlaybackService : MediaLibraryService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(wakeMode)
+            .setStuckPlayingDetectionTimeoutMs(15_000)
             .build()
         observedExoPlayer = exoPlayer
 
