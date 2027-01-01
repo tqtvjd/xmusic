@@ -733,7 +733,7 @@ class DefaultAudioPlayerController(
         clearPendingNetworkRecovery()
         recovery.reset()
         queueManager.insertAndSelect(track)
-        loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true))
+        playSelectedTrack()
     }
 
     override fun playQueue(queue: List<Track>, startIndex: Int) = session.dispatch {
@@ -743,8 +743,23 @@ class DefaultAudioPlayerController(
             return@dispatch
         }
         recovery.reset()
-        queueManager.setQueue(queue, startIndex)
-        loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true))
+        // 从当前队列点选保留条目身份。列表快照已过期时仍按传入队列播放。
+        if (queue === _state.value.queue && startIndex in queue.indices && queue == queueManager.queue) {
+            queueManager.selectIndex(startIndex)
+        } else {
+            queueManager.setQueue(queue, startIndex)
+        }
+        playSelectedTrack()
+    }
+
+    private fun playSelectedTrack(action: String = "PLAY") {
+        // 此时队列已选中目标，旧资源的失效处理必须使用切换前的播放快照。
+        if (queueManager.currentTrack != _state.value.currentTrack) evictUnverifiedIfShortListened()
+        if (tryPlayPrepared(queueManager.currentIndex, action)) return
+        loadAndPlayCurrentTrack(
+            LoadRequest(startPositionMs = 0L, playWhenReady = true, action = action),
+            manualSelection = true
+        )
     }
 
     override fun togglePlayPause() = session.dispatch {
@@ -866,20 +881,23 @@ class DefaultAudioPlayerController(
         clearPendingNetworkRecovery()
         if (queueManager.queue.size <= 1) return@dispatch
         val next = nextTargetIndex() ?: return@dispatch
-        evictUnverifiedIfShortListened()
         logger.d(TAG, "队列下一首：索引 ${queueManager.currentIndex} -> $next，状态 ${state.value.status}")
         recovery.reset()
-        // 已预置的下一项与目标一致时，直接让播放器内部切换，避免重建媒体项进入 IDLE。
+        queueManager.selectIndex(next)
+        playSelectedTrack("NEXT")
+    }
+
+    /** 仅同队列的同一条目可直接切入引擎窗口，跨队列只接管解析结果。 */
+    private fun tryPlayPrepared(next: Int, action: String): Boolean {
         val plan = prefetch.plan
         val resource = plan?.resource?.takeIf {
-            plan.quality == effectiveRequestQuality() && plan.ready?.eligible?.invoke() == true &&
+            !plan.invalidated && plan.quality == effectiveRequestQuality() && plan.ready?.eligible?.invoke() == true &&
                 plan.entryId == queueManager.idAt(next)
         }
         if (!live.waitingForTransition && resource != null && next == plan.index &&
-            queueManager.queue.getOrNull(next) == plan.original
+            queueManager.currentTrack == plan.original
         ) {
             live.awaitTransition()
-            queueManager.selectIndex(next)
             temporaryQuality = null
             requestId++
             _state.update { it.copy(currentTrack = plan.original, currentIndex = next,
@@ -890,7 +908,7 @@ class DefaultAudioPlayerController(
             if (engine.playNextInPlaylist(resource.id)) {
                 val trace = ActiveLoadTrace(
                     reqId = requestId,
-                    action = "NEXT",
+                    action = action,
                     platform = plan.original.platform.id,
                     reqQuality = plan.quality.lxKey,
                     autoMode = (pluginSettings?.value?.effectiveAutoSwitchSourceMode ?: AutoSwitchSourceMode.PLAYABLE_FIRST).name,
@@ -919,12 +937,11 @@ class DefaultAudioPlayerController(
                         }
                     }
                 }
-                return@dispatch
+                return true
             }
             live.leaveTransition()
         }
-        queueManager.selectIndex(next)
-        loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true, action = "NEXT"))
+        return false
     }
 
     private fun nextTargetIndex(): Int? {
@@ -938,10 +955,9 @@ class DefaultAudioPlayerController(
     override fun skipToPrevious() = session.dispatch {
         clearPendingNetworkRecovery()
         if (queueManager.queue.size <= 1) return@dispatch
-        evictUnverifiedIfShortListened()
         recovery.reset()
         if (!queueManager.selectPrevious()) return@dispatch
-        loadAndPlayCurrentTrack(LoadRequest(startPositionMs = 0L, playWhenReady = true, action = "PREV"))
+        playSelectedTrack("PREV")
     }
 
     override fun seekTo(positionMs: Long) = session.dispatch {
@@ -1814,7 +1830,7 @@ class DefaultAudioPlayerController(
         isManualSwitch = isManualSwitch
     )
 
-    private fun loadAndPlayCurrentTrack(request: LoadRequest) {
+    private fun loadAndPlayCurrentTrack(request: LoadRequest, manualSelection: Boolean = false) {
         val track = queueManager.currentTrack ?: return
         pausedAtMs = null
         val selected = request.selected
@@ -1823,7 +1839,7 @@ class DefaultAudioPlayerController(
         live.leaveTransition()
         val wasPrepared = live.hasPreparedCurrentTrack
         val switchingTrack = live.activeEngineMediaId != null && live.activeEngineMediaId != track.id
-        if (switchingTrack) {
+        if (switchingTrack && !manualSelection) {
             evictUnverifiedIfShortListened()
         }
         if (!request.retried) {
@@ -1840,9 +1856,9 @@ class DefaultAudioPlayerController(
         val quality = currentRequestQuality()
         val allowQualityFallback = temporaryQuality == null
         val claimed = if (request.strictQualityCandidates == null && !request.onlineOnly && selected == null &&
-            request.startPositionMs == 0L && switchingTrack
+            request.startPositionMs == 0L && (manualSelection || switchingTrack)
         ) {
-            prefetch.take(queueManager.currentIndex, track, queueManager.currentId, quality)
+            prefetch.take(queueManager.currentIndex, track, queueManager.currentId, quality, manualSelection)
         } else null
         resolveJob?.cancel()
         clearPreloadedState()
@@ -2281,7 +2297,7 @@ class DefaultAudioPlayerController(
         val stream = active.target as? EnginePlayTarget.Stream ?: return
         val activeTrack = active.track
         invalidateUrl(activeTrack)
-        queueManager.currentTrack?.let { current ->
+        _state.value.currentTrack?.let { current ->
             if (current.id != activeTrack.id || current.platform != activeTrack.platform) {
                 invalidateUrl(current)
             }

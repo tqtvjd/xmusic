@@ -368,6 +368,126 @@ class DefaultAudioPlayerControllerTest {
         assertTrue(engine.preparedTracks.isEmpty())
     }
 
+    @Test
+    fun 手动点选队列歌单与搜索结果均接管在途预取() = runTest {
+        for (entry in listOf("队列", "歌单", "搜索", "下一首", "上一首")) {
+            val engine = FakeAudioPlayerEngine()
+            val gate = CompletableDeferred<Unit>()
+            val first = track("1")
+            val next = track("2")
+            val updated = next.copy(coverUrl = "https://mock.local/new.jpg")
+            val tail = track("3")
+            var calls = 0
+            val controller = createController(engine) { song, quality ->
+                if (song.id == next.id) {
+                    calls++
+                    gate.await()
+                }
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+            }
+            controller.playQueue(if (entry == "上一首") listOf(first, next) else listOf(first, next, tail))
+            runCurrent()
+            assertEquals(1, calls, entry)
+            when (entry) {
+                "队列" -> controller.playQueue(controller.state.value.queue, 1)
+                "歌单" -> controller.playTrack(updated, listOf(updated, tail))
+                "搜索" -> controller.playTrackInQueue(updated)
+                "上一首" -> controller.skipToPrevious()
+                else -> controller.skipToNext()
+            }
+            runCurrent()
+            assertEquals(1, calls, entry)
+            controller.pause()
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(1, calls, entry)
+            assertEquals(next.id, engine.preparedTracks.last().first.id)
+            assertEquals(PlaybackStatus.PAUSED, controller.state.value.status)
+            if (entry == "歌单" || entry == "搜索") {
+                assertEquals(updated.coverUrl, engine.preparedTracks.last().first.coverUrl)
+            }
+            if (entry == "歌单") assertEquals(listOf(updated, tail), controller.state.value.queue)
+            controller.release()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun 接管后再次切歌不会被迟到结果抢回播放() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val gate = CompletableDeferred<Unit>()
+        val songs = listOf(track("1"), track("2"), track("3"))
+        var calls = 0
+        val controller = createController(engine) { song, quality ->
+            if (song == songs[1]) {
+                calls++
+                gate.await()
+            }
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        controller.playQueue(songs)
+        runCurrent()
+        controller.playQueue(controller.state.value.queue, 1)
+        runCurrent()
+        assertEquals(1, calls)
+        controller.playQueue(controller.state.value.queue, 2)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(songs[2], controller.state.value.currentTrack)
+        assertEquals(listOf(songs[0], songs[2]), engine.preparedTracks.map { it.first })
+        controller.release()
+        runCurrent()
+    }
+
+    @Test
+    fun 同队列点选就绪项直接切入预置窗口不再装载() = runTest {
+        val engine = FakeAudioPlayerEngine()
+        val controller = createController(engine) { song, quality ->
+            AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}", quality, song.platform))
+        }
+        val songs = listOf(track("1"), track("2"), track("3"))
+        controller.playQueue(songs)
+        runCurrent()
+        controller.playQueue(controller.state.value.queue, 1)
+        runCurrent()
+        assertEquals(1, engine.playNextInPlaylistCalls)
+        assertEquals(1, engine.preparedTracks.size)
+        assertEquals(songs[1], controller.state.value.currentTrack)
+        assertEquals(1, controller.state.value.currentIndex)
+    }
+
+    @Test
+    fun 重建队列只复用仍然有效且音频身份一致的预取() = runTest {
+        for (scenario in listOf("有效", "换脚本", "换平台", "换音频", "换音质")) {
+            val engine = FakeAudioPlayerEngine()
+            val original = track("2")
+            var generation = 1L
+            var calls = 0
+            val controller = createController(engine, scriptGeneration = { generation }) { song, quality ->
+                if (song.id == original.id) calls++
+                AppResult.Success(ResolvedMusicUrl("https://mock.local/${song.id}/$calls", quality, song.platform))
+            }
+            controller.playQueue(listOf(track("1"), original))
+            runCurrent()
+            assertEquals(1, calls)
+            val target = when (scenario) {
+                "换平台" -> original.copy(platform = MusicPlatform.WY)
+                "换音频" -> original.copy(songMid = "其他版本")
+                else -> original
+            }
+            if (scenario == "换脚本") generation++
+            if (scenario == "换音质") controller.setPreferredQuality(AudioQuality.HIGH_320K)
+            controller.playQueue(listOf(target, track("3")))
+            runCurrent()
+            assertEquals(if (scenario == "有效") 1 else 2, calls, scenario)
+            assertEquals(target, controller.state.value.currentTrack, scenario)
+            controller.release()
+            runCurrent()
+        }
+    }
+
     private fun track(id: String) = Track(
         id = "kw_$id",
         songMid = id,

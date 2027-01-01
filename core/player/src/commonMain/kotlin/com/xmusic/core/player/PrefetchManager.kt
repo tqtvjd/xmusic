@@ -38,11 +38,22 @@ internal class PrefetchManager(private val scope: CoroutineScope, private val de
     private var lookup: Deferred<Resolution.Ready?>? = null
 
     /** 前台接管正在查询或已就绪的资源，预置的追加动作失效。 */
-    fun take(index: Int, track: Track, id: Long?, quality: AudioQuality): Deferred<Resolution.Ready?>? {
+    fun take(
+        index: Int, track: Track, id: Long?, quality: AudioQuality, manualSelection: Boolean
+    ): Deferred<Resolution.Ready?>? {
         val next = plan ?: return null
-        if (next.entryId != id || next.index != index || next.original != track ||
-            next.quality != quality || next.ready?.eligible?.invoke() == false
-        ) return null
+        if (next.invalidated || next.quality != quality || next.ready?.eligible?.invoke() == false) return null
+        // 点选可能重建队列，只转移解析任务，不沿用旧条目、播放历史或引擎窗口。
+        if (!manualSelection && (next.entryId != id || next.index != index)) return null
+        if (next.original != track) {
+            if (!manualSelection) return null
+            // 封面补全不会改变音频；版本、时长、可用音质与脚本参数仍须一致。
+            val updated = next.original.copy(
+                coverUrl = track.coverUrl,
+                coverResolvedByRepository = track.coverResolvedByRepository
+            )
+            if (updated != track) return null
+        }
         val claimed = lookup ?: return null
         lookup = null
         return claimed
