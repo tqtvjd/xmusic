@@ -64,6 +64,9 @@ class PlayerViewModel(
     init {
         scope.launch {
             playerController.state.collect { playback ->
+                if (_switchSourceState.value.targetTrack != null) {
+                    _switchSourceState.update { it.withActiveSource(playback) }
+                }
                 val trackKey = playback.currentTrack?.let { "${it.platform.id}:${it.id}" }
                 if (trackKey != lastObservedTrackKey) {
                     lastObservedTrackKey = trackKey
@@ -297,6 +300,14 @@ class PlayerViewModel(
         }
     }
 
+    private fun SwitchSourceUiState.withActiveSource(playback: PlaybackState): SwitchSourceUiState {
+        val original = targetTrack ?: return this
+        val active = playback.activeSourceTrack?.takeIf {
+            playback.isSourceSwitched && playback.currentTrack?.metadataCacheKey() == original.metadataCacheKey()
+        }
+        return if (activeTrack == active) this else copy(activeTrack = active)
+    }
+
     fun openSwitchSource(track: Track) {
         switchSourceJob?.cancel()
         _switchSourceState.value = SwitchSourceUiState(
@@ -304,7 +315,7 @@ class PlayerViewModel(
             isLoading = true,
             candidates = emptyList(),
             errorMessage = null
-        )
+        ).withActiveSource(playerController.state.value)
         loadSwitchSourceCandidates(track)
     }
 
@@ -331,6 +342,7 @@ class PlayerViewModel(
             try {
                 // 按当前已初始化脚本声明的支持平台剪枝，避免展示脚本不支持的平台导致点击换源必失败。
                 val scriptPlatforms = supportedSwitchPlatforms()
+                _switchSourceState.update { it.copy(originalSupported = scriptPlatforms?.contains(target.platform) != false) }
                 val targetPlatforms = scriptPlatforms?.filter { it != target.platform }
                 if (targetPlatforms != null && targetPlatforms.isEmpty()) {
                     _switchSourceState.update {

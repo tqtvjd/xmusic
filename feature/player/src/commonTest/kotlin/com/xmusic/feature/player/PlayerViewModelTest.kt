@@ -9,6 +9,7 @@ import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
+import com.xmusic.core.model.SwitchSourceCandidate
 import com.xmusic.core.model.Track
 import com.xmusic.core.player.AudioPlayerController
 import com.xmusic.core.player.LYRIC_OFFSET_LIMIT_MS
@@ -36,6 +37,10 @@ class PlayerViewModelTest {
     private class FakePlayerController : AudioPlayerController {
         val mutableState = MutableStateFlow(PlaybackState())
         var lastSeekMs: Long? = null
+        var switchRequest: Pair<Track, Track?>? = null
+        override fun switchTrackSource(replacement: Track, targetTrack: Track?) {
+            switchRequest = replacement to targetTrack
+        }
         override val state: StateFlow<PlaybackState> = mutableState.asStateFlow()
 
         override fun playTrack(track: Track, queue: List<Track>) = Unit
@@ -662,6 +667,38 @@ class PlayerViewModelTest {
         runCurrent()
         assertEquals(2, attempts)
         assertEquals(listOf("恢复后的歌词"), vm.state.value.lyricLines.map { it.text })
+    }
+
+    @Test
+    fun 换源后弹窗置顶实际音源且切换仍定位原队列曲目() = runTest {
+        val original = Track("1", "1", "曲目", "歌手", platform = MusicPlatform.KG)
+        val active = original.copy(platform = MusicPlatform.WY)
+        val another = original.copy(platform = MusicPlatform.KW)
+        val controller = FakePlayerController()
+        controller.mutableState.value = PlaybackState(
+            currentTrack = original, isSourceSwitched = true, activeSourceTrack = active,
+            activeSourcePlatform = active.platform
+        )
+        val repo = FakeSourceRepo(switchCandidatesProvider = { _, _ ->
+            AppResult.Success(listOf(active, active, another).map { SwitchSourceCandidate(it, 100, "最佳匹配") })
+        })
+        val vm = PlayerViewModel(controller, repo, backgroundScope)
+        vm.openSwitchSource(original)
+        runCurrent()
+        val state = vm.switchSourceState.value
+        assertEquals(active, state.activeTrack)
+        assertEquals(listOf(original, another), state.otherCandidates().map { it.track })
+        assertEquals(listOf(another), state.copy(originalSupported = false).otherCandidates().map { it.track })
+        vm.selectSwitchSourceCandidate(another)
+        assertEquals(another, controller.switchRequest?.first)
+        assertEquals(original, controller.switchRequest?.second)
+        vm.openSwitchSource(another)
+        runCurrent()
+        assertNull(vm.switchSourceState.value.activeTrack)
+        vm.openSwitchSource(original)
+        controller.mutableState.value = PlaybackState(currentTrack = original)
+        runCurrent()
+        assertNull(vm.switchSourceState.value.activeTrack)
     }
 
     @Test

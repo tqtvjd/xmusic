@@ -52,8 +52,25 @@ data class SwitchSourceUiState(
     val targetTrack: Track? = null,
     val isLoading: Boolean = false,
     val candidates: List<SwitchSourceCandidate> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val activeTrack: Track? = null,
+    val originalSupported: Boolean = true
 )
+
+/** 与原型一致，当前实际音源置顶。队列原曲仍可作为换回目标。 */
+internal fun SwitchSourceUiState.otherCandidates(): List<SwitchSourceCandidate> {
+    val original = targetTrack ?: return emptyList()
+    val current = activeTrack ?: original
+    return buildList {
+        if (originalSupported && (current.platform != original.platform || current.id != original.id)) {
+            add(SwitchSourceCandidate(original, 100, "最佳匹配"))
+        }
+        addAll(candidates.filterNot {
+            (it.track.platform == current.platform && it.track.id == current.id) ||
+                (it.track.platform == original.platform && it.track.id == original.id)
+        })
+    }
+}
 
 /**
  * 手动换源居中单选弹窗（24dp 圆角，背景与单选卡片严格对齐 H5 原型与「收藏到分组」弹窗）。
@@ -66,13 +83,9 @@ fun SwitchSourceDialog(
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val target = state.targetTrack ?: return
+    val target = state.activeTrack ?: state.targetTrack ?: return
     val colors = MaterialTheme.colorScheme
-    val otherCandidates = remember(state.candidates, target.platform, target.id) {
-        state.candidates.filterNot {
-            it.track.platform == target.platform && it.track.id == target.id
-        }
-    }
+    val otherCandidates = remember(state) { state.otherCandidates() }
 
     Dialog(
         onDismissRequest = onDismiss,
