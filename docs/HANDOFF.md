@@ -31,6 +31,33 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2027-01-02 v1.4.3 原子提交
+
+- 按歌词偏好测试、离线歌单缓存、系统暂停、换源状态、手动切歌预加载和版本准备拆为六次提交。提交前对完整工作区运行代码门禁、Debug 单测、模型 JVM 测试与 Debug 构建，全部通过。未重新构建签名包或发布。
+
+### 2027-01-02 v1.4.3 手动切歌接管预加载
+
+- 队列点选、歌单起播、搜索插播及上下一首统一经过 `playSelectedTrack`。同队列同条目可直接切入已预置窗口，重建队列只接管有效的解析任务。允许仅封面信息变化，保留音质、脚本有效性及音频元数据校验。
+- JVM 先复现点选及重建队列导致同一目标解析两次，再验证修复。播放器、模型、音源和播控工具共 512 项通过，含接管时暂停、快速改选、上一首命中及失效重解。
+
+- 工程门禁和 Debug 构建通过。[PLW110 隔离包复验](PLAYBACK_REGRESSION.md#手动切歌接管预加载)通过，临时包已卸载。现有正式签名候选包未包含本轮修改，发版前需重新构建签名包。
+
+### v1.4.3 手动切歌预加载复用核对
+
+- 只读核对播放逻辑。按下一首可接管匹配条目的在途解析或直接切入已预置项。队列点选走 `playQueue → setQueue`，重建条目 ID 后无法接管旧预取。未改播控行为，未新增实测。
+
+### 2027-01-01 PLW110 正式包复验与换源状态修复
+
+- 真机复现离线异源缓存播放时换源弹窗错误选中队列原曲。按现有 H5 绑定实际音源，保留队列原曲供切回。已补单测，代码门禁、Debug 单测与构建、扩展 JVM、原型同步、在线契约（60 通过、2 跳过）、Release 构建验签通过。R8 仍有 Kotlin 元数据警告。
+- 最新正式签名包为 `_reference/release/XMusic-1.4.3-20270101-234851-290-arm64-v8a.apk`，取代 19:03 的候选包。PLW110 23:49:00 同签名覆盖成功，设备摘要与本地一致。换源选中与失败回退、熄屏连切暂停及挂件通过。已恢复 Wi-Fi、原曲暂停 00:22、原歌词设置，临时宿主已撤权卸载，最近播放从 4 条增至 6 条。
+- [技术日志](releases/v1.4.3-tech.md)记录剩余限制。正式包悬浮窗受系统限制，新春未开放。未完成真实公网弱网、物理硬解失败和人声延迟测量。未提交、未打标或发布。
+
+### 2027-01-01 v1.4.3 候选包与专项回归
+
+- 相对 v1.4.2 纳入 9ddf51e、f9ded15，专项复验另修复加载时系统暂停被忽略及重复歌单导致离线缓存整批失效。更新版本兜底、[用户说明](releases/v1.4.3.md)、[技术日志](releases/v1.4.3-tech.md)及交接归档。未提交、未合并、未打标发布。
+- 显式指定 1.4.3，代码门禁、单测、扩展 JVM、Debug、原型同步、在线契约（60 通过、2 跳过）和 Release 签名验证通过。产物为 `_reference/release/XMusic-1.4.3-20270101-190346-752-arm64-v8a.apk`。R8 有 Kotlin 元数据兼容警告。
+- API 36 只读模拟器分开完成正式包覆盖冷启动、隔离包保数据、限速熄屏播控、超时及解码故障注入、重复歌单与语音时间轴回归。未改 PLW110。真实弱网、硬解回退、真人演唱同步、节日皮肤、小组件联动和多候选换源点选仍待补验。
+
 ### 2027-01-01 歌词功能合并提交
 
 - 按用户确认的最终方案，将歌词切换动画、全屏上下渐变遮罩、桌面歌词跟随封面取色及全封面对比度保护连同 H5 和回归测试合并为一次提交。以下分阶段记录保留验证过程，取色规则以全封面保护为准。
@@ -66,23 +93,13 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 - **后台播放卡顿超时自愈（`XMUSIC-K`）**：`XMusicPlaybackService` 构建 `ExoPlayer` 时将 `setStuckPlayingDetectionTimeoutMs` 设为 `15_000ms`；`Media3AudioPlayerEngine` 对同一播放窗口首次 `ERROR_CODE_TIMEOUT` 触发单次原位 `seekTo` + `prepare` + 按需 `play` 自愈，并在 `syncPlayerState()` 与异常分支闭环抑制 `STATE_IDLE` 抢跑报错及暂停态误起播。补充 `Media3PlaybackErrorClassificationTest` 回归测试。
 - **Sentry 清理**：已将 `v1.4.0+` 早已支持的 `XMUSIC-F`（`utils.crypto.aesEncrypt`）在 Sentry 标记为 `resolved`。
 
-### 2027-01-01 v1.4.2 发版准备与终验通过
-
-- 修复 `feature/mine/.../MineScreen.kt` 中「已缓存歌曲」入口标题未显式指定 `color = colors.onSurface` 导致的深色模式文字配色问题（`5117cec`）。
-- 已将 `v1.4.1` 至 `5117cec` 之间的全部核心模块 JVM 化、纯 JVM 压测调优升格、在线元数据边界规范化、展示层解耦及深色模式修复纳入 `v1.4.2`（`versionCode = 10402999`），更新 [`composeApp/build.gradle.kts`](../composeApp/build.gradle.kts) 兜底版本号为 `"1.4.2"`，并将本周期历史交接条目无损归档至 [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md)。
-- 已同步编写 [`docs/releases/v1.4.2.md`](releases/v1.4.2.md)、[`docs/releases/v1.4.2-tech.md`](releases/v1.4.2-tech.md) 与 [`docs/STATUS.md`](STATUS.md)。已完成终验门禁：`XMUSIC_RELEASE_VERSION_NAME=1.4.2` 下 `checkCodeGuardrails`、`testDebugUnitTest`、`:core:model:jvmTest`、`:core:source:jvmTest`、`:core:player:jvmTest`、`:tools:playback-bench:test` 与 `:composeApp:assembleDebug`（412 个任务，Debug APK `22,653,363` 字节 / `21.60 MB`，`versionName = "1.4.2"`，`versionCode = 10402999`）全部通过。
-
-### 2026-12-31 沉浸听歌小游戏 H5（已隔离至 feat/immersive-h5）
-
-- 原 `docs/ui-prototype/standalone/immersive.html` 沉浸听歌、音乐泡泡与指尖烟花 H5 实验原型（含 PLW110 5173 转发预览记录）已无损隔离至独立分支 `feat/immersive-h5`（`382a927`），不纳入 `v1.4.0`，留后续版本继续体验与同步 Compose。
-
 ## 5. 历史交接归档索引
 
 > 新会话接手**无需读取**以下归档；仅在排查历史版本问题、回溯真机验收数据或审查结论时按需查阅。
 
 | 版本系列 | 覆盖范围 | 日期区间 | 归档文件 |
 | :--- | :--- | :--- | :--- |
-| **v1.4** | v1.4.0 – v1.4.2 开发周期 | 2026-12-26 – 2027-01-01 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
+| **v1.4** | v1.4.0 – v1.4.3 开发周期 | 2026-12-26 – 2027-01-01 | [`docs/handoff-archive/v1.4.md`](handoff-archive/v1.4.md) |
 | **v1.3** | v1.3.0 – v1.3.3 | 2026-12-23 – 2026-12-26 | [`docs/handoff-archive/v1.3.md`](handoff-archive/v1.3.md) |
 | **v1.2** | v1.2.0 | 2026-12-22 – 2026-12-23 | [`docs/handoff-archive/v1.2.md`](handoff-archive/v1.2.md) |
 | **v1.1** | v1.1.0 – v1.1.5 | 2026-12-16 – 2026-12-22 | [`docs/handoff-archive/v1.1.md`](handoff-archive/v1.1.md) |
