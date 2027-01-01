@@ -305,9 +305,7 @@ class XMusicPlaybackService : MediaLibraryService() {
                 }
                 if (currentMediaItem != null) {
                     val controls = MediaActionBridge.controls ?: return
-                    if (!controls.actions().toggle) return
-                    if (!playWhenReady) controls.pause()
-                    else if (beginResumeForeground()) controls.play()
+                    controls.handleSystemPlayIntent(playWhenReady) { beginResumeForeground() }
                 } else if (playWhenReady) {
                     if (beginResumeForeground()) super.setPlayWhenReady(true)
                 }

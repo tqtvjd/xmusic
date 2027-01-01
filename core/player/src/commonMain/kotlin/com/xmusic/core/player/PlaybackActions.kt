@@ -34,3 +34,12 @@ class SessionControls(
     val previous: (() -> Unit)? = null,
     val stop: (() -> Unit)? = null
 )
+
+/** 系统明确请求暂停时，即使正在解析或缓冲，也要取消完成后的自动起播。 */
+internal fun SessionControls.handleSystemPlayIntent(playWhenReady: Boolean, beginResume: () -> Boolean) {
+    if (!playWhenReady) {
+        pause()
+    } else if (actions().toggle && beginResume()) {
+        play()
+    }
+}
