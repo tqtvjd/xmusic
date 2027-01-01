@@ -49,10 +49,15 @@ object MetadataNormalizer {
             AppResult.Success(build())
         }
 
+    private fun SongListItem.validFor(platform: MusicPlatform) =
+        this.platform == platform && id.isNotBlank() && name.isNotBlank()
+
     fun songLists(items: List<SongListItem>, platform: MusicPlatform): List<SongListItem> =
-        items.mapNotNull {
-            if (it.platform == platform && it.id.isNotBlank() && it.name.isNotBlank()) songList(it) else null
-        }.distinctBy { it.id }
+        items.mapNotNull { if (it.validFor(platform)) songList(it) else null }.distinctBy { it.id }
+
+    /** 旧缓存允许同一歌单重复出现，但任何损坏或串平台记录仍使整批失效。 */
+    fun cachedSongLists(items: List<SongListItem>, platform: MusicPlatform): List<SongListItem>? =
+        items.map { if (it.validFor(platform)) songList(it) else return null }.distinctBy { it.id }
 
     internal fun track(value: Track, platform: MusicPlatform): Track? {
         if (value.platform != platform || value.id.isBlank() || value.songMid.isBlank() || value.name.isBlank()) {

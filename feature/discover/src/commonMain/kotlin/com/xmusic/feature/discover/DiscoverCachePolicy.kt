@@ -19,7 +19,9 @@ internal fun LeaderboardCacheStorage.loadBoard(key: String, platform: MusicPlatf
     loadEntry(key)?.validated { MetadataNormalizer.tracks(it, platform) }
 
 internal fun SongListCacheStorage.loadLists(key: String, platform: MusicPlatform) =
-    loadEntry(key)?.validated { MetadataNormalizer.songLists(it, platform) }
+    loadEntry(key)?.let { entry ->
+        MetadataNormalizer.cachedSongLists(entry.items, platform)?.let { entry.copy(items = it) }
+    }
 
 private inline fun <T> DiscoverCacheEntry<T>.validated(normalize: (List<T>) -> List<T>): DiscoverCacheEntry<T>? {
     val valid = normalize(items)

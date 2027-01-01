@@ -33,6 +33,18 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoverCacheLifecycleTest {
+    @Test
+    fun 重复歌单缓存保留首项和时间但仍拒绝损坏或串平台数据() {
+        val storage = FakeSongListStorage()
+        val first = SongListItem(id = "1", name = "首项", platform = MusicPlatform.KW)
+        val second = first.copy(id = "2", name = "次项")
+        storage.saveEntry("列表", listOf(first, first.copy(name = "重复"), second), 123L)
+        assertEquals(DiscoverCacheEntry(listOf(first, second), 123L), storage.loadLists("列表", MusicPlatform.KW))
+        for (invalid in listOf(first.copy(platform = MusicPlatform.WY), first.copy(name = " "), first.copy(id = ""))) {
+            storage.saveEntry("列表", listOf(first, invalid), 123L)
+            assertEquals(null, storage.loadLists("列表", MusicPlatform.KW))
+        }
+    }
 
     private class FakeSongListStorage : SongListCacheStorage {
         val entries = mutableMapOf<String, DiscoverCacheEntry<SongListItem>>()
