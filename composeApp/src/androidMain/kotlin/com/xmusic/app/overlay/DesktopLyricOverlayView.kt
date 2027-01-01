@@ -34,6 +34,7 @@ internal interface DesktopLyricCallbacks {
     fun onPrevious()
     fun onTogglePlayPause()
     fun onNext()
+    fun onFollowCover()
     fun onSelectColor(colorArgb: Long)
     fun onStepFontSize(deltaSp: Int)
     fun onDragStarted()
@@ -75,6 +76,9 @@ internal class DesktopLyricOverlayView(
     }
 
     private val topBar: FrameLayout
+    private val linesContainer: LinearLayout
+    private var lastLineIndex: Int? = null
+    private var switchAnimation = true
     private val primaryLineView: KaraokeLyricLineView
     private val secondaryLineView: KaraokeLyricLineView
     private val controlsDrawer: FrameLayout
@@ -83,6 +87,14 @@ internal class DesktopLyricOverlayView(
     private val styleGearIcon: OverlayVectorIconView
     private val styleDrawer: FrameLayout
     private val styleRow: LinearLayout
+    private val autoDot = TextView(context).apply {
+        text = "✦"
+        gravity = Gravity.CENTER
+        setTextColor(Color.BLACK)
+        textSize = 14f
+    }
+    private var lastAccent: Long? = null
+    private var lastFollow: Boolean? = null
     private val colorDotViews = mutableListOf<Pair<Long, ColorDotView>>()
     private val sizeIncBtn: TextView
     private val sizeDecBtn: TextView
@@ -116,7 +128,7 @@ internal class DesktopLyricOverlayView(
         addView(topBar)
 
         // 2. 双行歌词区（居中描边 + 卡拉 OK 裁剪就绪）
-        val linesContainer = LinearLayout(context).apply {
+        linesContainer = LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(8), 0, dp(8), dp(4))
@@ -199,6 +211,14 @@ internal class DesktopLyricOverlayView(
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
+        dotsContainer.addView(FrameLayout(context).apply {
+            contentDescription = "跟随封面强调色"
+            setOnClickListener {
+                resetAutoHideTimer()
+                callbacks.onFollowCover()
+            }
+            addView(autoDot, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        }, LayoutParams(0, dp(44), 1f))
         PRESET_COLORS.forEach { (argb, label) ->
             val dot = ColorDotView(context, argb.toInt())
             val slot = FrameLayout(context).apply {
@@ -235,25 +255,42 @@ internal class DesktopLyricOverlayView(
         setTopBarClickable(false)
     }
 
-    fun applyPreferences(prefs: DesktopLyricPreferences) {
+    fun applyPreferences(prefs: DesktopLyricPreferences, coverAccent: Long?) {
+        if (lastAccent != coverAccent || lastFollow != prefs.followCover) {
+            lastAccent = coverAccent
+            lastFollow = prefs.followCover
+            autoDot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (coverAccent != null) {
+                    setColor(coverAccent.toInt())
+                } else {
+                    setGradientType(GradientDrawable.SWEEP_GRADIENT)
+                    setColors((PRESET_COLORS + PRESET_COLORS.first()).map { it.first.toInt() }.toIntArray())
+                }
+                if (prefs.followCover) setStroke(dp(2), Color.WHITE)
+            }
+            (autoDot.parent as View).isSelected = prefs.followCover
+        }
+        switchAnimation = prefs.switchAnimation
+        if (!switchAnimation) resetLineAnimation()
         isLocked = prefs.locked
-        currentColorArgb = prefs.highlightColorArgb
+        currentColorArgb = prefs.effectiveHighlight(coverAccent)
         currentFontSizeSp = prefs.fontSizeSp
 
         primaryLineView.configureStyle(
             textSizeSp = prefs.fontSizeSp.toFloat(),
-            highlightColor = prefs.highlightColorArgb.toInt(),
+            highlightColor = currentColorArgb.toInt(),
             isHighlightLine = true
         )
         secondaryLineView.configureStyle(
             textSizeSp = prefs.fontSizeSp.toFloat(),
-            highlightColor = prefs.highlightColorArgb.toInt(),
+            highlightColor = currentColorArgb.toInt(),
             isHighlightLine = false
         )
         secondaryLineView.visibility = if (prefs.doubleLine) VISIBLE else GONE
 
         colorDotViews.forEach { (argb, dot) ->
-            dot.setSelectedState(argb == currentColorArgb)
+            dot.setSelectedState(!prefs.followCover && argb == currentColorArgb)
         }
         sizeIncBtn.isEnabled = currentFontSizeSp < DesktopLyricPreferences.MAX_FONT_SIZE_SP
         sizeIncBtn.alpha = if (sizeIncBtn.isEnabled) 1f else 0.38f
@@ -271,13 +308,33 @@ internal class DesktopLyricOverlayView(
         playPauseIcon.setIconType(if (playing) OverlayIconType.PAUSE else OverlayIconType.PLAY)
     }
 
+    private fun resetLineAnimation() {
+        linesContainer.animate().cancel()
+        linesContainer.alpha = 1f
+        linesContainer.translationY = 0f
+    }
+
     fun updateLyrics(
         primaryText: String,
         secondaryText: String?,
         isWordByWord: Boolean,
         sungCharCount: Float,
-        showDoubleLine: Boolean
+        showDoubleLine: Boolean,
+        lineIndex: Int? = null
     ) {
+        // 逐字进度每帧刷新，只有行号变化才重新播放动画。
+        if (lastLineIndex != lineIndex) {
+            resetLineAnimation()
+            if (lastLineIndex != null && lineIndex != null && switchAnimation && ValueAnimator.areAnimatorsEnabled()) {
+                linesContainer.alpha = .24f
+                linesContainer.translationY = dp(8).toFloat()
+                linesContainer.animate().alpha(1f).translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(android.view.animation.PathInterpolator(.2f, .8f, .2f, 1f))
+                    .start()
+            }
+            lastLineIndex = lineIndex
+        }
         primaryLineView.setLineContent(primaryText, isWordByWord, sungCharCount)
         if (showDoubleLine) {
             secondaryLineView.visibility = VISIBLE

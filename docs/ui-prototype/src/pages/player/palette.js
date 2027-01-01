@@ -70,6 +70,14 @@ function tone({ h, s }, l, min = 0, max = 1) {
   return '#' + rgb.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
 }
 
+// 桌面歌词按白色未唱字限制所有封面的高亮亮度，近灰色使用稳定的蓝色。
+export function desktopLyricAccent(sample) {
+  if (!sample) return null;
+  const { h, s, l } = sample.main;
+  const chroma = s * (1 - Math.abs(2 * l - 1));
+  return tone({ h: chroma < .055 ? 210 : h, s: .85 }, .56, .22, .29);
+}
+
 function adaptive(color) {
   if (!color) return { h: 226, s: .11, l: .5 };
   const chroma = color.s * (1 - Math.abs(2 * color.l - 1));

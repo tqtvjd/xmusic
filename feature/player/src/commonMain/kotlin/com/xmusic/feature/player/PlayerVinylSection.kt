@@ -162,14 +162,23 @@ fun PlayerVinylSection(
             )
         }
 
-        // 双行歌词预览（点击切入歌词视图）
+        // 仅在同一曲目内切行时触发，前奏与首句使用不同的预览内容。
+        val preview = remember(track, selected, lyricLines.isEmpty()) { Animatable(1f) }
+        val previousLyricIndex = remember(preview) { mutableIntStateOf(activeLyricIndex) }
+        LaunchedEffect(preview, activeLyricIndex) {
+            if (selected && previousLyricIndex.intValue != activeLyricIndex && lyricLines.isNotEmpty()) {
+                previousLyricIndex.intValue = activeLyricIndex
+                preview.snapTo(0f)
+                preview.animateTo(1f, tween(220, easing = CubicBezierEasing(.2f, .8f, .2f, 1f)))
+            }
+        }
         val currentText = lyricLines.getOrNull(activeLyricIndex)?.text
-            ?: lyricLines.firstOrNull()?.text
+            ?: lyricLines.firstOrNull()?.let { "♪ 前奏" }
             ?: "暂无歌词，点击查看"
         val nextText = if (activeLyricIndex >= 0) {
             lyricLines.getOrNull(activeLyricIndex + 1)?.text.orEmpty()
         } else {
-            lyricLines.getOrNull(1)?.text.orEmpty()
+            lyricLines.firstOrNull()?.text.orEmpty()
         }
         Column(
             modifier = Modifier
@@ -178,6 +187,10 @@ fun PlayerVinylSection(
                 .then(transition.fade(PlayerFade.Preview))
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSwitchToLyrics)
+                .graphicsLayer {
+                    alpha = .24f + .76f * preview.value
+                    translationY = 6.dp.toPx() * (1f - preview.value)
+                }
                 .padding(horizontal = 12.dp, vertical = if (skin != null) 4.dp else 8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally

@@ -613,7 +613,18 @@
     -1px  1px 0 rgba(0,0,0,0.68), 1px  1px 0 rgba(0,0,0,0.68),
      0px  1px 3px rgba(0,0,0,0.45);
   max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-  transition:font-size .16s ease, color .18s ease;
+  transition:font-size .16s ease, color .26s ease;
+}
+@keyframes desktopLyricLineIn {
+  from { opacity:0.24; transform:translateY(8px); }
+  to { opacity:1; transform:translateY(0); }
+}
+.desktop-lyric-line.switching {
+  animation:desktopLyricLineIn .22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-lyric-line { transition:none; }
+  .desktop-lyric-line.switching { animation:none; }
 }
 .desktop-lyric-line.secondary { color:#fff; font-weight:600; font-size:0.88em; }
 /* 向下展开抽屉容器：grid-template-rows 0fr -> 1fr 平滑动画 */
@@ -656,10 +667,17 @@
   display:flex; align-items:center; justify-content:space-between; gap:8px;
   margin-top:12px; padding:10px 8px 2px; border-top:1px solid rgba(255,255,255,0.12);
 }
-.desktop-color-dots { display:flex; align-items:center; gap:12px; }
+.desktop-color-dots { display:flex; align-items:center; gap:9px; }
 .desktop-color-dot {
   width:24px; height:24px; border-radius:999px; border:2px solid transparent; cursor:pointer;
   display:inline-flex; align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700;
+  position:relative; transition:transform .16s ease, border-color .16s ease;
+}
+.desktop-color-dot.auto-cover {
+  background:conic-gradient(from 40deg, #ff7a6b, #f5b73b, #5ce08a, #4fc3f7, #ba68c8, #ff7a6b);
+}
+.desktop-color-dot.auto-cover::after {
+  content:'✦'; font-size:10px; line-height:1; text-shadow:0 1px 2px rgba(0,0,0,0.45);
 }
 .desktop-color-dot.active { border-color:rgba(255,255,255,0.92); transform:scale(1.06); }
 .desktop-size-btns { display:flex; align-items:center; gap:6px; }

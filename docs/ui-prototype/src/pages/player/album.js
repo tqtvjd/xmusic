@@ -1,5 +1,5 @@
 import { getPlayerPalette } from '../../skins/skin-manager.js';
-import { sampleCover, derivePalette } from './palette.js';
+import { sampleCover, derivePalette, desktopLyricAccent } from './palette.js';
 
 const phone = document.getElementById('phone');
 const samples = new Map();
@@ -31,6 +31,9 @@ function paintColors() {
   for (const [key, value] of Object.entries(colors)) {
     phone.style.setProperty('--music-' + (key === 'miniEnd' ? 'mini-end' : key), value);
   }
+  document.dispatchEvent(new CustomEvent('coveraccentchange', {
+    detail: { accent: desktopLyricAccent(lastSample) }
+  }));
 }
 document.addEventListener('skinpaint', paintColors);
 

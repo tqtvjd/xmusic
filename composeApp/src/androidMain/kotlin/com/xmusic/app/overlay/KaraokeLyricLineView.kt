@@ -23,6 +23,7 @@ internal class KaraokeLyricLineView(context: Context) : View(context) {
     private var isHighlightLine: Boolean = true
     private var isWordByWord: Boolean = false
     private var sungCharCount: Float = 0f
+    private var colorAnimator: android.animation.ValueAnimator? = null
     private var highlightColor: Int = DEFAULT_HIGHLIGHT_COLOR
     private var baseColor: Int = Color.WHITE
     private var textSizeSp: Float = 18f
@@ -65,12 +66,36 @@ internal class KaraokeLyricLineView(context: Context) : View(context) {
         this.textSizeSp = textSizeSp
         this.highlightColor = highlightColor
         this.isHighlightLine = isHighlightLine
-        if (sizeChanged || colorChanged) {
+        if (sizeChanged) {
             applyTypography()
             recomputeDisplayText(width - paddingLeft - paddingRight)
-            if (sizeChanged) requestLayout()
+            requestLayout()
             invalidate()
         }
+        if (colorChanged) {
+            colorAnimator?.cancel()
+            if (isHighlightLine && isShown && isLaidOut && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                // 切歌或手动选色都从当前帧续接，只改画笔色，不重新测量歌词。
+                colorAnimator = android.animation.ValueAnimator.ofArgb(highlightFillPaint.color, highlightColor).apply {
+                    duration = 260L
+                    addUpdateListener {
+                        highlightFillPaint.color = it.animatedValue as Int
+                        invalidate()
+                    }
+                    start()
+                }
+            } else {
+                highlightFillPaint.color = highlightColor
+                invalidate()
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        colorAnimator?.cancel()
+        colorAnimator = null
+        highlightFillPaint.color = highlightColor
+        super.onDetachedFromWindow()
     }
 
     fun setLineContent(
@@ -108,7 +133,6 @@ internal class KaraokeLyricLineView(context: Context) : View(context) {
         baseFillPaint.typeface = tf
 
         highlightFillPaint.textSize = px
-        highlightFillPaint.color = highlightColor
         highlightFillPaint.typeface = tf
     }
 

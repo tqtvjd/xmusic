@@ -1,6 +1,15 @@
 package com.xmusic.feature.player
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +83,8 @@ import com.xmusic.core.player.lyricOffsetKey
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+private val LyricLineEasing = CubicBezierEasing(.22f, 1f, .36f, 1f)
 
 /**
  * 歌词展示样式配置（对齐方式、字号档位、是否显示译文）。
@@ -323,12 +334,29 @@ fun PlayerLyricsSection(
         alignPopupTransition.targetState = showAlignPopup
     }
 
-    LaunchedEffect(selected, effectiveActiveIndex, lyricLines.size) {
-        if (selected && effectiveActiveIndex >= 0 && effectiveActiveIndex < lyricLines.size) {
-            listState.animateScrollToItem(
-                index = (effectiveActiveIndex - 2).coerceAtLeast(0)
-            )
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    val viewportDp = with(LocalDensity.current) { viewportHeight.toDp() }
+    LaunchedEffect(
+        selected, trackKey, effectiveActiveIndex, lyricLines, viewportHeight,
+        lyricFontSize, showLyricTranslation, showLyricRomaji, isLyricLoading, lyricError
+    ) {
+        if (!selected || viewportHeight == 0 || lyricLines.isEmpty() || isLyricLoading || lyricError != null) {
+            return@LaunchedEffect
         }
+        if (effectiveActiveIndex !in lyricLines.indices) {
+            listState.scrollToItem(0)
+            return@LaunchedEffect
+        }
+        // 等新行字号和译文完成测量。远距离跳转先定位，再按实际高度对齐行中心。
+        withFrameMillis { }
+        fun target() = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == effectiveActiveIndex }
+        val jump = target() == null
+        if (jump) listState.scrollToItem(effectiveActiveIndex)
+        val item = target() ?: return@LaunchedEffect
+        // LazyColumn 的偏移以顶部留白结束处为零点，即视口高度的 42%。
+        val distance = item.offset + item.size / 2f
+        if (jump) listState.scrollBy(distance)
+        else listState.animateScrollBy(distance, tween(420, easing = EaseOutCubic))
     }
 
     Column(
@@ -475,28 +503,51 @@ fun PlayerLyricsSection(
                         LyricTextAlign.CENTER -> TextAlign.Center
                         LyricTextAlign.RIGHT -> TextAlign.End
                     }
+                    val edgeFadeFraction = if (skin == null) .12f else .06f
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 24.dp),
+                        contentPadding = PaddingValues(top = viewportDp * .42f, bottom = viewportDp * .58f),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize().then(if (skin == null) Modifier else Modifier
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { viewportHeight = it.height }
                             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                             .drawWithCache {
                                 val mask = Brush.verticalGradient(
-                                    0f to Color.Transparent, .12f to Color.Black,
-                                    .88f to Color.Black, 1f to Color.Transparent
+                                    0f to Color.Transparent,
+                                    edgeFadeFraction to Color.Black,
+                                    (1f - edgeFadeFraction) to Color.Black,
+                                    1f to Color.Transparent
                                 )
                                 onDrawWithContent {
                                     drawContent()
                                     drawRect(mask, blendMode = BlendMode.DstIn)
                                 }
-                            })
+                            }
                     ) {
                         itemsIndexed(lyricLines) { index, line ->
                             val isActive = index == effectiveActiveIndex
+                            val emphasis by animateFloatAsState(
+                                targetValue = if (isActive) 1f else 0f,
+                                animationSpec = tween(340, easing = LyricLineEasing)
+                            )
+                            val pivot = when (lyricTextAlign) {
+                                LyricTextAlign.LEFT -> 0f
+                                LyricTextAlign.CENTER -> .5f
+                                LyricTextAlign.RIGHT -> 1f
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .graphicsLayer {
+                                        transformOrigin = TransformOrigin(pivot, .5f)
+                                        scaleX = .94f + .06f * emphasis
+                                        scaleY = scaleX
+                                        // 逐字行的未唱部分已有半透明底色，入场时减少叠加压暗。
+                                        val startAlpha = if (isActive && line.hasWordTimings) .68f else .48f
+                                        alpha = startAlpha + (1f - startAlpha) * emphasis
+                                        translationY = if (isActive) 8.dp.toPx() * (1f - emphasis) else 0f
+                                    }
                                     .clip(RoundedCornerShape(XMusicRadius.sm))
                                     .clickable { onSeekToLyricLine(index) }
                                     .padding(horizontal = 8.dp, vertical = 10.dp)
@@ -521,7 +572,7 @@ fun PlayerLyricsSection(
                                         color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
                                             ink.onSurface
                                         } else {
-                                            ink.onSurfaceVariant.copy(alpha = 0.6f)
+                                            ink.onSurfaceVariant
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()
@@ -538,7 +589,7 @@ fun PlayerLyricsSection(
                                         color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
                                             ink.primary.copy(alpha = 0.82f)
                                         } else {
-                                            ink.onSurfaceVariant.copy(alpha = 0.45f)
+                                            ink.onSurfaceVariant
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()
@@ -555,7 +606,7 @@ fun PlayerLyricsSection(
                                         color = (if (isActive) activeInk else inactiveInk) ?: if (isActive) {
                                             ink.onSurface.copy(alpha = 0.72f)
                                         } else {
-                                            ink.onSurfaceVariant.copy(alpha = 0.5f)
+                                            ink.onSurfaceVariant
                                         },
                                         textAlign = textAlign,
                                         modifier = Modifier.fillMaxWidth()

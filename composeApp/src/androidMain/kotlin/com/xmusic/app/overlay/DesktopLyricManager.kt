@@ -33,6 +33,10 @@ import com.xmusic.core.player.LyricDemandSource
 import com.xmusic.core.player.LyricTimeline
 import com.xmusic.core.player.ProgressDemandSource
 import com.xmusic.core.player.findActiveLyricIndex
+import androidx.compose.ui.graphics.toArgb
+import com.xmusic.core.designsystem.theme.desktopLyricAccent
+import com.xmusic.core.designsystem.theme.loadCoverSample
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -47,6 +51,7 @@ private data class DesktopLyricSyncSnapshot(
     val prefs: DesktopLyricPreferences,
     val showLyricRomaji: Boolean,
     val hasTrack: Boolean,
+    val coverUrl: String?,
     val status: PlaybackStatus,
     val lyricTrackKey: String?,
     val lyricLineCount: Int,
@@ -97,6 +102,9 @@ internal class DesktopLyricManager(
     private var isUserDragging: Boolean = false
     private var lockNotificationShown: Boolean = false
     private var observeJob: Job? = null
+    private var coverJob: Job? = null
+    private var sampledUrl: String? = null
+    private var coverAccent: Long? = null
     private var screenReceiverRegistered: Boolean = false
 
     private var latestPrefs: DesktopLyricPreferences = prefsViewModel.displayPreferences.value.desktopLyric
@@ -142,6 +150,7 @@ internal class DesktopLyricManager(
                     prefs = display.desktopLyric,
                     showLyricRomaji = display.showLyricRomaji,
                     hasTrack = playback.currentTrack != null,
+                    coverUrl = playback.currentTrack?.coverUrl,
                     status = playback.status,
                     lyricTrackKey = lyric.trackKey,
                     lyricLineCount = lyric.lyricLines.size,
@@ -260,7 +269,8 @@ internal class DesktopLyricManager(
 
         ensureWindowAttached(prefs)
         val view = overlayView ?: return
-        view.applyPreferences(prefs)
+        syncCover(playback.currentTrack?.coverUrl)
+        view.applyPreferences(prefs, coverAccent)
         view.updatePlayingState(playback.status == PlaybackStatus.PLAYING)
         applyWindowFlagsAndPosition(prefs)
 
@@ -346,7 +356,26 @@ internal class DesktopLyricManager(
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
+    // 仅在窗口可见且封面变化时采样。切歌和销毁窗口都会取消旧请求。
+    private fun syncCover(url: String?) {
+        if (sampledUrl == url) return
+        coverJob?.cancel()
+        sampledUrl = url
+        if (url.isNullOrBlank()) {
+            coverAccent = null
+            return
+        }
+        // 等新封面解码完成再换色，避免快速切歌时闪过手动预设色。
+        coverJob = scope.launch(Dispatchers.Main) {
+            val sample = loadCoverSample(context, url)
+            if (sampledUrl != url) return@launch
+            coverAccent = sample?.let { desktopLyricAccent(it).toArgb().toLong() and 0xffffffffL }
+            overlayView?.applyPreferences(latestPrefs, coverAccent)
+        }
+    }
+
     private fun detachWindow() {
+        syncCover(null)
         stopFrameLoop()
         isUserDragging = false
         val view = overlayView ?: return
@@ -415,6 +444,7 @@ internal class DesktopLyricManager(
         }
 
         view.updateLyrics(
+            lineIndex = effectiveIndex,
             primaryText = currentLine.text,
             secondaryText = secondaryText,
             isWordByWord = progress.isWordByWord,
@@ -461,8 +491,12 @@ internal class DesktopLyricManager(
             playbackControls.dispatch(PlaybackControls.Action.NEXT, playerController)
         }
 
+        override fun onFollowCover() {
+            prefsViewModel.updateDesktopLyric { it.copy(followCover = true) }
+        }
+
         override fun onSelectColor(colorArgb: Long) {
-            prefsViewModel.updateDesktopLyric { it.copy(highlightColorArgb = colorArgb) }
+            prefsViewModel.updateDesktopLyric { it.copy(highlightColorArgb = colorArgb, followCover = false) }
         }
 
         override fun onStepFontSize(deltaSp: Int) {

@@ -118,6 +118,7 @@ fun SettingsScreen(
     onOpenWebDavSettings: () -> Unit,
     onOpenLocalBackup: () -> Unit,
     onOpenAgreement: () -> Unit,
+    desktopLyricCoverUrl: String? = null,
     onToggleDesktopLyric: (Boolean) -> Unit = {},
     onUpdateDesktopLyric: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit = {},
     onToggleBluetoothLyric: (Boolean) -> Unit = {},
@@ -474,6 +475,10 @@ fun SettingsScreen(
     }
     if (showDesktopLyricDialog) {
         DesktopLyricDialog(
+            coverAccent = androidx.compose.runtime.key(desktopLyricCoverUrl) {
+                val sample = com.xmusic.core.designsystem.theme.rememberSampledCover(desktopLyricCoverUrl)
+                remember(sample) { sample?.let { com.xmusic.core.designsystem.theme.desktopLyricAccent(it) } }
+            },
             preferences = displayPreferences.desktopLyric,
             onToggleEnabled = onToggleDesktopLyric,
             onUpdate = onUpdateDesktopLyric,
@@ -710,6 +715,7 @@ private fun AutoSwitchSourceDialog(
 
 @Composable
 private fun DesktopLyricDialog(
+    coverAccent: Color?,
     preferences: DesktopLyricPreferences,
     onToggleEnabled: (Boolean) -> Unit,
     onUpdate: ((DesktopLyricPreferences) -> DesktopLyricPreferences) -> Unit,
@@ -768,36 +774,64 @@ private fun DesktopLyricDialog(
                     enabled = preferences.doubleLine,
                     onCheckedChange = { showTrans -> onUpdate { it.copy(showTranslation = showTrans) } }
                 )
+                Spacer(Modifier.height(10.dp))
+                DesktopLyricSwitchRow(
+                    title = "歌词切换动画",
+                    subtitle = "切行时以轻量淡入上浮过渡展示",
+                    checked = preferences.switchAnimation,
+                    enabled = true,
+                    onCheckedChange = { enabled -> onUpdate { it.copy(switchAnimation = enabled) } }
+                )
 
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 12.dp),
                     color = MaterialTheme.colorScheme.outlineVariant
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column(Modifier.fillMaxWidth()) {
                     Text(
                         text = "高亮配色",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val autoBrush = remember(coverAccent) {
+                            coverAccent?.let { SolidColor(it) } ?: Brush.sweepGradient(
+                                presetColors.map { Color(it.first) } + Color(presetColors.first().first)
+                            )
+                        }
+                        Box(
+                            Modifier.weight(1f).height(44.dp).clip(CircleShape)
+                                .semantics {
+                                    contentDescription = "跟随封面强调色"
+                                    selected = preferences.followCover
+                                }
+                                .clickable(role = Role.RadioButton) { onUpdate { it.copy(followCover = true) } },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier.size(28.dp).clip(CircleShape).background(autoBrush)
+                                    .then(if (preferences.followCover) {
+                                        Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    } else Modifier),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("✦", color = Color.Black, fontSize = 15.sp)
+                            }
+                        }
                         presetColors.forEach { (argb, label) ->
-                            val isSelected = preferences.highlightColorArgb == argb
+                            val isSelected = !preferences.followCover && preferences.highlightColorArgb == argb
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .weight(1f).height(44.dp)
                                     .clip(CircleShape)
                                     .semantics {
                                         contentDescription = "高亮配色$label"
                                         selected = isSelected
                                     }
                                     .clickable(role = Role.RadioButton) {
-                                        onUpdate { it.copy(highlightColorArgb = argb) }
+                                        onUpdate { it.copy(highlightColorArgb = argb, followCover = false) }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -829,6 +863,13 @@ private fun DesktopLyricDialog(
                     }
                 }
 
+                if (preferences.followCover) {
+                    Text(
+                        "当前跟随封面强调色，无封面时回退预设色",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

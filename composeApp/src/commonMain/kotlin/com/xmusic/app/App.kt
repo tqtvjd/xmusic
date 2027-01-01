@@ -1416,6 +1416,7 @@ fun App(
                                     widgetAdded = widgetAdded,
                                     onPinWidget = onPinWidget,
                                     onOpenAutoStart = onOpenAutoStart,
+                                    desktopLyricCoverUrl = playerState.playback.currentTrack?.coverUrl,
                                     onToggleDesktopLyric = onRequestDesktopLyricToggle,
                                     onUpdateDesktopLyric = userPrefsViewModel::updateDesktopLyric,
                                     onToggleBluetoothLyric = onRequestBluetoothLyricToggle,

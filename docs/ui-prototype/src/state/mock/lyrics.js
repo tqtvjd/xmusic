@@ -32,8 +32,8 @@ const LYRIC_TRANSLATIONS = [
   'When the sunny day finally arrives, maybe I will feel a little better'
 ];
 
-/* P2-03 歌词偏移：与 LYRICS 一一对应的模拟 LRC 时间戳（毫秒） */
-const LYRIC_TIMES = [0, 12000, 26000, 40000, 54000, 68000, 80000, 88000, 94000, 106000, 121000, 136000, 151000];
+/* P2-03 歌词偏移：与 LYRICS 一一对应的模拟 LRC 时间戳（毫秒，每句约 3.5–4.5s 便于原型观察滚动） */
+const LYRIC_TIMES = [0, 3500, 7500, 11500, 15500, 19500, 23500, 27500, 31500, 35500, 39500, 44000, 48500];
 const TRACK_DURATION_MS = 269000;
 
 /* 偏移按「平台 + 曲目标识」持久化；正值表示歌词整体延后（歌词比声音慢） */

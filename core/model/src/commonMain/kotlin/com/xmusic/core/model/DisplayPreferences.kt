@@ -75,8 +75,13 @@ data class DesktopLyricPreferences(
     val fontSizeSp: Int = DEFAULT_FONT_SIZE_SP,
     val highlightColorArgb: Long = DEFAULT_HIGHLIGHT_COLOR_ARGB,
     val doubleLine: Boolean = true,
-    val showTranslation: Boolean = true
+    val showTranslation: Boolean = true,
+    val switchAnimation: Boolean = true,
+    val followCover: Boolean = false
 ) {
+    fun effectiveHighlight(coverAccent: Long?): Long =
+        if (followCover && coverAccent != null) coverAccent else highlightColorArgb
+
     fun normalized(): DesktopLyricPreferences = copy(
         yFraction = yFraction.coerceIn(MIN_Y_FRACTION, MAX_Y_FRACTION),
         fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)

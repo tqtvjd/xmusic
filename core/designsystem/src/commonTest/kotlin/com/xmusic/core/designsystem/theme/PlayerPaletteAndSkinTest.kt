@@ -5,6 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.xmusic.core.model.PlayerPalettePolicy
 import com.xmusic.core.model.PlayerPaletteWeight
 import kotlin.test.Test
@@ -14,6 +15,30 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlayerPaletteAndSkinTest {
+    @Test
+    fun 所有封面高亮色量化后与白色未唱字保持对比() {
+        for (hue in 0 until 360 step 10) {
+            for (saturation in listOf(0.0, .1, .19, .2, .5, .9, 1.0)) {
+                for (lightness in listOf(.02, .3, .5, .8, .98)) {
+                    val main = HslColor(hue.toDouble(), saturation, lightness)
+                    val color = Color(desktopLyricAccent(CoverSample(main, main)).toArgb())
+                    assertTrue(1.05 / (color.luminance() + .05) >= 3.0, main.toString())
+                    if (saturation == 0.0) assertTrue(color.blue > color.red)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun 鲜艳封面保留紫色和橙色色相() {
+        val purple = HslColor(273.0, .47, .28)
+        val orange = HslColor(31.0, .51, .34)
+        val cool = desktopLyricAccent(CoverSample(purple, purple))
+        val warm = desktopLyricAccent(CoverSample(orange, orange))
+        assertTrue(cool.blue > cool.red && cool.red > cool.green)
+        assertTrue(warm.red > warm.green && warm.green > warm.blue)
+    }
+
     @Test
     fun 默认主题随封面变化且各背景均受亮度限制() {
         val skin: FestivalSkin? = null

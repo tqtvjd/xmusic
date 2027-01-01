@@ -148,6 +148,14 @@ private fun tone(hsl: HslColor, l: Double, minLum: Double = 0.0, maxLum: Double 
     )
 }
 
+/** 所有封面的桌面歌词高亮色与白色未唱字至少保持 3:1 对比度，近灰色使用稳定的蓝色。 */
+fun desktopLyricAccent(sample: CoverSample): Color {
+    val (h, s, l) = sample.main
+    val chroma = s * (1.0 - abs(2.0 * l - 1.0))
+    val hue = if (chroma < .055) 210.0 else h
+    return tone(HslColor(hue, .85, .56), .56, minLum = .22, maxLum = .29)
+}
+
 private fun adaptive(color: HslColor?): HslColor {
     if (color == null) return HslColor(226.0, 0.11, 0.5)
     val chroma = color.s * (1.0 - abs(2.0 * color.l - 1.0))

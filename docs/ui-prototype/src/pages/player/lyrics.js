@@ -36,6 +36,9 @@ function saveLyricOffsets() {
    P2-03 歌词偏移：数据、换算、图标入口与 Popup 浮层
    ============================================================ */
 let lastHighlightedLyricIndex = null;
+let lastPreviewLyricIndex = null;
+let lyricScrollRafId = null;
+let desktopLyricPreviewTimer = null;
 let playbackTicker = null;
 let lastPlaybackTick = 0;
 let lyricOffsetPopupOpen = false;
@@ -126,7 +129,7 @@ function renderLyricLines() {
   const index = activeLyricIndexAt(state.playbackMs);
   container.dataset.lyricSize = state.lyricFontSize;
   container.innerHTML = LYRICS.map((line, i) => `
-    <div class="lyric-line ${i === index ? 'active' : ''}" data-lyric-index="${i}"
+    <div class="lyric-line ${i % 2 === 0 ? 'word-timed' : ''} ${i === index ? 'active' : ''}" data-lyric-index="${i}"
       onclick="seekToLyricLine(${i})">
       <div>${line}</div>
       ${state.showLyricTranslation && LYRIC_TRANSLATIONS[i] ? `<div class="lyric-trans">${LYRIC_TRANSLATIONS[i]}</div>` : ''}
@@ -142,32 +145,80 @@ function renderLyricPreview(index) {
   const next = document.getElementById('fp-lyric-next');
   if (!current) return;
   if (state.lyricStatus === 'empty') {
+    lastPreviewLyricIndex = null;
     current.textContent = '暂无歌词，点击查看';
     next.textContent = '';
     return;
   }
+  const changed = lastPreviewLyricIndex !== null && index !== lastPreviewLyricIndex;
+  lastPreviewLyricIndex = index;
   current.textContent = index >= 0 ? LYRICS[index] : '♪ 前奏';
   next.textContent = index + 1 < LYRICS.length ? LYRICS[index + 1] : '';
+  if (changed) {
+    [current, next].forEach(el => {
+      if (!el) return;
+      el.classList.remove('switching');
+      void el.offsetWidth;
+      el.classList.add('switching');
+    });
+  }
 }
 
-function scrollActiveLyricIntoView(index) {
+function scrollActiveLyricIntoView(index, instant = false) {
   const stage = document.getElementById('fp-lyrics-stage');
   const container = document.getElementById('lyrics-scroll');
   if (!stage || !container || !stage.classList.contains('active') || index < 0) return;
   const line = container.querySelector(`.lyric-line[data-lyric-index="${index}"]`);
   if (!line) return;
-  const top = line.offsetTop - container.clientHeight / 2 + line.offsetHeight / 2;
-  container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  const targetTop = Math.max(0, line.offsetTop - container.clientHeight * 0.42 + line.offsetHeight / 2);
+  if (lyricScrollRafId != null) {
+    cancelAnimationFrame(lyricScrollRafId);
+    lyricScrollRafId = null;
+  }
+  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (instant || reduceMotion) {
+    container.scrollTop = targetTop;
+    return;
+  }
+  const startTop = container.scrollTop;
+  const delta = targetTop - startTop;
+  if (Math.abs(delta) < 1) {
+    container.scrollTop = targetTop;
+    return;
+  }
+  const durationMs = 420;
+  const startTime = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - startTime) / durationMs);
+    const eased = 1 - Math.pow(1 - t, 3);
+    container.scrollTop = startTop + delta * eased;
+    if (t < 1) {
+      lyricScrollRafId = requestAnimationFrame(step);
+    } else {
+      lyricScrollRafId = null;
+    }
+  };
+  lyricScrollRafId = requestAnimationFrame(step);
 }
 
 function updateLyricHighlight(index) {
   const container = document.getElementById('lyrics-scroll');
   if (!container) return;
+  const changed = index !== lastHighlightedLyricIndex;
   container.querySelectorAll('.lyric-line').forEach(line => {
-    line.classList.toggle('active', Number(line.dataset.lyricIndex) === index);
+    const isActive = Number(line.dataset.lyricIndex) === index;
+    line.classList.toggle('active', isActive);
+    if (changed) line.classList.remove('line-entering');
   });
-  if (index !== lastHighlightedLyricIndex) {
+  if (changed) {
     lastHighlightedLyricIndex = index;
+    if (index >= 0) {
+      const activeLine = container.querySelector(`.lyric-line[data-lyric-index="${index}"]`);
+      if (activeLine) {
+        void activeLine.offsetWidth;
+        activeLine.classList.add('line-entering');
+      }
+    }
     scrollActiveLyricIntoView(index);
   }
 }
@@ -348,7 +399,11 @@ function alignmentIcon(value) {
   return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M${x} 10h12M3 15h18M${x} 20h12"/></svg>`;
 }
 function applyLyricAlignment(value) {
-  document.getElementById('lyrics-scroll').style.textAlign = value;
+  const scroller = document.getElementById('lyrics-scroll');
+  if (scroller) {
+    scroller.style.textAlign = value;
+    scroller.dataset.align = value;
+  }
   alignEntry.innerHTML = alignmentIcon(value);
   alignEntry.setAttribute('aria-label', `歌词显示，当前${alignLabels[value]}`);
   alignScrim.querySelectorAll('.alignment-options button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.value === value)));
@@ -378,6 +433,24 @@ function toggleLyricRomaji() {
   showProtoToast(state.showLyricRomaji ? '已开启音译 / 罗马音显示' : '已关闭音译 / 罗马音显示');
 }
 const DESKTOP_LYRIC_COLORS = ['#FF5A5F', '#4FC3F7', '#5CE08A', '#F5B73B', '#BA68C8'];
+function effectiveDesktopLyricColor() {
+  if (state.desktopLyricFollowCover) {
+    return state.desktopLyricCoverAccent || state.desktopLyricColor;
+  }
+  return state.desktopLyricColor;
+}
+document.addEventListener('coveraccentchange', e => {
+  state.desktopLyricCoverAccent = e.detail?.accent || null;
+  if (state.desktopLyricFollowCover) {
+    syncDesktopLyricUi();
+    if (document.getElementById('dialog-scrim')?.classList.contains('active')) {
+      const autoDot = document.querySelector('#dialog-scrim .desktop-color-dot.auto-cover');
+      if (autoDot && state.desktopLyricCoverAccent) {
+        autoDot.style.background = state.desktopLyricCoverAccent;
+      }
+    }
+  }
+});
 function syncDesktopLyricUi() {
   const sw = document.getElementById('lyric-desktop-switch');
   const sub = document.getElementById('lyric-desktop-sub');
@@ -407,7 +480,7 @@ function syncDesktopLyricUi() {
   }
   if (banner) banner.classList.toggle('active', state.desktopLyricLocked);
   if (line1) {
-    line1.style.color = state.desktopLyricColor;
+    line1.style.color = effectiveDesktopLyricColor();
     line1.style.fontSize = `${state.desktopLyricFontSize}px`;
   }
   if (line2) {
@@ -423,9 +496,12 @@ function syncDesktopLyricUi() {
       : '<path d="M8 5.5v13l11-6.5-11-6.5z"/>';
   }
   if (dots) {
-    dots.innerHTML = DESKTOP_LYRIC_COLORS.map(c =>
-      `<button type="button" class="desktop-color-dot ${state.desktopLyricColor === c ? 'active' : ''}" style="background:${c}" onclick="setDesktopLyricColor('${c}')">${state.desktopLyricColor === c ? '✓' : ''}</button>`
+    const autoStyle = state.desktopLyricCoverAccent ? `style="background:${state.desktopLyricCoverAccent}"` : '';
+    const autoDot = `<button type="button" class="desktop-color-dot auto-cover ${state.desktopLyricFollowCover ? 'active' : ''}" ${autoStyle} title="跟随封面强调色" aria-label="跟随封面强调色" onclick="toggleDesktopLyricFollowCover()"></button>`;
+    const presetDots = DESKTOP_LYRIC_COLORS.map(c =>
+      `<button type="button" class="desktop-color-dot ${!state.desktopLyricFollowCover && state.desktopLyricColor === c ? 'active' : ''}" style="background:${c}" onclick="setDesktopLyricColor('${c}')">${!state.desktopLyricFollowCover && state.desktopLyricColor === c ? '✓' : ''}</button>`
     ).join('');
+    dots.innerHTML = autoDot + presetDots;
   }
 }
 function toggleDesktopLyricFromPopup() {
@@ -435,18 +511,39 @@ function toggleDesktopLyricFromPopup() {
   renderSettings();
   showProtoToast(state.desktopLyricEnabled ? '已开启桌面歌词（切至桌面自动浮现）' : '已关闭桌面歌词');
 }
+function startDesktopLyricPreviewTimer() {
+  stopDesktopLyricPreviewTimer();
+  const stage = document.getElementById('desktop-lyric-stage');
+  if (!stage?.classList.contains('active') || !state.desktopLyricPlaying) return;
+  desktopLyricPreviewTimer = setInterval(() => {
+    if (!document.getElementById('desktop-lyric-stage')?.classList.contains('active') || !state.desktopLyricPlaying) {
+      stopDesktopLyricPreviewTimer();
+      return;
+    }
+    stepDesktopLyricPreviewLine();
+  }, 2400);
+}
+function stopDesktopLyricPreviewTimer() {
+  if (desktopLyricPreviewTimer != null) {
+    clearInterval(desktopLyricPreviewTimer);
+    desktopLyricPreviewTimer = null;
+  }
+}
 function openDesktopLyricStage() {
   state.desktopLyricEnabled = true;
   state.desktopLyricPanelOpen = true;
   state.desktopLyricStyleOpen = false;
   syncDesktopLyricUi();
   document.getElementById('desktop-lyric-stage')?.classList.add('active');
+  startDesktopLyricPreviewTimer();
 }
 function closeDesktopLyricStage(openPlayer) {
+  stopDesktopLyricPreviewTimer();
   document.getElementById('desktop-lyric-stage')?.classList.remove('active');
   if (openPlayer) jumpTo('player-lyrics');
 }
 function disableDesktopLyricFromStage() {
+  stopDesktopLyricPreviewTimer();
   state.desktopLyricEnabled = false;
   state.desktopLyricLocked = false;
   state.desktopLyricPanelOpen = false;
@@ -537,11 +634,55 @@ function unlockDesktopLyricPreview() {
 function toggleDesktopLyricPlayPreview() {
   state.desktopLyricPlaying = !state.desktopLyricPlaying;
   syncDesktopLyricUi();
+  if (state.desktopLyricPlaying) {
+    startDesktopLyricPreviewTimer();
+  } else {
+    stopDesktopLyricPreviewTimer();
+  }
 }
 function setDesktopLyricColor(color) {
+  state.desktopLyricFollowCover = false;
   state.desktopLyricColor = color;
   syncDesktopLyricUi();
   if (document.getElementById('dialog-scrim')?.classList.contains('active')) openDesktopLyricDialog();
+}
+function toggleDesktopLyricFollowCover() {
+  state.desktopLyricFollowCover = true;
+  syncDesktopLyricUi();
+  if (document.getElementById('dialog-scrim')?.classList.contains('active')) openDesktopLyricDialog();
+  showProtoToast(
+    state.desktopLyricCoverAccent
+      ? '已开启跟随封面强调色'
+      : '已开启跟随封面强调色（无封面时回退预设色）'
+  );
+}
+function toggleDesktopLyricSwitchAnimation() {
+  state.desktopLyricSwitchAnimation = !state.desktopLyricSwitchAnimation;
+  if (document.getElementById('dialog-scrim')?.classList.contains('active')) openDesktopLyricDialog();
+}
+function triggerDesktopLyricLineAnim(el) {
+  if (!el || !state.desktopLyricSwitchAnimation) return;
+  el.classList.remove('switching');
+  void el.offsetWidth;
+  el.classList.add('switching');
+}
+function stepDesktopLyricPreviewLine() {
+  if (!LYRICS.length) return;
+  state.desktopLyricPreviewIndex = (state.desktopLyricPreviewIndex + 1) % LYRICS.length;
+  const idx = state.desktopLyricPreviewIndex;
+  const line1 = document.getElementById('desktop-lyric-line-1');
+  const line2 = document.getElementById('desktop-lyric-line-2');
+  if (line1) {
+    line1.textContent = LYRICS[idx];
+    triggerDesktopLyricLineAnim(line1);
+  }
+  if (line2) {
+    const trans = state.desktopLyricShowTranslation && LYRIC_TRANSLATIONS[idx]
+      ? LYRIC_TRANSLATIONS[idx]
+      : (LYRICS[(idx + 1) % LYRICS.length] || '');
+    line2.textContent = trans;
+    if (state.desktopLyricDoubleLine) triggerDesktopLyricLineAnim(line2);
+  }
 }
 function stepDesktopLyricFontSize(delta) {
   state.desktopLyricFontSize = Math.max(14, Math.min(28, state.desktopLyricFontSize + delta));
@@ -580,12 +721,21 @@ function openDesktopLyricDialog() {
         </div>
         <div class="m3-switch ${state.desktopLyricShowTranslation ? 'on' : ''}"><div class="m3-switch-thumb"></div></div>
       </div>
+      <div class="lyric-toggle-row" onclick="toggleDesktopLyricSwitchAnimation()" style="cursor:pointer;">
+        <div>
+          <div class="lyric-display-label" style="color:var(--color-on-surface);">歌词切换动画</div>
+          <div style="font-size:11px;color:var(--color-on-surface-variant);margin-top:2px;">切行时以轻量淡入上浮过渡展示</div>
+        </div>
+        <div class="m3-switch ${state.desktopLyricSwitchAnimation ? 'on' : ''}"><div class="m3-switch-thumb"></div></div>
+      </div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding-top:4px;">
         <span class="lyric-display-label" style="color:var(--color-on-surface);">高亮配色</span>
         <div class="desktop-color-dots">
-          ${DESKTOP_LYRIC_COLORS.map(c => `<button type="button" class="desktop-color-dot ${state.desktopLyricColor === c ? 'active' : ''}" style="background:${c};border-color:${state.desktopLyricColor === c ? 'var(--color-on-surface)' : 'transparent'}" onclick="setDesktopLyricColor('${c}')">${state.desktopLyricColor === c ? '✓' : ''}</button>`).join('')}
+          <button type="button" class="desktop-color-dot auto-cover ${state.desktopLyricFollowCover ? 'active' : ''}" style="${state.desktopLyricCoverAccent ? `background:${state.desktopLyricCoverAccent};` : ''}border-color:${state.desktopLyricFollowCover ? 'var(--color-on-surface)' : 'transparent'}" title="跟随封面强调色" aria-label="跟随封面强调色" onclick="toggleDesktopLyricFollowCover()"></button>
+          ${DESKTOP_LYRIC_COLORS.map(c => `<button type="button" class="desktop-color-dot ${!state.desktopLyricFollowCover && state.desktopLyricColor === c ? 'active' : ''}" style="background:${c};border-color:${!state.desktopLyricFollowCover && state.desktopLyricColor === c ? 'var(--color-on-surface)' : 'transparent'}" onclick="setDesktopLyricColor('${c}')">${!state.desktopLyricFollowCover && state.desktopLyricColor === c ? '✓' : ''}</button>`).join('')}
         </div>
       </div>
+      ${state.desktopLyricFollowCover ? '<div style="font-size:11px;color:var(--color-on-surface-variant);margin-top:-6px;text-align:right;">当前跟随封面强调色，无封面时回退预设色</div>' : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;">
         <span class="lyric-display-label" style="color:var(--color-on-surface);">字号大小 (${state.desktopLyricFontSize}sp)</span>
         <div class="desktop-size-btns">
@@ -756,7 +906,11 @@ registerGlobals({
   lockDesktopLyricPreview,
   unlockDesktopLyricPreview,
   toggleDesktopLyricPlayPreview,
+  effectiveDesktopLyricColor,
   setDesktopLyricColor,
+  toggleDesktopLyricFollowCover,
+  toggleDesktopLyricSwitchAnimation,
+  stepDesktopLyricPreviewLine,
   stepDesktopLyricFontSize,
   openDesktopLyricDialog,
   openLyricAlignment,
@@ -815,7 +969,11 @@ export {
   lockDesktopLyricPreview,
   unlockDesktopLyricPreview,
   toggleDesktopLyricPlayPreview,
+  effectiveDesktopLyricColor,
   setDesktopLyricColor,
+  toggleDesktopLyricFollowCover,
+  toggleDesktopLyricSwitchAnimation,
+  stepDesktopLyricPreviewLine,
   stepDesktopLyricFontSize,
   openDesktopLyricDialog,
   openLyricAlignment,

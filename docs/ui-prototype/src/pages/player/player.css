@@ -136,6 +136,13 @@
   }
   .fp-lyric-curr { height: 22px; line-height: 22px; font-size: 15px; font-weight: 600; color: var(--color-on-surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fp-lyric-next { height: 18px; line-height: 18px; font-size: 13px; color: var(--color-on-surface-variant); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes fpLyricPreviewIn {
+    from { opacity: 0.24; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fp-lyric-curr.switching, .fp-lyric-next.switching {
+    animation: fpLyricPreviewIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
 
   .fp-lyrics-stage { position: relative; flex: 1; display: flex; visibility: hidden; flex-direction: column; min-height: 0; }
   .fp-lyrics-stage.active { visibility: inherit; }
@@ -144,7 +151,7 @@
     flex: 1;
     overflow-y: auto;
     scrollbar-width: none;
-    padding: 20px 0;
+    padding: 34% 0 42%;
     mask-image: linear-gradient(to bottom, transparent var(--lyric-cut,0%),
       black calc(var(--lyric-cut,0%) + var(--lyric-fade,12%)),
       black calc(100% - var(--lyric-fade,12%)), transparent);
@@ -178,15 +185,34 @@
     line-height: var(--lyric-lh);
     font-weight: 500;
     color: var(--color-on-surface-variant);
-    opacity: 0.6;
+    opacity: 0.48;
     border-radius: 10px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transform: scale(0.94);
+    transform-origin: left center;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, color 0.28s ease, font-size 0.24s ease, line-height 0.24s ease;
     -webkit-user-select: none;
     user-select: none;
     touch-action: pan-y;
   }
-  .lyric-line.active { font-size: var(--lyric-active-size); line-height: var(--lyric-active-lh); font-weight: 700; color: var(--color-on-surface); opacity: 1; }
+  .lyrics-scroll[data-align="center"] .lyric-line { transform-origin: center center; }
+  .lyrics-scroll[data-align="right"] .lyric-line { transform-origin: right center; }
+  .lyric-line.active { font-size: var(--lyric-active-size); line-height: var(--lyric-active-lh); font-weight: 700; color: var(--color-on-surface); opacity: 1; transform: scale(1); }
+  /* 逐字行的未唱部分已有底色，切入时减少二次压暗。 */
+  .lyric-line.word-timed { --lyric-enter-alpha: 0.68; }
+  @keyframes fullLyricLineActivate {
+    from { opacity: var(--lyric-enter-alpha, 0.48); transform: translateY(8px) scale(0.94); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .lyric-line.active.line-entering {
+    animation: fullLyricLineActivate 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lyric-line { transition: none; }
+    .lyric-line.active.line-entering,
+    .fp-lyric-curr.switching,
+    .fp-lyric-next.switching { animation: none; }
+  }
   .lyric-trans {
     margin-top: 3px;
     font-size: var(--lyric-trans-size);
