@@ -216,9 +216,18 @@ fun PlayerControlsSection(
                     color = colors.onSurfaceVariant
                 )
                 Text(
-                    modifier = transition
-                        .panelTarget(PlayerSlot.PanelDuration, PlayerSlot.FullDuration, PlayerFade.Toolbar)
-                        .onGloballyPositioned { durationTextBounds = it.boundsInRoot() },
+                    // 测量回调必须放在 panelTarget 外侧：面板展开路径下 panelTarget 用 placeWithLayer
+                    // 逐帧位移，挂在它内侧会每帧触发 onGloballyPositioned。外侧读到的是未变换的最终布局，
+                    // 转场期间保持不变；且 Rect 为值类型，相同值写入不会引起重组（OBS-7）。
+                    modifier = Modifier
+                        .onGloballyPositioned { durationTextBounds = it.boundsInRoot() }
+                        .then(
+                            transition.panelTarget(
+                                PlayerSlot.PanelDuration,
+                                PlayerSlot.FullDuration,
+                                PlayerFade.Toolbar
+                            )
+                        ),
                     text = durationText,
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant

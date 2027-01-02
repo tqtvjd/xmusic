@@ -3,7 +3,7 @@
 > 需求：全屏播放页右侧时间点击在「总时长 / 剩余时长」间切换；剩余时间 = 总时长 − 当前展示位置，格式 `-mm:ss`；总时长未知时显示 `--:--` 且不可点击；仅在本次进入全屏期间有效，退出重进恢复「总时长」，不持久化；原型与 Compose 两端行为一致。
 >
 > 编写：测试工程师 · 2027-01-02 · 分支 `trae/agent-15abab9d32ed3dc2`
-> 状态（2027-01-02 第二轮）：修复补丁 v2（15 个文件，基于 `a18d563`）已应用（本克隆 HEAD 实为 `153919a`，已先把上一轮补丁涉及的 15 个文件回退到 `a18d563` 内容再应用，`git apply --check` 全通过）。原型侧 D1/D2 复验通过，OBS-1 静态核对通过；单测 / Gradle 门禁 / 真机仍因无 JDK / Android SDK / adb 未执行。明细见 §9。
+> 状态（2027-01-02 第三轮）：修复补丁 v3 已应用（同法把 15 个文件回退到 `a18d563` 内容后 `git apply --check` 通过再应用）。原型的 D1/D2 与 Compose 的 OBS-1 已在第二轮通过，本轮静态确认 OBS-7 已修复；单测 / Gradle 门禁 / 真机仍因无 JDK / Android SDK / adb 未执行。明细见 §9。
 
 ## 1. 结论先行
 
@@ -226,7 +226,7 @@
 - **原型侧**：**D1 / D2 复验通过**（暂停态退出重进立即回总时长、60ms 内快速重进亦复位、封面↔歌词切换保持剩余）；A1/A2/B4/C1/C2/E5/D3 冒烟无回归；BUG-1 关闭。A4/A6/B2/B3/E7 仍因 H5 能力缺失未执行。
 - **Compose 侧**：OBS-1 改法静态核对通过（见 §9.5）；BUG-2 按开发决定记为已知偏差，**真机 D2 为唯一定性手段**。
 - **单测 / Gradle 门禁 / 真机**：本环境无 JDK、Android SDK、adb，`RemainingTimeFormatTest`、四道门禁、PLW110 全部未执行，不给通过结论。
-- **整体**：**原型侧通过；Compose 侧静态通过、待真机**（已知偏差 1 项：BUG-2）。
+- **整体**：**原型侧通过；Compose 侧静态通过、待真机**（已知偏差 1 项：BUG-2；OBS-7 已在 v3 关闭，见 §9.6）。
 
 ### 9.5 第二轮复验（补丁 v2 · 2027-01-02）
 
@@ -259,6 +259,27 @@
 | 行高与 `FullDuration` 锚点未变 | 通过 | `Row` 仍 `padding(top = 28.dp)`（[#L208](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L203-L224)）、`Text` 仍 11sp 且 `panelTarget(PanelDuration → FullDuration)` 链保持、仅在链尾追加测量回调；新热区为 `TopEnd` 对齐子项，高 = `max(48dp, 文本底 − 行顶)`，等于该行在任意字号下自身的高度，父 `Box` 高度仍由 `Row`/48dp 画布的较大者决定，不改变行高与下方主控栏位置；宽度 `max(48dp, 文本宽 + 12dp)` 在默认字号下仍为 48dp |
 | 转场期语义与命中同步禁用 | 通过 | `invisibleToUser()` 与 `canSeekNow && !transitioningNow` 命中门槛同取 `isTransitioning` |
 
-**OBS-7（残余观察，非缺陷）**：`durationTextBounds` 的 `onGloballyPositioned` 位于 `panelTarget` **之后**（内层），在「紧凑 dock 分栏 + 面板展开」路径下 `panelTarget` 用 `placeWithLayer` 按帧改变层位置，该回调会随帧刷新，导致转场期间本组件按帧重组（约 300ms，与既有 `canvasBounds`/`toggleZone` 同类曝光，且此时热区已被 `invisibleToUser` + 命中门槛禁用，无功能影响）。建议后续把测量回调移到 `panelTarget` 之前（外层）或在 `!transitioning` 时才写入，以消除这段按帧重组。
+**OBS-7（残余观察，非缺陷）→ 已修复**：`durationTextBounds` 的 `onGloballyPositioned` 原位于 `panelTarget` **之后**（内层），在「紧凑 dock 分栏 + 面板展开」路径下会随 `placeWithLayer` 逐帧位移刷新，导致约 300ms 按帧重组。补丁 v3 已把该回调移到 `panelTarget` 外侧，静态确认见 §9.6。
 
 **新增用例登记**：D8（封面↔歌词保持剩余）建议并入 §4.4 正式条目，判据为「切换封面/歌词不重置模式」。
+
+### 9.6 第三轮静态确认（补丁 v3 · 2027-01-02）
+
+**应用与范围核对**：同法将 15 个文件回退到 `a18d563` 内容（删除其新增的 `RemainingTimeFormatTest.kt` 后）再 `git apply --check` + `git apply`，全部通过，未手工改写。以第二轮 v2 工作区快照（15 个文件）逐文件比对：
+
+| 比对项 | 结果 |
+| --- | --- |
+| 与 v2 存在差异的文件 | 仅 `feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt`（15 行）与 `docs/HANDOFF.md`（2 行，登记 OBS-7） |
+| 原型文件（`index.html` / `lyrics.js` / `player.js` / `player.css` / `panel-transfer.js` / `store.js` / `playback-accessibility.html`） | 与 v2 逐字节一致，故本轮不需重跑构建与原型冒烟 |
+| 是否夹带清单外改动 | 无（`git status` 中除补丁 15 个文件与本文档外，无其他路径） |
+
+**静态核对（无 JDK，仅走查）**
+
+| 核对项 | 结论 | 证据 |
+| --- | --- | --- |
+| 测量回调在 `panelTarget` 外侧 | 通过 | 改为 `Modifier.onGloballyPositioned { durationTextBounds = it.boundsInRoot() }.then(transition.panelTarget(...))`：`onGloballyPositioned` 处于链首（外层），读到的是父级 `Row` 分配的最终布局；`panelTarget` 内部的 `placeWithLayer` 位移只作用于其内侧内容（[#L217-L232](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L216-L232)） |
+| 转场期间不再写几何状态 | 通过 | 外层坐标在 `placeWithLayer` 位移时不变化 → 回调不触发；且转场期 `durationText` 被锁定为总时长（`panelTransferring` 分支），内容宽度也不变；`Rect` 为值类型，等值写入不重组。另热区本就以 `invisibleToUser()` + `canSeekNow && !transitioningNow` 在转场期停用，不依赖转场期的实测位置 |
+| 热区尺寸仍为文本实测尺寸、下限 48dp | 通过 | `toggleZoneWidth = max(48.dp, 文本实测宽 + 12.dp)`、`toggleZoneHeight = max(48.dp, 文本底 − 时间行顶)` 与 v2 完全一致，本轮未改动（[#L123-L134](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L123-L134)） |
+| 行高与 `FullDuration` 锚点未变 | 通过 | `Row` 仍 `padding(top = 28.dp)`、`Text` 仍 11sp，`panelTarget` 的槽位参数（`PanelDuration → FullDuration`、`PlayerFade.Toolbar`）与顺序语义不变，仅外层多包一个测量回调；热区仍为 `TopEnd` 对齐子项，高度等于该行自身高度，不改变行高与下方主控栏位置 |
+
+**结论**：OBS-7 关闭，静态度量核对无新增风险；BUG-2 仍为唯一已知偏差，待真机 D2 定性。未执行项与第二轮相同（无 JDK / Android SDK / adb）。
