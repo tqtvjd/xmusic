@@ -3,20 +3,20 @@
 > 需求：全屏播放页右侧时间点击在「总时长 / 剩余时长」间切换；剩余时间 = 总时长 − 当前展示位置，格式 `-mm:ss`；总时长未知时显示 `--:--` 且不可点击；仅在本次进入全屏期间有效，退出重进恢复「总时长」，不持久化；原型与 Compose 两端行为一致。
 >
 > 编写：测试工程师 · 2027-01-02 · 分支 `trae/agent-15abab9d32ed3dc2`
-> 状态（2027-01-02 更新）：冻结版补丁（15 个文件）已在干净工作区 `git apply` 成功，原型侧可执行项已实测；单测 / Gradle 门禁 / 真机因本环境无 JDK、Android SDK、adb 未执行。实测明细见 §9。
+> 状态（2027-01-02 第二轮）：修复补丁 v2（15 个文件，基于 `a18d563`）已应用（本克隆 HEAD 实为 `153919a`，已先把上一轮补丁涉及的 15 个文件回退到 `a18d563` 内容再应用，`git apply --check` 全通过）。原型侧 D1/D2 复验通过，OBS-1 静态核对通过；单测 / Gradle 门禁 / 真机仍因无 JDK / Android SDK / adb 未执行。明细见 §9。
 
 ## 1. 结论先行
 
-**有条件不通过**：原型侧 1 个 P1 缺陷（BUG-1，退出重进后文本未刷新）、Compose 侧 1 个待真机确认的 P1 风险（BUG-2，快速重进可能残留剩余态）；A/B/C/E 的计算与展示类断言通过，单测与真机未跑。
+**原型侧通过，Compose 侧待真机**：BUG-1（退出重进文本未刷新）已修复并实测通过；OBS-1（大字热区覆盖不足）已改为跟随文本实测尺寸并静态核对通过；BUG-2（退出动画未结束时重进可能保留剩余态）按开发决定记为**已知偏差**，留待真机 D2。
 
-| 端点 | 现状（改动已核对） | 依据 |
+| 端点 | 现状（v2 已核对） | 依据 |
 | --- | --- | --- |
-| 原型 | `.time-row` 右侧改为 `button.time-toggle`（内嵌 `#fp-time-total` 纯文本节点），48px 热区用 `::after` 补齐；具备按下未移动才切换的手势判定 | [index.html](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/index.html#L276-L283)、[player.css](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.css#L215-L235) |
-| 原型 | `formatClockMs`（分钟不封顶）+ `remainingLabel`（总秒 − 已播秒，向上取整）接入 `updatePlaybackUi()`；未知时长 `--:--` 并 `disabled` | [lyrics.js](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/lyrics.js#L73-L86) |
-| 原型 | 复位点仅在全屏入口 `showPlayer()`（`from === 'mini' → 'total'`），**复位后未刷新 DOM** | [player.js](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.js#L486-L489) |
-| Compose | 右侧文本由局部 `showRemaining` 派生；语义与 48dp 热区由独立空 `Box` 承载，指针统一由进度画布分流 | [PlayerControlsSection.kt](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L109-L130) |
-| Compose | 剩余格式化复用 `formatTimeMs` 单一通路，`remainingTimeMs` 与原型同口径 | [PlayerUiState.kt](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerUiState.kt#L38-L52) |
-| Compose | `showRemaining` 无显式复位，仅依赖组合销毁 | [PlayerControlsSection.kt](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L109-L111) |
+| 原型 | 复位改为「`from === 'mini'` 时置 `total` **并立即 `updatePlaybackUi()`**」，暂停态不再滞后 | [player.js](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.js#L485-L494) |
+| 原型 | `.time-row` 右侧为 `button.time-toggle`（内嵌 `#fp-time-total` 纯文本），48px 热区由 `::after` 补齐；按下未移动才切换 | [index.html](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/index.html#L276-L283)、[player.css](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.css#L215-L235) |
+| 原型 | `formatClockMs` + `remainingLabel`（总秒 − 已播秒，向上取整）；未知时长 `--:--` 且 `disabled` | [lyrics.js](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/lyrics.js#L73-L86) |
+| Compose | 热区尺寸改为 `max(48dp, 文本实测宽 + 12dp)` 与 `max(48dp, 文本底 − 时间行顶)`，几何与语义同源同一 `Box` | [PlayerControlsSection.kt](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L123-L134) |
+| Compose | 行高与 `PlayerSlot.FullDuration` 锚点未动：`Row` 的 `padding(top = 28.dp)`、`panelTarget(...)` 链、11sp 字号均保持不变 | 同上 [#L203-L224](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L203-L224) |
+| Compose | `showRemaining` 仍无显式复位，注释内已登记 BUG-2 为已知偏差 | 同上 [#L110-L114](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L110-L114) |
 
 ## 2. 需求拆解为可测断言
 
@@ -142,7 +142,9 @@
 - 原型 `.slider-bar` 无手势，B2 / B3 与 E7 的「拖动优先」无法在 H5 验证（实现注释已声明只做真机回归）。
 - 单测、Gradle 门禁、真机：本环境无 JDK / Android SDK / adb，全部未执行。
 
-## 9. 执行记录（2027-01-02 · 云沙箱实测）
+## 9. 执行记录（云沙箱实测）
+
+> 时间线：§9.1–§9.2 为**第一轮（补丁 v1）**记录；§9.3 为合并两轮后以最新状态呈现的缺陷表；§9.4–§9.5 为**第二轮（补丁 v2）**复验与最终判定。第一轮 D1/D2 的「不通过」已由 v2 修复，以 §9.5 为准。
 
 **环境**：node v22.23.4、npm 10.9.9、python3；浏览器用 `/opt/google/chrome/chrome --no-sandbox --headless=new` 经 CDP 驱动（仓库脚本默认 Windows Edge 路径在此环境不可用，改传包装器）；原型为 `npm ci` + `vite build` 后的 `dist` 静态服务（`127.0.0.1:5199`）。`java` / `javac` / `adb` 不存在。
 
@@ -157,7 +159,7 @@
 | `sh scripts/check-ui-prototype.sh <文件清单> <提交信息>` | 通过（exit 0） | UI 文件与 `docs/ui-prototype/` 改动同批，门禁放行 |
 | `node scripts/check-playback-accessibility.cjs <chrome 包装器>` | 通过 | 320px + 200% 根字号无溢出、Tab 顺序 seek→duration-toggle→mode、Enter/Space 切换、末端 `-00:00`、未知时长 `--:--` 且 toggle `disabled` |
 
-### 9.1 用例结果（原型侧实测）
+### 9.1 用例结果（第一轮 · 补丁 v1）
 
 | 用例 | 结果 | 实测/证据 | 备注 |
 | --- | --- | --- | --- |
@@ -194,7 +196,7 @@
 | E6 | 部分通过 | 200% 根字号无横向溢出；但 `.time-row` 用 px 字号，原型不随根字号缩放 | 真机 fontScale 必测 |
 | E7 | 未执行（原型） | H5 进度条无手势；Compose 侧为静态推导，见 OBS-1 | 真机必测 |
 
-### 9.2 Compose 静态核对（无 JDK，仅代码走查）
+### 9.2 Compose 静态核对（第一轮 · 补丁 v1；OBS-1 改法见 §9.5）
 
 | 核对项 | 结论 | 证据 |
 | --- | --- | --- |
@@ -206,22 +208,57 @@
 | `disabled` 仅用于未知时长 | 通过 | 仅 `else disabled()` 一处；全文件无 `clickable(enabled = …)` |
 | 剩余格式化只复用 `formatTimeMs` 一套 | 通过 | [PlayerUiState.kt#L38-L52](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerUiState.kt#L38-L52)：`formatRemainingTimeMs = "-" + formatTimeMs(remainingTimeMs(...))`，无第二条格式化路径 |
 
-### 9.3 缺陷与观察
+### 9.3 缺陷与观察（状态为第二轮后最新）
 
 | 编号 | 类型 | 严重度 | 现象与复现 | 建议 |
 | --- | --- | --- | --- | --- |
-| BUG-1 | 原型缺陷 | P1 | 剩余态 → 返回迷你（动画结束）→ 重进全屏：`state.durationDisplayMode` 已复位 `total`，但 `#fp-time-total` 仍显示 `-02:41`；暂停态无 tick 刷新，需任意交互才更新。同现象在退出 50ms 内重进（D2）也复现 | 在 [player.js#L486-L489](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.js#L486-L489) 复位后补一次 `updatePlaybackUi()`（或复位时同步写 DOM），并补 `node --test` 用例 |
-| BUG-2 | Compose 风险（待真机确认） | P1 | `showRemaining` 仅靠组合销毁复位，无显式复位；退出动画期间 `showDetail` 仍为真（[PlayerTransitionHost.android.kt#L366](file:///workspace/xmusic-gak5kya8/feature/player/src/androidMain/kotlin/com/xmusic/feature/player/PlayerTransitionHost.android.kt#L366)），子树不销毁，退出动画中重进可能保留上次剩余态；原型已在 `showPlayer` 显式复位，两端行为不一致 | 用 `expanded` 上升沿 `LaunchedEffect` 复位 `showRemaining`，与原型对齐 |
-| OBS-1 | Compose 风险（静态推导） | P1 | 切换热区是固定 48dp 的 `TopEnd` Box；`-04:29` 在 11sp 下约 35dp 可被覆盖，但在 fontScale 2.0 下约 70dp 宽、文本底边约 57dp > 48dp，文本左半与下半会落到热区外，点按变成 seek | 热区改为按文本实际宽度包裹（`wrapContentWidth` + 最小 48dp），或大字时同步提高热区高度 |
+| BUG-1 | 原型缺陷 | P1 → **已修复** | 剩余态 → 返回迷你（动画结束）→ 重进全屏：`state.durationDisplayMode` 已复位 `total`，但 `#fp-time-total` 仍显示 `-02:41`；暂停态无 tick 刷新，需任意交互才更新。同现象在退出 50ms 内重进（D2）也复现 | v2 已在 [player.js#L489-L493](file:///workspace/xmusic-gak5kya8/docs/ui-prototype/src/pages/player/player.js#L485-L494) 复位后显式 `updatePlaybackUi()`；第二轮实测 D1/D2 均通过（§9.5）。`node --test` 用例仍未补 |
+| BUG-2 | 两端已知偏差（待真机 D2） | P1 | `showRemaining` 仅靠组合销毁复位；退出动画期间 `showDetail` 仍为真（[PlayerTransitionHost.android.kt#L366](file:///workspace/xmusic-gak5kya8/feature/player/src/androidMain/kotlin/com/xmusic/feature/player/PlayerTransitionHost.android.kt#L366)），子树不销毁，退出动画中重进可能保留上次剩余态；原型已在 `showPlayer` 显式复位 | 开发决定：记为**已知偏差**，不为此扩展 `PlayerTransition` 接口，代码内已注释登记（[PlayerControlsSection.kt#L110-L114](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L110-L114)）；真机 D2 必测并把结论回填本节 |
+| OBS-1 | Compose 风险（静态推导） | P1 → **已修复（静态核对）** | 固定 48dp 热区在 fontScale 2.0 下覆盖不到 `-04:29` 的宽度（约 70dp）与底部（约 57dp），点按会退化成 seek | v2 改为 `max(48dp, 文本实测宽 + 12dp)` / `max(48dp, 文本底 − 时间行顶)`（[#L123-L134](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L123-L134)、[#L303-L304](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L303-L304)）；静态核对见 §9.5，真机 E6/E7 仍需实测 |
 | OBS-2 | 环境干扰 | — | 用 `openFullPlayer(..., true)` 瞬时进入后立即点击，首次点击被 `.spring-invite`（节日邀请层）吞掉；动画进入后无此现象，与本次需求无关 | 仅记录，不计缺陷 |
 | OBS-3 | 覆盖缺口 | — | 原型 `.time-row` 用 px 字号，改成 200% 根字号文本不变，E6 的大字结论只能来自真机 | 原型可改 rem，或 E6 仅记真机 |
 | OBS-4 | 覆盖缺口 | — | 原型进度条无拖动手势，B2/B3 与 E7 的「拖动优先」在 H5 不可测（实现注释也已声明） | 真机回归必测 |
 | OBS-5 | 口径差异 | P2 | 未知时长期间保持原模式（冻结口径），与本文原 §7-3 建议「复位」相反 | 已按冻结口径判通过，需求文案建议补一句 |
 | OBS-6 | 性能 | — | `publish()` 每帧写 `moving/dragging/present` 等布尔，等值写入不产生额外重组；`panelTransferring` 读点不会逐帧失效 | 无需处理 |
 
-### 9.4 阶段判定
+### 9.4 阶段判定（第二轮 · v2 修复后）
 
-- **原型侧**：A 组（除 A6）、B 组计算类（B1/B4/B5/B6）、C 组、E1/E3/E5 通过；**D1/D2 因 BUG-1 不通过**；A4/A6/B2/B3/E7 因 H5 能力缺失未执行。
-- **Compose 侧**：7 项静态核对全部通过，但 BUG-2 需真机确认，OBS-1 需在 D/E 组真机用例中重点观察。
-- **单测 / Gradle 门禁 / 真机**：本环境无 JDK、Android SDK、adb，全部未执行，不给出通过结论。
-- **整体**：有条件不通过（原型侧 1 个 P1 待修，Compose 侧 1 个 P1 待真机确认；单测与真机未跑）。
+- **原型侧**：**D1 / D2 复验通过**（暂停态退出重进立即回总时长、60ms 内快速重进亦复位、封面↔歌词切换保持剩余）；A1/A2/B4/C1/C2/E5/D3 冒烟无回归；BUG-1 关闭。A4/A6/B2/B3/E7 仍因 H5 能力缺失未执行。
+- **Compose 侧**：OBS-1 改法静态核对通过（见 §9.5）；BUG-2 按开发决定记为已知偏差，**真机 D2 为唯一定性手段**。
+- **单测 / Gradle 门禁 / 真机**：本环境无 JDK、Android SDK、adb，`RemainingTimeFormatTest`、四道门禁、PLW110 全部未执行，不给通过结论。
+- **整体**：**原型侧通过；Compose 侧静态通过、待真机**（已知偏差 1 项：BUG-2）。
+
+### 9.5 第二轮复验（补丁 v2 · 2027-01-02）
+
+**应用过程（基线差异，如实记录）**：本克隆 HEAD 实际为 `153919a`（其父为 `310112b`，已把第一轮补丁与我方清单更新一并提交），并非所述 `310112b`。为取得补丁声明的 `a18d563` 基线，先把第一轮补丁涉及的 14 个已存在文件 `git checkout a18d563 --`、并删除其新增文件 `RemainingTimeFormatTest.kt`，使工作区内容回到 `a18d563`；随后 `git apply --check` 15 个文件全部通过、`git apply` 成功，**未手工改写任何代码片段**。
+
+**构建与脚本门禁（重跑）**
+
+| 项 | 结果 | 说明 |
+| --- | --- | --- |
+| `npm --prefix docs/ui-prototype run build` | 通过 | 110 modules，773 ms |
+| `node --test docs/ui-prototype/tests/*.test.mjs` | 通过 30/30 | 与第一轮一致 |
+| `sh scripts/check-ui-prototype.sh` | 通过（exit 0） | 原型改动与 UI 文件同批 |
+| `node scripts/check-playback-accessibility.cjs` | 通过 | 含切换、`-00:00`、未知时长 `disabled`、320px + 200% 根字号 |
+
+**D1 / D2 / 封面↔歌词（headless Chrome + CDP，真实指针事件，390×844）**
+
+| 用例 | 结果 | 实测证据 |
+| --- | --- | --- |
+| D1 暂停态退出→动画结束→重进 | **通过** | 退出前 `-02:41`；迷你态隐藏节点仍为 `-02:41`（不显示）；重进后**未做任何手动刷新**即为 `04:29`、`mode=total` |
+| D2 退出动画中（60ms）快速重进 | **通过** | 退出前 `-02:41`；重进后立即 `04:29`、`mode=total` |
+| D8 封面↔歌词保持剩余（本轮新增） | **通过** | 封面 `-02:41` → 歌词 `-02:41` → 回封面 `-02:41`，`mode` 全程 `remaining`，符合「本次进入全屏期间有效」 |
+| 冒烟 A1/A2/B4/C1/C2/E5/D3 | 通过 | A1 `04:29`/`01:48`/`total`；A2 四次点击严格交替；B4 末端 `-00:00`；C1 `--:--`+`disabled=true`；C2 点击无变化；E5 320px 无重叠/换行/溢出；D3 折叠后面板 `04:29` |
+
+**Compose 静态核对（OBS-1 改法，无 JDK，仅走查）**
+
+| 核对项 | 结论 | 证据 |
+| --- | --- | --- |
+| 热区几何与语义节点同源 | 通过 | 同一个 `Box` 既挂 `.semantics{}`（`role=Button`/`onClick`/`disabled`）又用 `onGloballyPositioned { toggleZone = it.boundsInRoot() }` 输出几何，命中判定读的就是这块 `toggleZone`（[#L294-L326](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L298-L328)、[#L162-L166](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L162-L166)） |
+| 无逐帧动画状态读取 | 通过（含 1 条残余观察） | 尺寸只由 `durationTextBounds`/`timeFieldBounds`/`LocalDensity` 推导，未读 `motion.frame`、`panelTransferring`、`PlayerFade` 等动画进度；`panelTarget` 在非 dock 面板态等价于 `fade`（仅 alpha），常规路径不产生逐帧几何变化。残余见 OBS-7 |
+| 行高与 `FullDuration` 锚点未变 | 通过 | `Row` 仍 `padding(top = 28.dp)`（[#L208](file:///workspace/xmusic-gak5kya8/feature/player/src/commonMain/kotlin/com/xmusic/feature/player/PlayerControlsSection.kt#L203-L224)）、`Text` 仍 11sp 且 `panelTarget(PanelDuration → FullDuration)` 链保持、仅在链尾追加测量回调；新热区为 `TopEnd` 对齐子项，高 = `max(48dp, 文本底 − 行顶)`，等于该行在任意字号下自身的高度，父 `Box` 高度仍由 `Row`/48dp 画布的较大者决定，不改变行高与下方主控栏位置；宽度 `max(48dp, 文本宽 + 12dp)` 在默认字号下仍为 48dp |
+| 转场期语义与命中同步禁用 | 通过 | `invisibleToUser()` 与 `canSeekNow && !transitioningNow` 命中门槛同取 `isTransitioning` |
+
+**OBS-7（残余观察，非缺陷）**：`durationTextBounds` 的 `onGloballyPositioned` 位于 `panelTarget` **之后**（内层），在「紧凑 dock 分栏 + 面板展开」路径下 `panelTarget` 用 `placeWithLayer` 按帧改变层位置，该回调会随帧刷新，导致转场期间本组件按帧重组（约 300ms，与既有 `canvasBounds`/`toggleZone` 同类曝光，且此时热区已被 `invisibleToUser` + 命中门槛禁用，无功能影响）。建议后续把测量回调移到 `panelTarget` 之前（外层）或在 `!transitioning` 时才写入，以消除这段按帧重组。
+
+**新增用例登记**：D8（封面↔歌词保持剩余）建议并入 §4.4 正式条目，判据为「切换封面/歌词不重置模式」。
