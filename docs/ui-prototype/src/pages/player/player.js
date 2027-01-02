@@ -486,7 +486,11 @@ function showPlayer(target = lastDetail, instant = false) {
   const from = playerPage;
   // 时间显示模式只在「本次进入全屏」内有效：仅从迷你切换到全屏时重置，
   // 封面↔歌词共用 showPlayer，不能在这里重置。
-  if (from === 'mini' && target !== 'mini') state.durationDisplayMode = 'total';
+  if (from === 'mini' && target !== 'mini') {
+    state.durationDisplayMode = 'total';
+    // 复位后必须立刻刷新一次：暂停态没有播放 tick，不能等下一次进度刷新。
+    updatePlaybackUi();
+  }
   const dock = target === 'mini' || from === 'mini';
   const skip = instant || document.hidden || reduceMotion.matches ||
     (dock && !phoneFrame.classList.contains('mini-visible'));

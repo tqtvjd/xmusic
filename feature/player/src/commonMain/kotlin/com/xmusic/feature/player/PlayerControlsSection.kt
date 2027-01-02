@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +47,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -107,6 +108,8 @@ fun PlayerControlsSection(
     }
 
     // 右侧时间显示模式：仅本次进入全屏期间有效，不持久化、不随切歌重置。
+    // 已知偏差 BUG-2（待真机 D2 验证）：退出动画未结束即重进时全屏子树尚未销毁，模式会保留；
+    // 原型在 showPlayer 里显式复位，Compose 端不为此扩展 PlayerTransition 接口。
     var showRemaining by remember { mutableStateOf(false) }
     val transitioning = LocalSceneMotionGate.current.isTransitioning
     val panelTransferring = transition.panelTransferring
@@ -120,6 +123,15 @@ fun PlayerControlsSection(
     // 48dp 时间切换热区：只承载语义与几何，不接管指针，指针一律由进度画布按“拖动优先”分流。
     var toggleZone by remember { mutableStateOf(Rect.Zero) }
     var canvasBounds by remember { mutableStateOf(Rect.Zero) }
+    // 热区跟随时间文本的实际测量尺寸（下限 48dp）：大字号下文本会超出固定 48dp，
+    // 固定尺寸会让文本下半/左半落到 seek。这里只在测量结果变化时重组，不读取任何逐帧动画状态。
+    var durationTextBounds by remember { mutableStateOf(Rect.Zero) }
+    var timeFieldBounds by remember { mutableStateOf(Rect.Zero) }
+    val density = LocalDensity.current
+    val toggleZoneWidth = with(density) { maxOf(48.dp, durationTextBounds.width.toDp() + 12.dp) }
+    val toggleZoneHeight = with(density) {
+        maxOf(48.dp, (durationTextBounds.bottom - timeFieldBounds.top).toDp())
+    }
     val toggleZoneNow by rememberUpdatedState(toggleZone)
     val canvasBoundsNow by rememberUpdatedState(canvasBounds)
     val canSeekNow by rememberUpdatedState(canSeek)
@@ -185,7 +197,11 @@ fun PlayerControlsSection(
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 保持 48.dp 触摸热区，同时将轨道置于 18.dp 处，使轨底至时长文字顶部严格保持 8.dp（圆点底至时长 4.dp），对齐 H5 设计。
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { timeFieldBounds = it.boundsInRoot() }
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -200,7 +216,9 @@ fun PlayerControlsSection(
                     color = colors.onSurfaceVariant
                 )
                 Text(
-                    modifier = transition.panelTarget(PlayerSlot.PanelDuration, PlayerSlot.FullDuration, PlayerFade.Toolbar),
+                    modifier = transition
+                        .panelTarget(PlayerSlot.PanelDuration, PlayerSlot.FullDuration, PlayerFade.Toolbar)
+                        .onGloballyPositioned { durationTextBounds = it.boundsInRoot() },
                     text = durationText,
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant
@@ -282,8 +300,8 @@ fun PlayerControlsSection(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .height(48.dp)
-                    .widthIn(min = 48.dp)
+                    .width(toggleZoneWidth)
+                    .height(toggleZoneHeight)
                     .then(transition.fade(PlayerFade.Toolbar))
                     .onGloballyPositioned { toggleZone = it.boundsInRoot() }
                     .semantics {
