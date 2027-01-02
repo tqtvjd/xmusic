@@ -61,6 +61,7 @@
 
 可选参数：
 - `-Dxmusic.apiTest.full=true`：遍历每个平台的全部排行榜，默认只抽测各平台首榜。
+- `-Dxmusic.apiTest.commentsOnly=true` 只运行搜索、热门评论、最新评论和回复检查。完整契约测试默认也包含这些项目。报告中酷我区分楼层总数与内嵌预览数，网易云检查引用回复，酷狗、QQ 音乐和咪咕检查楼内分页、游标推进和去重后的新增数，最多请求三页。酷我和酷狗固定使用林俊杰《我还想她》复查预览截断与中途短页。
 - `-Dxmusic.apiTest.platform=tx,kw`：只测指定平台。
 - `-Dxmusic.apiTest.keyword=晴天`：指定搜索关键词。
 

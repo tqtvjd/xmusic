@@ -2,6 +2,7 @@ package com.xmusic.core.source
 
 import com.xmusic.core.model.AppError
 import com.xmusic.core.model.AppResult
+import com.xmusic.core.model.CommentSort
 import com.xmusic.core.model.LeaderboardItem
 import com.xmusic.core.model.LyricData
 import com.xmusic.core.model.MusicPlatform
@@ -11,6 +12,11 @@ import com.xmusic.core.model.Track
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.KtorNetworkHttpClient
 import com.xmusic.core.network.NetworkHttpClient
+import com.xmusic.core.source.comment.KgCommentProvider
+import com.xmusic.core.source.comment.KwCommentProvider
+import com.xmusic.core.source.comment.MgCommentProvider
+import com.xmusic.core.source.comment.TxCommentProvider
+import com.xmusic.core.source.comment.WyCommentProvider
 import com.xmusic.core.source.kg.KgMetadataProvider
 import com.xmusic.core.source.kw.KwMetadataProvider
 import com.xmusic.core.source.mg.MgMetadataProvider
@@ -130,6 +136,9 @@ class PlatformApiContractTest {
             validateTracks(result.tracks, platform, "搜索")
             result.tracks
         }
+
+        verifyComments(provider, httpClient, searchTracks.orEmpty(), recorder)
+        if (System.getProperty("xmusic.apiTest.commentsOnly").toBoolean()) return
 
         if (platform in HOT_AND_SUGGEST_UNSUPPORTED) {
             recorder.skip(platform, "热搜", "无关键字", "该平台未实现热门搜索接口")
@@ -279,6 +288,85 @@ class PlatformApiContractTest {
                 "封面地址格式无效: $coverUrl"
             )
             probeCover(httpClient, coverUrl)
+        }
+    }
+
+    private suspend fun verifyComments(
+        metadata: MusicMetadataProvider,
+        client: NetworkHttpClient,
+        tracks: List<Track>,
+        recorder: ContractRecorder
+    ) {
+        val platform = metadata.platform
+        val comments = when (platform) {
+            MusicPlatform.KG -> KgCommentProvider(client)
+            MusicPlatform.KW -> KwCommentProvider(client)
+            MusicPlatform.TX -> TxCommentProvider(client)
+            MusicPlatform.WY -> WyCommentProvider(client)
+            MusicPlatform.MG -> MgCommentProvider(client)
+            else -> return
+        }
+        // 使用曾出现短页和预览截断的曲目，其他平台优先使用当前搜索结果。
+        val sample = if (platform == MusicPlatform.KG || platform == MusicPlatform.KW) {
+            recorder.run(platform, "评论样本", "我还想她", { it.artist }) {
+                metadata.search("我还想她", 1, 5).apiSuccess("评论样本").tracks
+                    .first { it.name == "我还想她" && "林俊杰" in it.artist }
+            }
+        } else tracks.firstOrNull()
+        if (sample == null) {
+            recorder.skip(platform, "评论与回复", "无歌曲", "搜索未提供可验证的曲目")
+            return
+        }
+        val pages = CommentSort.entries.mapNotNull { sort ->
+            val label = if (sort == CommentSort.HOT) "热门评论" else "最新评论"
+            recorder.run(platform, label, sample.name, { "首屏 ${it.items.size} 条，总数 ${it.totalCount}" }) {
+                val page = comments.getComments(sample, sort).apiSuccess(label)
+                expect(page.platform == platform && page.sort == sort, "评论平台或排序不符")
+                expect(page.items.isNotEmpty(), "评论样本为空")
+                expect(page.items.all { it.id.isNotBlank() }, "缺少评论编号")
+                expect(!page.hasMore || !page.nextCursor.isNullOrBlank(), "缺少评论分页游标")
+                page
+            }
+        }
+        val roots = pages.flatMap { it.items }
+        if (platform == MusicPlatform.WY || platform == MusicPlatform.KW) {
+            recorder.run(platform, "内嵌回复", sample.name, { it }) {
+                val root = roots.filter { it.replies.isNotEmpty() }.maxByOrNull { it.replyTotalCount }
+                    ?: throw ApiAssertionException("未找到内嵌回复样本")
+                val ids = root.replies.map { it.id }
+                expect(ids.all { it.isNotBlank() && it != root.id } && ids.distinct().size == ids.size, "回复编号异常")
+                if (platform == MusicPlatform.KW) {
+                    expect(root.replyTotalCount > ids.size, "酷我未识别超过预览数的楼层总数")
+                }
+                "预览 ${ids.size} 条，楼层总数 ${root.replyTotalCount.takeIf { it > 0 } ?: "未知"}"
+            }
+            return
+        }
+        recorder.run(platform, "楼内回复分页", sample.name, { it }) {
+            val root = roots.firstOrNull { it.replyTotalCount > 20 }
+                ?: roots.maxByOrNull { it.replyTotalCount }
+                ?: throw ApiAssertionException("未找到可验证的主评论")
+            expect(root.replyTotalCount > 0 && comments.supportsReplies(sample), "样本无法加载楼内回复")
+            val seen = root.replies.map { it.id }.toMutableSet()
+            val sizes = mutableListOf<Int>()
+            var cursor: String? = null
+            for (index in 1..3) {
+                val page = comments.getReplies(sample, root.replyTargetId ?: root.id, cursor, 10)
+                    .apiSuccess("回复第 ${index} 页")
+                val ids = page.items.map { it.id }
+                expect(ids.all { it.isNotBlank() && it != root.id }, "回复编号异常")
+                expect(ids.isNotEmpty() && (seen.addAll(ids) || index == 1 && seen.size >= root.replyTotalCount),
+                    "回复第 ${index} 页为空或无新增")
+                sizes += ids.size
+                if (platform == MusicPlatform.KG) {
+                    expect((page.totalCount ?: 0) > 0, "酷狗回复缺少 comments_num")
+                }
+                if (root.replyTotalCount > index * 10) expect(page.hasMore, "回复第 ${index} 页提前结束")
+                if (!page.hasMore) break
+                expect(!page.nextCursor.isNullOrBlank() && page.nextCursor != cursor, "回复游标未推进")
+                cursor = page.nextCursor
+            }
+            "标称 ${root.replyTotalCount} 条，各页 $sizes，含预览去重后 ${seen.size} 条"
         }
     }
 
