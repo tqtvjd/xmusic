@@ -143,7 +143,8 @@ class KwCommentProvider(
             timeText = timeText,
             likedCount = likes,
             images = images,
-            replies = children
+            replies = children,
+            replyTotalCount = maxOf(children.size, obj.intOrNull("child_comment_count") ?: 0)
         )
     }
 

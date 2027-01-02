@@ -429,7 +429,9 @@ class TrackCommentViewModel(
                 if (!hasAnyReplies) continue
 
                 val isExpanded = rState.isExpanded
-                val visibleFloors = if (isExpanded) {
+                // 酷我仅提供最多三条内嵌预览，直接显示，避免让用户为最后一条预览再展开一次。
+                val previewOnly = !supportsRemoteReplies && root.replyTotalCount > 0 && allKnownFloors.size <= 3
+                val visibleFloors = if (isExpanded || previewOnly) {
                     allKnownFloors
                 } else {
                     allKnownFloors.take(INITIAL_VISIBLE_REPLIES)
@@ -448,7 +450,7 @@ class TrackCommentViewModel(
                     .coerceAtLeast(0)
                 val showToggleRow = canLoadMoreRemote ||
                     hiddenCount > 0 ||
-                    (isExpanded && allKnownFloors.size > INITIAL_VISIBLE_REPLIES) ||
+                    (isExpanded && !previewOnly && allKnownFloors.size > INITIAL_VISIBLE_REPLIES) ||
                     rState.isLoading ||
                     rState.errorMessage != null
 

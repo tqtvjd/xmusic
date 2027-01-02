@@ -219,6 +219,8 @@ const MOCK_PLATFORM_COMMENTS = {
         timeText: '2024-09-02',
         location: '',
         likedCount: 6494,
+        replyTotalCount: 45,
+        previewOnly: true,
         replies: [
           {
             id: 'kw_h1_r1',
@@ -226,7 +228,9 @@ const MOCK_PLATFORM_COMMENTS = {
             content: '同感，尤其是夜晚戴上耳机的时候。',
             timeText: '2024-09-03',
             location: ''
-          }
+          },
+          { id: 'kw_h1_r2', userName: '南风', content: '听到前奏就想起那年夏天。' },
+          { id: 'kw_h1_r3', userName: '小满', content: '我也喜欢这句。' }
         ]
       }
     ],
@@ -541,9 +545,10 @@ function renderCommentItemHtml(item) {
   const isExpanded = commentState.expandedReplyRoots.has(item.id);
   const isLoadingReplies = commentState.loadingReplyRoots.has(item.id);
   const totalCount = Math.max(allReplies.length, item.replyTotalCount || 0);
-  const visibleReplies = isExpanded ? allReplies : allReplies.slice(0, 2);
+  const previewOnly = item.previewOnly && allReplies.length <= 3;
+  const visibleReplies = isExpanded || previewOnly ? allReplies : allReplies.slice(0, 2);
   const hiddenCount = Math.max(0, totalCount - visibleReplies.length);
-  const showToggle = totalCount > 2 || (isExpanded && allReplies.length > 2) || isLoadingReplies;
+  const showToggle = !previewOnly && (totalCount > 2 || (isExpanded && allReplies.length > 2) || isLoadingReplies);
 
   const hasAnyReplies = allReplies.length > 0 || totalCount > 0;
   const repliesHtml = hasAnyReplies

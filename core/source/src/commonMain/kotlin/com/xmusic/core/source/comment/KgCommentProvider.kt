@@ -33,7 +33,7 @@ class KgCommentProvider(
     override val supportsReplies: Boolean = true
 
     override fun supportsReplies(track: Track): Boolean =
-        track.audioId?.let { CommentFormatUtils.isDigits(it) } == true
+        CommentFormatUtils.isDigits(track.audioId) || HEX_HASH_REGEX.matches(track.fileHash ?: track.songMid.trim())
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -93,9 +93,11 @@ class KgCommentProvider(
         cursor: String?,
         limit: Int
     ): AppResult<CommentPage> {
-        val audioId = track.audioId?.takeIf { CommentFormatUtils.isDigits(it) }
+        // 歌单和旧缓存可能只有歌曲哈希。评论列表返回的 childrenid 与楼层一起传递，避免跨曲共享状态。
+        val audioId = rootCommentId.substringBefore(':', "").takeIf { CommentFormatUtils.isDigits(it) }
+            ?: track.audioId?.takeIf { CommentFormatUtils.isDigits(it) }
             ?: return AppResult.Failure(AppError.UnsupportedAction("缺少酷狗音频 ID，暂无法拉取更多回复"))
-        val cleanTid = rootCommentId.trim()
+        val cleanTid = rootCommentId.substringAfter(':').trim()
         if (!CommentFormatUtils.isDigits(cleanTid)) {
             return AppResult.Failure(AppError.UnsupportedAction("缺少合法酷狗主评论 ID"))
         }
@@ -143,7 +145,8 @@ class KgCommentProvider(
             }
             val rawList = root.arrOrNull("list").orEmpty()
             val items = rawList.mapNotNull { el -> (el as? JsonObject)?.let { parseCommentItem(it, isSubReply = true) } }
-            val rawTotal = root.intOrNull("count")
+            // 回复页会过滤部分记录，短页仍可能有下一页。
+            val rawTotal = root.intOrNull("comments_num")?.takeIf { it > 0 } ?: root.intOrNull("count")
             val total = rawTotal?.takeIf { it > 0 || (page == 1 && items.isEmpty()) }
             val hasMore = when {
                 total != null && total > 0 -> page * limit < total && items.isNotEmpty()
@@ -184,7 +187,13 @@ class KgCommentProvider(
                 return AppResult.Failure(AppError.ParseError("酷狗评论响应异常 (err_code=$errCode)"))
             }
             val rawList = root.arrOrNull("list").orEmpty()
-            val items = rawList.mapNotNull { el -> (el as? JsonObject)?.let { parseCommentItem(it, isSubReply = false) } }
+            val childrenId = root.strOrNull("childrenid")?.takeIf { CommentFormatUtils.isDigits(it) }
+            val items = rawList.mapNotNull { el ->
+                val item = parseCommentItem(el as? JsonObject ?: return@mapNotNull null) ?: return@mapNotNull null
+                if (childrenId != null && item.replyTargetId != null) {
+                    item.copy(replyTargetId = "$childrenId:${item.replyTargetId}")
+                } else item
+            }
             val rawTotal = root.intOrNull("count")
             val total = rawTotal?.takeIf { it > 0 || (page == 1 && items.isEmpty()) }
             val hasMore = when {

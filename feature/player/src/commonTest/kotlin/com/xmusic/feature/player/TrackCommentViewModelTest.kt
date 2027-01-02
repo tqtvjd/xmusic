@@ -21,6 +21,21 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class TrackCommentViewModelTest {
 
+    @Test
+    fun `仅有预览时直接展示三条且不影响可分页平台`() {
+        val root = CommentItem(
+            id = "主评", userName = "甲", content = "主评内容", replyTotalCount = 45,
+            replies = (1..3).map { CommentItem(id = "回复$it", userName = "乙", content = "内容$it") }
+        )
+        val preview = TrackCommentViewModel.flattenComments(listOf(root))
+        assertEquals(3, preview.filterIsInstance<CommentDisplayRow.ReplyFloorRow>().size)
+        assertTrue((preview.last() as CommentDisplayRow.ReplyFloorRow).isLastInRoot)
+        assertTrue(preview.none { it is CommentDisplayRow.ReplyToggleRow })
+        val remote = TrackCommentViewModel.flattenComments(listOf(root), supportsRemoteReplies = true)
+        assertEquals(2, remote.filterIsInstance<CommentDisplayRow.ReplyFloorRow>().size)
+        assertEquals(43, (remote.last() as CommentDisplayRow.ReplyToggleRow).hiddenCount)
+    }
+
     private class FakeCommentGateway(
         private val supported: Set<MusicPlatform> = setOf(MusicPlatform.WY, MusicPlatform.TX),
         private val remoteRepliesSupported: Set<MusicPlatform> = emptySet(),

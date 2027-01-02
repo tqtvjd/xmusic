@@ -5,6 +5,7 @@ import com.xmusic.core.model.AppResult
 import com.xmusic.core.model.CommentSort
 import com.xmusic.core.model.MusicPlatform
 import com.xmusic.core.model.Track
+import com.xmusic.core.model.getOrNull
 import com.xmusic.core.network.HttpRequestSpec
 import com.xmusic.core.network.HttpResponseData
 import com.xmusic.core.network.NetworkHttpClient
@@ -123,6 +124,47 @@ class TrackCommentProvidersTest {
         val page = (result as AppResult.Success).data
         assertEquals("c_99", page.nextCursor)
         assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun `酷狗从列表补全音频编号且中间短页继续加载`() = runTest {
+        val client = FakeHttpClient { request ->
+            val body = when {
+                "getReplyWithLike" !in request.url ->
+                    """{"err_code":0,"childrenid":"273409","list":[{"id":478871206,"content":"主评","reply_num":25}]}"""
+                "&p=2&" in request.url ->
+                    """{"err_code":0,"comments_num":"25","count":1,"list":[{"id":"21","content":"第二页"}]}"""
+                else -> """{"err_code":0,"comments_num":25,"list":[{"id":"22","content":"第三页"}]}"""
+            }
+            AppResult.Success(HttpResponseData(200, emptyMap(), body))
+        }
+        val provider = KgCommentProvider(client)
+        val track = Track("1", "5146461A5717B942F4B13125978618E3", "我还想她", "林俊杰", platform = MusicPlatform.KG)
+        val root = provider.getComments(track, CommentSort.HOT).getOrNull()!!.items.single()
+        val target = requireNotNull(root.replyTargetId)
+        val second = provider.getReplies(track, target, "2", 10).getOrNull()!!
+        assertTrue(client.requests.last().url.endsWith("&childrenid=273409&tid=478871206"))
+        assertEquals(25, second.totalCount)
+        assertEquals("3", second.nextCursor)
+        assertTrue(second.hasMore)
+        val last = provider.getReplies(track, target, second.nextCursor, 10).getOrNull()!!
+        assertFalse(last.hasMore)
+        assertNull(last.nextCursor)
+        assertIs<AppResult.Failure>(provider.getReplies(track, "1&x=2:123"))
+        assertEquals(3, client.requests.size)
+    }
+
+    @Test
+    fun `酷我楼层总数与预览数量分开保留且总数不小于可见回复数`() {
+        val provider = KwCommentProvider(FakeHttpClient { error("不应联网") })
+        val body = """{"code":200,"hot_comments":[
+            {"id":"1","msg":"主评","child_comment_count":"45","child_comments":[
+              {"id":"11","msg":"甲"},{"id":"12","msg":"乙"},{"id":"13","msg":"丙"}]},
+            {"id":"2","msg":"主评","child_comment_count":0,"child_comments":[{"id":"21","msg":"丁"}]}
+        ]}"""
+        val items = provider.parseResponse(body, CommentSort.HOT, 1, 20).getOrNull()!!.items
+        assertEquals(listOf(45, 1), items.map { it.replyTotalCount })
+        assertEquals(listOf("11", "12", "13"), items.first().replies.map { it.id })
     }
 
     @Test
@@ -399,7 +441,7 @@ class TrackCommentProvidersTest {
     }
 
     @Test
-    fun `kg supportsReplies requires numeric audioId and sub-reply ignores pcontent flip`() = runTest {
+    fun `酷狗有歌曲哈希时允许从评论获取音频编号且子回复不翻转`() = runTest {
         val kgClient = FakeHttpClient {
             AppResult.Success(
                 HttpResponseData(
@@ -413,7 +455,8 @@ class TrackCommentProvidersTest {
         val trackNoAudio = Track(id = "kg_1", songMid = "5146461A5717B942F4B13125978618E3", name = "十年", artist = "陈奕迅", platform = MusicPlatform.KG)
         val trackWithAudio = trackNoAudio.copy(extra = mapOf("audioId" to "334831"))
 
-        assertFalse(provider.supportsReplies(trackNoAudio))
+        assertTrue(provider.supportsReplies(trackNoAudio))
+        assertFalse(provider.supportsReplies(trackNoAudio.copy(songMid = "非法编号")))
         assertTrue(provider.supportsReplies(trackWithAudio))
 
         val replies = provider.getReplies(trackWithAudio, "393434625", null, 10)
