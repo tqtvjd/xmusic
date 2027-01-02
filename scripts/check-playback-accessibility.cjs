@@ -6,7 +6,7 @@ const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { pathToFileURL } = require('node:url');
 
-const prototype = pathToFileURL(path.join(__dirname, '../docs/ui-prototype/playback-accessibility.html'));
+const prototype = pathToFileURL(path.join(__dirname, '../docs/ui-prototype/standalone/playback-accessibility.html'));
 const edge = process.argv[2] || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 
 async function waitFor(read) {
@@ -62,10 +62,22 @@ async function checkPrototype(call) {
   await press('ArrowRight', 39);
   assert.equal(await evaluate("document.querySelector('#seek').value"), '245');
 
+  // 时间显示切换：Tab 顺序为 seek → duration-toggle → mode，Enter/Space 切换且语义名称随值更新。
+  await press('Tab', 9);
+  assert.equal(await evaluate('document.activeElement.id'), 'duration-toggle');
+  assert.equal((await node('总时长 4 分 5 秒，点击切换为剩余时长'))?.role?.value, 'button');
+  await press('Enter', 13, '\r');
+  assert.equal(await evaluate("document.querySelector('#duration').textContent"), '-00:00');
+  assert.equal((await node('剩余时长 0 秒，点击切换为总时长'))?.role?.value, 'button');
+  await evaluate("document.querySelector('#duration-toggle').focus()");
+  await press(' ', 32, ' ');
+  assert.equal(await evaluate("document.querySelector('#duration').textContent"), '04:05');
+
   await evaluate("document.querySelector('#unknown-duration').focus()");
   await press(' ', 32, ' ');
   assert.equal(await evaluate("document.querySelector('#seek').disabled"), true);
   assert.equal(await evaluate("document.querySelector('#duration').textContent"), '--:--');
+  assert.equal(await evaluate("document.querySelector('#duration-toggle').disabled"), true);
   assert.equal((await node('播放进度')).properties.find(property => property.name === 'disabled')?.value.value, true);
   await press('Tab', 9);
   assert.equal(await evaluate('document.activeElement.id'), 'mode');

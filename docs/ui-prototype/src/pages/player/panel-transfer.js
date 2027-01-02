@@ -108,8 +108,12 @@ function drawPanel(t, lyrics, record) {
       node.style.opacity = alpha;
       const size = mix(part.small, part.large, t);
       node.style.width = node.style.height = size + 'px';
-    } else if (node.textContent !== part.target.textContent) {
-      node.textContent = part.target.textContent;
+    } else {
+      // 时长位可能处于「剩余时长」模式，但半展开面板与飞行文本必须恒为总时长，取 data-total-label 镜像值。
+      const text = part === duration && part.target.dataset.totalLabel
+        ? part.target.dataset.totalLabel
+        : part.target.textContent;
+      if (node.textContent !== text) node.textContent = text;
     }
     node.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%)`;
   }

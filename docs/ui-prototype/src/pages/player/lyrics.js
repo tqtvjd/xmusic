@@ -70,6 +70,19 @@ function formatLyricClock(ms) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${tenths}`;
 }
 
+/* 全屏时间行时钟：分钟不封顶（≥100 分钟显示 100:00）、不带十分位，与 Compose 的 formatTimeMs 一致 */
+function formatClockMs(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/* 剩余时长：以「显示总时长」减「已播」得出（等价于剩余按秒向上取整），保证已播 + 剩余 = 总时长 */
+function remainingLabel(position) {
+  const totalSec = Math.floor(TRACK_DURATION_MS / 1000);
+  const elapsedSec = Math.min(totalSec, Math.floor(Math.max(0, position) / 1000));
+  return '-' + formatClockMs((totalSec - elapsedSec) * 1000);
+}
+
 function clampMs(value) {
   return Math.max(0, Math.min(TRACK_DURATION_MS, value));
 }
@@ -194,6 +207,60 @@ seekBar.addEventListener('input', () => {
   updatePlaybackUi();
 });
 
+/* 时间切换按钮：按下后移动一律不切换（对应 Compose 里拖动会取消点按），只有静止抬起才切换。
+   原型里 .slider-bar 没有手势，因此「拖动优先」的分流只能在真机上回归验证。 */
+const timeToggle = document.getElementById('fp-time-toggle');
+let timeTogglePress = null;
+if (timeToggle) {
+  timeToggle.addEventListener('pointerdown', e => {
+    timeTogglePress = { x: e.clientX, y: e.clientY, moved: false };
+  });
+  timeToggle.addEventListener('pointermove', e => {
+    if (!timeTogglePress) return;
+    if (Math.hypot(e.clientX - timeTogglePress.x, e.clientY - timeTogglePress.y) > 6) {
+      timeTogglePress.moved = true;
+    }
+  });
+  timeToggle.addEventListener('pointerup', () => {
+    const press = timeTogglePress;
+    timeTogglePress = null;
+    if (!press || press.moved) return;
+    toggleDurationDisplay();
+  });
+  timeToggle.addEventListener('pointercancel', () => { timeTogglePress = null; });
+  /* 键盘 Enter/Space 产生的 click 其 detail 为 0；指针点击已由 pointerup 处理 */
+  timeToggle.addEventListener('click', e => {
+    if (e.detail === 0) toggleDurationDisplay();
+  });
+}
+
+function syncTimeToggle() {
+  if (!timeToggle) return;
+  const known = state.durationKnown;
+  const remaining = state.durationDisplayMode === 'remaining';
+  timeToggle.disabled = !known;
+  timeToggle.setAttribute('aria-label', !known
+    ? '总时长未知，不可切换'
+    : remaining
+      ? `剩余时长 ${remainingLabel(clampMs(state.playbackMs))}，点击切换为总时长`
+      : `总时长 ${formatClockMs(TRACK_DURATION_MS)}，点击切换为剩余时长`);
+}
+
+/* 只在本次进入全屏期间有效：切歌保持，退出重进由 showPlayer 重置 */
+function toggleDurationDisplay() {
+  if (!state.durationKnown) return;
+  state.durationDisplayMode = state.durationDisplayMode === 'remaining' ? 'total' : 'remaining';
+  updatePlaybackUi();
+}
+
+/* 控制台演示：时长已知 / 未知，未知时保持当前模式并显示 --:-- */
+function setDurationKnown(known, btn) {
+  state.durationKnown = known;
+  document.querySelectorAll('[data-ctrl="duration"]').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  updatePlaybackUi();
+}
+
 function updatePlaybackUi() {
   const position = clampMs(state.playbackMs);
   const stamp = formatLyricClock(position).slice(0, 5);
@@ -207,9 +274,19 @@ function updatePlaybackUi() {
   const fill = document.getElementById('fp-progress-fill');
   if (fill) fill.style.width = `${(position / TRACK_DURATION_MS) * 100}%`;
   const currentTime = document.getElementById('fp-time-current');
-  if (currentTime) currentTime.textContent = formatLyricClock(position).slice(0, 5);
+  if (currentTime) currentTime.textContent = formatClockMs(position);
   const totalTime = document.getElementById('fp-time-total');
-  if (totalTime) totalTime.textContent = formatLyricClock(TRACK_DURATION_MS).slice(0, 5);
+  if (totalTime) {
+    const totalLabel = formatClockMs(TRACK_DURATION_MS);
+    /* 转场飞行文本与半展开面板都从这个属性取值，恒为总时长，避免负号漏进面板 */
+    totalTime.dataset.totalLabel = totalLabel;
+    totalTime.textContent = !state.durationKnown
+      ? '--:--'
+      : state.durationDisplayMode === 'remaining'
+        ? remainingLabel(position)
+        : totalLabel;
+  }
+  syncTimeToggle();
 
   const index = activeLyricIndexAt(position);
   updateLyricHighlight(index);
@@ -722,6 +799,8 @@ registerGlobals({
   currentLyricOffsetMs,
   formatLyricOffset,
   formatLyricClock,
+  formatClockMs,
+  remainingLabel,
   clampMs,
   lyricIndexAt,
   activeLyricIndexAt,
@@ -732,6 +811,9 @@ registerGlobals({
   updateLyricHighlight,
   seekToLyricLine,
   updatePlaybackUi,
+  syncTimeToggle,
+  toggleDurationDisplay,
+  setDurationKnown,
   updateLyricOffsetDisplays,
   setLyricOffset,
   nudgeLyricOffset,
@@ -781,6 +863,8 @@ export {
   currentLyricOffsetMs,
   formatLyricOffset,
   formatLyricClock,
+  formatClockMs,
+  remainingLabel,
   clampMs,
   lyricIndexAt,
   activeLyricIndexAt,
@@ -791,6 +875,9 @@ export {
   updateLyricHighlight,
   seekToLyricLine,
   updatePlaybackUi,
+  syncTimeToggle,
+  toggleDurationDisplay,
+  setDurationKnown,
   updateLyricOffsetDisplays,
   setLyricOffset,
   nudgeLyricOffset,

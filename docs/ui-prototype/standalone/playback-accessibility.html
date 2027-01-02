@@ -67,6 +67,9 @@
     .seek:disabled::-webkit-slider-thumb { box-shadow: none; }
     .seek:focus-visible, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .times { display: flex; justify-content: space-between; color: var(--muted); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+    /* 时间切换（总时长 / 剩余时长）：按钮复用同一文本节点；本页只演示语义与键盘，热区尺寸以主原型为准 */
+    .time-toggle { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+    .time-toggle:disabled { cursor: default; }
     .transport { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 2px; }
     .control { display: grid; place-items: center; width: 48px; height: 48px; min-width: 0; border: 0; background: none; color: inherit; border-radius: 50%; }
     button.control { color: var(--accent); cursor: pointer; }
@@ -89,7 +92,11 @@
              aria-label="播放进度" aria-valuetext="1 分 23 秒，共 4 分 5 秒" aria-describedby="seek-time-text seek-help">
       <span class="sr-only" id="seek-time-text">1 分 23 秒，共 4 分 5 秒</span>
       <span class="sr-only" id="seek-help">方向键每次调整 1 秒，Home 跳到开头，End 跳到结尾。</span>
-      <div class="times" aria-hidden="true"><span id="elapsed">01:23</span><span id="duration">04:05</span></div>
+      <div class="times">
+        <span id="elapsed" aria-hidden="true">01:23</span>
+        <button class="time-toggle" id="duration-toggle" type="button" aria-label="总时长 4 分 5 秒，点击切换为剩余时长"><span id="duration" aria-hidden="true">04:05</span></button>
+      </div>
+      <p class="sr-only" id="time-mode-status" role="status"></p>
       <p class="sr-only" id="seek-status" role="status"></p>
       <div class="transport">
         <button class="control" id="mode" type="button" data-mode="order" aria-label="播放模式" aria-describedby="mode-state">
@@ -110,6 +117,9 @@
     const duration = document.querySelector('#duration');
     const seekStatus = document.querySelector('#seek-status');
     const seekTimeText = document.querySelector('#seek-time-text');
+    const durationToggle = document.querySelector('#duration-toggle');
+    const timeModeStatus = document.querySelector('#time-mode-status');
+    let timeMode = 'total';
     const mode = document.querySelector('#mode');
     const modeState = document.querySelector('#mode-state');
     const modeIcon = document.querySelector('#mode-icon');
@@ -140,13 +150,31 @@
       seek.setAttribute('aria-valuetext', valueText);
       seekTimeText.textContent = valueText;
       elapsed.textContent = clockTime(current);
-      duration.textContent = isUnavailable ? '--:--' : clockTime(total);
+      // 剩余按秒向上取整（总秒数 - 已播秒数），保证已播 + 剩余 = 总时长；未知时长保留当前模式并置灰。
+      const remaining = Math.max(0, total - current);
+      duration.textContent = isUnavailable
+        ? '--:--'
+        : timeMode === 'remaining' ? '-' + clockTime(remaining) : clockTime(total);
+      durationToggle.disabled = isUnavailable;
+      durationToggle.setAttribute('aria-label', isUnavailable
+        ? '总时长未知，不可切换'
+        : timeMode === 'remaining'
+          ? '剩余时长 ' + spokenTime(remaining) + '，点击切换为总时长'
+          : '总时长 ' + spokenTime(total) + '，点击切换为剩余时长');
     }
 
     seek.addEventListener('input', updateSeek);
     fixture.addEventListener('change', () => {
       updateSeek();
       seekStatus.textContent = fixture.checked ? '时长未知，播放进度不可调整' : '播放进度可调整';
+    });
+    durationToggle.addEventListener('click', () => {
+      if (fixture.checked) return;
+      timeMode = timeMode === 'total' ? 'remaining' : 'total';
+      updateSeek();
+      timeModeStatus.textContent = timeMode === 'remaining'
+        ? '已切换为剩余时长，剩余 ' + spokenTime(Number(seek.max) - Number(seek.value))
+        : '已切换为总时长，共 ' + spokenTime(Number(seek.max));
     });
     mode.addEventListener('click', () => {
       modeIndex = (modeIndex + 1) % modes.length;

@@ -36,6 +36,22 @@ fun formatTimeMs(ms: Long): String {
 }
 
 /**
+ * 剩余时长（毫秒，按秒向上取整）：以「显示总时长（向下取整）」减「已播（向下取整）」得出，
+ * 保证「已播 + 剩余 = 总时长」恒成立，不会出现已播 04:28 而剩余 00:00 的情况。
+ */
+fun remainingTimeMs(durationMs: Long, positionMs: Long): Long {
+    val totalSec = (durationMs / 1000L).coerceAtLeast(0L)
+    val elapsedSec = (positionMs / 1000L).coerceIn(0L, totalSec)
+    return (totalSec - elapsedSec) * 1000L
+}
+
+/**
+ * 将剩余时长格式化为 `-mm:ss`，负号是剩余模式的视觉标识；格式与 [formatTimeMs] 完全一致，不另设格式化路径。
+ */
+fun formatRemainingTimeMs(durationMs: Long, positionMs: Long): String =
+    "-" + formatTimeMs(remainingTimeMs(durationMs, positionMs))
+
+/**
  * 过滤多行 JS 堆栈，返回简短可读的中文错误提示。
  */
 fun formatFriendlyError(error: AppError): String {

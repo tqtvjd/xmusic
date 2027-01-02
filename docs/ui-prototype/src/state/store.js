@@ -63,6 +63,8 @@ const state = {
   isPlaying: false,
   isFav: false,
   playbackMs: 108000, // 模拟播放进度（毫秒），用于演示歌词定位与点击跳转
+  durationDisplayMode: 'total', // 全屏右侧时间显示：total | remaining，仅本次进入全屏有效
+  durationKnown: true, // 全屏右侧时间演示开关：false 时显示 --:-- 且不可切换
   offsetPopupVariant: 'popover', // 歌词偏移浮层形态：popover 贴边卡片 / dialog 居中面板 / sheet 底部浮层
   quality: 'FLAC',
   mobileNetworkQuality: 'FOLLOW_PREFERRED', // 移动网络独立播放音质：FOLLOW_PREFERRED | 128k | 320k | FLAC

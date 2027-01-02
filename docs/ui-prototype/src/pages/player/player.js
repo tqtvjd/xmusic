@@ -484,6 +484,9 @@ function settlePlayer() {
 
 function showPlayer(target = lastDetail, instant = false) {
   const from = playerPage;
+  // 时间显示模式只在「本次进入全屏」内有效：仅从迷你切换到全屏时重置，
+  // 封面↔歌词共用 showPlayer，不能在这里重置。
+  if (from === 'mini' && target !== 'mini') state.durationDisplayMode = 'total';
   const dock = target === 'mini' || from === 'mini';
   const skip = instant || document.hidden || reduceMotion.matches ||
     (dock && !phoneFrame.classList.contains('mini-visible'));

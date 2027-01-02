@@ -212,6 +212,26 @@
     box-shadow: 0 2px 6px rgba(0,0,0,0.25);
   }
   .time-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-on-surface-variant); font-variant-numeric: tabular-nums; margin-bottom: 14px; }
+  /* 时间切换按钮：文本即原有 span，按钮本身不带来任何排版变化（font/padding 归零）。
+     ::after 用显式 48px 高度补热区：只向上覆盖非交互的进度条区域，
+     下沿只落在 .time-row 的 14px margin 内，绝不压到 transport-row 的播放键上沿。
+     注意：右端 48px 内静止点按会切换而非跳转（拖动不受影响），该共存逻辑由 Compose 侧实现并只做真机回归。 */
+  .time-toggle {
+    position: relative;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .time-toggle::after { content: ''; position: absolute; left: -6px; right: -6px; bottom: -13px; height: 48px; }
+  .time-toggle:disabled { cursor: default; }
+  .time-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; border-radius: 6px; }
   .transport-row { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
   .play-fab {
     width: 64px;
