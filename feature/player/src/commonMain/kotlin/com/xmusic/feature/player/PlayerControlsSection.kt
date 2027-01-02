@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -43,11 +45,17 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
@@ -56,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.xmusic.core.designsystem.component.XMusicQueueIcon
 import com.xmusic.core.designsystem.icon.XMusicIcons
 import com.xmusic.core.designsystem.theme.LocalFestivalSkin
+import com.xmusic.core.designsystem.theme.LocalSceneMotionGate
 import com.xmusic.core.model.PlaybackMode
 import com.xmusic.core.model.PlaybackState
 import com.xmusic.core.model.PlaybackStatus
@@ -97,6 +106,25 @@ fun PlayerControlsSection(
         0f
     }
 
+    // 右侧时间显示模式：仅本次进入全屏期间有效，不持久化、不随切歌重置。
+    var showRemaining by remember { mutableStateOf(false) }
+    val transitioning = LocalSceneMotionGate.current.isTransitioning
+    val panelTransferring = transition.panelTransferring
+    val remainingMs = remainingTimeMs(durationMs, displayPosMs)
+    val durationText = when {
+        !canSeek -> "--:--"
+        // 面板↔全屏飞行中固定展示总时长，避免剩余模式的负号漏进面板，也避免飞行文本宽度跳变。
+        showRemaining && !panelTransferring -> formatRemainingTimeMs(durationMs, displayPosMs)
+        else -> formatTimeMs(durationMs)
+    }
+    // 48dp 时间切换热区：只承载语义与几何，不接管指针，指针一律由进度画布按“拖动优先”分流。
+    var toggleZone by remember { mutableStateOf(Rect.Zero) }
+    var canvasBounds by remember { mutableStateOf(Rect.Zero) }
+    val toggleZoneNow by rememberUpdatedState(toggleZone)
+    val canvasBoundsNow by rememberUpdatedState(canvasBounds)
+    val canSeekNow by rememberUpdatedState(canSeek)
+    val transitioningNow by rememberUpdatedState(transitioning)
+
     val colors = playerColors()
     val skin = LocalFestivalSkin.current
     val trackColor = colors.surfaceContainerHigh
@@ -119,7 +147,12 @@ fun PlayerControlsSection(
             .focusable()
             .pointerInput(trackKey, durationMs) {
                 detectTapGestures { offset ->
-                    if (size.width > 0) {
+                    val inToggleZone = canSeekNow && !transitioningNow &&
+                        toggleZoneNow.contains(canvasBoundsNow.topLeft + offset)
+                    if (inToggleZone) {
+                        // 重叠窄带内：按下未移动即抬起 = 切换时间显示（移动由横拖分支接管，仍按拖动跳转）。
+                        showRemaining = !showRemaining
+                    } else if (size.width > 0) {
                         val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                         seekTo((fraction * durationMs).roundToLong())
                     }
@@ -168,7 +201,7 @@ fun PlayerControlsSection(
                 )
                 Text(
                     modifier = transition.panelTarget(PlayerSlot.PanelDuration, PlayerSlot.FullDuration, PlayerFade.Toolbar),
-                    text = if (canSeek) formatTimeMs(durationMs) else "--:--",
+                    text = durationText,
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant
                 )
@@ -178,6 +211,7 @@ fun PlayerControlsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
+                    .onGloballyPositioned { canvasBounds = it.boundsInRoot() }
                     .then(transition.panelTarget(PlayerSlot.PanelTimeline, PlayerSlot.FullTimeline, PlayerFade.Progress))
                     .semantics {
                         contentDescription = "播放进度"
@@ -242,6 +276,39 @@ fun PlayerControlsSection(
                     )
                 }
             }
+
+            // 48dp 时间切换热区：只承载几何与无障碍语义，不接管指针，
+            // 指针统一由上方进度画布分流（拖动优先，按下未移动即抬起才切换）。
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
+                    .then(transition.fade(PlayerFade.Toolbar))
+                    .onGloballyPositioned { toggleZone = it.boundsInRoot() }
+                    .semantics {
+                        if (transitioning) {
+                            // 转场期间把热区移出语义树，避免读屏聚焦到不可见控件。
+                            invisibleToUser()
+                        } else {
+                            contentDescription = "播放时间"
+                            stateDescription = when {
+                                !canSeek -> "总时长未知"
+                                showRemaining -> "剩余时长 ${spokenPlaybackTime(remainingMs)}"
+                                else -> "总时长 ${spokenPlaybackTime(durationMs)}"
+                            }
+                            role = Role.Button
+                            if (canSeek) {
+                                onClick(label = if (showRemaining) "切换为总时长" else "切换为剩余时长") {
+                                    showRemaining = !showRemaining
+                                    true
+                                }
+                            } else {
+                                disabled()
+                            }
+                        }
+                    }
+            )
         }
 
         Spacer(modifier = Modifier.height(9.dp))

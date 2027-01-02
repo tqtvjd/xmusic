@@ -31,6 +31,15 @@ git config core.hooksPath .githooks      # 启用 UI 原型门禁
 
 ## 4. 最近一次交接
 
+### 2027-01-02 全屏播放页右侧时间「总时长 / 剩余时长」切换（原型 + Compose 已同步，未提交）
+
+- 原型：`index.html` 把 `.time-row` 右侧改为 `button.time-toggle`（保留 `#fp-time-current` / `#fp-time-total`，`#fp-time-total` 仍是纯文本，转场克隆与锚点测量依赖它）；`player.css` 用 `::after` 补 48px 热区（`bottom:-13px` 只落在 `.time-row` 的 14px margin 内，不压播放键上沿）；`lyrics.js` 新增 `formatClockMs`（分钟不封顶、去掉 `.slice(0,5)`）、`remainingLabel`、`toggleDurationDisplay`、`setDurationKnown`，并写 `dataset.totalLabel`；`player.js` 仅在 `from === 'mini' && target !== 'mini'` 重置模式；`panel-transfer.js` 的时长克隆改取 `data-total-label`，保证半展开面板与飞行文本恒为总时长。
+- Compose：`PlayerControlsSection.kt` 新增 48dp 语义热区（`align(TopEnd)` + `fade(PlayerFade.Toolbar)`，`contentDescription`/`stateDescription`/`onClick` 沿用播放模式范式，未知时长 `disabled()`，转场期间 `invisibleToUser()` 移出语义树），指针仍由进度画布分流：拖动优先跳转，只有按下未移动即抬起才切换；`PlayerUiState.kt` 新增 `remainingTimeMs` / `formatRemainingTimeMs`（以显示总时长减已播，等价剩余向上取整，且只复用 `formatTimeMs`）；`MiniPlayerBar.kt` + `PlayerTransitionHost.android.kt` 新增 `panelTransferring` 粗粒度布尔（`dockPanelExpanded && (moving || dragging)`，不逐帧读动画），只用于稳定可见文案。
+- 口径：剩余 `-mm:ss` 且末尾保留 `-00:00`；≥100 分钟显示 `100:00`；切歌保持模式；退出重进恢复总时长；时长由已知变未知时保留模式、显示 `--:--` 且不可点。
+- 已知代价（审查已确认）：进度条右端 48dp 内**静止点按是切换而非跳转**，拖动不受影响；H5 原型进度条无手势，该共存逻辑只能真机回归。另 `#dock-elapsed` / `#dock-duration` 仍沿用旧的 `.slice(0,5)` 截断（边界外，未处理）。
+- 本轮验证：`npm --prefix docs/ui-prototype run build` 通过；`node scripts/check-playback-accessibility.cjs`（脚本路径已修到 `standalone/`，Tab 顺序与切换/未知时长断言已更新）在容器内用 Chrome 并通过临时副本追加 `--no-sandbox` 跑通；另用临时 CDP 冒烟脚本验证原型切换文案、已播+剩余=总时长、`dataset.totalLabel`、未知时长保持模式、迷你→全屏重置均通过；`sh scripts/check-ui-prototype.sh` 显式执行退出码 0。
+- **未执行**：本环境无 JDK 17、Android SDK 与 adb，`checkCodeGuardrails`、`testDebugUnitTest`（含新增 `RemainingTimeFormatTest`）、`:composeApp:assembleDebug` 与 PLW110 真机验收（含 TalkBack、进度条右端点按/拖动共存）均未运行，需在具备环境的机器上补跑。
+
 ### 2027-01-01 v1.4.2 发版准备与终验通过
 
 - 修复 `feature/mine/.../MineScreen.kt` 中「已缓存歌曲」入口标题未显式指定 `color = colors.onSurface` 导致的深色模式文字配色问题（`5117cec`）。

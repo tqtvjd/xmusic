@@ -273,7 +273,13 @@
             </button>
           </div>
           <div class="slider-bar"><div id="fp-progress-fill" class="slider-fill"><div class="slider-thumb"></div></div></div>
-          <div class="time-row"><span id="fp-time-current">01:48</span><span id="fp-time-total">04:29</span></div>
+          <!-- 时间行：右侧可点，在「总时长 / 剩余时长」间切换。#fp-time-total 保持纯文本，
+               转场克隆文本与锚点测量都依赖它。代价：进度条右端 48px 内静止点按=切换而非跳转，
+               拖动不受影响；该手势分流在原型无法验证（H5 进度条无手势），只做真机回归。 -->
+          <div class="time-row">
+            <span id="fp-time-current">01:48</span>
+            <button type="button" class="time-toggle" id="fp-time-toggle" aria-label="总时长 04:29，点击切换为剩余时长"><span id="fp-time-total">04:29</span></button>
+          </div>
           <div class="transport-row">
             <button class="icon-btn" onclick="cyclePlayMode()" title="循环模式">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13"/><path d="M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></svg>
@@ -714,6 +720,14 @@
               <button class="ctrl-btn" onclick="showPlayer('lyrics')">歌词</button>
               <button class="ctrl-btn" onclick="replayPlayerDemo()">重播六段</button>
             </div>
+          </div>
+          <div class="ctrl-group">
+            <span class="ctrl-label">播放页时间显示</span>
+            <div class="ctrl-pills">
+              <button class="ctrl-btn active" data-ctrl="duration" data-val="known" onclick="setDurationKnown(true, this)">时长已知</button>
+              <button class="ctrl-btn" data-ctrl="duration" data-val="unknown" onclick="setDurationKnown(false, this)">时长未知</button>
+            </div>
+            <p class="console-caption">右侧时间可点：总时长 ↔ 剩余时长（-mm:ss，≥100 分钟显示 100:00）。退出全屏重进恢复总时长，切歌保持当前模式；进度条右端的 48px 热区与拖动共存属真机验证项。</p>
           </div>
           <div class="ctrl-group" style="margin-bottom:0;">
             <span class="ctrl-label">歌词偏移浮层形态</span>

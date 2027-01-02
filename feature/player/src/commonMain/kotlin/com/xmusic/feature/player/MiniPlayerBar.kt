@@ -68,6 +68,12 @@ interface PlayerTransition {
     fun stage(lyrics: Boolean): Modifier
     val surfaceWindow: Modifier
     val drag: Modifier
+
+    /**
+     * 精简面板与全屏之间的转场是否正在进行，由面板展开态与拖动/动画标志派生的粗粒度布尔。
+     * 仅用于稳定可见文案，不参与无障碍语义，也不逐帧读取动画进度。
+     */
+    val panelTransferring: Boolean get() = false
 }
 
 @Composable

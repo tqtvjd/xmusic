@@ -115,6 +115,13 @@ internal class AndroidPlayerTransition(initial: PlayerPage) : PlayerTransition {
 
     fun panelTransfer() = smooth(0f, .1f, 1f - frame.position.mini)
 
+    /**
+     * 面板↔全屏飞行判定：由面板展开态与动画/拖动标志派生的粗粒度布尔，逐帧动画进度不参与。
+     * 仅供可见文案保持总时长，避免剩余模式的负号漏进面板与飞行文本。
+     */
+    override val panelTransferring: Boolean
+        get() = dockPanelExpanded && (moving || dragging)
+
     /** 按真实布局换算 dp 间距。交叉时仅淡出播控，避免覆盖唱片、进度与时间。 */
     fun panelVisibility(center: Offset, density: Float, queue: Boolean = false): Float {
         val t = 1f - frame.position.mini
